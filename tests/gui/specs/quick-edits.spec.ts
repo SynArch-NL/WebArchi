@@ -36,6 +36,8 @@ const SERVICE_OBJECT = '4080';
 const SERVICE = '1214';
 
 type Kind = 'view read' | 'write';
+/** The address of a read of a view (`GET`), as `Holds` routes it. */
+const VIEW_READ = /\/api\/models\/[^/]+\/views\/[^/?]+$/;
 
 /*
  * The pauses below are guards of something that must not happen, not waits for a state: each
@@ -603,12 +605,19 @@ test('a write answered while ARM asks about a later move starts no read, and one
   expect(holds.seen('view read')).toBe(readsBefore);
   await expect(dialog).toBeVisible();
   await holds.releaseAll();
+  // No read of the view is under way here (the count above stayed), so the first that answers is
+  // the read after the two edits.
+  const readAnswered = page.waitForResponse(
+    (response) => response.request().method() === 'GET' && VIEW_READ.test(response.url()),
+  );
   await dialog.getByRole('button', { name: 'OK' }).click();
   await page.waitForLoadState('networkidle');
   await expect.poll(() => storedParentOf(request, SERVICE_OBJECT)).toBe(HANDLE_CLAIM_OBJECT);
   // One read of the view for the two edits: it starts a quiet time after the answer, which the
-  // stored parent above can precede, and no second one follows it.
-  await expect.poll(() => holds.seen('view read')).toBe(readsBefore + 1);
+  // stored parent above can precede, and no second one follows it. The guard starts when that
+  // read is answered, since only its answer, or what follows it, could start a second one.
+  await readAnswered;
+  expect(holds.seen('view read')).toBe(readsBefore + 1);
   await page.waitForTimeout(NO_READ_MS);
   expect(holds.seen('view read')).toBe(readsBefore + 1);
 });

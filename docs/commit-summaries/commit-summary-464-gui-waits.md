@@ -39,7 +39,7 @@ Issue #464: the Playwright suite in `tests/gui` had waits with a limit below the
 | `mailpit.ts` 5 s per answer | `AbortSignal` | wait for an answer: 20 s |
 | `global-setup.ts` 10 s per answer | `AbortSignal` | wait for an answer: 20 s |
 
-The limits above the default (60 s to 240 s for imports, exports, and large models) are not the pattern of this issue. `sheet-record.ts` waits at most 5 s for the page's record after a failure, so that the clean-up runs; its comment already says so.
+The limits above the default (30 s to 240 s for imports, exports, images, and large models) are not the pattern of this issue. The global setup's sign-in looks again every 5 s within 90 s, and `codeFor` of `tests/gui/mailpit.ts` looks every 250 ms within its limit: both wait for a state, and their intervals are how often they look. `sheet-record.ts` waits at most 5 s for the page's record after a failure, so that the clean-up runs; its comment already says so.
 
 ## Validation
 
@@ -55,5 +55,5 @@ The limits above the default (60 s to 240 s for imports, exports, and large mode
 
 - `LIVE_MS` can still fail on a machine so busy that an event and its read take more than 2 s; that is the promise it checks, and the spec runs alone for it.
 - The guards' pauses can still be too short on a busy machine to see a late change; they then pass a regression unseen, which no pause can avoid.
-- `page.waitForLoadState('networkidle')` in `quick-edits.spec.ts` answers at once once the page has loaded (as the comment of `quietOf` in `acceptance.spec.ts` says), so the checks after it do not wait for the reads that it seems to wait for. They are retrying assertions or follow a wait for the state, so they do not fail correct code; whether they see what they mean to see after the reads is outside this issue.
-- The width check after the reads in `diagram-editing.spec.ts` has the same condition as the wait before it and passes at once; making it look after the reads is outside this issue.
+- `page.waitForLoadState('networkidle')` in `quick-edits.spec.ts` answers at once once the page has loaded (as the comment of `quietOf` in `acceptance.spec.ts` says), so the checks after it do not wait for the reads that it seems to wait for. They are retrying assertions or follow a wait for the state, so they do not fail correct code; whether they see what they mean to see after the reads is outside this issue and is #466.
+- The width check after the reads in `diagram-editing.spec.ts` has the same condition as the wait before it and passes at once; making it look after the reads is outside this issue and is #466.

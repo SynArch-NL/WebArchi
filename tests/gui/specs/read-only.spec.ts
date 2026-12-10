@@ -122,9 +122,10 @@ test('shows a reader the model without the palette and the edits, and sends them
       theirs.getByRole('heading', { level: 2, name: 'Layered View', exact: true }),
     ).toBeVisible();
     // A guard that the double click does not zoom, so a pause and a look rather than a wait for a
-    // state: longer than the zoom of a double click by the engine's library (d3-zoom's transition
-    // of 250 ms, which the engine switches off) would take to show. A busy machine can only make it
-    // too short to see a zoom, never fail a view that does not zoom.
+    // state: longer than the zoom of a double click by the engine's library would take to show
+    // (d3-zoom zooms a double click with a transition of 250 ms; the engine switches that handler
+    // off). A busy machine can only make it too short to see a zoom, never fail a view that does
+    // not zoom.
     await theirs.waitForTimeout(400);
     await expect(zoom).toHaveText('10%');
     await expect(viewRoot(theirs, LAYERED)).toHaveAttribute('transform', shown ?? '');
