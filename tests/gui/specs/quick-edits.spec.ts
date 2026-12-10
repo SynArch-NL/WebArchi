@@ -11,7 +11,14 @@
 // edit in the properties, the tree, and the view keeps what was typed when such a read arrives. On
 // a copy of Archisurance that each flow imports and deletes again.
 
-import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  type Route,
+} from '@playwright/test';
 
 import {
   ANSWER_DRAWN_MS,
@@ -320,6 +327,28 @@ async function drag(page: Page, from: { x: number; y: number }, dx: number, dy: 
   await page.mouse.down();
   await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 });
   await page.mouse.up();
+}
+
+/**
+ * A drag with the mouse, pressed again until the view takes it: after an edit whose outcome is not
+ * known the view takes no change until a read shows what is stored (ADR-0008). A press on a frozen
+ * view only selects, and its release ends no edit; a view that takes the drag shows it within a
+ * frame. So this waits for the end of the freeze, not for a time. A drag is tried again only while
+ * the target is still where it was before the first, so that a drag shown late is not made twice.
+ */
+async function dragOnceTaken(page: Page, target: Locator, dx: number, dy: number) {
+  const before = await target.getAttribute('transform');
+  await expect(async () => {
+    if ((await target.getAttribute('transform')) !== before) {
+      return;
+    }
+    const from = await middleOf(target);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(() => target.getAttribute('transform'), { timeout: 1_000 }).not.toBe(before);
+  }).toPass();
 }
 
 const xOf = (transform: string | null) => Number(/translate\(([-\d.]+)/.exec(transform ?? '')?.[1]);
@@ -658,11 +687,12 @@ test('an edit whose answer is lost ends with the screen showing what is stored, 
   await drag(page, await middleOf(service), 24, 24);
   await page.waitForTimeout(DRAG_SHOWN_MS);
   expect(await service.getAttribute('transform')).toBe(shown);
-  // The view's read arrives: the view shows what is stored, and takes changes again.
+  // The view's read arrives: the view shows what is stored, and takes changes again. Nothing on
+  // the screen says when that read has been shown, so the drag is pressed again until the view
+  // takes it, which is the end of the freeze.
   await holds.releaseAll();
-  await afterTheReads();
   expect(await storedParentOf(request, SERVICE_OBJECT)).toBe(HANDLE_CLAIM_OBJECT);
-  await drag(page, await middleOf(client), 24, 0);
+  await dragOnceTaken(page, client, 24, 0);
   await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(24);
   await afterTheReads();
 

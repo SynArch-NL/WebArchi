@@ -290,20 +290,28 @@ export function quietOf(page: Page): () => Promise<void> {
 
 /**
  * How long a flow watches, after a read of the view has reached the page, before it looks at what
- * the read drew. The page draws an answer within a frame or two of its arrival. A guard: on a busy
- * machine it can only be too short to see what the read changed, which lets a regression pass
- * unseen; it cannot fail code that is correct.
+ * the read drew. The page draws an answer within a frame or two of its arrival. A guard of a check
+ * that the screen kept or shows something: on a busy machine it can only be too short to see what
+ * the read changed, which lets a regression pass unseen. It is no wait for a state that a next
+ * action needs, such as the end of a view's freeze; a flow waits for that state itself.
  */
 export const ANSWER_DRAWN_MS = 400;
 
-/** A read of a view, and a write of a model: what `readsAfterEdits` follows. */
+/**
+ * A read of a view, and a write of a model: what `readsAfterEdits` follows. A dry run of an
+ * operation (`dryRun` in its body, as a reconnect or a delete sends before it asks) writes nothing
+ * and is followed by no read, so it is no write here.
+ */
 function editingRequest(request: Request): 'view read' | 'write' | undefined {
   const path = new URL(request.url()).pathname;
   if (request.method() === 'GET' && /^\/api\/models\/[^/]+\/views\/[^/]+$/.test(path)) {
     return 'view read';
   }
   if (request.method() === 'POST' && /^\/api\/models\/[^/]+\/operations$/.test(path)) {
-    return 'write';
+    const body: unknown = request.postDataJSON();
+    const dryRun =
+      typeof body === 'object' && body !== null && 'dryRun' in body && body.dryRun === true;
+    return dryRun ? undefined : 'write';
   }
   return undefined;
 }
@@ -313,7 +321,8 @@ function editingRequest(request: Request): 'view read' | 'write' | undefined {
  * answers are in and a quiet time has passed (`CONFIRMING_READ_QUIET_MS` of the web's
  * `EditingContext`), and a refused edit, or one whose outcome is not known, reads it at once. The
  * wait ends once no read of a view and no write is under way, a held one included, and a read of a
- * view that started after the last write ended has been answered; then it watches
+ * view that started after the last write ended has been answered with success (a read that failed,
+ * or was answered with an error, is followed by a retry, which the wait waits for); then it watches
  * `ANSWER_DRAWN_MS` for the page to draw that answer. A check after it therefore sees what the
  * reads put on the screen, where a check of the state that the edit drew would pass before the
  * reads arrive. Made before the edits, so that it sees their requests start; the requests are kept
@@ -325,6 +334,13 @@ export function readsAfterEdits(page: Page): () => Promise<void> {
   const underWay = new Map<Request, { kind: 'view read' | 'write'; startedAt: number }>();
   let lastWriteEndedAt = 0;
   let readAfterLastWrite = true;
+  /** The requests answered with success; the answer comes before the request finishes. */
+  const succeeded = new WeakSet<Request>();
+  page.on('response', (response) => {
+    if (response.ok()) {
+      succeeded.add(response.request());
+    }
+  });
   page.on('request', (started) => {
     const kind = editingRequest(started);
     if (kind !== undefined) {
@@ -342,7 +358,7 @@ export function readsAfterEdits(page: Page): () => Promise<void> {
       clock += 1;
       lastWriteEndedAt = clock;
       readAfterLastWrite = false;
-    } else if (entry.startedAt > lastWriteEndedAt) {
+    } else if (entry.startedAt > lastWriteEndedAt && succeeded.has(ended)) {
       readAfterLastWrite = true;
     }
   };

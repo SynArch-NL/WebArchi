@@ -32,4 +32,4 @@ Issue #466, found by the review of #464 (pull request #465): checks of the GUI s
 
 - `readsAfterEdits` follows the reads of views and the writes; a check of another read (the model's details, the tree) still waits for its own state.
 - After the read is answered, the 400 ms for the page to draw it is a guard: on a very busy machine it can be too short, and a regression then passes unseen; it cannot fail correct code.
-- In `acceptance.spec.ts`, "edits a view…" checks the moved place before its `settled()`, a check that passes at once as the ones of this issue did; and `quietOf` asks for 300 ms without a request, which a read that starts 200 ms after the last answer (`CONFIRMING_READ_QUIET_MS`) can fall just after. Neither is changed here; both are reported for a follow-up issue.
+- In `acceptance.spec.ts`, "edits a view…" checks the moved place before its `settled()`, a check that passes at once as the ones of this issue did; and `quietOf` asks for 300 ms without a request, which a read that starts 200 ms after the last answer (`CONFIRMING_READ_QUIET_MS`) can fall just after. Neither is changed here; both are issue #473.
