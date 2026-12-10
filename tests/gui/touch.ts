@@ -2,15 +2,23 @@
 // (`Input.dispatchTouchEvent`): drags of one finger or two, flicks, taps, double taps, and long
 // presses, as a phone, a tablet, or a PC with touch gets them.
 
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 /**
  * How long the fingers rest at the end of a drag before they lift. A drag that lifts while it
  * moves starts a fling in Chromium, also where the page does not scroll, and a tap during the
  * fling, which can last more than a second after a long, fast drag, only stops it and gets no
- * click, as for a person. Resting first, as a person placing something does, starts none.
+ * click, as for a person. Resting first, as a person placing something does, starts none. Part of
+ * the gesture, as a person makes it, and no wait for a state of the page.
  */
 export const REST_MS = 120;
+
+/**
+ * How long a long press holds the finger at least: longer than a long press takes (500 ms,
+ * `LONG_PRESS_MS` of the engine), as a person holds it. Part of the gesture; the press then holds
+ * on until the page shows its menu.
+ */
+const LONG_PRESS_HOLD_MS = 700;
 
 export interface ScreenPoint {
   readonly x: number;
@@ -78,14 +86,20 @@ export async function doubleTap(page: Page, at: ScreenPoint): Promise<void> {
   await cdp.detach();
 }
 
-/** A finger held still for longer than a long press takes (500 ms). */
+/**
+ * A finger held still for longer than a long press takes, and then until a menu shows, which every
+ * long press of the shell opens. On a busy machine the page can run the timer of the long press
+ * after the lift that a fixed hold sends; a lift then would end the press before it is one, so the
+ * finger lifts only once the menu is there.
+ */
 export async function longPress(page: Page, at: ScreenPoint): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent', {
     type: 'touchStart',
     touchPoints: [{ id: 1, x: at.x, y: at.y }],
   });
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(LONG_PRESS_HOLD_MS);
+  await expect(page.getByRole('menu').first()).toBeVisible();
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await cdp.detach();
 }

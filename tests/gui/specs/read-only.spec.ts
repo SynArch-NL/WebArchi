@@ -121,7 +121,10 @@ test('shows a reader the model without the palette and the edits, and sends them
     await expect(
       theirs.getByRole('heading', { level: 2, name: 'Layered View', exact: true }),
     ).toBeVisible();
-    // Longer than a zoom by the engine's library would take to show.
+    // A guard that the double click does not zoom, so a pause and a look rather than a wait for a
+    // state: longer than the zoom of a double click by the engine's library (d3-zoom's transition
+    // of 250 ms, which the engine switches off) would take to show. A busy machine can only make it
+    // too short to see a zoom, never fail a view that does not zoom.
     await theirs.waitForTimeout(400);
     await expect(zoom).toHaveText('10%');
     await expect(viewRoot(theirs, LAYERED)).toHaveAttribute('transform', shown ?? '');
@@ -148,7 +151,10 @@ test('shows a reader the model without the palette and the edits, and sends them
       };
       theirs.on('request', onRequest);
       return async () => {
-        // Longer than an editor's drop or move takes to read what it changes.
+        // A guard that nothing is read or sent, so a pause and a look rather than a wait for a
+        // state: longer than an editor's drop or move takes to read what it changes. A busy
+        // machine can only make it too short to see a late request, never fail a drop that sends
+        // nothing.
         await theirs.waitForTimeout(500);
         theirs.off('request', onRequest);
         return seen;

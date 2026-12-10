@@ -11,6 +11,13 @@ import { fileURLToPath } from 'node:url';
 import { ADMIN_STORAGE_STATE, CLASSIC_SHELL, SMOKE_ADMIN, WEB_ORIGIN } from './auth.ts';
 
 /**
+ * How long an answer of the web is waited for: as long as an assertion of the suite waits. It only
+ * bounds a web that does not answer; the setup runs just after the stack started, when the machine
+ * is at its busiest.
+ */
+const ANSWER_MS = 20_000;
+
+/**
  * Trusts the stack's root for this process's fetches, as the smoke suite does (ADR-0016): the web
  * serves TLS from the stack's own CA, whose root `pnpm stack:test:up` exports to
  * .cache/pki/smoke/root_ca.crt (or WEBARCHI_SMOKE_CA_FILE).
@@ -46,7 +53,7 @@ async function signInAsAdmin(web: string): Promise<string> {
         origin: WEB_ORIGIN,
       },
       body: JSON.stringify(SMOKE_ADMIN),
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(ANSWER_MS),
     }).catch((error: unknown) => {
       throw new Error(
         `The web of the smoke stack does not answer at ${web} (${String(error)}). Start it with "pnpm stack:test:up".`,
@@ -100,7 +107,7 @@ export default async function globalSetup(): Promise<void> {
   const cookie = await signInAsAdmin(web);
   const response = await fetch(`${web}/api/models/demo-archisurance`, {
     headers: { cookie },
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(ANSWER_MS),
   }).catch((error: unknown) => {
     throw new Error(
       `The web of the smoke stack does not answer at ${web} (${String(error)}). Start it with "pnpm stack:test:up".`,

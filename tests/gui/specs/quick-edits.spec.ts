@@ -37,13 +37,37 @@ const SERVICE = '1214';
 
 type Kind = 'view read' | 'write';
 
+/*
+ * The pauses below are guards of something that must not happen, not waits for a state: each
+ * starts once what it watches has reached the page, and then looks whether the page changed what
+ * it must keep or started what it must not. A busy machine can only make such a pause too short to
+ * see a late change, which lets a regression pass unseen; it cannot fail code that is correct.
+ */
+/**
+ * How long a flow watches, after a held read of the view or a refusal has reached the page, that
+ * it moves nothing on the screen. The page draws an answer within a frame or two of its arrival.
+ */
+const ANSWER_DRAWN_MS = 400;
+/**
+ * How long a flow watches, after a write's answer has reached the page, that no read of the view
+ * starts. A read after an answer starts after a quiet time of 200 ms (`CONFIRMING_READ_QUIET_MS` of
+ * the web's `EditingContext`); 700 ms leaves it a margin of half a second.
+ */
+const NO_READ_MS = 700;
+/**
+ * How long a flow watches, after a drag, that the view did not take it. A view that takes a drag
+ * shows it while the pointer moves, before the release.
+ */
+const DRAG_SHOWN_MS = 300;
+
 /**
  * The answers of the view's reads and of the writes, held until the flow lets them through. A held
  * request is sent to the app-api at once, so its answer is the state of that moment; only its
  * arrival in the page waits. A kind that is not held passes.
  */
 class Holds {
-  private readonly held: { kind: Kind; release: () => void }[] = [];
+  /** The held answers; `release` lets one through and settles once it has reached the page. */
+  private readonly held: { kind: Kind; release: () => Promise<void> }[] = [];
   private readonly holding = new Set<Kind>();
   /** How many requests of each kind the page has made. */
   private readonly counts: Record<Kind, number> = { 'view read': 0, write: 0 };
@@ -82,11 +106,27 @@ class Holds {
       return;
     }
     const response = await route.fetch();
+    await this.heldUntilReleased(kind, () => route.fulfill({ response }));
+  }
+
+  /**
+   * Holds a request of a kind until the flow releases it, and then answers it with `deliver`; the
+   * release settles once the answer has reached the page.
+   */
+  private async heldUntilReleased(kind: Kind, deliver: () => Promise<void>): Promise<void> {
+    const { promise: reached, resolve: delivered } = Promise.withResolvers<undefined>();
     await new Promise<void>((release) => {
-      this.held.push({ kind, release });
+      this.held.push({
+        kind,
+        release: () => {
+          release();
+          return reached;
+        },
+      });
     });
     // The page may have given the request up meanwhile; then there is nothing to deliver.
-    await route.fulfill({ response }).catch(() => undefined);
+    await deliver().catch(() => undefined);
+    delivered(undefined);
   }
 
   hold(kind: Kind): void {
@@ -108,14 +148,26 @@ class Holds {
   }
 
   /**
-   * The next write is refused as a conflict after `afterMs`, without reaching the app-api: a
-   * refusal that stores nothing, late enough for the flow to make the edits behind it meanwhile.
+   * The next write is refused as a conflict after 150 ms, as a late answer, without reaching the
+   * app-api: a refusal that stores nothing.
    */
-  refuseNextWrite(afterMs = 150): void {
+  refuseNextWrite(): void {
     this.next.write.push(async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, afterMs));
+      await new Promise((resolve) => setTimeout(resolve, 150));
       await Holds.answer(route, 409, 'ConflictingChange', 'Refused by the flow');
     });
+  }
+
+  /**
+   * The next write is refused as `refuseNextWrite` refuses it, but held as a write until the flow
+   * releases it, so that the flow can make the edits behind it meanwhile, however long they take.
+   */
+  refuseNextWriteWhenReleased(): void {
+    this.next.write.push((route) =>
+      this.heldUntilReleased('write', () =>
+        Holds.answer(route, 409, 'ConflictingChange', 'Refused by the flow'),
+      ),
+    );
   }
 
   /**
@@ -153,24 +205,25 @@ class Holds {
       .toBeGreaterThanOrEqual(count);
   }
 
-  /** Lets the oldest held answer of a kind through. */
-  release(kind: Kind): void {
+  /** Lets the oldest held answer of a kind through; settles once it has reached the page. */
+  async release(kind: Kind): Promise<void> {
     const index = this.held.findIndex((each) => each.kind === kind);
     if (index < 0) {
       throw new Error(`no held ${kind}`);
     }
     const [entry] = this.held.splice(index, 1);
-    entry?.release();
+    await entry?.release();
   }
 
-  /** Lets everything through, now and from now on. */
-  releaseAll(): void {
+  /**
+   * Lets everything through, now and from now on; settles once the held answers have reached the
+   * page.
+   */
+  async releaseAll(): Promise<void> {
     this.holding.clear();
     this.next['view read'].length = 0;
     this.next.write.length = 0;
-    for (const entry of this.held.splice(0)) {
-      entry.release();
-    }
+    await Promise.all(this.held.splice(0).map((entry) => entry.release()));
   }
 }
 
@@ -322,7 +375,7 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  holds.releaseAll();
+  await holds.releaseAll();
   await deleteModel(request, modelId);
 });
 
@@ -343,13 +396,13 @@ test('quick drags of one object end where they were dropped, and the object neve
   holds.hold('write');
   await drag(page, { x: centre.x + 24, y: centre.y }, 24, 0);
   await holds.arrived('write');
-  holds.release('view read');
+  await holds.release('view read');
   // The object stays where drag 2 dropped it.
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(ANSWER_DRAWN_MS);
   expect(xOf(await client.getAttribute('transform')) - start).toBe(48);
   // Drag 3, from where the user sees the object.
   await drag(page, { x: centre.x + 48, y: centre.y }, 24, 0);
-  holds.releaseAll();
+  await holds.releaseAll();
   await page.waitForLoadState('networkidle');
   await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(72);
   expect(await changesByReads(page)).toEqual([]);
@@ -378,10 +431,10 @@ test('quick resizes keep their size', async ({ page }) => {
   await holds.arrived('write');
   const afterSecond = await size();
   expect(afterSecond).not.toBe(afterFirst);
-  holds.release('view read');
-  await page.waitForTimeout(400);
+  await holds.release('view read');
+  await page.waitForTimeout(ANSWER_DRAWN_MS);
   expect(await size()).toBe(afterSecond);
-  holds.releaseAll();
+  await holds.releaseAll();
   await page.waitForLoadState('networkidle');
   await expect.poll(size).toBe(afterSecond);
   expect(await changesByReads(page)).toEqual([]);
@@ -416,10 +469,10 @@ test('quick bendpoint drags keep their place', async ({ page }) => {
   await holds.arrived('write');
   const movedTo = Math.round((await middleOf(handle('move').first())).x);
   expect(movedTo).not.toBe(Math.round(bendpoint.x));
-  holds.release('view read');
-  await page.waitForTimeout(400);
+  await holds.release('view read');
+  await page.waitForTimeout(ANSWER_DRAWN_MS);
   expect(Math.round((await middleOf(handle('move').first())).x)).toBe(movedTo);
-  holds.releaseAll();
+  await holds.releaseAll();
   await page.waitForLoadState('networkidle');
   await expect
     .poll(async () => Math.round((await middleOf(handle('move').first())).x))
@@ -443,10 +496,10 @@ test('quick moves by the keys keep their place', async ({ page }) => {
   holds.hold('write');
   await page.keyboard.press('ArrowRight');
   await holds.arrived('write');
-  holds.release('view read');
-  await page.waitForTimeout(400);
+  await holds.release('view read');
+  await page.waitForTimeout(ANSWER_DRAWN_MS);
   expect(xOf(await client.getAttribute('transform')) - start).toBe(2);
-  holds.releaseAll();
+  await holds.releaseAll();
   await page.waitForLoadState('networkidle');
   await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(2);
   expect(await changesByReads(page)).toEqual([]);
@@ -469,9 +522,9 @@ test('a drag that the app-api refuses leaves the stored drag before it where it 
   await drag(page, { x: centre.x + 24, y: centre.y }, 24, 0);
   await expect(page.getByText(/Move\/Resize was not done/)).toBeVisible();
   // The object stands where drag 1 dropped it, not where it was before drag 1.
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(ANSWER_DRAWN_MS);
   expect(xOf(await client.getAttribute('transform')) - start).toBe(24);
-  holds.releaseAll();
+  await holds.releaseAll();
   await page.waitForLoadState('networkidle');
   await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(24);
   const byReads = await changesByReads(page);
@@ -479,16 +532,19 @@ test('a drag that the app-api refuses leaves the stored drag before it where it 
 
   // Drag 3 is refused late, while drag 4 waits behind it: drag 4 is not made, one message says
   // so, and the object stands where drag 1 left it. The notice of the refusal above moved the view
-  // down on the screen, so the presses take the object's place anew.
-  holds.refuseNextWrite(1500);
+  // down on the screen, so the presses take the object's place anew. The refusal is held until
+  // drag 4 is on the screen.
+  holds.refuseNextWriteWhenReleased();
   await drag(page, await middleOf(client), 24, 0);
+  await holds.arrived('write');
   await drag(page, await middleOf(client), 24, 0);
   expect(xOf(await client.getAttribute('transform')) - start).toBe(72);
+  await holds.release('write');
   await expect(page.getByText(/Move\/Resize was not done/).last()).toBeVisible();
   await expect(page.getByText('The edit of this view after it was not done either.')).toBeVisible();
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(ANSWER_DRAWN_MS);
   expect(xOf(await client.getAttribute('transform')) - start).toBe(24);
-  holds.releaseAll();
+  await holds.releaseAll();
   await page.waitForLoadState('networkidle');
   await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(24);
 });
@@ -511,14 +567,14 @@ test('a read that arrives while ARM asks about a move into an element leaves the
   const dialog = page.getByRole('dialog', { name: 'New Relationship' });
   await expect(dialog).toBeVisible();
   const dropped = await service.getAttribute('transform');
-  holds.release('view read');
-  await page.waitForTimeout(400);
+  await holds.release('view read');
+  await page.waitForTimeout(ANSWER_DRAWN_MS);
   // The service stays where it was dropped, and the question stays open.
   expect(await service.getAttribute('transform')).toBe(dropped);
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'OK' }).click();
   await expect(dialog).toHaveCount(0);
-  holds.releaseAll();
+  await holds.releaseAll();
   await page.waitForLoadState('networkidle');
   // Stored: the service in Handle Claim, with the relationship that ARM added.
   await expect.poll(() => storedParentOf(request, SERVICE_OBJECT)).toBe(HANDLE_CLAIM_OBJECT);
@@ -541,16 +597,19 @@ test('a write answered while ARM asks about a later move starts no read, and one
   const dialog = page.getByRole('dialog', { name: 'New Relationship' });
   await expect(dialog).toBeVisible();
   const readsBefore = holds.seen('view read');
-  holds.release('write');
+  await holds.release('write');
   // The reads after drag 1 wait until the question is answered and its edit is done (phase C).
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(NO_READ_MS);
   expect(holds.seen('view read')).toBe(readsBefore);
   await expect(dialog).toBeVisible();
-  holds.releaseAll();
+  await holds.releaseAll();
   await dialog.getByRole('button', { name: 'OK' }).click();
   await page.waitForLoadState('networkidle');
   await expect.poll(() => storedParentOf(request, SERVICE_OBJECT)).toBe(HANDLE_CLAIM_OBJECT);
-  // One read of the view for the two edits.
+  // One read of the view for the two edits: it starts a quiet time after the answer, which the
+  // stored parent above can precede, and no second one follows it.
+  await expect.poll(() => holds.seen('view read')).toBe(readsBefore + 1);
+  await page.waitForTimeout(NO_READ_MS);
   expect(holds.seen('view read')).toBe(readsBefore + 1);
 });
 
@@ -589,10 +648,10 @@ test('an edit whose answer is lost ends with the screen showing what is stored, 
   await expect(realization).toBeVisible();
   const shown = await service.getAttribute('transform');
   await drag(page, await middleOf(service), 24, 24);
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(DRAG_SHOWN_MS);
   expect(await service.getAttribute('transform')).toBe(shown);
   // The view's read arrives: the view shows what is stored, and takes changes again.
-  holds.releaseAll();
+  await holds.releaseAll();
   await page.waitForLoadState('networkidle');
   expect(await storedParentOf(request, SERVICE_OBJECT)).toBe(HANDLE_CLAIM_OBJECT);
   await drag(page, await middleOf(client), 24, 0);
@@ -610,12 +669,10 @@ test('an edit whose answer is lost ends with the screen showing what is stored, 
   expect(xOf(await client.getAttribute('transform')) - start).toBe(48);
   const frozen = await client.getAttribute('transform');
   await drag(page, await middleOf(client), 24, 0);
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(DRAG_SHOWN_MS);
   expect(await client.getAttribute('transform')).toBe(frozen);
-  await expect
-    .poll(async () => xOf(await client.getAttribute('transform')) - start, { timeout: 10_000 })
-    .toBe(24);
-  holds.releaseAll();
+  await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(24);
+  await holds.releaseAll();
   await page.waitForLoadState('networkidle');
   expect(xOf(await client.getAttribute('transform')) - start).toBe(24);
   // No read moved the service, and the only move of Client by a read is the one back to what is
@@ -637,7 +694,7 @@ test('a text under edit keeps what was typed when a read arrives: the properties
     await holds.arrived('view read');
   };
   const letTheReadArrive = async () => {
-    holds.releaseAll();
+    await holds.releaseAll();
     await page.waitForLoadState('networkidle');
   };
 

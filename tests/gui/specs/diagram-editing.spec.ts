@@ -452,7 +452,7 @@ test(
     await expect.poll(widthOf).toBeGreaterThan(widthBefore + 30);
     // Both edits are stored: after the reads, the figure keeps its new place and size.
     await expect(page.getByRole('region', { name: 'Messages' }).getByRole('alert')).toHaveCount(0);
-    await expect.poll(widthOf, { timeout: 10_000 }).toBeGreaterThan(widthBefore + 30);
+    await expect.poll(widthOf).toBeGreaterThan(widthBefore + 30);
     await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
     await expect.poll(widthOf).toBe(widthBefore);
     await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
