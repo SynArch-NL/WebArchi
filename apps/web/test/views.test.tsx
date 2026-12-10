@@ -4371,4 +4371,252 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       expect(pointsOf(TRIGGERING)).toEqual([from, to]);
     });
   });
+
+  /** The reads of the view from now on do not come back, so the scene shown is the engine's own. */
+  const readsHang = () => {
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId', () => new Promise<never>(() => undefined)),
+    );
+  };
+  /** The bounds that an edit sent for a component, with the version it expected. */
+  const boundsSent = (body: OperationRequest | undefined, id: string) =>
+    expectationsOf(body?.operation).find(({ target }) => target.id === id) as
+      { bounds?: StoredBounds; expected: string } | undefined;
+  /** Whether the target end of the serving relationship's line is on Client's outline. */
+  const servingEndsOnClient = () => {
+    const client = componentShowing('1337');
+    const last = pointsOf(SERVING).at(-1);
+    const left = client.bounds.x + client.parentBounds.x;
+    const top = client.bounds.y + client.parentBounds.y;
+    return (
+      last !== undefined &&
+      last.x >= left - 1 &&
+      last.x <= left + client.bounds.width + 1 &&
+      last.y >= top - 1 &&
+      last.y <= top + client.bounds.height + 1
+    );
+  };
+  /** Drags the target end of the serving relationship's line, on Insurant, onto Client. */
+  const reconnectServing = () => {
+    const middle = middleOf(SERVING);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    const end = pointsOf(SERVING).at(-1);
+    if (end === undefined) {
+      throw new Error('The connection is not drawn');
+    }
+    drag(end, { x: 440, y: 90 });
+  };
+
+  it('a read after Match Size of an object at its default size takes the size that it stores', async () => {
+    const handleClaim = componentShowing('556');
+    withDefaultSize(handleClaim.id);
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    // The read after the Match Size: Handle Claim at its default size again, as after another
+    // user's Default Size, and moved, so that the test sees when the read is shown.
+    const reread = JSON.parse(JSON.stringify(fixtures.views[LAYERED])) as {
+      view: Record<string, unknown>;
+      versions: Record<string, string>;
+    };
+    const visit = (node: Record<string, unknown>) => {
+      for (const child of (node.children as Record<string, unknown>[] | undefined) ?? []) {
+        if (child.id === handleClaim.id) {
+          child.bounds = {
+            x: handleClaim.bounds.x + 50,
+            y: handleClaim.bounds.y,
+            width: -1,
+            height: -1,
+          };
+        }
+        visit(child);
+      }
+    };
+    visit(reread.view);
+    clickOn('Handle Claim');
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () =>
+        HttpResponse.json({
+          ...reread,
+          versions: Object.fromEntries(
+            Object.keys(reread.versions).map((id) => [
+              id,
+              route.versions.get(`component:${id}`) ?? '',
+            ]),
+          ),
+        }),
+      ),
+    );
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Match Size' }),
+    );
+    release();
+    await allMade(route, 1);
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).toEqual({
+        x: handleClaim.bounds.x + 50 + handleClaim.parentBounds.x,
+        y: handleClaim.bounds.y + handleClaim.parentBounds.y,
+      });
+    });
+    dragComponent(handleClaim.id, 30, 0);
+    await allMade(route, 2);
+    // What the read stores, not the size that the Match Size stored before it.
+    expect(boundsSent(sent[1], handleClaim.id)?.bounds).toEqual({
+      x: handleClaim.bounds.x + 80,
+      y: handleClaim.bounds.y,
+      width: -1,
+      height: -1,
+    });
+  });
+
+  it('a drag after a refused Match Size of an object at its default size keeps the default size', async () => {
+    const handleClaim = componentShowing('556');
+    withDefaultSize(handleClaim.id);
+    await openLayeredView();
+    let refusedOnce = false;
+    const route = versionedRoute(
+      {},
+      {
+        refuse: () => {
+          const refuse = !refusedOnce;
+          refusedOnce = true;
+          return refuse;
+        },
+      },
+    );
+    const { sent, release } = route;
+    clickOn('Handle Claim');
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Match Size' }),
+    );
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    readsHang();
+    release();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    // Before the view is read again, on the scene before the Match Size.
+    dragComponent(handleClaim.id, 30, 0);
+    await waitFor(() => {
+      expect(route.answers).toHaveLength(2);
+    });
+    expect(route.answers.map((each) => each.status)).toEqual([409, 200]);
+    expect(boundsSent(sent[1], handleClaim.id)?.bounds).toEqual({
+      x: handleClaim.bounds.x + 30,
+      y: handleClaim.bounds.y,
+      width: -1,
+      height: -1,
+    });
+  });
+
+  it('a refused Align made while a reconnect waited for its dry run keeps the stored reconnect drawn', async () => {
+    await openLayeredView();
+    const handleClaim = componentShowing('556');
+    const before = drawnAt(handleClaim.id);
+    const route = versionedRoute(
+      {},
+      { holdDryRun: true, refuse: (body) => body.operation.type !== 'reconnect' },
+    );
+    const { sent, release } = route;
+    reconnectServing();
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // Align Left while the reconnect waits for its dry run: shown at once, behind it.
+    clickOn('Handle Claim');
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Align Left' }),
+    );
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).not.toEqual(before);
+    });
+    readsHang();
+    release();
+    await waitFor(() => {
+      expect(route.answers.filter((each) => !each.dryRun)).toHaveLength(2);
+    });
+    expect(route.answers.map((each) => [each.type, each.dryRun, each.status])).toEqual([
+      ['reconnect', true, 200],
+      ['reconnect', false, 200],
+      ['setBounds', false, 409],
+    ]);
+    // The Align goes back; the reconnect, which the model stored, stays on the screen.
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).toEqual(before);
+    });
+    expect(servingEndsOnClient()).toBe(true);
+  });
+
+  it('a drag made while a reconnect waited for its dry run goes back when the reconnect is refused', async () => {
+    await openLayeredView();
+    const handleClaim = componentShowing('556');
+    const before = drawnAt(handleClaim.id);
+    const route = versionedRoute(
+      {},
+      { holdDryRun: true, refuse: (body) => body.operation.type === 'reconnect' },
+    );
+    const { sent, release } = route;
+    reconnectServing();
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    dragComponent(handleClaim.id, 30, 0);
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).toEqual({ x: (before?.x ?? 0) + 30, y: before?.y });
+    });
+    readsHang();
+    release();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    // Neither the reconnect nor the drag that was dropped with it stays on the screen.
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).toEqual(before);
+    });
+    expect(servingEndsOnClient()).toBe(false);
+    expect(sent.filter((each) => each.dryRun !== true).map((each) => each.operation.type)).toEqual([
+      'reconnect',
+    ]);
+  });
+
+  it('a refused reconnect after a stored drag keeps the drag drawn', async () => {
+    await openLayeredView();
+    const handleClaim = componentShowing('556');
+    const before = drawnAt(handleClaim.id);
+    const route = versionedRoute({}, { refuse: (body) => body.operation.type === 'reconnect' });
+    const { sent, release } = route;
+    readsHang();
+    dragComponent(handleClaim.id, 30, 0);
+    release();
+    await allMade(route, 1);
+    // Before the view is read again.
+    reconnectServing();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    expect(sent.filter((each) => each.dryRun !== true).map((each) => each.operation.type)).toEqual([
+      'setBounds',
+      'reconnect',
+    ]);
+    // The reconnect goes back; the drag, which the model stored, stays on the screen.
+    await waitFor(() => {
+      expect(servingEndsOnClient()).toBe(false);
+    });
+    expect(drawnAt(handleClaim.id)).toEqual({ x: (before?.x ?? 0) + 30, y: before?.y });
+  });
 });
