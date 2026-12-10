@@ -63,6 +63,24 @@ const element = (
   ...extra,
 });
 
+/** A stored connection, as a test changes it. */
+interface DraftConnection {
+  target?: string;
+  bendpoints?: ViewConnection['bendpoints'];
+}
+/** A stored node, as a test changes it. */
+interface DraftNode {
+  id: string;
+  bounds?: Bounds;
+  children?: DraftNode[];
+  sourceConnections?: DraftConnection[];
+}
+/** A stored view, as a test changes it. */
+interface DraftView {
+  children?: DraftNode[];
+  connectionRouterType?: number;
+}
+
 const BENT = [{ startX: 40, startY: 120, endX: -60, endY: 20 }];
 
 /**
@@ -70,7 +88,7 @@ const BENT = [{ startX: 40, startY: 120, endX: -60, endY: 20 }];
  * and `f` (Y). The relationship r1 from X to Y has the connections `ca` (a to d, bent) and `cb`
  * (a to f); r2 from Y to Z has `cd` (d to e).
  */
-function stored(change: (view: ViewInput) => void = () => undefined): ViewInput {
+function stored(change: (view: DraftView) => void = () => undefined): ViewInput {
   const view: ViewInput = {
     id: 'v',
     children: [
@@ -95,9 +113,9 @@ function stored(change: (view: ViewInput) => void = () => undefined): ViewInput 
       element('f', 'y', at(700, 120)),
     ],
   };
-  const copy = structuredClone(view);
+  const copy = JSON.parse(JSON.stringify(view)) as DraftView;
   change(copy);
-  return copy;
+  return JSON.parse(JSON.stringify(copy)) as ViewInput;
 }
 
 const build = (view: ViewInput): Scene => buildScene(view, CONCEPTS, APPROXIMATE_MEASURE);
@@ -124,8 +142,8 @@ const drawn = (scene: Scene) => ({
 });
 
 /** The node with this ID in a stored view. */
-function nodeIn(view: ViewInput, id: string): ViewNode {
-  const visit = (nodes: readonly ViewNode[] | undefined): ViewNode | undefined => {
+function nodeIn(view: DraftView, id: string): DraftNode {
+  const visit = (nodes: readonly DraftNode[] | undefined): DraftNode | undefined => {
     for (const node of nodes ?? []) {
       const found = node.id === id ? node : visit(node.children);
       if (found !== undefined) {
@@ -141,7 +159,7 @@ function nodeIn(view: ViewInput, id: string): ViewNode {
   return found;
 }
 
-const groupOf = (view: ViewInput) => nodeIn(view, 'g') as ViewNode & { children: ViewNode[] };
+const groupOf = (view: DraftView) => nodeIn(view, 'g') as DraftNode & { children: DraftNode[] };
 
 describe('the scene that an own edit of a view leaves (#448)', () => {
   it('Order ▸: the children of the container in their new places', () => {
