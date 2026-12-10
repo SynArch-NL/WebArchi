@@ -77,6 +77,24 @@ export class RelationshipsMatrix {
     return this.#keyLetters;
   }
 
+  /**
+   * The table that the matrix was made from, so that the same matrix can be made in another
+   * process with {@link getRelationKeyMap} (`new RelationshipsMatrix(matrix.table(),
+   * Object.fromEntries(matrix.getRelationKeyMap()))`), as the CSV import does (issue #446): the
+   * private fields of an instance do not cross a structured clone. Not in Archi.
+   */
+  table(): RelationshipMatrixTable {
+    const table: Partial<Record<string, Partial<Record<string, string>>>> = {};
+    for (const [source, targets] of this.#matrix) {
+      const row: Partial<Record<string, string>> = {};
+      for (const [target, { keys }] of targets) {
+        row[target] = keys;
+      }
+      table[source] = row;
+    }
+    return table;
+  }
+
   /** The key letters (`cfgostv`) from `sourceType` to `targetType`, or `''` if there are none. */
   getRelationKeys(sourceType: ConceptType, targetType: ConceptType): string {
     return this.getTargetRelations(sourceType, targetType)?.keys ?? '';
