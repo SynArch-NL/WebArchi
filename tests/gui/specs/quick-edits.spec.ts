@@ -11,9 +11,17 @@
 // edit in the properties, the tree, and the view keeps what was typed when such a read arrives. On
 // a copy of Archisurance that each flow imports and deletes again.
 
-import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  type Route,
+} from '@playwright/test';
 
 import {
+  ANSWER_DRAWN_MS,
   boxOf,
   deleteModel,
   dragTo,
@@ -24,6 +32,7 @@ import {
   middleOf,
   openModel,
   propertiesTab,
+  readsAfterEdits,
   treeRow,
   viewCanvas,
 } from '../support.ts';
@@ -40,16 +49,13 @@ type Kind = 'view read' | 'write';
 const VIEW_READ = /\/api\/models\/[^/]+\/views\/[^/?]+$/;
 
 /*
- * The pauses below are guards of something that must not happen, not waits for a state: each
- * starts once what it watches has reached the page, and then looks whether the page changed what
- * it must keep or started what it must not. A busy machine can only make such a pause too short to
- * see a late change, which lets a regression pass unseen; it cannot fail code that is correct.
+ * The pauses below, and `ANSWER_DRAWN_MS` of the support (how long a flow watches, after a held
+ * read of the view or a refusal has reached the page, that it moves nothing on the screen), are
+ * guards of something that must not happen, not waits for a state: each starts once what it
+ * watches has reached the page, and then looks whether the page changed what it must keep or
+ * started what it must not. A busy machine can only make such a pause too short to see a late
+ * change, which lets a regression pass unseen; it cannot fail code that is correct.
  */
-/**
- * How long a flow watches, after a held read of the view or a refusal has reached the page, that
- * it moves nothing on the screen. The page draws an answer within a frame or two of its arrival.
- */
-const ANSWER_DRAWN_MS = 400;
 /**
  * How long a flow watches, after a write's answer has reached the page, that no read of the view
  * starts. A read after an answer starts after a quiet time of 200 ms (`CONFIRMING_READ_QUIET_MS` of
@@ -323,6 +329,30 @@ async function drag(page: Page, from: { x: number; y: number }, dx: number, dy: 
   await page.mouse.up();
 }
 
+/**
+ * A drag with the mouse, pressed again until the view takes it: after an edit whose outcome is not
+ * known the view takes no change until a read shows what is stored (ADR-0008). A press on a frozen
+ * view only selects, and its release ends no edit; a view that takes the drag shows it within a
+ * frame. So this waits for the end of the freeze, not for a time. A drag is tried again only while
+ * the target is still where it was before the first, so that a drag shown late is not made twice.
+ */
+async function dragOnceTaken(page: Page, target: Locator, dx: number, dy: number) {
+  const before = await target.getAttribute('transform');
+  await expect(async () => {
+    if ((await target.getAttribute('transform')) !== before) {
+      return;
+    }
+    const from = await middleOf(target);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(() => target.getAttribute('transform'), { timeout: 1_000 }).not.toBe(before);
+    // The suite's limit for a wait (`expect`), which `toPass` does not take by itself: a view that
+    // never takes the drag fails here, named, and not at the test's timeout.
+  }).toPass({ timeout: 20_000 });
+}
+
 const xOf = (transform: string | null) => Number(/translate\(([-\d.]+)/.exec(transform ?? '')?.[1]);
 
 /** The IDs of the connections drawn in the view. */
@@ -334,6 +364,8 @@ async function connectionIds(page: Page, viewId: string): Promise<string[]> {
 
 let modelId = '';
 let holds: Holds;
+/** Waits for the reads of the view after the edits (`readsAfterEdits`), held ones released. */
+let afterTheReads: () => Promise<void>;
 
 interface StoredComponent {
   id: string;
@@ -363,6 +395,7 @@ async function storedParentOf(request: APIRequestContext, objectId: string): Pro
 test.beforeEach(async ({ page, request }) => {
   modelId = await importArchisurance(request);
   holds = await Holds.on(page);
+  afterTheReads = readsAfterEdits(page);
   await openModel(page, modelId);
   await treeRow(page, 'Layered View', 3).dblclick();
   await expect(figure(page, LAYERED, 'Client')).toBeVisible();
@@ -372,7 +405,7 @@ test.beforeEach(async ({ page, request }) => {
   const client = figure(page, LAYERED, 'Client');
   await drag(page, await middleOf(client), 12, 0);
   await expect(page.getByRole('button', { name: 'Undo Move/Resize' })).toBeVisible();
-  await page.waitForLoadState('networkidle');
+  await afterTheReads();
   expect(xOf(await client.getAttribute('transform')) % 12).toBe(0);
 });
 
@@ -405,8 +438,8 @@ test('quick drags of one object end where they were dropped, and the object neve
   // Drag 3, from where the user sees the object.
   await drag(page, { x: centre.x + 48, y: centre.y }, 24, 0);
   await holds.releaseAll();
-  await page.waitForLoadState('networkidle');
-  await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(72);
+  await afterTheReads();
+  expect(xOf(await client.getAttribute('transform')) - start).toBe(72);
   expect(await changesByReads(page)).toEqual([]);
 });
 
@@ -437,8 +470,8 @@ test('quick resizes keep their size', async ({ page }) => {
   await page.waitForTimeout(ANSWER_DRAWN_MS);
   expect(await size()).toBe(afterSecond);
   await holds.releaseAll();
-  await page.waitForLoadState('networkidle');
-  await expect.poll(size).toBe(afterSecond);
+  await afterTheReads();
+  expect(await size()).toBe(afterSecond);
   expect(await changesByReads(page)).toEqual([]);
 });
 
@@ -454,7 +487,7 @@ test('quick bendpoint drags keep their place', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Undo Create Connection' })).toBeVisible();
   const handle = (kind: 'create' | 'move') => canvas.locator(`[data-bendpoint="${kind}"]`);
   await expect(handle('create')).toHaveCount(1);
-  await page.waitForLoadState('networkidle');
+  await afterTheReads();
   const id = (await connectionIds(page, LAYERED)).find((each) => !known.has(each)) ?? '';
   expect(id).not.toBe('');
   await watch(page, LAYERED, [id]);
@@ -475,10 +508,8 @@ test('quick bendpoint drags keep their place', async ({ page }) => {
   await page.waitForTimeout(ANSWER_DRAWN_MS);
   expect(Math.round((await middleOf(handle('move').first())).x)).toBe(movedTo);
   await holds.releaseAll();
-  await page.waitForLoadState('networkidle');
-  await expect
-    .poll(async () => Math.round((await middleOf(handle('move').first())).x))
-    .toBe(movedTo);
+  await afterTheReads();
+  expect(Math.round((await middleOf(handle('move').first())).x)).toBe(movedTo);
   expect(await changesByReads(page)).toEqual([]);
 });
 
@@ -502,8 +533,8 @@ test('quick moves by the keys keep their place', async ({ page }) => {
   await page.waitForTimeout(ANSWER_DRAWN_MS);
   expect(xOf(await client.getAttribute('transform')) - start).toBe(2);
   await holds.releaseAll();
-  await page.waitForLoadState('networkidle');
-  await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(2);
+  await afterTheReads();
+  expect(xOf(await client.getAttribute('transform')) - start).toBe(2);
   expect(await changesByReads(page)).toEqual([]);
 });
 
@@ -527,8 +558,8 @@ test('a drag that the app-api refuses leaves the stored drag before it where it 
   await page.waitForTimeout(ANSWER_DRAWN_MS);
   expect(xOf(await client.getAttribute('transform')) - start).toBe(24);
   await holds.releaseAll();
-  await page.waitForLoadState('networkidle');
-  await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(24);
+  await afterTheReads();
+  expect(xOf(await client.getAttribute('transform')) - start).toBe(24);
   const byReads = await changesByReads(page);
   expect(byReads.filter((each) => xOf(each.appearance) - start !== 24)).toEqual([]);
 
@@ -547,8 +578,8 @@ test('a drag that the app-api refuses leaves the stored drag before it where it 
   await page.waitForTimeout(ANSWER_DRAWN_MS);
   expect(xOf(await client.getAttribute('transform')) - start).toBe(24);
   await holds.releaseAll();
-  await page.waitForLoadState('networkidle');
-  await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(24);
+  await afterTheReads();
+  expect(xOf(await client.getAttribute('transform')) - start).toBe(24);
 });
 
 test('a read that arrives while ARM asks about a move into an element leaves the move on the screen', async ({
@@ -577,7 +608,7 @@ test('a read that arrives while ARM asks about a move into an element leaves the
   await dialog.getByRole('button', { name: 'OK' }).click();
   await expect(dialog).toHaveCount(0);
   await holds.releaseAll();
-  await page.waitForLoadState('networkidle');
+  await afterTheReads();
   // Stored: the service in Handle Claim, with the relationship that ARM added.
   await expect.poll(() => storedParentOf(request, SERVICE_OBJECT)).toBe(HANDLE_CLAIM_OBJECT);
   expect(await fromHandleClaim(request, modelId, SERVICE)).toEqual(['RealizationRelationship']);
@@ -611,7 +642,6 @@ test('a write answered while ARM asks about a later move starts no read, and one
     (response) => response.request().method() === 'GET' && VIEW_READ.test(response.url()),
   );
   await dialog.getByRole('button', { name: 'OK' }).click();
-  await page.waitForLoadState('networkidle');
   await expect.poll(() => storedParentOf(request, SERVICE_OBJECT)).toBe(HANDLE_CLAIM_OBJECT);
   // One read of the view for the two edits: it starts a quiet time after the answer, which the
   // stored parent above can precede, and no second one follows it. The guard starts when that
@@ -659,13 +689,14 @@ test('an edit whose answer is lost ends with the screen showing what is stored, 
   await drag(page, await middleOf(service), 24, 24);
   await page.waitForTimeout(DRAG_SHOWN_MS);
   expect(await service.getAttribute('transform')).toBe(shown);
-  // The view's read arrives: the view shows what is stored, and takes changes again.
+  // The view's read arrives: the view shows what is stored, and takes changes again. Nothing on
+  // the screen says when that read has been shown, so the drag is pressed again until the view
+  // takes it, which is the end of the freeze.
   await holds.releaseAll();
-  await page.waitForLoadState('networkidle');
   expect(await storedParentOf(request, SERVICE_OBJECT)).toBe(HANDLE_CLAIM_OBJECT);
-  await drag(page, await middleOf(client), 24, 0);
+  await dragOnceTaken(page, client, 24, 0);
   await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(24);
-  await page.waitForLoadState('networkidle');
+  await afterTheReads();
 
   // A drag answered `StorageUnavailable` without being stored, whose read after it fails twice:
   // the first attempt and the query's own retry, so that the view's own retry, a second later,
@@ -682,7 +713,7 @@ test('an edit whose answer is lost ends with the screen showing what is stored, 
   expect(await client.getAttribute('transform')).toBe(frozen);
   await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(24);
   await holds.releaseAll();
-  await page.waitForLoadState('networkidle');
+  await afterTheReads();
   expect(xOf(await client.getAttribute('transform')) - start).toBe(24);
   // No read moved the service, and the only move of Client by a read is the one back to what is
   // stored.
@@ -704,7 +735,7 @@ test('a text under edit keeps what was typed when a read arrives: the properties
   };
   const letTheReadArrive = async () => {
     await holds.releaseAll();
-    await page.waitForLoadState('networkidle');
+    await afterTheReads();
   };
 
   // The name field of the properties.

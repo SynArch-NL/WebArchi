@@ -1667,7 +1667,12 @@ export const ImportCsvOperation = Type.Object(
       'any of them; concepts updated by ID or created, properties updated by key or added, and ' +
       'nothing deleted. A file that Archi refuses answers 400 InvalidFile with its message, and ' +
       'a result with a text that an .archimate file cannot hold 400 InvalidText, naming the ' +
-      'object and the field. The answer has the status log of the import; the inverse is a replaceModel.',
+      'object and the field. The texts are applied to a copy of this model in a process of its ' +
+      'own, with the limits and answers of the reading of an importModel file: a copy with more ' +
+      'triples than the capacity budget is refused there (413 ModelAboveCapacity), and texts ' +
+      'that are not applied within the time or the memory of a reading, or wait too long or ' +
+      'behind too many readings, answer 503 FileReadTimeout, FileReadOutOfMemory, or ' +
+      'FileReadBusy. The answer has the status log of the import; the inverse is a replaceModel.',
   },
 );
 

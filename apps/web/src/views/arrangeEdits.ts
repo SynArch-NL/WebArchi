@@ -10,13 +10,14 @@
 // - Delete from View (keep children) (DeleteContainerAction), whose children stay where they are on
 //   the canvas.
 // Each acts on the engine's selection and runs in turn with the view's other edits
-// (`viewEdits.ts`), as one command under the label of its menu entry.
+// (`viewEdits.ts`), as one command under the label of its menu entry. The engine shows what each
+// leaves at once, as it shows its own drags (`ownScene.ts`, ADR-0014, #448), so that a gesture
+// right after it is built on it.
 
 import { aspectRatioSize } from '@webarchi/core';
 import type { Diagram } from '@webarchi/diagram';
 import {
   alignedBounds,
-  componentIn,
   matchedBounds,
   reordered,
   type Alignment,
@@ -26,9 +27,8 @@ import { objectDefaultSize, type Bounds, type SceneObject } from '@webarchi/nota
 import type { TFunction } from 'i18next';
 import type { RefObject } from 'react';
 
+import { boundsScene, keptChildrenScene, reorderedScene, routerScene } from './ownScene.ts';
 import type { ViewEdits } from './viewEdits.ts';
-
-type Fields = Readonly<Record<string, unknown>>;
 
 /** What Order ▸ does with the selected objects. */
 export type OrderKind = 'bringToFront' | 'bringForward' | 'sendToBack' | 'sendBackward';
@@ -41,11 +41,13 @@ export interface BoundsChange {
 
 export interface ArrangeInput {
   readonly viewId: string;
-  readonly edits: Pick<ViewEdits, 'runEdit' | 'versionOf'>;
+  /**
+   * The view's edits, with the sizes and the router that it stores after the own edits that its
+   * scene shows (#448).
+   */
+  readonly edits: Pick<ViewEdits, 'runShown' | 'versionOf' | 'storedSizeOf' | 'storedRouter'>;
   /** The engine that shows the view, with its scene and selection. */
   readonly diagram: RefObject<Diagram | undefined>;
-  /** The view as read, for the stored bounds of its objects and its router. */
-  readonly view: () => Fields | undefined;
   readonly t: TFunction;
 }
 
@@ -68,24 +70,15 @@ export interface ArrangeEdits {
   readonly deleteKeepChildren: () => void;
 }
 
-/** The stored bounds of a component, to keep a default size (-1) when only its place changes. */
-export function storedBoundsOf(
-  view: Fields | undefined,
-  id: string,
-): { width?: unknown; height?: unknown } {
-  const found = componentIn(view ?? {}, id);
-  const bounds = found?.bounds;
-  return typeof bounds === 'object' && bounds !== null ? bounds : {};
-}
-
 /** The arrangement of the view's selected objects, as one edit each (see the header). */
 export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
-  const { viewId, edits, diagram, view, t } = input;
-  const { runEdit, versionOf } = edits;
+  const { viewId, edits, diagram, t } = input;
+  const { runShown, versionOf, storedSizeOf, storedRouter } = edits;
 
   /**
    * New bounds of objects, as one setBounds with the versions of the view as read, relative to
-   * their containers; a default size (-1) stays one while the size does not change.
+   * their containers; a default size (-1) stays one while the size does not change, as stored
+   * after the own edits that the scene shows.
    */
   const setBoundsOf = (label: string, changes: readonly BoundsChange[]) => {
     const current = diagram.current;
@@ -93,25 +86,33 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
       return;
     }
     const figure = current.scene();
-    void runEdit(label, {
-      type: 'setBounds',
-      changes: changes.map(({ object, bounds }) => {
-        const parent = figure.objects.find((each) => each.id === object.parentId);
-        const stored = storedBoundsOf(view(), object.id);
-        const sameSize =
-          bounds.width === object.bounds.width && bounds.height === object.bounds.height;
-        return {
-          target: { kind: 'component' as const, id: object.id },
-          expected: versionOf(object.id),
-          bounds: {
-            x: bounds.x - (parent?.bounds.x ?? 0),
-            y: bounds.y - (parent?.bounds.y ?? 0),
-            width: sameSize && stored.width === -1 ? -1 : bounds.width,
-            height: sameSize && stored.height === -1 ? -1 : bounds.height,
-          },
-        };
-      }),
-    });
+    const after = boundsScene(
+      figure,
+      changes.map(({ object, bounds }) => ({ id: object.id, bounds })),
+    );
+    void runShown(
+      label,
+      {
+        type: 'setBounds',
+        changes: changes.map(({ object, bounds }) => {
+          const parent = figure.objects.find((each) => each.id === object.parentId);
+          const stored = storedSizeOf(object.id);
+          const sameSize =
+            bounds.width === object.bounds.width && bounds.height === object.bounds.height;
+          return {
+            target: { kind: 'component' as const, id: object.id },
+            expected: versionOf(object.id),
+            bounds: {
+              x: bounds.x - (parent?.bounds.x ?? 0),
+              y: bounds.y - (parent?.bounds.y ?? 0),
+              width: sameSize && stored.width === -1 ? -1 : bounds.width,
+              height: sameSize && stored.height === -1 ? -1 : bounds.height,
+            },
+          };
+        }),
+      },
+      { scene: after },
+    );
   };
 
   /** The selected objects, in the order of the selection, and the primary one. */
@@ -155,18 +156,23 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
       if (current === undefined) {
         return;
       }
-      const changed = reordered(current.scene(), current.selection().ids, kind);
+      const scene = current.scene();
+      const changed = reordered(scene, current.selection().ids, kind);
       if (changed.length === 0) {
         return;
       }
-      void runEdit(t(`views.menu.${kind}`), {
-        type: 'reorderComponents',
-        changes: changed.map(({ id, position }) => ({
-          target: { kind: 'component' as const, id },
-          expected: versionOf(id),
-          position,
-        })),
-      });
+      void runShown(
+        t(`views.menu.${kind}`),
+        {
+          type: 'reorderComponents',
+          changes: changed.map(({ id, position }) => ({
+            target: { kind: 'component' as const, id },
+            expected: versionOf(id),
+            position,
+          })),
+        },
+        { scene: reorderedScene(scene, changed) },
+      );
     },
     /** Position ▸ Align (GEF's AlignmentAction): the others line up with the primary selection. */
     align: (alignment) => {
@@ -247,7 +253,7 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
             // move, and a move would change the version that its delete expects.
             .filter((child) => child.parentId === container.id && !deleted.has(child.id))
             .map((child) => {
-              const stored = storedBoundsOf(view(), child.id);
+              const stored = storedSizeOf(child.id);
               return {
                 target: { kind: 'component' as const, id: child.id },
                 expected: versionOf(child.id),
@@ -265,37 +271,62 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
             })
         );
       });
-      void runEdit(t('editing.labels.deleteKeepChildren'), {
-        type: 'compound',
-        operations: [
-          { type: 'reparentComponents', moves },
-          {
-            type: 'delete',
-            targets: containers.map((container) => ({
-              target: { kind: 'component' as const, id: container.id },
-              expected: versionOf(container.id),
-            })),
-          },
-        ],
-      });
+      const after = keptChildrenScene(
+        figure,
+        moves.map((move) => ({
+          id: move.target.id,
+          containerId: move.container.kind === 'view' ? undefined : move.container.id,
+        })),
+        containers.map((container) => container.id),
+      );
+      void runShown(
+        t('editing.labels.deleteKeepChildren'),
+        {
+          type: 'compound',
+          operations: [
+            { type: 'reparentComponents', moves },
+            {
+              type: 'delete',
+              targets: containers.map((container) => ({
+                target: { kind: 'component' as const, id: container.id },
+                expected: versionOf(container.id),
+              })),
+            },
+          ],
+        },
+        { scene: after },
+      );
     },
     /**
      * Connection Router ▸ Manual or Manhattan (ConnectionRouterAction, ConnectionRouterTypeCommand,
      * "Connection Router"): the router of the view, expecting its version as read. Nothing happens
-     * for the router it has; the shortest path router that Archi no longer offers counts as Manual
+     * for the router it has, as stored after the own edits that the scene shows; the shortest path router that Archi no longer offers counts as Manual
      * in the menu, and Manual replaces it.
      */
     setConnectionRouter: (connectionRouterType) => {
-      const stored = view()?.connectionRouterType;
-      if ((typeof stored === 'number' ? stored : 0) === connectionRouterType) {
+      const current = diagram.current;
+      const stored = storedRouter();
+      if (
+        current === undefined ||
+        (typeof stored === 'number' ? stored : 0) === connectionRouterType
+      ) {
         return;
       }
-      void runEdit(t('editing.labels.setConnectionRouter'), {
-        type: 'setConnectionRouter',
-        target: { kind: 'view', id: viewId },
-        connectionRouterType,
-        expected: versionOf(viewId),
-      });
+      void runShown(
+        t('editing.labels.setConnectionRouter'),
+        {
+          type: 'setConnectionRouter',
+          target: { kind: 'view', id: viewId },
+          connectionRouterType,
+          expected: versionOf(viewId),
+        },
+        {
+          scene: routerScene(
+            current.scene(),
+            connectionRouterType === 2 ? 'manhattan' : 'bendpoint',
+          ),
+        },
+      );
     },
   };
 }

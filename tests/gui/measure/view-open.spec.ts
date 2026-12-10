@@ -19,6 +19,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 
 import { expect, test } from '@playwright/test';
 
+import { quietOf } from '../support.ts';
 import { VIEW_OF_500 as VIEW, generatedViewModelId } from './view-of-500.ts';
 
 const RUNS = 5;
@@ -45,12 +46,13 @@ test('a view of 500 objects opens within its budget', async ({ browser, request 
   const runs: Run[] = [];
   for (let run = 0; run < RUNS; run++) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const settled = quietOf(page);
     await page.goto(`/#/models/${id}`);
     await expect(
       page.getByRole('heading', { level: 1, name: 'A view of 500 objects' }),
     ).toBeVisible();
     // The workbench has read what it shows first, so that only the view is measured.
-    await page.waitForLoadState('networkidle');
+    await settled();
     // From the link until every object is drawn and the next frame is painted.
     const result = await page.evaluate(
       async ({ view, path }) => {

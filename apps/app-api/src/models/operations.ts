@@ -286,9 +286,12 @@ export type OperationErrorCode =
   | 'InvalidName'
   /** A change of the concept type of a specialization that a concept has. */
   | 'ProfileInUse'
-  /** importModel: the file is no model that Archi opens. */
+  /** importModel: the file is no model that Archi opens; importCsv: a file that Archi refuses. */
   | 'InvalidFile'
-  /** importModel: the file was not read within the limits of its reading (issue #358). */
+  /**
+   * importModel and importCsv: the file, or the CSV texts, were not read within the limits of
+   * their reading (issues #358 and #446).
+   */
   | 'FileReadTimeout'
   | 'FileReadOutOfMemory'
   | 'FileReadBusy'

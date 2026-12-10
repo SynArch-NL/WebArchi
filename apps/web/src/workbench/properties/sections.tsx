@@ -14,6 +14,7 @@ import { treePathQuery, uncancelled } from '../../api/queries.ts';
 import { ClassIcon } from '../../icons.tsx';
 import { useDraft } from '../../model/draft.ts';
 import { markdownQuery, savedPreview, savePreview } from '../../model/markdownPreview.ts';
+import { PreviewCut } from '../../model/PreviewCut.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
 
@@ -197,13 +198,11 @@ export function Documentation({
     <Field label={label}>
       <div className={styles.documentation}>
         {preview ? (
-          <div
-            id={id}
-            className={styles.markdown}
-            aria-label={label}
-            // Rendered by markdown-it and sanitised by DOMPurify (markdown.ts).
-            dangerouslySetInnerHTML={{ __html: html.data ?? '' }}
-          />
+          <div id={id} className={styles.markdown} aria-label={label}>
+            {/* Rendered by markdown-it and sanitised by DOMPurify (markdown.ts). */}
+            <div dangerouslySetInnerHTML={{ __html: html.data ?? '' }} />
+            <PreviewCut text={draft} />
+          </div>
         ) : (
           <textarea
             id={id}

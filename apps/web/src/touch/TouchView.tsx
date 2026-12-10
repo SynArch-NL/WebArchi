@@ -439,7 +439,7 @@ export function TouchView({
     editing,
     queries,
     t,
-    state: () => ({ view: content.data?.view, concepts, viewpoint }),
+    state: () => ({ concepts, viewpoint }),
     askExisting: questions.askExisting,
     // The Magic Connector's menus are the classic shell's; `⊕` asks its own questions.
     askChoice: () => Promise.resolve(undefined),
@@ -495,7 +495,7 @@ export function TouchView({
   // The view as read last, which an edit after a wait, such as a paste after its copy, reads.
   const latestView = useRef(content.data?.view);
   latestView.current = content.data?.view;
-  const arrange = arrangeEdits({ viewId, edits, diagram, view: () => latestView.current, t });
+  const arrange = arrangeEdits({ viewId, edits, diagram, t });
   const clipboard = clipboardEdits({
     modelId,
     viewId,
@@ -976,7 +976,8 @@ export function TouchView({
       };
     }
     if (of === 'router') {
-      const router = storedView?.connectionRouterType === 2 ? 'routerManhattan' : 'routerManual';
+      // As stored after the own edits that the view shows at once (#448).
+      const router = edits.storedRouter() === 2 ? 'routerManhattan' : 'routerManual';
       return { mode: 'single' as const, keys: [router] };
     }
     return undefined;

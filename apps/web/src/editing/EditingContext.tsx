@@ -114,6 +114,11 @@ export interface EditingActions {
     refused?: (error: unknown) => boolean,
     /** What the edit belongs to, such as the view it was made in, for `drop`. */
     group?: string,
+    /**
+     * The connections whose new ends the view that made the edit shows at once (#448): a gesture
+     * on them after the edit is built on those ends, so it is moved on over it (`OwnVersions`).
+     */
+    shown?: readonly string[],
   ) => Promise<OperationResult | undefined>;
   /**
    * Checks an edit with the app-api's dry run before it runs, as a question that asks first needs
@@ -375,6 +380,11 @@ export function EditingProvider({
   const dropped = useRef(new Map<string, number>());
   /** When the last edit of each group was answered, in the order of events, before the reads that followed began. */
   const answered = useRef(new Map<string, number>());
+  /**
+   * The connections that the view of an edit shows changed at once, by the operation that `run`
+   * hands to the stack, which the stack gives back to run it (#448).
+   */
+  const shownBy = useRef(new WeakMap<Operation, readonly string[]>());
   const [{ stack, hold, tryFlush, remote, reread, takeLastChange, life, check }] = useState(() => {
     /** The reads marked stale by the edits since the last flush. */
     let stale: Stale | undefined;
@@ -597,7 +607,7 @@ export function EditingProvider({
           answered.current.set(group, nextEventSequence());
         }
         if (step === 'run') {
-          own.record(sent, result.versions);
+          own.record(sent, result.versions, shownBy.current.get(operation));
         } else {
           own.forget(result.versions);
         }
@@ -723,10 +733,14 @@ export function EditingProvider({
       hooks?: CommandHooks<OperationResult>,
       refused?: (error: unknown) => boolean,
       group?: string,
+      shown?: readonly string[],
     ) => {
       if (!canEdit) {
         notify(translate.current('workbench.readOnly'));
         return undefined;
+      }
+      if (shown !== undefined) {
+        shownBy.current.set(operation, shown);
       }
       try {
         return await stack.run(label, operation, hooks, group);

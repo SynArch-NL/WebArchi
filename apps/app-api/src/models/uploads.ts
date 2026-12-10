@@ -3,7 +3,8 @@
  * a model (an `.archimate` file, an exchange file, or a template), the import of a template, and
  * the import into a model. It detects the format, unpacks the archive, reads the XML, runs the
  * compatibility handlers and Archi's model checker, and keeps the images that the model uses:
- * everything of an import that depends on the file alone. It runs in the reading process
+ * everything of an import that depends on the file alone; and it applies the CSV files of an
+ * import into a model to a copy of the target (issue #446). It runs in the reading process
  * (`file-reading.ts`), off the thread of the requests; what it returns travels back by the engine's
  * structured clone, and a refusal as an {@link UploadRefusal}.
  */
@@ -18,9 +19,18 @@ import {
   objectNestingProblem,
   type ArchimateIssue,
 } from '@webarchi/archimate-io';
-import { checkModel, type ArchimateModel, type ModelCheckIssue } from '@webarchi/core';
+import {
+  checkModel,
+  RelationshipsMatrix,
+  type ArchimateModel,
+  type ModelCheckIssue,
+  type RelationshipMatrixTable,
+  type RelationshipType,
+} from '@webarchi/core';
 import { modelTripleCount } from '@webarchi/model-rdf';
 import {
+  applyCsv,
+  CsvParseError,
   ExchangeImportError,
   isExchangeXml,
   isTemplateFile,
@@ -31,6 +41,7 @@ import {
   TemplateReadError,
   validateExchangeXml,
   XmlReadError,
+  type CsvFiles,
   type TemplateManifest,
 } from '@webarchi/exchange';
 
@@ -249,12 +260,15 @@ export interface UploadOptions {
  * template maps it, and the import into a model runs Archi's importer over all of the file's
  * objects, which grows faster than they do, whatever the model that it gives (issue #447). So the
  * import into a model is refused for the file's own count, also without "Update existing objects",
- * where the model that it gives keeps the target's objects and may hold fewer triples.
+ * where the model that it gives keeps the target's objects and may hold fewer triples. The CSV
+ * import into a model (`readCsvSource`) is refused so too, naming its model in the message
+ * (`subject`; issue #446).
  */
 function refuseAboveCapacity(
   model: ArchimateModel,
   images: ReadonlyMap<string, Uint8Array>,
   tripleBudget: number | undefined,
+  subject = 'The model of the file',
 ): void {
   if (tripleBudget === undefined) {
     return;
@@ -263,7 +277,7 @@ function refuseAboveCapacity(
   if (triples > tripleBudget) {
     throw new UploadRefusal(
       'ModelAboveCapacity',
-      `The model of the file has ${String(triples)} triples; a dataset holds at most ` +
+      `${subject} has ${String(triples)} triples; a dataset holds at most ` +
         `${String(tripleBudget)} in all`,
     );
   }
@@ -447,4 +461,65 @@ export function readSourceUpload(bytes: Uint8Array, options: UploadOptions): Sou
   }
   refuseAboveCapacity(file.model, usedImages(file.model, file.images), options.tripleBudget);
   return { model: file.model, images: new Map(file.images) };
+}
+
+/**
+ * The relationship rules that the CSV import checks relationships with, as they cross to the
+ * reading process: the table of the installed matrix and its key letters, as a matrix's private
+ * fields do not cross a structured clone (`RelationshipsMatrix.table`).
+ */
+export interface CsvRules {
+  readonly table: RelationshipMatrixTable;
+  readonly keyLetters: Readonly<Record<string, RelationshipType>>;
+}
+
+/** The rules of a matrix as they cross to the reading process. */
+export function csvRulesOf(matrix: RelationshipsMatrix): CsvRules {
+  return { table: matrix.table(), keyLetters: Object.fromEntries(matrix.getRelationKeyMap()) };
+}
+
+/** The model that the CSV import imports into its target (`importCsv` of the exchange package). */
+export interface CsvSource {
+  readonly model: ArchimateModel;
+}
+
+/**
+ * Archi's three CSV files applied to a copy of the target without its views (`applyCsv`), the
+ * model that the operation `importCsv` then imports into the target with update-all, as Archi's
+ * importer does (issue #446). The files are texts of up to the limit on a request, which the
+ * importer parses and applies with work that grows with them, so this runs in the reading process
+ * (`file-reading.ts`), as the reading of a file does; the merge into the target stays on the thread
+ * of the requests, as for the import of a model file. A file that Archi refuses is refused with
+ * its message (`InvalidFile`, the problem `CsvError`), and a model above the capacity budget with
+ * `ModelAboveCapacity`: the copy holds the target's concepts and folders and what the files add,
+ * all of which the import keeps, so the model that it would give holds more.
+ */
+export function readCsvSource(
+  target: ArchimateModel,
+  files: CsvFiles,
+  options: { readonly rules?: CsvRules; readonly tripleBudget?: number },
+): CsvSource {
+  const { rules } = options;
+  let model;
+  try {
+    model = applyCsv(target, files, {
+      ...(rules === undefined
+        ? {}
+        : { matrix: new RelationshipsMatrix(rules.table, rules.keyLetters) }),
+    });
+  } catch (error: unknown) {
+    if (error instanceof CsvParseError) {
+      throw new UploadRefusal('InvalidFile', error.message, [
+        { code: 'CsvError', message: error.message },
+      ]);
+    }
+    throw error;
+  }
+  refuseAboveCapacity(
+    model,
+    new Map(),
+    options.tripleBudget,
+    'The model with the CSV files applied',
+  );
+  return { model };
 }

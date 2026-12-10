@@ -376,6 +376,43 @@ describe('documentation as Markdown', () => {
     expect(outsideTheList(rendered)).toEqual([]);
   });
 
+  it('fills the short rows of Markdown tables up to 10,000 empty cells per text (issue #354)', () => {
+    // markdown-it fills every row up to the columns of the head: a row of two characters under a
+    // head of 256 columns makes 256 cells. Beyond the bound the rows end at their last cell with
+    // text, and a cell that is empty in the text stays where it is.
+    const head = `|${'h|'.repeat(256)}\n|${'-|'.repeat(256)}\n`;
+    const short = '|x\n'.repeat(100);
+    const rendered = html(`${head}${short}\n${head}${short}|x||z\n`);
+    const rows = [...rendered.querySelectorAll('tbody tr')].map((row) => row.children.length);
+    expect(rows).toHaveLength(201);
+    // 39 rows of the first table are filled up (39 × 255 empty cells), and the 40th up to the
+    // bound; every other row ends with its text.
+    expect(rows.slice(0, 39)).toEqual(Array.from({ length: 39 }, () => 256));
+    expect(rows[39]).toBe(1 + 10_000 - 39 * 255);
+    expect(rows.slice(40, 200)).toEqual(Array.from({ length: 160 }, () => 1));
+    const last = [...(rendered.querySelectorAll('tbody tr')[200]?.children ?? [])];
+    expect(last.map((cell) => cell.textContent)).toEqual(['x', '', 'z']);
+    expect(rendered.querySelectorAll('td:empty')).toHaveLength(10_001);
+    // A table that fits in the bound is filled up as before.
+    expect(
+      [...html('|a|b|c|\n|-|-|-|\n|x\n').querySelectorAll('tbody td')].map(
+        (cell) => cell.textContent,
+      ),
+    ).toEqual(['x', '', '']);
+  });
+
+  it('keeps a row whose cells are all empty beyond the bound on empty cells (issue #354)', () => {
+    // 40 rows of one cell under a head of 256 columns spend the 10,000 empty cells.
+    const spent = `|${'h|'.repeat(256)}\n|${'-|'.repeat(256)}\n${'|x\n'.repeat(40)}\n`;
+    const rendered = html(`${spent}|a|b|\n|-|-|\n|x|y|\n||\n|z|w|\n`);
+    const rows = [...(rendered.querySelectorAll('table')[1]?.querySelectorAll('tbody tr') ?? [])];
+    expect(rows.map((row) => [...row.children].map((cell) => cell.textContent))).toEqual([
+      ['x', 'y'],
+      [''],
+      ['z', 'w'],
+    ]);
+  });
+
   it('keeps an attribute only on its own tag: an address on a link, a start on an ordered list', () => {
     const rendered = html(
       '<div href="https://example.org/x" start="3" title="t" colspan="2" value="4" type="a">d</div>\n\n' +

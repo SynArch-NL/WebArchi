@@ -13,7 +13,6 @@
 import { createHash } from 'node:crypto';
 
 import { objectMadeTooDeep, objectTooDeepMessage } from '@webarchi/archimate-io';
-import { CsvParseError, importCsv } from '@webarchi/exchange';
 import {
   ModelImportConflict,
   RDF_TERMS,
@@ -42,7 +41,7 @@ import {
 import type { HealthyDataClient, StoredTriple } from '../healthydata/client.ts';
 import type { TripleChange } from '../healthydata/client.ts';
 import { base64Bytes, base64Text } from './base64.ts';
-import { readSourceFile, type ReadingLimits } from './file-reading.ts';
+import { readCsvFiles, readSourceFile, type ReadingLimits } from './file-reading.ts';
 import { unknownClassAt } from './model-classes.ts';
 import { toTripleInput } from './model-store.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
@@ -56,7 +55,7 @@ import type {
   VersionedTarget,
 } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
-import { UploadRefusal, type UploadRefusalCode } from './uploads.ts';
+import { csvRulesOf, UploadRefusal, type UploadRefusalCode } from './uploads.ts';
 import { objectVersions, storedRdf } from './versions.ts';
 
 /** What the two operations need of the editor: its reads, its errors, and the last change. */
@@ -70,8 +69,8 @@ export interface ModelReplacementDeps {
   /**
    * The capacity of the store (`ModelStore.capacity`), above which the model of an imported file
    * is refused where it is read (`uploads.ts`, issue #358): the importer's work follows the file's
-   * objects, also where the model that it gives keeps the target's. Without it, the reading checks
-   * no capacity.
+   * objects, also where the model that it gives keeps the target's. So is the model that CSV
+   * files give (issue #446). Without it, nothing here checks a capacity.
    */
   readonly capacity?: (() => Promise<number>) | undefined;
   /** The actor of the request that runs, asked when the change is built (ADR-0016). */
@@ -458,23 +457,39 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     }
     const whole = await readWhole(model, modelId);
     const matrix = await deps.rules();
-    let result: ImportModelResult;
+    // The files are parsed and applied to a copy of the target in the reading process (issue
+    // #446), within the limits of a reading and the capacity of the store, at every attempt of
+    // the change as for an import of a file; the merge into the target stays here, as for the
+    // import of a model file.
+    const { capacity } = deps;
+    const tripleBudget = capacity === undefined ? undefined : await deps.read(capacity);
+    let source;
     try {
-      result = importCsv(
-        whole.current,
+      source = await readCsvFiles(
+        whole.current.model,
         {
           ...(operation.elements === undefined ? {} : { elements: operation.elements }),
           ...(operation.relations === undefined ? {} : { relations: operation.relations }),
           ...(operation.properties === undefined ? {} : { properties: operation.properties }),
         },
-        { matrix },
+        { rules: csvRulesOf(matrix), ...(tripleBudget === undefined ? {} : { tripleBudget }) },
+        deps.readingLimits,
       );
     } catch (error: unknown) {
-      if (error instanceof CsvParseError) {
-        throw deps.error('InvalidFile', error.message, [
-          { code: 'CsvError', message: error.message },
-        ]);
+      if (error instanceof UploadRefusal) {
+        throw deps.error(error.code, error.message, error.issues);
       }
+      throw error;
+    }
+    let result: ImportModelResult;
+    try {
+      // As `importCsv` of the exchange package, as Archi's importer does (`doImport`).
+      result = importModel(
+        whole.current,
+        { model: source.model, images: whole.current.images },
+        { update: true, updateAll: true },
+      );
+    } catch (error: unknown) {
       if (error instanceof ModelImportConflict) {
         throw deps.error('ImportConflict', error.message, [
           { code: error.code, message: error.message },

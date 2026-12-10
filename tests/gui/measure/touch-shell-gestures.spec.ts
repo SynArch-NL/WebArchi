@@ -42,7 +42,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
 
-import { boxOf, viewCanvas } from '../support.ts';
+import { boxOf, quietOf, viewCanvas } from '../support.ts';
 import { REST_MS, touch } from '../touch.ts';
 import { VIEW_OF_500, generatedViewModelId, objectsOf } from './view-of-500.ts';
 
@@ -204,11 +204,12 @@ async function openView(page: Page, modelId: string): Promise<void> {
   await page.addInitScript(() => {
     window.localStorage.setItem('webarchi.shell', 'touch');
   });
+  const settled = quietOf(page);
   await page.goto(`/#/models/${encodeURIComponent(modelId)}/views/${VIEW_OF_500}`);
   // The groups and their business processes: 20 and 480 in the view of 500 objects.
   const objects = viewCanvas(page, VIEW_OF_500).locator(':scope > g > g:first-child > g');
   await expect.poll(() => objects.count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(OBJECTS);
-  await page.waitForLoadState('networkidle');
+  await settled();
   await frames(page);
 }
 

@@ -10,14 +10,7 @@
 // the Specializations Manager. On a copy of Archisurance that the tests import and delete again:
 // never on the demo model.
 
-import {
-  expect,
-  test,
-  type APIRequestContext,
-  type Browser,
-  type Page,
-  type Request,
-} from '@playwright/test';
+import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 
 import {
   boxOf,
@@ -30,6 +23,7 @@ import {
   openFolders,
   openModel,
   propertiesTab,
+  quietOf,
   treeRow,
 } from '../support.ts';
 
@@ -382,36 +376,6 @@ test('two sessions move the same object: the later move meets the conflict, and 
     await other.context().close();
   }
 });
-
-/**
- * Waits until no request of a page has been under way for a while: the view is read again after
- * every edit, and a read that lands during the next gesture would cancel that gesture (ADR-0008).
- * (Playwright's `waitForLoadState('networkidle')` would not do: it answers at once once the page
- * has loaded.) Made before the page opens anything, so that it sees every request start. The
- * requests are kept by identity, not counted: a request that started before would otherwise end
- * below zero, and the page would never be quiet. The model's event stream (ADR-0019) is under way
- * as long as the model is open, and is no read. Its pauses of 100 ms are how often it looks, not a
- * limit: it waits for three looks in a row without a request, within the test's timeout.
- */
-function quietOf(page: Page): () => Promise<void> {
-  const underWay = new Set<Request>();
-  page.on('request', (started) => {
-    if (started.resourceType() !== 'eventsource') {
-      underWay.add(started);
-    }
-  });
-  const done = (ended: Request) => {
-    underWay.delete(ended);
-  };
-  page.on('requestfinished', done);
-  page.on('requestfailed', done);
-  return async () => {
-    for (let quiet = 0; quiet < 3;) {
-      await page.waitForTimeout(100);
-      quiet = underWay.size === 0 ? quiet + 1 : 0;
-    }
-  };
-}
 
 test('edits the connections of a view: draws, bends, reconnects, inverts, the Magic Connector, the router, and ARM, each undone in turn, and the export passes the checker', async ({
   page,
