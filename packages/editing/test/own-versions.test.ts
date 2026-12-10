@@ -474,9 +474,11 @@ describe("the versions of this client's own edits", () => {
           { target: relationship, version: 'rel2', previous: 'rel1' },
           { target: connection, version: 'c2', previous: 'c1' },
         ]);
-        // The view shows the turn or the reconnect only after it reads the view again: bendpoints
-        // as offsets from the ends before it, or an end named by its side before a turn, would be
-        // stored against the ends after it. They keep their version and meet the conflict.
+        // Recorded without `shown`, as in another view than the one that made it, or for a gesture
+        // that waited behind it (#448): such a view shows the turn or the reconnect only after it
+        // reads the view again, so bendpoints as offsets from the ends before it, or an end named
+        // by its side before a turn, would be stored against the ends after it. They keep their
+        // version and meet the conflict.
         for (const gesture of Object.values(gestures(connection, 'c1'))) {
           expect(versions.rebase(gesture), `${own.type}, ${gesture.type}`).toEqual(gesture);
         }
@@ -495,7 +497,8 @@ describe("the versions of this client's own edits", () => {
         });
         expect(versions.rebase(renamed('rel1'))).toEqual(renamed('rel2'));
       }
-      // The reconnected connection itself: the view shows its new end only after the read too.
+      // The reconnected connection itself, recorded without `shown`: such a view shows its new end
+      // only after the read too.
       const versions = new OwnVersions();
       versions.record(reconnect, [{ target: reconnected, version: 'o2' }]);
       for (const gesture of Object.values(gestures(reconnected, 'o1'))) {

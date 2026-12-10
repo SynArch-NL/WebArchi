@@ -3460,13 +3460,25 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
    * expects another version than the stored one is refused as a conflict, and an edit stores a new
    * one of each object that it expects, and of the connections of a turned relationship, which it
    * answers with the version they had. The answer of the first edit waits for `release`, so that
-   * the next gesture is made before it and before the view is read again.
+   * the next gesture is made before it and before the view is read again. `answers` keeps the
+   * status of each answer once it is given, so that a test knows without a clock that no edit met
+   * a conflict. `refuse` refuses an edit that is not a dry run as a conflict, and `impact` is what
+   * a dry run says that a delete takes along.
    */
   function versionedRoute(
     concepts: Readonly<Record<string, string>> = {},
-    { holdDryRun = false }: { readonly holdDryRun?: boolean } = {},
+    {
+      holdDryRun = false,
+      refuse,
+      impact,
+    }: {
+      readonly holdDryRun?: boolean;
+      readonly refuse?: (body: OperationRequest) => boolean;
+      readonly impact?: OperationResult['impact'];
+    } = {},
   ) {
     const versions = new Map<string, string>([
+      [`view:${LAYERED}`, fixtures.views[LAYERED]?.version ?? ''],
       ...Object.entries(fixtures.views[LAYERED]?.versions ?? {}).map(
         ([id, version]) => [`component:${id}`, version] as const,
       ),
@@ -3476,6 +3488,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       ...Object.entries(concepts).map(([id, version]) => [`concept:${id}`, version] as const),
     ]);
     const sent: OperationRequest[] = [];
+    const answers: { readonly type: string; readonly dryRun: boolean; readonly status: number }[] =
+      [];
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -3488,21 +3502,33 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
         const body = (await request.json()) as OperationRequest;
         sent.push(body);
         const expected = expectationsOf(body.operation);
-        const stale = expected.find(
-          ({ target, expected: version }) => versions.get(keyOf(target)) !== version,
-        );
-        if (stale !== undefined) {
+        const refused = body.dryRun !== true && refuse?.(body) === true;
+        const stale = refused
+          ? expected[0]
+          : expected.find(
+              ({ target, expected: version }) => versions.get(keyOf(target)) !== version,
+            );
+        if (refused || stale !== undefined) {
+          // A refused edit is the first held when `refuse` asks for it.
+          if (refused && first) {
+            first = false;
+            await held;
+          }
+          answers.push({ type: body.operation.type, dryRun: body.dryRun === true, status: 409 });
           return HttpResponse.json(
             {
               ...recorded.conflictError,
-              message: `${stale.target.kind} ${stale.target.id} has changed since it was read`,
-              conflicts: [
-                {
-                  target: stale.target,
-                  expected: stale.expected,
-                  version: versions.get(keyOf(stale.target)),
-                },
-              ],
+              message: 'what it changes has changed since it was read',
+              conflicts:
+                stale === undefined
+                  ? []
+                  : [
+                      {
+                        target: stale.target,
+                        expected: stale.expected,
+                        version: versions.get(keyOf(stale.target)),
+                      },
+                    ],
             },
             { status: 409 },
           );
@@ -3545,17 +3571,21 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
           versions: answered,
           inverse: body.operation,
           affectedViews: [],
+          ...(body.dryRun === true && impact !== undefined ? { impact } : {}),
           lastChange: {
             by: 'test',
             at: '2026-12-10T00:00:00.000Z',
             operation: body.operation.type,
           },
         };
+        answers.push({ type: body.operation.type, dryRun: body.dryRun === true, status: 200 });
         return HttpResponse.json(result);
       }),
     );
     return {
       sent,
+      answers,
+      versions,
       release: () => {
         release();
       },
@@ -3580,8 +3610,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
     return match === null ? undefined : { x: Number(match[1]), y: Number(match[2]) };
   };
-  /** Clicks a component's figure well inside it, where the view draws it now. */
-  const clickComponent = (id: string) => {
+  /** Clicks a component's figure well inside it, where the view draws it now, with the keys held. */
+  const clickComponent = (id: string, init: { ctrlKey?: boolean } = {}) => {
     const place = drawnAt(id);
     if (place === undefined) {
       throw new Error(`No figure ${id}`);
@@ -3589,7 +3619,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     const at = { clientX: place.x + 20, clientY: place.y + 20 };
     for (const type of ['pointerdown', 'pointerup']) {
       canvas()?.dispatchEvent(
-        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at }),
+        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at, ...init }),
       );
     }
     return at;
@@ -3612,12 +3642,18 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       );
     }
   };
-  /** Waits until the edits are answered, and says that none was refused. */
-  const allMade = async (sent: readonly OperationRequest[], count: number) => {
+  /**
+   * Waits until the app-api has answered the edits, and says that none was refused: by the status
+   * of each answer, not by a wait for a notice that does not come (#462).
+   */
+  const allMade = async (
+    route: { readonly answers: readonly { dryRun: boolean; status: number }[] },
+    count: number,
+  ) => {
     await waitFor(() => {
-      expect(sent.filter((each) => each.dryRun !== true)).toHaveLength(count);
+      expect(route.answers.filter((each) => !each.dryRun)).toHaveLength(count);
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(route.answers.map((each) => each.status)).not.toContain(409);
     expect(notices().filter((text) => text.includes('was not done'))).toEqual([]);
   };
   beforeEach(() => {
@@ -3634,7 +3670,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     const first = componentShowing('1226');
     const second = componentShowing('1202');
     const third = componentShowing('1214');
-    const { sent, release } = versionedRoute();
+    const route = versionedRoute();
+    const { sent, release } = route;
     let at = clickComponent(first.id);
     fireEvent.click(
       within(await openSubmenu(at, /^Order/)).getByRole('menuitem', { name: 'Bring to Front' }),
@@ -3648,7 +3685,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       within(await openSubmenu(at, /^Order/)).getByRole('menuitem', { name: 'Bring to Front' }),
     );
     release();
-    await allMade(sent, 2);
+    await allMade(route, 2);
     const positions = (
       sent[1]?.operation as { changes: { target: { id: string }; position: number }[] }
     ).changes.map(({ target, position }) => [target.id, position]);
@@ -3667,7 +3704,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await openLayeredView();
     const handleClaim = componentShowing('556');
     const client = componentShowing('1337');
-    const { sent, release } = versionedRoute();
+    const route = versionedRoute();
+    const { sent, release } = route;
     clickOn('Handle Claim');
     const at = clickOn('Client', { ctrlKey: true });
     await waitFor(() => {
@@ -3685,7 +3723,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     });
     dragComponent(handleClaim.id, 30, 0);
     release();
-    await allMade(sent, 2);
+    await allMade(route, 2);
     // The drag moves the whole selection; Handle Claim stays in its container.
     const moved = expectationsOf(sent[1]?.operation).find(
       ({ target }) => target.id === handleClaim.id,
@@ -3700,7 +3738,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     const handleClaim = componentShowing('556');
     const before = drawnAt(handleClaim.id);
     // Someone else changed Handle Claim since the view was read.
-    const { sent, release } = versionedRoute();
+    const route = versionedRoute();
+    const { sent, release } = route;
     server.use(
       http.post('*/api/models/:modelId/operations', async ({ request }) => {
         sent.push((await request.json()) as OperationRequest);
@@ -3732,7 +3771,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
   it('Default Size, and then a drag of the object', async () => {
     await openLayeredView();
     const client = componentShowing('1337');
-    const { sent, release } = versionedRoute();
+    const route = versionedRoute();
+    const { sent, release } = route;
     clickOn('Client');
     await waitFor(() => {
       expect(heading()).toBe('Client (Business Actor)');
@@ -3743,7 +3783,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     });
     dragComponent(client.id, 30, 0);
     release();
-    await allMade(sent, 2);
+    await allMade(route, 2);
     expect(sent[1]?.operation).toEqual({
       type: 'setBounds',
       changes: [
@@ -3759,7 +3799,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
   it('Delete from View (keep children), and then a drag of a child that it kept', async () => {
     await openLayeredView();
     const child = componentShowing('1226');
-    const { sent, release } = versionedRoute();
+    const route = versionedRoute();
+    const { sent, release } = route;
     const at = clickOn('External Business Services');
     await waitFor(() => {
       expect(heading()).toBe('External Business Services');
@@ -3772,7 +3813,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     expect(drawnAt('4073')).toBeUndefined();
     dragComponent(child.id, 30, 0);
     release();
-    await allMade(sent, 2);
+    await allMade(route, 2);
     // On the view now, not in the group: its place is relative to the view.
     expect(sent[1]?.operation).toEqual({
       type: 'setBounds',
@@ -3793,7 +3834,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
 
   it('Delete from View shows the object gone at once', async () => {
     await openLayeredView();
-    const { sent, release } = versionedRoute();
+    const route = versionedRoute();
+    const { sent, release } = route;
     clickOn('Client');
     await waitFor(() => {
       expect(heading()).toBe('Client (Business Actor)');
@@ -3804,7 +3846,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     });
     expect(drawnAt(componentShowing('1337').id)).toBeUndefined();
     release();
-    await allMade(sent, 1);
+    await allMade(route, 1);
   });
 
   // The serving relationship from Claim Registration Service to Insurant, and the triggering
@@ -3852,7 +3894,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
 
   it('Delete Bendpoints, and then a bendpoint dragged on the connection', async () => {
     await openLayeredView();
-    const { sent, release } = versionedRoute();
+    const route = versionedRoute();
+    const { sent, release } = route;
     // An own bendpoint first, so that the connection has one to delete.
     bend(SERVING);
     await waitFor(() => {
@@ -3866,7 +3909,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     });
     bend(SERVING);
     release();
-    await allMade(sent, 3);
+    await allMade(route, 3);
     expect(sent.map((each) => each.operation.type)).toEqual([
       'setBendpoints',
       'setBendpoints',
@@ -3880,7 +3923,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
 
   it('a reconnect, and then a bendpoint dragged on the reconnected connection', async () => {
     await openLayeredView();
-    const { sent, release } = versionedRoute();
+    const route = versionedRoute();
+    const { sent, release } = route;
     const [source] = pointsOf(SERVING);
     const middle = middleOf(SERVING);
     pointer('pointerdown', middle.x, middle.y);
@@ -3908,7 +3952,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     expect(last?.y).toBeLessThanOrEqual(top + client.bounds.height + 1);
     bend(SERVING);
     release();
-    await allMade(sent, 2);
+    await allMade(route, 2);
     expect(sent.filter((each) => each.dryRun !== true).map((each) => each.operation.type)).toEqual([
       'reconnect',
       'setBendpoints',
@@ -3918,7 +3962,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
 
   it('a bendpoint dragged while a reconnect waits for its dry run still meets the reconnect as a conflict', async () => {
     await openLayeredView();
-    const { sent, release } = versionedRoute({}, { holdDryRun: true });
+    const route = versionedRoute({}, { holdDryRun: true });
+    const { sent, release } = route;
     const read = fixtures.views[LAYERED]?.versions[SERVING];
     const middle = middleOf(SERVING);
     pointer('pointerdown', middle.x, middle.y);
@@ -3975,7 +4020,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       ),
     );
     await openLayeredView();
-    const { sent, release } = versionedRoute({ '657': 'v-657' });
+    const route = versionedRoute({ '657': 'v-657' });
+    const { sent, release } = route;
     const [from, to] = pointsOf(TRIGGERING);
     const middle = middleOf(TRIGGERING);
     pointer('pointerdown', middle.x, middle.y);
@@ -3990,11 +4036,339 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     });
     bend(TRIGGERING);
     release();
-    await allMade(sent, 2);
+    await allMade(route, 2);
     expect(sent.map((each) => each.operation.type)).toEqual([
       'invertRelationships',
       'setBendpoints',
     ]);
     expect(bendpointsSent(sent[1])?.expected).toMatch(/^own-/);
+  });
+
+  /** The Layered View as stored with these objects at the default size of their figures (-1). */
+  const withDefaultSize = (...ids: string[]) => {
+    const content = JSON.parse(JSON.stringify(fixtures.views[LAYERED])) as {
+      view: Record<string, unknown>;
+    };
+    const visit = (node: Record<string, unknown>) => {
+      for (const child of (node.children as Record<string, unknown>[] | undefined) ?? []) {
+        if (ids.includes(child.id as string)) {
+          child.bounds = { ...(child.bounds as object), width: -1, height: -1 };
+        }
+        visit(child);
+      }
+    };
+    visit(content.view);
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => HttpResponse.json(content)),
+    );
+  };
+
+  it('Match Size of an object at its default size, and then a drag of it, keeps the matched size', async () => {
+    const handleClaim = componentShowing('556');
+    withDefaultSize(handleClaim.id);
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    clickOn('Handle Claim');
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Match Size' }),
+    );
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const [change] = (sent[0]?.operation as { changes: { bounds: StoredBounds }[] }).changes;
+    expect(change?.bounds).toMatchObject({ width: 90, height: 40 });
+    dragComponent(handleClaim.id, 30, 0);
+    release();
+    await allMade(route, 2);
+    const moved = expectationsOf(sent[1]?.operation).find(
+      ({ target }) => target.id === handleClaim.id,
+    ) as { bounds?: StoredBounds; expected: string } | undefined;
+    // Not the default size of the view as read, which would undo the Match Size.
+    expect(moved?.bounds).toEqual({ ...change?.bounds, x: (change?.bounds.x ?? 0) + 30 });
+    expect(moved?.expected).toMatch(/^own-/);
+  });
+
+  it('Match Size of a child at its default size, and then Delete from View (keep children) of its group, keeps the matched size', async () => {
+    const child = componentShowing('1226');
+    const primary = componentShowing('1202');
+    withDefaultSize(child.id);
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    // The concepts of these objects are not among the fixtures, so the properties show no name.
+    clickComponent(child.id);
+    const at = clickComponent(primary.id, { ctrlKey: true });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Match Size' }),
+    );
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const group = clickOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    await choose(group, /^Delete from View \(keep/);
+    release();
+    await allMade(route, 2);
+    const kept = (
+      sent[1]?.operation as {
+        operations: { type: string; moves?: { target: { id: string }; bounds: StoredBounds }[] }[];
+      }
+    ).operations[0]?.moves?.find(({ target }) => target.id === child.id);
+    expect(kept?.bounds).toMatchObject({
+      width: primary.bounds.width,
+      height: primary.bounds.height,
+    });
+  });
+
+  it('Cut shows the object gone at once', async () => {
+    await openLayeredView();
+    server.use(
+      http.post(`*/api/models/:modelId/views/${LAYERED}/snapshot`, () =>
+        HttpResponse.json({
+          model: fixtures.MODEL_ID,
+          viewClass: 'ArchimateDiagramModel',
+          objects: [],
+          connections: [],
+          concepts: [],
+          profiles: [],
+        }),
+      ),
+    );
+    const route = versionedRoute();
+    const { sent, release } = route;
+    const client = componentShowing('1337');
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'x', ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation.type).toBe('delete');
+    // Before its answer and before the view is read again.
+    expect(drawnAt(client.id)).toBeUndefined();
+    release();
+    await allMade(route, 1);
+    clearCopy();
+  });
+
+  it('Delete from Model shows what it takes along from the view at once', async () => {
+    await openLayeredView();
+    server.use(
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+          missing: [],
+        });
+      }),
+    );
+    const route = versionedRoute({ '1337': 'v-1337' }, { impact: recorded.deleteDryRun.impact });
+    const { sent, release } = route;
+    const client = componentShowing('1337');
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'Delete', shiftKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Delete' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes' }));
+    await waitFor(() => {
+      expect(sent.filter((each) => each.dryRun !== true)).toHaveLength(1);
+    });
+    // The object and the connection of its assignment, before the answer and the read.
+    expect(drawnAt(client.id)).toBeUndefined();
+    expect(layer(1).some((node) => node.getAttribute('data-id') === '4140')).toBe(false);
+    release();
+    await allMade(route, 1);
+  });
+
+  it('Connection Router ▸ Manhattan shows at once, and Manual right after it is sent', async () => {
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    const before = pointsOf(SERVING);
+    const openRouter = async () => {
+      fireEvent.contextMenu(canvas() ?? canvasHost(), { clientX: -50, clientY: -50 });
+      const menu = await screen.findByRole('menu', { name: 'View menu' });
+      fireEvent.click(within(menu).getByRole('menuitem', { name: /^Connection Router/ }));
+      return screen.findByRole('menu', { name: 'Connection Router' });
+    };
+    fireEvent.click(within(await openRouter()).getByRole('menuitemradio', { name: 'Manhattan' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // Routed with Manhattan before the answer: the line is no longer the straight one.
+    expect(pointsOf(SERVING)).not.toEqual(before);
+    // Manual before the read: the view shows Manhattan, so it is sent.
+    fireEvent.click(within(await openRouter()).getByRole('menuitemradio', { name: 'Manual' }));
+    release();
+    await allMade(route, 2);
+    expect(sent[1]?.operation).toMatchObject({
+      type: 'setConnectionRouter',
+      connectionRouterType: 0,
+      expected: expect.stringMatching(/^own-/) as unknown,
+    });
+  });
+
+  it('an edit shown at once that waits behind a refused edit goes back when it is dropped', async () => {
+    await openLayeredView();
+    const handleClaim = componentShowing('556');
+    const before = drawnAt(handleClaim.id);
+    // The rename of the group is refused once its answer is released.
+    const route = versionedRoute({}, { refuse: (body) => body.operation.type === 'rename' });
+    const { sent, release } = route;
+    const group = clickOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'F2' });
+    const editor = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Label"]');
+    if (editor === null) {
+      throw new Error('No label editor');
+    }
+    fireEvent.change(editor, { target: { value: 'Services' } });
+    fireEvent.keyDown(editor, { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(group).toBeTruthy();
+    // Align Left while the rename waits for its answer: shown at once, not handed over yet.
+    clickOn('Handle Claim');
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Align Left' }),
+    );
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).not.toEqual(before);
+    });
+    // The read after the refusal does not come back, so the scene shown is the engine's own.
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId', () => new Promise<never>(() => undefined)),
+    );
+    release();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('Rename was not done'));
+    });
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).toEqual(before);
+    });
+    expect(sent.map((each) => each.operation.type)).toEqual(['rename']);
+  });
+
+  it('a refused reconnect goes back to the scene before the edits shown while it waited', async () => {
+    await openLayeredView();
+    const handleClaim = componentShowing('556');
+    const before = drawnAt(handleClaim.id);
+    const route = versionedRoute(
+      {},
+      { holdDryRun: true, refuse: (body) => body.operation.type === 'reconnect' },
+    );
+    const { sent, release } = route;
+    const middle = middleOf(SERVING);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    const end = pointsOf(SERVING).at(-1);
+    if (end === undefined) {
+      throw new Error('The connection is not drawn');
+    }
+    drag(end, { x: 440, y: 90 });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // Align Left while the reconnect waits for its dry run: shown at once, behind it.
+    clickOn('Handle Claim');
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Align Left' }),
+    );
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).not.toEqual(before);
+    });
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId', () => new Promise<never>(() => undefined)),
+    );
+    release();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    // Neither the reconnect nor the Align that was dropped with it stays on the screen.
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).toEqual(before);
+    });
+    expect(sent.filter((each) => each.dryRun !== true).map((each) => each.operation.type)).toEqual([
+      'reconnect',
+    ]);
+  });
+
+  it('a turn of a relationship right after an own turn of it reads the ends that the first stored', async () => {
+    await openLayeredView();
+    const route = versionedRoute({ '657': 'v-657' });
+    const { sent, release } = route;
+    // The triggering relationship as the model stores it: turned once for each turn answered.
+    const register = { id: '564', kind: 'element', type: 'BusinessProcess', name: 'Register' };
+    const accept = { id: '572', kind: 'element', type: 'BusinessProcess', name: 'Accept' };
+    server.use(
+      http.get('*/api/models/:modelId/concepts/657', () => {
+        const turns = route.answers.filter(
+          (each) => each.type === 'invertRelationships' && !each.dryRun && each.status === 200,
+        ).length;
+        const [source, target] = turns % 2 === 0 ? [register, accept] : [accept, register];
+        return HttpResponse.json({
+          ...fixtures.concepts['1381'],
+          id: '657',
+          type: 'TriggeringRelationship',
+          name: '',
+          label: 'Triggering relation',
+          version: route.versions.get('concept:657'),
+          source: { ...source, label: source.name },
+          target: { ...target, label: target.name },
+        });
+      }),
+    );
+    const [from, to] = pointsOf(TRIGGERING);
+    const turn = async () => {
+      const middle = middleOf(TRIGGERING);
+      pointer('pointerdown', middle.x, middle.y);
+      pointer('pointerup', middle.x, middle.y);
+      await choose({ clientX: middle.x, clientY: middle.y }, 'Invert Connection Direction');
+    };
+    await turn();
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(pointsOf(TRIGGERING)).toEqual([to, from]);
+    });
+    // Again, before the first turn is answered and before the view is read again. The answer waits
+    // a task more, so that a read of the second turn that does not wait for it would come first and
+    // meet the ends before the first turn as a conflict; what passes does not depend on that wait.
+    await turn();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    await allMade(route, 2);
+    expect(sent.map((each) => each.operation.type)).toEqual([
+      'invertRelationships',
+      'invertRelationships',
+    ]);
+    expect(expectationsOf(sent[1]?.operation)[0]?.expected).toMatch(/^own-/);
+    // Shown at once again: back from Register to Accept.
+    await waitFor(() => {
+      expect(pointsOf(TRIGGERING)).toEqual([from, to]);
+    });
   });
 });

@@ -122,6 +122,48 @@ function relativeTo(
   };
 }
 
+/** The bounds of a component in the view as read, to keep a default size (-1). */
+function readBoundsOf(
+  view: Readonly<Record<string, unknown>> | undefined,
+  id: string,
+): { readonly width?: unknown; readonly height?: unknown } {
+  const bounds = componentIn(view ?? {}, id)?.bounds;
+  return typeof bounds === 'object' && bounds !== null ? bounds : {};
+}
+
+/**
+ * What the view stores by the own edits that its scene shows at once, before a read of the view
+ * shows them (#448): the size of each object that such an edit gave bounds, -1 for a default, and
+ * the view's connection router. A gesture after them reads these, not the view as read: a default
+ * size that an own Match Size changed is no default any more.
+ */
+export interface OwnStored {
+  readonly sizes: ReadonlyMap<string, { readonly width: number; readonly height: number }>;
+  readonly router?: number;
+}
+
+/** What `base` becomes once the app-api stored `operation`. */
+export function storedBy(operation: Operation, base: OwnStored): OwnStored {
+  switch (operation.type) {
+    case 'compound':
+      return operation.operations.reduce<OwnStored>((stored, each) => storedBy(each, stored), base);
+    case 'setBounds':
+    case 'reparentComponents': {
+      const sizes = new Map(base.sizes);
+      for (const { target, bounds } of operation.type === 'setBounds'
+        ? operation.changes
+        : operation.moves) {
+        sizes.set(target.id, { width: bounds.width, height: bounds.height });
+      }
+      return { ...base, sizes };
+    }
+    case 'setConnectionRouter':
+      return { ...base, router: operation.connectionRouterType };
+    default:
+      return base;
+  }
+}
+
 const textOf = (object: Record<string, unknown>, key: string): string => {
   const value = object[key];
   return typeof value === 'string' ? value : '';
@@ -185,6 +227,18 @@ export type CreateOutcome = 'asked' | 'unready' | 'frozen';
  */
 export interface OnScene {
   readonly before: Scene;
+  /** What the view stored by its own edits before it (`OwnStored`), which a refusal goes back to. */
+  readonly stored?: OwnStored;
+  readonly connections?: readonly string[];
+}
+
+/**
+ * An edit that the engine shows and that waits for its turn: an edit prepared in turn and shown
+ * when it is handed over, which goes before it, gives its scene to go back to its own change.
+ */
+interface WaitingShown {
+  before: Scene;
+  readonly stored: OwnStored;
   readonly connections?: readonly string[];
 }
 
@@ -257,13 +311,25 @@ export interface ViewEdits {
     hooks?: CommandHooksOf,
   ) => Promise<OperationResult | undefined>;
   /**
-   * Shows at once the scene that an edit prepared in turn under `guard` leaves, right before `send`
-   * hands the edit over with what this answers (`onScene`); nothing when the view takes no change or
-   * the user may not change the model, and the edit is then sent without it. A gesture made while
-   * the preparation waited is built on the scene before it, so the connections that it shows moved
-   * are named only when no other edit waits behind it.
+   * Shows at once the scene that an edit prepared in turn under `guard` leaves (`after` of the
+   * scene as it is), right before `send` hands the edit over with what this answers (`onScene`);
+   * nothing when the view takes no change or the user may not change the model, and the edit is
+   * then sent without it. A gesture made while the preparation waited is built on the scene before
+   * it, so the connections that it shows moved are named only when no other edit waits behind it.
+   * The edits shown behind it go back to a scene with its change when they are refused, and a
+   * refusal of it goes back to the scene before them too, as they are dropped with it.
    */
-  readonly show: (after: OwnScene, guard: Guard) => OnScene | undefined;
+  readonly show: (
+    after: (scene: Scene) => OwnScene | undefined,
+    guard: Guard,
+  ) => OnScene | undefined;
+  /**
+   * The width and height that the view stores for a component, -1 for a default size, after the
+   * own edits that its scene shows (`OwnStored`): what a gesture keeps of a default size.
+   */
+  readonly storedSizeOf: (id: string) => { readonly width?: unknown; readonly height?: unknown };
+  /** The view's connection router as stored after the own edits that its scene shows. */
+  readonly storedRouter: () => unknown;
   /**
    * Hands an edit that `guardedInOrder` prepared over to the command stack, under its guard. A
    * refused edit drops the edits that wait behind it, and the engine goes back to
@@ -362,7 +428,6 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const latest = useRef({
     concepts,
     view,
-    editing,
     readOnly,
     applySelection: input.applySelection,
     editName: input.editName,
@@ -372,7 +437,6 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   latest.current = {
     concepts,
     view,
-    editing,
     readOnly,
     applySelection: input.applySelection,
     editName: input.editName,
@@ -416,6 +480,30 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * back to where it started, so that its movement does not stay on the screen.
    */
   const wentBack = useRef(true);
+  /** What the own edits that the scene shows stored, until a read shows them (`OwnStored`). */
+  const ownStored = useRef<OwnStored>({ sizes: new Map() });
+  /** The size of a component as stored after the own edits that the scene shows (`OwnStored`). */
+  const storedSizeOf = (id: string) =>
+    ownStored.current.sizes.get(id) ?? readBoundsOf(latest.current.view, id);
+
+  /** The edits that the engine shows and that wait for their turn, in the view's order. */
+  const waitingShown = useRef<WaitingShown[]>([]);
+  const leaveWaiting = (entry: OnScene | undefined) => {
+    waitingShown.current = waitingShown.current.filter((each) => each !== entry);
+  };
+  /** Takes the engine back to the scene before an edit, with what the view stored then. */
+  const goBack = (onScene: OnScene) => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    wentBack.current = true;
+    current.update(onScene.before);
+    shown.current = onScene.before;
+    if (onScene.stored !== undefined) {
+      ownStored.current = onScene.stored;
+    }
+  };
   /** The guard's edit leaves the preparations: handed over, or ended without being handed over. */
   const handOver = (guard: Guard) => {
     if (!guard.handedOver) {
@@ -457,6 +545,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const dropWaiting = (): number => {
     generation.current += 1;
     wentBack.current = false;
+    waitingShown.current = [];
     // ARM's question of a preparation that is dropped closes, with no relationship chosen: its
     // edit is not sent, and the guard ends with the preparation instead of with the user.
     const open = armOpen.current;
@@ -484,6 +573,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     onScene?: OnScene,
     refused?: (error: unknown) => boolean,
   ): Promise<OperationResult | undefined> => {
+    leaveWaiting(onScene);
     // A preparation that outlived a refusal, or that ends while the view takes no change, hands
     // nothing over: its edit was made on a scene that the model never got.
     if (guard.generation !== generation.current || reads.current.isBlocked()) {
@@ -503,20 +593,16 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           if (outcome === 'dropped') {
             // The refusal before it said so. The first dropped gesture takes the engine back to
             // where it started when the failed edit had no scene to go back to.
-            if (!wentBack.current && onScene !== undefined && current !== undefined) {
-              wentBack.current = true;
-              current.update(onScene.before);
-              shown.current = onScene.before;
+            if (!wentBack.current && onScene !== undefined) {
+              goBack(onScene);
             }
             return true;
           }
           const dropped = dropWaiting();
           if (outcome === 'refused') {
             current?.cancel();
-            if (onScene !== undefined && current !== undefined) {
-              wentBack.current = true;
-              current.update(onScene.before);
-              shown.current = onScene.before;
+            if (onScene !== undefined) {
+              goBack(onScene);
             }
             // The view is read again: everything by the editing context for a conflict, a
             // missing object, and no access; the view alone for the other refusals.
@@ -618,27 +704,64 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         },
       );
     });
+  /** Whether the engine may show an own edit at once: the view takes changes, and the user may. */
+  const mayShow = () =>
+    diagram.current !== undefined && !latest.current.readOnly && !reads.current.isBlocked();
   /**
-   * Shows the scene that an own edit leaves at once (#448), unless the view takes no change or the
-   * user may not change the model; answers the scene to go back to, with the connections that it
-   * shows moved. For an edit prepared in turn under `guard`, a preparation behind it is a gesture
-   * built on the scene before it: then the connections are not named, and such a gesture on them
-   * keeps meeting the conflict.
+   * Shows the scene that an own edit leaves at once (#448) when it is asked for, as the last edit
+   * of the view's order, unless the view takes no change or the user may not change the model;
+   * answers the scene to go back to, with what the view stored before it, and the connections
+   * that it shows moved. The edit waits for its turn among the shown ones (`waitingShown`).
    */
-  const show = (after: OwnScene, guard?: Guard): OnScene | undefined => {
+  const showAsked = (after: OwnScene, operation: Operation): OnScene | undefined => {
     const current = diagram.current;
-    if (current === undefined || latest.current.readOnly || reads.current.isBlocked()) {
+    if (current === undefined || !mayShow()) {
       return undefined;
     }
-    const before = current.scene();
+    const entry: WaitingShown = {
+      before: current.scene(),
+      stored: ownStored.current,
+      ...(after.connections === undefined ? {} : { connections: after.connections }),
+    };
     current.update(after.scene);
     shown.current = after.scene;
-    // An edit shown when it is asked for (`runShown`) has only edits before it in the view's order.
-    const behind = guard === undefined ? 0 : preparing.current - (guard.handedOver ? 0 : 1);
-    return {
-      before,
-      ...(after.connections === undefined || behind > 0 ? {} : { connections: after.connections }),
+    ownStored.current = storedBy(operation, ownStored.current);
+    waitingShown.current = [...waitingShown.current, entry];
+    return entry;
+  };
+  /**
+   * Shows the scene that an edit prepared in turn under `guard` leaves (see `ViewEdits.show`). The
+   * edits before it in the view's order were handed over, so the shown edits that wait are all
+   * behind it: they were shown on the scene before it, and its refusal drops them.
+   */
+  const show = (
+    make: (scene: Scene) => OwnScene | undefined,
+    guard: Guard,
+  ): OnScene | undefined => {
+    const current = diagram.current;
+    if (current === undefined || !mayShow()) {
+      return undefined;
+    }
+    const after = make(current.scene());
+    if (after === undefined) {
+      return undefined;
+    }
+    const [first] = waitingShown.current;
+    const onScene: OnScene = {
+      before: first?.before ?? current.scene(),
+      stored: first?.stored ?? ownStored.current,
+      // A preparation behind it is a gesture built on the scene before it: then the connections
+      // are not named, and such a gesture on them keeps meeting the conflict.
+      ...(after.connections === undefined || preparing.current - (guard.handedOver ? 0 : 1) > 0
+        ? {}
+        : { connections: after.connections }),
     };
+    for (const entry of waitingShown.current) {
+      entry.before = make(entry.before)?.scene ?? entry.before;
+    }
+    current.update(after.scene);
+    shown.current = after.scene;
+    return onScene;
   };
   /** Runs an edit in turn whose scene the engine shows at once (see `ViewEdits.runShown`). */
   const runShown = (
@@ -647,7 +770,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     after: OwnScene,
     hooks?: CommandHooksOf,
   ): Promise<OperationResult | undefined> => {
-    const onScene = show(after);
+    const onScene = showAsked(after, operation);
     return new Promise((resolve) => {
       guardedInOrder(
         async (guard) => {
@@ -656,17 +779,17 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         () => {
           // Dropped before it was handed over, behind a refused edit with no scene to go back to:
           // the first such edit takes the engine back, as a dropped drag does in `send`.
-          const current = diagram.current;
-          if (!wentBack.current && onScene !== undefined && current !== undefined) {
-            wentBack.current = true;
-            current.update(onScene.before);
-            shown.current = onScene.before;
+          leaveWaiting(onScene);
+          if (!wentBack.current && onScene !== undefined) {
+            goBack(onScene);
           }
           resolve(undefined);
         },
       );
     });
   };
+  const latestRunShown = useRef(runShown);
+  latestRunShown.current = runShown;
   /** The answer of the ARM question that is open, for closing it when its edit is dropped. */
   const armOpen = useRef<
     ((chosen: ReadonlyMap<string, NestedRelationshipOption>) => void) | undefined
@@ -843,11 +966,6 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const applyEdit = (changed: Scene, before: Scene, endedAt?: number) => {
     shown.current = changed;
     const previous = new Map(before.objects.map((object) => [object.id, object]));
-    const storedOf = (id: string): { width?: unknown; height?: unknown } => {
-      const found = componentIn(latest.current.view ?? {}, id);
-      const bounds = found?.bounds;
-      return typeof bounds === 'object' && bounds !== null ? bounds : {};
-    };
     const sameBounds = (a: ReturnType<typeof relativeTo>, b: ReturnType<typeof relativeTo>) =>
       a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
     const moves: Extract<Operation, { type: 'reparentComponents' }>['moves'][number][] = [];
@@ -862,8 +980,9 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       if (was.parentId === object.parentId && sameBounds(relative, wasRelative)) {
         continue;
       }
-      // A default size (-1) stays one while only the place changed, as Archi keeps it.
-      const stored = storedOf(object.id);
+      // A default size (-1) stays one while only the place changed, as Archi keeps it; one that
+      // an own edit that the scene shows changed is none any more (#448).
+      const stored = storedSizeOf(object.id);
       const sameSize =
         was.bounds.width === object.bounds.width && was.bounds.height === object.bounds.height;
       const bounds = {
@@ -944,6 +1063,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       }
       return;
     }
+    // The engine shows the gesture already: it waits for its turn as a shown edit.
+    const onScene: WaitingShown = { before, stored: ownStored.current };
+    ownStored.current = operations.reduce((stored, each) => storedBy(each, stored), onScene.stored);
+    waitingShown.current = [...waitingShown.current, onScene];
     guardedInOrder(
       async (guard) => {
         // ARM for what the move nested in an element's object, in the same edit. A preparation that
@@ -953,9 +1076,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           all = [...operations, ...(await armOfMoves(changed, moves))];
         } catch (error: unknown) {
           editing.report(label, error);
+          leaveWaiting(onScene);
           if (shown.current === changed) {
             diagram.current?.update(before);
             shown.current = before;
+            ownStored.current = onScene.stored;
           }
           return;
         }
@@ -967,9 +1092,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
                 operations: all as Extract<Operation, { type: 'compound' }>['operations'],
               };
         // A refusal takes the gesture back to the scene it started from (`send`).
-        void send(guard, label, operation, undefined, { before });
+        void send(guard, label, operation, undefined, onScene);
       },
-      undefined,
+      () => {
+        leaveWaiting(onScene);
+      },
       endedAt,
     );
   };
@@ -1422,8 +1549,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   /**
    * Delete from Model (Archi: DeleteFromModelAction): the concepts leave the model, with their
    * relationships and every component that shows them in any view; with the question and the
-   * impact of the dry run, as the model tree asks them (`deletes.ts`). The delete runs with the
-   * editing as it is when the user confirms it.
+   * impact of the dry run, as the model tree asks them (`deletes.ts`). The delete runs in turn with
+   * the view's other edits once the user confirms it, and the view shows at once the components
+   * of this view that its dry run names as taken along (#448), so that a gesture right after it is
+   * not built on them.
    */
   const deleteFromModel = (
     deleted: readonly Addressable[],
@@ -1438,8 +1567,33 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         ask({
           impact: prepared.impact,
           confirm: () => {
-            const { editing: now, closeViews } = latest.current;
-            void runDelete(now.run, label, prepared, closeViews);
+            const current = diagram.current;
+            if (current === undefined) {
+              // The view closed while the question was open: nothing to show.
+              void runDelete(editing.run, label, prepared, latest.current.closeViews);
+              return;
+            }
+            const scene = current.scene();
+            const gone = prepared.impact.components
+              .map(({ id }) => id)
+              .filter(
+                (id) =>
+                  scene.objects.some((object) => object.id === id) ||
+                  scene.connections.some((connection) => connection.id === id),
+              );
+            // With the editing as it is when the user confirms it.
+            void runDelete(
+              (runLabel, operation, hooks) =>
+                latestRunShown.current(
+                  runLabel,
+                  operation,
+                  { scene: deletedScene(scene, gone) },
+                  hooks,
+                ),
+              label,
+              prepared,
+              latest.current.closeViews,
+            );
           },
         });
       })
@@ -1476,6 +1630,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     // those of the last read, moved on by the client's own edits (ADR-0014).
     const versions = versionsOfScene.current.get(taken);
     if (versions !== undefined) {
+      // A new read holds what the own edits stored; going back to the read shown keeps them.
+      if (taken !== shownRead.current) {
+        ownStored.current = { sizes: new Map() };
+      }
       shownRead.current = taken;
       shownVersions.current = versions;
       // The first read that began after the edit's answer holds it, in the order of events that
@@ -1645,6 +1803,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     runEdit,
     runShown,
     show,
+    storedSizeOf,
+    storedRouter: () => ownStored.current.router ?? latest.current.view?.connectionRouterType,
     guardedInOrder,
     send,
     settled: () => order.current.then(() => editing.settled()),

@@ -63,9 +63,10 @@ describe('Reset Image Aspect Ratio (#448)', () => {
           return Promise.resolve(undefined);
         },
         versionOf: () => 'read',
+        storedSizeOf: () => ({ width: 120, height: 120 }),
+        storedRouter: () => 0,
       },
       diagram: { current: engine as Diagram },
-      view: () => JSON.parse(JSON.stringify(stored())) as Record<string, unknown>,
       t: startI18n().t,
     });
     arrange.resetAspectRatio();

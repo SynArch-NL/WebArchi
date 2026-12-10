@@ -18,7 +18,6 @@ import { aspectRatioSize } from '@webarchi/core';
 import type { Diagram } from '@webarchi/diagram';
 import {
   alignedBounds,
-  componentIn,
   matchedBounds,
   reordered,
   type Alignment,
@@ -31,8 +30,6 @@ import type { RefObject } from 'react';
 import { boundsScene, keptChildrenScene, reorderedScene, routerScene } from './ownScene.ts';
 import type { ViewEdits } from './viewEdits.ts';
 
-type Fields = Readonly<Record<string, unknown>>;
-
 /** What Order ▸ does with the selected objects. */
 export type OrderKind = 'bringToFront' | 'bringForward' | 'sendToBack' | 'sendBackward';
 
@@ -44,11 +41,13 @@ export interface BoundsChange {
 
 export interface ArrangeInput {
   readonly viewId: string;
-  readonly edits: Pick<ViewEdits, 'runShown' | 'versionOf'>;
+  /**
+   * The view's edits, with the sizes and the router that it stores after the own edits that its
+   * scene shows (#448).
+   */
+  readonly edits: Pick<ViewEdits, 'runShown' | 'versionOf' | 'storedSizeOf' | 'storedRouter'>;
   /** The engine that shows the view, with its scene and selection. */
   readonly diagram: RefObject<Diagram | undefined>;
-  /** The view as read, for the stored bounds of its objects and its router. */
-  readonly view: () => Fields | undefined;
   readonly t: TFunction;
 }
 
@@ -71,24 +70,15 @@ export interface ArrangeEdits {
   readonly deleteKeepChildren: () => void;
 }
 
-/** The stored bounds of a component, to keep a default size (-1) when only its place changes. */
-export function storedBoundsOf(
-  view: Fields | undefined,
-  id: string,
-): { width?: unknown; height?: unknown } {
-  const found = componentIn(view ?? {}, id);
-  const bounds = found?.bounds;
-  return typeof bounds === 'object' && bounds !== null ? bounds : {};
-}
-
 /** The arrangement of the view's selected objects, as one edit each (see the header). */
 export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
-  const { viewId, edits, diagram, view, t } = input;
-  const { runShown, versionOf } = edits;
+  const { viewId, edits, diagram, t } = input;
+  const { runShown, versionOf, storedSizeOf, storedRouter } = edits;
 
   /**
    * New bounds of objects, as one setBounds with the versions of the view as read, relative to
-   * their containers; a default size (-1) stays one while the size does not change.
+   * their containers; a default size (-1) stays one while the size does not change, as stored
+   * after the own edits that the scene shows.
    */
   const setBoundsOf = (label: string, changes: readonly BoundsChange[]) => {
     const current = diagram.current;
@@ -106,7 +96,7 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
         type: 'setBounds',
         changes: changes.map(({ object, bounds }) => {
           const parent = figure.objects.find((each) => each.id === object.parentId);
-          const stored = storedBoundsOf(view(), object.id);
+          const stored = storedSizeOf(object.id);
           const sameSize =
             bounds.width === object.bounds.width && bounds.height === object.bounds.height;
           return {
@@ -263,7 +253,7 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
             // move, and a move would change the version that its delete expects.
             .filter((child) => child.parentId === container.id && !deleted.has(child.id))
             .map((child) => {
-              const stored = storedBoundsOf(view(), child.id);
+              const stored = storedSizeOf(child.id);
               return {
                 target: { kind: 'component' as const, id: child.id },
                 expected: versionOf(child.id),
@@ -310,12 +300,12 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
     /**
      * Connection Router ▸ Manual or Manhattan (ConnectionRouterAction, ConnectionRouterTypeCommand,
      * "Connection Router"): the router of the view, expecting its version as read. Nothing happens
-     * for the router it has; the shortest path router that Archi no longer offers counts as Manual
+     * for the router it has, as stored after the own edits that the scene shows; the shortest path router that Archi no longer offers counts as Manual
      * in the menu, and Manual replaces it.
      */
     setConnectionRouter: (connectionRouterType) => {
       const current = diagram.current;
-      const stored = view()?.connectionRouterType;
+      const stored = storedRouter();
       if (
         current === undefined ||
         (typeof stored === 'number' ? stored : 0) === connectionRouterType

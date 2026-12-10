@@ -1,13 +1,16 @@
 // The scene that an own edit of a view leaves, which the engine shows at once, as it shows its own
 // drags (ADR-0014, issue #448): a gesture made right after the edit, before the view is read again,
 // is built on what the user sees, so that it neither undoes the edit nor meets it as a conflict.
-// Each function gives what the app-api stores for the edit, as far as the scene draws it:
+// Each function gives what the app-api stores for the edit, as far as the scene draws it, after its
+// rules (`buildReconnect` and `buildComponentEdits` in the app-api's operations): a change of those
+// rules changes this file in the same change (ADR-0014). The read replaces what this shows.
 // - Order ▸ (`reorderComponents`): the children of a container in their new places;
 // - Align, Match Width, Height, and Size, Default Size, and Reset Image Aspect Ratio (`setBounds`):
 //   the objects at their new bounds, with what is nested in them, whose places stay relative to
 //   them;
 // - Delete Bendpoints (`setBendpoints`): the connections without bendpoints;
-// - Delete from View and Cut (`delete`): the components leave, with what is nested in or attached
+// - Delete from View and Cut (`delete`), and Delete from Model of what the view shows (the components
+//   of the view that its dry run names): the components leave, with what is nested in or attached
 //   to them;
 // - Delete from View (keep children) (`reparentComponents` and `delete`): the children go to the
 //   end of the container above, at the same place on the canvas, and then the containers leave;
