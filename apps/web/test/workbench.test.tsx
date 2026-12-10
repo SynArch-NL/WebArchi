@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
@@ -12,7 +13,7 @@ import { SessionGate } from '../src/session/SessionGate.tsx';
 import { resetShell } from '../src/shells/shell.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { validation } from './fixtures/validation.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 
@@ -708,6 +709,83 @@ describe('a view that the Validator gives a new ID (#459)', () => {
     await waitFor(() => {
       expect(layers(newId)?.[3]?.children.length).toBe(selected);
     });
+  });
+
+  it('selects nothing in the tab under the new ID when the tab was behind another', async () => {
+    const { sent } = repairRoutes();
+    // A second view, read under its own ID and name, that comes to the front of the same area.
+    const OTHER = '4056-other';
+    const layered = fixtures.views[LAYERED];
+    if (layered === undefined) {
+      throw new Error('No Layered View');
+    }
+    server.use(
+      http.get(`*/api/models/:modelId/views/${OTHER}`, () =>
+        HttpResponse.json({
+          ...layered,
+          view: { ...layered.view, id: OTHER, name: 'Other View' },
+        }),
+      ),
+    );
+    const { rerender, client } = renderWithProviders(
+      <Workbench modelId={fixtures.MODEL_ID} viewId={LAYERED} />,
+    );
+    await waitFor(() => {
+      expect(drawn(LAYERED)).toBe(true);
+    });
+    await treeRead();
+    const layers = (id: string) =>
+      document.querySelector(`[data-view="${id}"] svg`)?.firstElementChild?.children;
+    const figure = [...(layers(LAYERED)?.[0]?.children ?? [])].find(
+      (node) => node.textContent === 'Client',
+    );
+    const at = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+    if (at === null) {
+      throw new Error('No figure Client');
+    }
+    document.querySelector(`[data-view="${LAYERED}"] svg`)?.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: Number(at[1]) + 5,
+        clientY: Number(at[2]) + 5,
+      }),
+    );
+    await waitFor(() => {
+      expect(layers(LAYERED)?.[3]?.children.length ?? 0).toBeGreaterThan(0);
+    });
+    // The second view comes to the front by its link; activating it leaves the selection as it was,
+    // the figure Client in the view behind it.
+    rerender(
+      <QueryClientProvider client={client}>
+        <Workbench modelId={fixtures.MODEL_ID} viewId={OTHER} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(drawn(OTHER)).toBe(true);
+    });
+    const newId = await repairInValidator(sent);
+    // The tab under the new ID is behind the second view; the user brings it to the front.
+    const tab = await waitFor(() => {
+      const found = Array.from(document.querySelectorAll('.dv-default-tab')).find(
+        (each) => each.textContent === 'Layered View',
+      );
+      if (found === undefined) {
+        throw new Error('No tab Layered View');
+      }
+      return found;
+    });
+    fireEvent.pointerDown(tab);
+    fireEvent.click(tab);
+    await waitFor(() => {
+      expect(drawn(newId)).toBe(true);
+    });
+    await readsSettled();
+    // Its scene is read and drawn, and nothing in it is selected: the figure selected before stays
+    // unselected, as the selection may have moved since the tab went behind.
+    expect(layers(newId)?.[0]?.children.length).toBeGreaterThan(0);
+    expect(layers(newId)?.[3]?.children.length).toBe(0);
   });
 
   it('keeps the view selected in the model tree under its new ID, for its properties', async () => {
