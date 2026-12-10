@@ -628,7 +628,7 @@ describe('the touch shell', () => {
       );
     });
     expect(root()).toBe(before);
-  }, 15_000);
+  });
 
   it('switches back to the classic shell with the view, its selection, and the same stream', async () => {
     showTouch(`#/models/${MODEL}/views/${LAYERED}`, [CLIENT_FIGURE]);

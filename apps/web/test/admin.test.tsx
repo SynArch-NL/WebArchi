@@ -37,7 +37,7 @@ const gate = () =>
 async function openAdmin() {
   window.location.hash = '#/admin/users';
   gate();
-  await screen.findByRole('heading', { level: 2, name: 'Users' }, { timeout: 10_000 });
+  await screen.findByRole('heading', { level: 2, name: 'Users' });
   await screen.findByText('mila@example.org');
 }
 
@@ -105,14 +105,12 @@ describe('the administration of users', () => {
     );
     window.location.hash = '#/admin/users';
     gate();
-    await screen.findByText('Only an administrator may manage users.', undefined, {
-      timeout: 10_000,
-    });
+    await screen.findByText('Only an administrator may manage users.');
     expect(screen.queryByText('noor@example.org')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Signed in as Mila Jansen' }));
     const theirs = await screen.findByRole('menu');
     expect(within(theirs).queryByRole('menuitem', { name: 'Users...' })).toBeNull();
-  }, 30_000);
+  });
 
   it('creates a user by address with a generated password shown once, or without a password', async () => {
     const posted: unknown[] = [];
@@ -190,7 +188,7 @@ describe('the administration of users', () => {
       expect(screen.queryByRole('dialog', { name: 'New User' })).toBeNull();
     });
     expect(screen.queryByRole('dialog', { name: 'Password of Kim' })).toBeNull();
-  }, 30_000);
+  });
 
   it('edits a user, and shows the refusal of the app-api as it says it', async () => {
     const patched: unknown[] = [];
@@ -246,7 +244,7 @@ describe('the administration of users', () => {
     await waitFor(() => {
       expect(patched[2]).toEqual({ email: 'Mila@Example.net' });
     });
-  }, 30_000);
+  });
 
   it('disables a user of before iteration 20c without an address, and names a refusal for want of mail', async () => {
     const legacy = {
@@ -296,7 +294,7 @@ describe('the administration of users', () => {
     expect((await within(form).findByRole('alert')).textContent).toBe(
       'This installation sends no mail, so a new e-mail address could never be verified. Configure mail first.',
     );
-  }, 30_000);
+  });
 
   it('sets a password, ends the sessions, deletes with the owned models named, and cleans up the grants', async () => {
     const calls: string[] = [];
@@ -345,7 +343,7 @@ describe('the administration of users', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Clean Up Grants' }));
     await screen.findByText('Orphan grants removed: 2.');
-  }, 30_000);
+  });
 });
 
 describe('the identities and the sign-in attempts (iteration 20b)', () => {
@@ -478,5 +476,5 @@ describe('the identities and the sign-in attempts (iteration 20b)', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-  }, 30_000);
+  });
 });

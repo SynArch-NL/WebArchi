@@ -67,8 +67,8 @@ describe('the session', () => {
     await screen.findByRole('heading', { name: 'Sign in' });
     expect(window.location.hash).toBe(`#/models/${fixtures.MODEL_ID}`);
     signInAs('Admin@WebArchi-smoke.test', ADMIN_PASSWORD);
-    await screen.findByRole('heading', { level: 1, name: 'Archisurance' }, { timeout: 15_000 });
-  }, 30_000);
+    await screen.findByRole('heading', { level: 1, name: 'Archisurance' });
+  });
 
   it('tells a wrong password, too many attempts, and an installation without users apart', async () => {
     withoutSession();
@@ -288,12 +288,12 @@ describe('the session', () => {
       ),
     );
     gate();
-    await screen.findByRole('heading', { name: 'Sign in' }, { timeout: 15_000 });
+    await screen.findByRole('heading', { name: 'Sign in' });
     expect(screen.getByRole('status').textContent).toContain(
       'Your session has ended. Sign in again to continue.',
     );
     expect(window.location.hash).toBe(`#/models/${fixtures.MODEL_ID}`);
-  }, 30_000);
+  });
 
   it('changes the password from the menu, with a way out', async () => {
     gate();
@@ -531,13 +531,13 @@ describe("what the browser keeps of a user's models (#301)", () => {
     );
     window.location.hash = `#/models/${fixtures.MODEL_ID}`;
     window.dispatchEvent(new Event('hashchange'));
-    await screen.findByRole('heading', { name: 'Sign in' }, { timeout: 15_000 });
+    await screen.findByRole('heading', { name: 'Sign in' });
     expect(screen.getByRole('status').textContent).toContain(
       'Your session has ended. Sign in again to continue.',
     );
     expectNothingKept();
     expect(window.localStorage.getItem(USER_KEY)).toBeNull();
-  }, 30_000);
+  });
 
   it('removes it when the page loads without a session, as after one that expired', async () => {
     window.localStorage.setItem(USER_KEY, session.user.id);
@@ -664,11 +664,7 @@ describe("what the browser keeps of a user's models (#301)", () => {
   it('builds the screens anew on such a page, so that the workbench of the first user does not stay', async () => {
     window.location.hash = `#/models/${fixtures.MODEL_ID}`;
     const { client } = gate();
-    const workbench = await screen.findByRole(
-      'heading',
-      { level: 1, name: 'Archisurance' },
-      { timeout: 15_000 },
-    );
+    const workbench = await screen.findByRole('heading', { level: 1, name: 'Archisurance' });
     await screen.findByRole('button', { name: 'Signed in as Administrator' });
     // The same user's session, read again, leaves the screens as they are.
     await client.refetchQueries({ queryKey: ['session'], exact: true });
@@ -691,7 +687,7 @@ describe("what the browser keeps of a user's models (#301)", () => {
     });
     await screen.findByText('The model could not be opened: No such model');
     expect(document.body.textContent).not.toContain('Archisurance');
-  }, 30_000);
+  });
 
   it("removes another user's copy at a sign-in with a mailed code, and keeps the copy of the user who signed in when the session is read again", async () => {
     withoutSession();

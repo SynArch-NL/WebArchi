@@ -255,7 +255,7 @@ describe('the workbench', () => {
     await treeRead();
     expect(tabTitles().sort()).toEqual([...arranged].sort());
     expect(document.querySelector('[data-view="4056"]')).toBeNull();
-  }, 30_000);
+  });
 
   it('leaves no view of the model in the kept layout when the user signs out of the workbench (#301)', async () => {
     window.localStorage.setItem('webarchi.shell', 'classic');
@@ -286,7 +286,7 @@ describe('the workbench', () => {
     } finally {
       window.location.hash = '';
     }
-  }, 30_000);
+  });
 
   describe('with the placeholder tab of the editor area closed (#301)', () => {
     /** The areas of a workbench that shows one view and no placeholder tab. */
@@ -336,7 +336,7 @@ describe('the workbench', () => {
         ['Properties'],
       ]);
       expect(document.querySelector('[role="tree"]')).not.toBeNull();
-    }, 30_000);
+    });
 
     it('keeps the editor area when the kept tabs are the views of another model', async () => {
       await leaveWithOnlyTheView();
@@ -359,7 +359,7 @@ describe('the workbench', () => {
         ['Properties'],
       ]);
       expect(document.querySelector('[role="tree"]')).not.toBeNull();
-    }, 30_000);
+    });
 
     it('keeps the tabs of the same model, and brings no placeholder back beside them', async () => {
       await leaveWithOnlyTheView();
@@ -369,7 +369,7 @@ describe('the workbench', () => {
       });
       await treeRead();
       expect(tabsPerGroup()).toEqual(WITH_VIEW);
-    }, 30_000);
+    });
 
     it('opens a view in an editor area of its own when the layout has none left', async () => {
       // The user closes the placeholder tab without a view open: no editor area is left.
@@ -392,7 +392,7 @@ describe('the workbench', () => {
       // Beside the hints, where the default layout has the editor area; not with the model tree.
       expect(tabsPerGroup()).toEqual(WITH_VIEW);
       expect(document.querySelector('[role="tree"]')).not.toBeNull();
-    }, 30_000);
+    });
 
     const PANELS_BY_TITLE: Readonly<Record<string, string>> = {
       Views: 'welcome',
@@ -444,7 +444,7 @@ describe('the workbench', () => {
         ],
         floating: [],
       });
-    }, 30_000);
+    });
 
     it('opens the view above the Validator when that is there without the properties', async () => {
       await leaveWithout('Views', 'Hints');
@@ -462,7 +462,7 @@ describe('the workbench', () => {
         ],
         floating: [],
       });
-    }, 30_000);
+    });
 
     it('opens the view right of the model tree when the hints and the properties are closed', async () => {
       await leaveWithout('Views', 'Hints', 'Properties');
@@ -473,7 +473,7 @@ describe('the workbench', () => {
         docked: [['tree', 'view:4056'], 'outline'],
         floating: [],
       });
-    }, 30_000);
+    });
 
     it('opens the view right of the outline when that is the only panel left', async () => {
       await leaveWithout('Views', 'Hints', 'Properties', 'Models');
@@ -484,7 +484,7 @@ describe('the workbench', () => {
         docked: [['outline', 'view:4056']],
         floating: [],
       });
-    }, 30_000);
+    });
 
     it('opens the view as the whole layout when no panel is left', async () => {
       await leaveWithout('Views', 'Hints', 'Properties', 'Models', 'Outline');
@@ -492,7 +492,7 @@ describe('the workbench', () => {
       await openTheView();
       expect(keptAreas()?.docked).toEqual(['view:4056']);
       expect(tabsPerGroup()).toEqual([['Layered View']]);
-    }, 30_000);
+    });
 
     it('opens the view docked, and not inside the window of hints that float', async () => {
       await leaveWithout('Views');
@@ -512,7 +512,7 @@ describe('the workbench', () => {
         ],
         floating: ['hints'],
       });
-    }, 30_000);
+    });
 
     it('opens the view docked when every panel that is left floats', async () => {
       await leaveWithout('Views', 'Properties', 'Models', 'Outline');
@@ -520,7 +520,7 @@ describe('the workbench', () => {
       expect(keptAreas()).toMatchObject({ docked: [], floating: ['hints'] });
       await openTheView();
       expect(keptAreas()).toMatchObject({ docked: ['view:4056'], floating: ['hints'] });
-    }, 30_000);
+    });
   });
 
   it('falls back to the default layout when the saved one no longer fits', async () => {

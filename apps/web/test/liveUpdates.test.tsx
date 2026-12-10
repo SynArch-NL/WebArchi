@@ -100,7 +100,7 @@ describe("another tab's change in the open workbench", () => {
     await openWorkbench();
     await settled();
     expect(reads).toEqual([]);
-  }, 30_000);
+  });
 
   it('a hello before the first read of the model compares when that read arrives', async () => {
     let answer: () => void = () => undefined;
@@ -123,7 +123,7 @@ describe("another tab's change in the open workbench", () => {
     await waitFor(() => {
       expect(reads.filter((path) => path === MODEL).length).toBeGreaterThanOrEqual(2);
     });
-  }, 30_000);
+  });
 
   it('a rename reads the tree, the model, and the open view again', async () => {
     await openWorkbench();
@@ -133,7 +133,7 @@ describe("another tab's change in the open workbench", () => {
       expect(reads).toContain(`${MODEL}/tree`);
       expect(reads.some((path) => path.startsWith(`${MODEL}/views/`))).toBe(true);
     });
-  }, 30_000);
+  });
 
   it('a move reads the views alone, and its last change goes into the model without a read', async () => {
     const { client } = await openWorkbench();
@@ -147,7 +147,7 @@ describe("another tab's change in the open workbench", () => {
     });
     await settled();
     expect(reads.filter((path) => !path.startsWith(`${MODEL}/views/`))).toEqual([]);
-  }, 30_000);
+  });
 
   it('a hello with another last change reads everything again', async () => {
     await openWorkbench();
@@ -156,7 +156,7 @@ describe("another tab's change in the open workbench", () => {
       expect(reads).toContain(MODEL);
       expect(reads).toContain(`${MODEL}/tree`);
     });
-  }, 30_000);
+  });
 
   it('a changed grant reads the model with its access, not the tree', async () => {
     await openWorkbench();
@@ -166,7 +166,7 @@ describe("another tab's change in the open workbench", () => {
     });
     await settled();
     expect(reads).not.toContain(`${MODEL}/tree`);
-  }, 30_000);
+  });
 
   it('a deleted model sends the user back to the library, saying it was deleted', async () => {
     await openWorkbench();
@@ -181,7 +181,7 @@ describe("another tab's change in the open workbench", () => {
       expect(window.location.hash).toBe('#/');
     });
     expect(takeLostAccess()).toEqual({ name: 'Archisurance', deleted: true });
-  }, 30_000);
+  });
 
   it('a refused stream reads the model again, and tries again later until the workbench closes', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
@@ -205,11 +205,11 @@ describe("another tab's change in the open workbench", () => {
     } finally {
       vi.useRealTimers();
     }
-  }, 30_000);
+  });
 
   it('closes the stream when the workbench closes', async () => {
     const { unmount } = await openWorkbench();
     unmount();
     expect(stream().closed).toBe(true);
-  }, 30_000);
+  });
 });

@@ -190,7 +190,7 @@ describe('access in the touch shell', () => {
 describe('the administration of users in the touch shell', () => {
   it("lists the users with their state, and offers each one's actions, but no delete of oneself", async () => {
     showTouch('#/admin/users');
-    const users = await screen.findByRole('list', { name: 'Users' }, { timeout: 10_000 });
+    const users = await screen.findByRole('list', { name: 'Users' });
     const mila = await within(users).findByRole('listitem', { name: /^mila@example\.org: / });
     expect(mila.getAttribute('aria-label')).toBe('mila@example.org: Mila Jansen · User');
     expect(

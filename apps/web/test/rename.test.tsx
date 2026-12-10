@@ -77,7 +77,7 @@ function press(target: Element, key: string) {
   fireEvent.keyUp(target, { key, code: key });
 }
 
-describe('renaming in the model tree', { timeout: 20_000 }, () => {
+describe('renaming in the model tree', () => {
   it('starts with F2 from the stored name, and applies the new name with Enter', async () => {
     const { sent, versionReads } = editingRoutes();
     renderTree();

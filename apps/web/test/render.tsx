@@ -2,7 +2,7 @@
 // server of the recorded fixtures.
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { configure, render } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import { setupServer } from 'msw/node';
 import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
@@ -13,12 +13,6 @@ import { resetShell } from '../src/shells/shell.ts';
 import { handlers } from './mocks/handlers.ts';
 
 startI18n();
-
-// Under the load of the full check, which runs the tests of every package in parallel, the first
-// render of the workbench took longer than Testing Library's default second of `waitFor` and
-// `findBy`, and tests failed now and then, each in another place. A wait that succeeds ends as
-// soon as it does, so only a failing wait takes longer.
-configure({ asyncUtilTimeout: 5000 });
 
 export const server = setupServer(...handlers);
 

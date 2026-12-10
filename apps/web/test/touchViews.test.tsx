@@ -213,7 +213,7 @@ describe('views in the touch shell', () => {
     await choose('All');
     fireEvent.click(await within(picker).findByRole('button', { name: 'Show all types' }));
     await within(picker).findByRole('button', { name: '"x" as Capability' });
-  }, 20_000);
+  });
 
   it('gives the search field the keys again after a layer chosen by a mouse, not by a finger', async () => {
     const svg = await showLayered();
@@ -242,7 +242,7 @@ describe('views in the touch shell', () => {
     // A mouse gives the field the keys, which the choice would take for a layer's first letters.
     await choose('Application', 'mouse');
     expect(document.activeElement).toBe(search);
-  }, 20_000);
+  });
 
   it('adds a note and a reference to another view through the picker', async () => {
     const sent = recordOperations();

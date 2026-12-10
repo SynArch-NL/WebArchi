@@ -99,13 +99,9 @@ async function openLayeredView() {
 /** The workbench with the Layered View open, with its unmount. */
 async function renderLayeredView() {
   const rendered = renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
-  // The first render loads the workbench and its tree, slower under the load of the full check.
-  await waitFor(
-    () => {
-      expect(row('Layered View')).toBeTruthy();
-    },
-    { timeout: 5000 },
-  );
+  await waitFor(() => {
+    expect(row('Layered View')).toBeTruthy();
+  });
   // A double click in a browser clicks first, which selects.
   fireEvent.click(row('Layered View'));
   fireEvent.doubleClick(row('Layered View'));
@@ -173,8 +169,7 @@ function pressOn(text: string) {
   );
 }
 
-// The full check loads the machine; opening the workbench with a view can take seconds then.
-describe('views in the editor area', { timeout: 30_000 }, () => {
+describe('views in the editor area', () => {
   it('opens a view from the tree in a tab, drawn by the own engine', async () => {
     await openLayeredView();
     expect(tabTitles()).toContain('Layered View');
@@ -592,7 +587,7 @@ function clickOn(text: string, init: { ctrlKey?: boolean; shiftKey?: boolean } =
   return at;
 }
 
-describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
+describe('the selection and the menu of a view', () => {
   it('selects several objects with Ctrl, every object with Ctrl+A, and shows them as a multiple selection', async () => {
     await openLayeredView();
     clickOn('Client');
@@ -693,13 +688,9 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);
-    // The properties of the view replace those of Client, slower under the load of the full check.
-    await waitFor(
-      () => {
-        expect(heading()).toBe('Layered View');
-      },
-      { timeout: 5000 },
-    );
+    await waitFor(() => {
+      expect(heading()).toBe('Layered View');
+    });
   });
 
   it('keeps the engine with its viewport and selection when the view is read again after an edit', async () => {
@@ -802,7 +793,7 @@ function operationsRoute(answer: (request: OperationRequest) => OperationResult)
 
 const GRID_KEY = 'webarchi.diagram.grid.v1';
 
-describe('moving and resizing in a view', { timeout: 30_000 }, () => {
+describe('moving and resizing in a view', () => {
   it('sends a drag as one Move/Resize with the relative bounds and the versions of the view', async () => {
     // Without snapping, so that the drag lands where the pointer went.
     window.localStorage.setItem(
@@ -955,12 +946,9 @@ describe('moving and resizing in a view', { timeout: 30_000 }, () => {
     fireEvent.keyDown(canvasHost, { key: 'ArrowRight' });
     fireEvent.keyDown(canvasHost, { key: 'ArrowRight' });
     fireEvent.keyDown(canvasHost, { key: 'ArrowDown', shiftKey: true });
-    await waitFor(
-      () => {
-        expect(sent).toHaveLength(1);
-      },
-      { timeout: 3000 },
-    );
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
     expect(sent[0]?.operation).toMatchObject({
       type: 'setBounds',
       changes: [
@@ -1012,7 +1000,7 @@ describe('moving and resizing in a view', { timeout: 30_000 }, () => {
   });
 });
 
-describe('nesting in a view', { timeout: 30_000 }, () => {
+describe('nesting in a view', () => {
   it('sends a drag out of a group onto the background as a reparent to the view', async () => {
     window.localStorage.setItem(
       GRID_KEY,
@@ -1055,7 +1043,7 @@ describe('nesting in a view', { timeout: 30_000 }, () => {
   });
 });
 
-describe('the palette of a view', { timeout: 30_000 }, () => {
+describe('the palette of a view', () => {
   const palette = () => screen.getByRole('complementary', { name: 'Palette' });
   const groupNames = () =>
     within(palette())
@@ -1465,7 +1453,7 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
   });
 });
 
-describe('dropping objects of the tree on a view', { timeout: 30_000 }, () => {
+describe('dropping objects of the tree on a view', () => {
   const dragData = (items: { id: string; kind: string; type?: string }[]) => ({
     types: [TREE_DRAG_FORMAT],
     dropEffect: 'move',
@@ -1578,7 +1566,7 @@ describe('dropping objects of the tree on a view', { timeout: 30_000 }, () => {
   });
 });
 
-describe('Generate View For...', { timeout: 30_000 }, () => {
+describe('Generate View For...', () => {
   afterEach(() => {
     window.localStorage.clear();
   });
@@ -1641,7 +1629,7 @@ describe('Generate View For...', { timeout: 30_000 }, () => {
   });
 });
 
-describe('the select actions of a view', { timeout: 30_000 }, () => {
+describe('the select actions of a view', () => {
   /** Opens the view's menu at a point and chooses an item. */
   async function choose(at: { clientX: number; clientY: number }, name: RegExp) {
     const svg = canvas();
@@ -1717,7 +1705,7 @@ describe('the select actions of a view', { timeout: 30_000 }, () => {
   });
 });
 
-describe('Quick Add (NewElementHandler)', { timeout: 30_000 }, () => {
+describe('Quick Add (NewElementHandler)', () => {
   const host = () => {
     const found = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
     if (found === null) {
@@ -1842,7 +1830,7 @@ describe('Quick Add (NewElementHandler)', { timeout: 30_000 }, () => {
   });
 });
 
-describe('copying and pasting in a view', { timeout: 30_000 }, () => {
+describe('copying and pasting in a view', () => {
   const canvasHost = () => {
     const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
     if (host === null) {
@@ -2001,7 +1989,7 @@ describe('copying and pasting in a view', { timeout: 30_000 }, () => {
   });
 });
 
-describe('deleting in a view', { timeout: 30_000 }, () => {
+describe('deleting in a view', () => {
   const canvasHost = () => {
     const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
     if (host === null) {
@@ -2138,7 +2126,7 @@ describe('deleting in a view', { timeout: 30_000 }, () => {
 
 // A reconnect asks its dry run which other views it changes before it runs (#449): the dry run
 // is moved on over the user's own edits as the edit is, so that only another user's change meets it.
-describe('reconnecting in a view', { timeout: 30_000 }, () => {
+describe('reconnecting in a view', () => {
   // The serving relationship from Claim Registration Service to Insurant, from (140.5, 216.5) to
   // (240.5, 103.5); Client (in its group at 20, 20) is a figure of a business actor beside it.
   const CONNECTION = '4150';
@@ -2489,7 +2477,7 @@ describe('reconnecting in a view', { timeout: 30_000 }, () => {
   });
 });
 
-describe('order and position in a view', { timeout: 30_000 }, () => {
+describe('order and position in a view', () => {
   const canvasHost = () => {
     const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
     if (host === null) {
@@ -2618,7 +2606,7 @@ describe('order and position in a view', { timeout: 30_000 }, () => {
   });
 });
 
-describe('direct editing in a view', { timeout: 30_000 }, () => {
+describe('direct editing in a view', () => {
   const canvasHost = () => {
     const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
     if (host === null) {
@@ -2882,7 +2870,7 @@ describe('direct editing in a view', { timeout: 30_000 }, () => {
   });
 });
 
-describe('deleting nested containers from a view', { timeout: 30_000 }, () => {
+describe('deleting nested containers from a view', () => {
   it('keeps the children of a container inside a deleted container on the view (review fix)', async () => {
     await openLayeredView();
     // The group "Business processes and internal actors / roles" (4082) holds Handle Claim (556),
@@ -2938,7 +2926,7 @@ describe('deleting nested containers from a view', { timeout: 30_000 }, () => {
   });
 });
 
-describe('the view after the Codex review', { timeout: 30_000 }, () => {
+describe('the view after the Codex review', () => {
   const canvasHost = () => {
     const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
     if (host === null) {
@@ -3101,7 +3089,7 @@ describe('the view after the Codex review', { timeout: 30_000 }, () => {
   });
 });
 
-describe('the clip paths of labels in the view and its outline', { timeout: 30_000 }, () => {
+describe('the clip paths of labels in the view and its outline', () => {
   it('gives the view and the outline clip paths of their own, so that a line is clipped by its own route', async () => {
     // The assignment Client - Insurant (1381) with a name, which gives its connection a label.
     const content = fixtures.views[LAYERED];
@@ -3135,7 +3123,7 @@ describe('the clip paths of labels in the view and its outline', { timeout: 30_0
   });
 });
 
-describe('the in-place editor of a connection without a text (#368)', { timeout: 30_000 }, () => {
+describe('the in-place editor of a connection without a text (#368)', () => {
   // The assignment from 4071 to 4072 (connection 4140) has no name. The two figures are 40 high
   // and side by side, 60 apart, so its route runs along their middle from the left side of 4071
   // to the right side of 4072. A label at an end sits 14 along the line from that end, its top 4
@@ -3247,7 +3235,7 @@ describe('the in-place editor of a connection without a text (#368)', { timeout:
   });
 });
 
-describe('dropping objects of the tree on a zoomed view', { timeout: 30_000 }, () => {
+describe('dropping objects of the tree on a zoomed view', () => {
   it('sends whole bounds for a drop on a view that is zoomed in', async () => {
     await openLayeredView();
     const sent = operationsRoute((body) => ({
@@ -3297,7 +3285,7 @@ describe('dropping objects of the tree on a zoomed view', { timeout: 30_000 }, (
   });
 });
 
-describe('a read of the view during a gesture', { timeout: 30_000 }, () => {
+describe('a read of the view during a gesture', () => {
   it('keeps a drag going when the view is read again, and the move expects the version it started from', async () => {
     window.localStorage.setItem(
       GRID_KEY,
@@ -3378,7 +3366,7 @@ describe('a read of the view during a gesture', { timeout: 30_000 }, () => {
   });
 });
 
-describe('the connection router of a view', { timeout: 30_000 }, () => {
+describe('the connection router of a view', () => {
   it('sends Connection Router ▸ Manhattan with the version of the view, and nothing for Manual', async () => {
     await openLayeredView();
     const sent = operationsRoute((body) => ({

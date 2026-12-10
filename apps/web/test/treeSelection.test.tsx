@@ -86,7 +86,7 @@ async function openActors() {
   await screen.findByRole('treeitem', { name: 'Client' });
 }
 
-describe('selecting several items in the model tree', { timeout: 20_000 }, () => {
+describe('selecting several items in the model tree', () => {
   it('adds with Ctrl, selects a range with Shift, and starts again with a plain click', async () => {
     renderTree();
     await openActors();
@@ -131,7 +131,7 @@ describe('selecting several items in the model tree', { timeout: 20_000 }, () =>
   });
 });
 
-describe('the context menu of the model tree', { timeout: 20_000 }, () => {
+describe('the context menu of the model tree', () => {
   it('selects an item outside the selection on a right click, and keeps the selection inside it', async () => {
     renderTree();
     await openActors();

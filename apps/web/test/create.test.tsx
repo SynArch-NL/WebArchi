@@ -227,7 +227,7 @@ function chooseNew(on: HTMLElement, entry: string) {
   fireEvent.click(within(submenu).getByRole('menuitem', { name: new RegExp(`^${entry}$`) }));
 }
 
-describe('creating in the model tree', { timeout: 20_000 }, () => {
+describe('creating in the model tree', () => {
   it('creates an element in the folder of the selection, selects it, and renames it in place', async () => {
     const sent = creatingRoutes(actors, 'BusinessActor', 'Business Actor', 'element');
     renderTree();
@@ -307,7 +307,7 @@ describe('creating in the model tree', { timeout: 20_000 }, () => {
   });
 });
 
-describe('a model just created in the library', { timeout: 20_000 }, () => {
+describe('a model just created in the library', () => {
   it('opens its Default View behind the tree and renames the model in place', async () => {
     markCreated(fixtures.MODEL_ID);
     const openView = renderTree();

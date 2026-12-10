@@ -80,7 +80,7 @@ const grid = () => screen.findByRole('treegrid', { name: 'Issues' });
 const row = async (text: string) =>
   within(await grid()).findByRole('row', { name: new RegExp(text.replace(/[()]/g, '\\$&')) });
 
-describe('the Validator panel', { timeout: 20_000 }, () => {
+describe('the Validator panel', () => {
   it('validates when it opens, and shows the categories and their issues', async () => {
     renderPanel();
     expect((await row('Warnings (8 items)')).getAttribute('aria-expanded')).toBe('true');
@@ -224,7 +224,7 @@ describe('the Validator panel', { timeout: 20_000 }, () => {
   });
 });
 
-describe('the rules to check (ValidatorPreferencePage)', { timeout: 20_000 }, () => {
+describe('the rules to check (ValidatorPreferencePage)', () => {
   afterEach(() => {
     setEnabledRules(RULE_ORDER);
     window.localStorage.removeItem('webarchi.validator.rules');
@@ -325,7 +325,7 @@ describe('the rules to check (ValidatorPreferencePage)', { timeout: 20_000 }, ()
   });
 });
 
-describe('the review fixes of Codex', { timeout: 20_000 }, () => {
+describe('the review fixes of Codex', () => {
   it('starts a validation again that was under way when it is asked for again', async () => {
     let calls = 0;
     let release: (() => void) | undefined;

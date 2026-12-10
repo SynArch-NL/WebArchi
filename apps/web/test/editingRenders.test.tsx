@@ -169,12 +169,9 @@ async function activatesOnce(reads: () => number) {
     ),
   );
   renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
-  await waitFor(
-    () => {
-      expect(row('Layered View')).toBeTruthy();
-    },
-    { timeout: 5000 },
-  );
+  await waitFor(() => {
+    expect(row('Layered View')).toBeTruthy();
+  });
   const layered = row('Layered View');
   if (layered === undefined) {
     throw new Error('No tree row Layered View');
@@ -210,7 +207,7 @@ async function activatesOnce(reads: () => number) {
   expect(renders.outline).toBeGreaterThan(told);
 }
 
-describe('the editing context split by how often its parts change', { timeout: 30_000 }, () => {
+describe('the editing context split by how often its parts change', () => {
   it('renders neither the view editor nor the tree nor the properties for the busy flag', async () => {
     server.use(
       http.post('*/api/models/:modelId/operations', async ({ request }) =>
@@ -218,12 +215,9 @@ describe('the editing context split by how often its parts change', { timeout: 3
       ),
     );
     renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
-    await waitFor(
-      () => {
-        expect(row('Layered View')).toBeTruthy();
-      },
-      { timeout: 5000 },
-    );
+    await waitFor(() => {
+      expect(row('Layered View')).toBeTruthy();
+    });
     const layered = row('Layered View');
     if (layered === undefined) {
       throw new Error('No tree row Layered View');

@@ -26,9 +26,6 @@ afterEach(() => {
   cleanup();
 });
 
-/** The search waits for Archi's delay after the last key press. */
-const SEARCH = { timeout: 3000 };
-
 function SelectionProbe() {
   const { selected } = useWorkbench();
   return <output aria-label="selection">{selected === undefined ? '' : selected.label}</output>;
@@ -214,7 +211,7 @@ describe('the search of the model tree', () => {
     const before = recorded('text=customer');
     await waitFor(() => {
       expect(outline()).toEqual(expectedOutline(before));
-    }, SEARCH);
+    });
     // An edit takes a match out of the search, as a delete or a rename does.
     const gone = before.matches.find((match) => match.kind !== 'folder');
     const after: SearchResponse = {
@@ -237,7 +234,7 @@ describe('the search of the model tree', () => {
     type(await openSearch(), 'customer');
     await waitFor(() => {
       expect(outline()).toEqual(expectedOutline(recorded('text=customer')));
-    }, SEARCH);
+    });
     expect(selection()).toBe('Archisurance');
   });
 
@@ -323,15 +320,14 @@ describe('the search of the model tree', () => {
     const field = await openSearch();
     type(field, '(x');
     expect(
-      (await screen.findByText(/^The search failed: Invalid regular expression/, {}, SEARCH))
-        .textContent,
+      (await screen.findByText(/^The search failed: Invalid regular expression/)).textContent,
     ).toBe(
       'The search failed: Invalid regular expression: error parsing regexp: missing closing ): `(x`',
     );
     type(field, 'customer');
     const total = recorded('text=customer').total;
     expect(
-      await screen.findByText(`The first 2 of ${String(total)} matches are shown.`, {}, SEARCH),
+      await screen.findByText(`The first 2 of ${String(total)} matches are shown.`),
     ).toBeTruthy();
   });
 
@@ -344,7 +340,7 @@ describe('the search of the model tree', () => {
     type(await openSearch(), 'customer');
     await waitFor(() => {
       expect(outline()).toEqual(expectedOutline(recorded('text=customer')));
-    }, SEARCH);
+    });
     expect(selection()).toBe('Other');
     const model = rows()[0];
     expect(model?.getAttribute('aria-selected')).toBe('true');
@@ -368,7 +364,7 @@ describe('the search of the model tree', () => {
     type(await openSearch(), 'customer');
     await waitFor(() => {
       expect(outline()).toEqual(expectedOutline(recorded('text=customer')));
-    }, SEARCH);
+    });
 
     // What the filter hides stays out of the tree and out of the selection.
     fireEvent.click(screen.getByRole('button', { name: `Reveal ${PROCESS.text}` }));
@@ -401,7 +397,7 @@ describe('the search of the model tree', () => {
     }
     await waitFor(() => {
       expect(rows().some((row) => row.title === chosen.text)).toBe(true);
-    }, SEARCH);
+    });
     const row = rows().find((each) => each.title === chosen.text);
     if (row === undefined) {
       throw new Error(`No row ${chosen.text}`);

@@ -108,7 +108,7 @@ async function openActors() {
   await screen.findByRole('treeitem', { name: 'Client' });
 }
 
-describe('deleting in the model tree', { timeout: 20_000 }, () => {
+describe('deleting in the model tree', () => {
   it("asks Archi's question with the impact of the dry run, deletes, and selects the item before", async () => {
     let deleted = false;
     const sent = routes((body) => {
@@ -273,7 +273,7 @@ describe('deleting in the model tree', { timeout: 20_000 }, () => {
   });
 });
 
-describe('duplicating in the model tree', { timeout: 20_000 }, () => {
+describe('duplicating in the model tree', () => {
   it('duplicates a view with a new ID, selects the copy, and opens it behind the active tab', async () => {
     let copy: string | undefined;
     const sent = routes((body) => {
@@ -334,7 +334,7 @@ describe('duplicating in the model tree', { timeout: 20_000 }, () => {
   });
 });
 
-describe('an object that a selection names twice', { timeout: 20_000 }, () => {
+describe('an object that a selection names twice', () => {
   const client = actors.items.find((item) => item.id === '1337');
 
   it('is deleted once: two figures of one concept in a view name it twice (#359)', async () => {

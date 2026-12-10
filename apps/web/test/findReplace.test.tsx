@@ -77,12 +77,9 @@ function conceptOf(componentId: string): string {
 
 async function openWorkbench() {
   const { client } = renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
-  await waitFor(
-    () => {
-      expect(row('Layered View')).toBeTruthy();
-    },
-    { timeout: 5000 },
-  );
+  await waitFor(() => {
+    expect(row('Layered View')).toBeTruthy();
+  });
   return client;
 }
 
@@ -181,7 +178,7 @@ function press(button: string) {
   fireEvent.click(within(dialog()).getByRole('button', { name: button }));
 }
 
-describe('Find/Replace in a view', { timeout: 30_000 }, () => {
+describe('Find/Replace in a view', () => {
   // The details of every concept of the view, for the properties of what Find selects.
   beforeEach(() => {
     const template = fixtures.concepts['1337'];
@@ -305,7 +302,7 @@ describe('Find/Replace in a view', { timeout: 30_000 }, () => {
   });
 });
 
-describe('a replace in a view while the view is read', { timeout: 30_000 }, () => {
+describe('a replace in a view while the view is read', () => {
   it('replaces the names as they are now, not as a read of the view under way has them', async () => {
     const client = await openLayeredView();
     const sent = editRoutes();
@@ -363,7 +360,7 @@ describe('a replace in a view while the view is read', { timeout: 30_000 }, () =
   });
 });
 
-describe('Find/Replace in the model tree', { timeout: 30_000 }, () => {
+describe('Find/Replace in the model tree', () => {
   const client = {
     id: '1337',
     kind: 'element' as const,
