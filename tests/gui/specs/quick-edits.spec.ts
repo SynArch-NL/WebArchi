@@ -348,7 +348,9 @@ async function dragOnceTaken(page: Page, target: Locator, dx: number, dy: number
     await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 });
     await page.mouse.up();
     await expect.poll(() => target.getAttribute('transform'), { timeout: 1_000 }).not.toBe(before);
-  }).toPass();
+    // The suite's limit for a wait (`expect`), which `toPass` does not take by itself: a view that
+    // never takes the drag fails here, named, and not at the test's timeout.
+  }).toPass({ timeout: 20_000 });
 }
 
 const xOf = (transform: string | null) => Number(/translate\(([-\d.]+)/.exec(transform ?? '')?.[1]);

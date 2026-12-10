@@ -334,10 +334,13 @@ export function readsAfterEdits(page: Page): () => Promise<void> {
   const underWay = new Map<Request, { kind: 'view read' | 'write'; startedAt: number }>();
   let lastWriteEndedAt = 0;
   let readAfterLastWrite = true;
-  /** The requests answered with success; the answer comes before the request finishes. */
+  /**
+   * The requests answered with success; the answer comes before the request finishes. A 304 is
+   * one: the view's reads answer conditionally, and an unrouted page keeps the browser's cache.
+   */
   const succeeded = new WeakSet<Request>();
   page.on('response', (response) => {
-    if (response.ok()) {
+    if (response.ok() || response.status() === 304) {
       succeeded.add(response.request());
     }
   });
