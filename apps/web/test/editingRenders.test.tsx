@@ -229,7 +229,13 @@ async function editAndItsReads(edit: () => void) {
   try {
     edit();
     quietSince = Date.now();
+    // A bound on the faked clock, not the real one: a request that never ends fails here, within
+    // the test's own timeout, and the clock is real again for the next test.
+    const giveUp = Date.now() + 30_000;
     while (underWay > 0 || Date.now() - quietSince < 1000) {
+      if (Date.now() > giveUp) {
+        throw new Error(`${String(underWay)} request(s) still under way 30 s after the edit`);
+      }
       await act(() => vi.advanceTimersByTimeAsync(50));
       // The answers of the server come in tasks of their own, which the faked clock does not run.
       await act(
