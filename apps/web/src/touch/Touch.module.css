@@ -1261,3 +1261,22 @@
 .crumb[data-over='false'] {
   cursor: not-allowed;
 }
+
+/* An object whose ID no new object may have, with its repair beside it (#459). */
+.invalidId {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.invalidIdText {
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+}
+
+.invalidId .rowText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}

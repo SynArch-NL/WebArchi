@@ -130,3 +130,44 @@
   width: 14px;
   text-align: center;
 }
+
+/* The objects whose ID no new object may have (issue #459), above the tree of the issues. */
+.invalidIds {
+  max-height: 40%;
+  overflow: auto;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.invalidIdsTitle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: inherit;
+}
+
+.invalidIdsIntro {
+  margin: 2px 0 4px;
+  color: var(--color-muted);
+}
+
+.invalidIdsList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invalidId {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 2px 0;
+}
+
+.invalidIdText {
+  flex: 1;
+  min-width: 12em;
+  overflow-wrap: anywhere;
+}

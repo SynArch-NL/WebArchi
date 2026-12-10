@@ -3,6 +3,8 @@
 // selected issue's explanation is the hint; a double click reveals a concept in the model tree,
 // opens an empty view, and opens the view of a component with it selected; Ctrl+Shift+8 brings the
 // panel to the front again. On a small model with issues of every level that the test imports and deletes again.
+// An object stored with an ID that no new object may have shows above the issues, and `New ID`
+// repairs it, undoably (issue #459).
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -224,6 +226,72 @@ test('checks only the rules that are on in Preferences..., kept for this browser
     await page.getByRole('button', { name: 'Validate', exact: true }).click();
     await expect(issues(page).getByRole('row', { name: /^Errors/ })).toBeVisible();
 
+    await exportPassesTheChecker(request, modelId);
+  } finally {
+    await deleteModel(request, modelId);
+  }
+});
+
+test('lists an object whose ID no new object may have, and repairs it with a new ID (#459)', async ({
+  page,
+  request,
+}) => {
+  const imported = await request.post('/api/models/import?fileName=Validator.archimate', {
+    headers: {
+      ...MUTATION_HEADERS,
+      'content-type': 'application/octet-stream',
+      accept: 'application/json',
+    },
+    data: Buffer.from(MODEL),
+    timeout: 60_000,
+  });
+  expect(imported.status()).toBe(201);
+  const modelId = ((await imported.json()) as { id: string }).id;
+  try {
+    // The node gets an ID with white space, as a model stored before the rule of issue #326 can
+    // hold: only a changeId that restores, as an inverse does, gives such an ID now.
+    const versions = (await (
+      await request.get(`/api/models/${modelId}/versions?ids=vt-node`)
+    ).json()) as { items: { version: string }[] };
+    const broken = await request.post(`/api/models/${modelId}/operations`, {
+      headers: MUTATION_HEADERS,
+      data: {
+        operation: {
+          type: 'changeId',
+          target: { kind: 'concept', id: 'vt-node' },
+          id: 'vt node',
+          expected: versions.items[0]?.version,
+          restore: true,
+        },
+      },
+    });
+    expect(broken.status()).toBe(200);
+
+    await page.goto(`/#/models/${encodeURIComponent(modelId)}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Validator Test' })).toBeVisible();
+    await page.keyboard.press('Control+Shift+Digit8');
+    await expect(issues(page).getByRole('row', { name: /^Errors/ })).toBeVisible();
+    const repairs = page.getByRole('region', { name: 'IDs to repair' });
+    await expect(repairs).toContainText('Server');
+    await expect(repairs).toContainText('The ID holds white space');
+
+    // New ID repairs it, and the Validator validates again.
+    await repairs.getByRole('button', { name: 'New ID for Server' }).click();
+    await expect(repairs).toBeHidden();
+    const after = (await (await request.get(`/api/models/${modelId}/validation`)).json()) as {
+      invalidIds: unknown[];
+    };
+    expect(after.invalidIds).toEqual([]);
+
+    // Undo gives the old ID back, which the next validation names again.
+    await page.getByRole('button', { name: 'Undo New ID' }).click();
+    await expect(page.getByRole('button', { name: 'Redo New ID' })).toBeVisible();
+    await page.getByRole('button', { name: 'Validate', exact: true }).click();
+    await expect(repairs.getByRole('button', { name: 'New ID for Server' })).toBeVisible();
+
+    // Repaired again, the model's export passes the checker.
+    await repairs.getByRole('button', { name: 'New ID for Server' }).click();
+    await expect(repairs).toBeHidden();
     await exportPassesTheChecker(request, modelId);
   } finally {
     await deleteModel(request, modelId);

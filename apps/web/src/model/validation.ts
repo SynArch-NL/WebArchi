@@ -7,7 +7,7 @@
 // them again, and Archi validates only when asked.
 
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import type { ValidationCheckName } from '@webarchi/app-api-client';
+import type { ValidationCheckName, ValidationResponse } from '@webarchi/app-api-client';
 import { expectData, getApiModelsByModelIdValidation } from '@webarchi/app-api-client';
 import type { Translate } from '@webarchi/texts';
 import type { TFunction } from 'i18next';
@@ -24,6 +24,12 @@ export const LEVEL_ICONS: Readonly<Record<IssueLevel, string>> = {
   warning: 'ValidatorWarning',
   advice: 'ValidatorAdvice',
 };
+
+/**
+ * An object whose stored ID no new object may have, as the validation names it (issue #372), with
+ * the version by which the operation `changeId` gives it a new ID.
+ */
+export type InvalidIdObject = ValidationResponse['invalidIds'][number];
 
 export const validationKey = (modelId: string) => ['validation', modelId] as const;
 

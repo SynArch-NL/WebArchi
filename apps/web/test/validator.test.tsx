@@ -7,9 +7,11 @@
 // the issue's name, its content the explanation) are translated here.
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { UndoRedo } from '../src/editing/EditingControls.tsx';
 import { HintsPanel } from '../src/workbench/hints/HintsPanel.tsx';
 import { RULE_ORDER, enabledRules, setEnabledRules } from '../src/model/validatorRules.ts';
 import { requestValidation } from '../src/model/validation.ts';
@@ -401,5 +403,142 @@ describe('the review fixes of Codex', () => {
       expect(issue.getAttribute('aria-selected')).toBe('true');
       expect(document.activeElement).toBe(issue);
     });
+  });
+});
+
+describe('the objects whose ID no new object may have (#459)', () => {
+  /** An ID of 250 characters, which no address takes: only its version reaches the object. */
+  const LONG = `long-${'x'.repeat(245)}`;
+  const entries = [
+    {
+      kind: 'concept',
+      id: LONG,
+      type: 'BusinessActor',
+      name: 'Long Actor',
+      problem: 'TooLong',
+      version: 'v-long',
+    },
+    {
+      kind: 'view',
+      id: 'a view',
+      type: 'ArchimateDiagramModel',
+      name: '',
+      problem: 'WhiteSpace',
+      version: 'v-view',
+    },
+  ] as const;
+
+  /** Answers the validation with the entries until the repair, and every operation as made. */
+  function repairRoutes() {
+    const sent: OperationRequest[] = [];
+    const reads: string[] = [];
+    let repaired = false;
+    server.use(
+      http.get('*/api/models/:modelId/validation', () =>
+        HttpResponse.json({ ...validation, invalidIds: repaired ? entries.slice(1) : entries }),
+      ),
+      http.get('*/api/models/:modelId/concepts/:id', ({ params }) => {
+        reads.push(String(params.id));
+        return HttpResponse.json({}, { status: 404 });
+      }),
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        const { operation } = body;
+        if (operation.type !== 'changeId') {
+          return HttpResponse.json({}, { status: 400 });
+        }
+        repaired = operation.restore !== true;
+        return HttpResponse.json({
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [{ target: { kind: 'concept', id: operation.id }, version: 'v-new' }],
+          inverse: {
+            type: 'changeId',
+            target: { kind: 'concept', id: operation.id },
+            id: operation.target.id,
+            expected: 'v-new',
+            restore: true,
+          },
+        });
+      }),
+    );
+    return { sent, reads };
+  }
+
+  function renderWithUndo(access = OWNER) {
+    renderWithProviders(
+      <WorkbenchProvider access={access} modelId={fixtures.MODEL_ID}>
+        <UndoRedo />
+        <ValidatorPanel />
+      </WorkbenchProvider>,
+    );
+  }
+
+  it('lists them beside the issues, and repairs one with a new ID that Undo gives back', async () => {
+    const { sent, reads } = repairRoutes();
+    renderWithUndo();
+    const list = await screen.findByRole('region', { name: 'IDs to repair' });
+    // A long ID is shortened, with its count; an object without a name shows its ID.
+    expect(within(list).getByText('Long Actor')).toBeDefined();
+    expect(list.textContent).toContain(
+      'The ID has more than 200 characters, which no address takes.',
+    );
+    expect(within(list).getByText('ID a view')).toBeDefined();
+    expect(list.textContent).toContain('The ID holds white space, which a file reads as two IDs.');
+    // The issues of Archi's checks stay in their tree.
+    expect(await row('Warnings (8 items)')).toBeDefined();
+
+    fireEvent.click(within(list).getByRole('button', { name: 'New ID for Long Actor' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const [repair] = sent;
+    const newId = repair?.operation.type === 'changeId' ? repair.operation.id : '';
+    // A new ID as Archi makes one (UUIDFactory.createID).
+    expect(newId).toMatch(/^id-[0-9a-f]{32}$/);
+    expect(repair?.operation).toEqual({
+      type: 'changeId',
+      target: { kind: 'concept', id: LONG },
+      id: newId,
+      expected: 'v-long',
+    });
+    // The object is reached by the version of the validation, not read by an address.
+    expect(reads).toEqual([]);
+    // The validation is read again, and shows what is left.
+    await waitFor(() => {
+      expect(within(list).queryByText('Long Actor')).toBeNull();
+    });
+    expect(within(list).getByText('ID a view')).toBeDefined();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo New ID' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.operation).toEqual({
+      type: 'changeId',
+      target: { kind: 'concept', id: newId },
+      id: LONG,
+      expected: 'v-new',
+      restore: true,
+    });
+  });
+
+  it('shows them to a reader without the repair, and when no issue is found', async () => {
+    server.use(
+      http.get('*/api/models/:modelId/validation', () =>
+        HttpResponse.json({ ...validation, issues: [], invalidIds: entries }),
+      ),
+      http.get(`*/api/models/${fixtures.MODEL_ID}`, () =>
+        HttpResponse.json({ ...fixtures.model, access: { role: 'reader', manage: false } }),
+      ),
+    );
+    renderWithUndo({ role: 'reader', manage: false });
+    const list = await screen.findByRole('region', { name: 'IDs to repair' });
+    expect(within(list).getByText('Long Actor')).toBeDefined();
+    expect(within(list).queryByRole('button')).toBeNull();
+    expect(await row('Everything is OK')).toBeDefined();
   });
 });
