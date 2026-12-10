@@ -28,7 +28,8 @@ No Archi source is ported. Deviation from Archi, with its reason: Archi's docume
 - `apps/web/test/markdown.test.ts`: a new test of the cell bound over two tables, with a cell that is empty in the text kept in its column; it fails with the bound set to `Infinity`.
 - `apps/web/test/markdown.performance.ts`: seven new cases render the preview of a text of about a megabyte of one shape each (tags that are not listed, unknown tags, images that are no web address, images inside links, `a` that are no link, a table with spans, Markdown tables that markdown-it fills up) within 2 s; in jsdom they took 15 ms to 0.7 s. Without the length bound, three fail (2.1 to 4.8 s); without the cell bound, the last takes 6.3 s and fails.
 - The browser measurements of ADR-0022 were taken in headless Chromium (Playwright 1.63) with the rendering's output in a block of 320 px with the field's rules, on a machine loaded by other work; Firefox and WebKit were not measured.
-- `pnpm check` and the smoke run: see the pull request.
+- `pnpm check`: passed, 5524 unit tests with 2 skipped, and the performance tests.
+- Smoke run on a fresh smoke stack with HealthyData `main` `7befee5`: 169 of 169 integration steps, and the GUI flows `properties.spec.ts` and `touch-shell-model.spec.ts` (13 tests) passed. No smoke step or GUI flow previews documentation; the new behaviour is covered by the unit and performance tests above.
 
 ## Known limitations and follow-up
 
