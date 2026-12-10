@@ -34,5 +34,5 @@ Issue #446. Since issue #358 an uploaded file is read in a process of its own, w
 ## Known limitations and follow-up
 
 - The merge of a CSV import, as of an import of a model file, stays on the thread of the requests and grows with the square of the objects within the budget (issue #447).
-- `replaceModel` holds the thread of the requests for time that grows with its content, up to some seconds for a body at the limit on a request; it is recorded in ADR-0010, and how to bound it is work of its own, not yet an issue.
+- `replaceModel` holds the thread of the requests for time that grows with its content, up to some seconds for a body at the limit on a request; it is recorded in ADR-0010, and how to bound it is issue #470.
 - The messages of `FileReadTimeout` and `FileReadBusy` speak of a file for the CSV texts too.

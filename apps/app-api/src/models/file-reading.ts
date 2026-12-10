@@ -109,10 +109,12 @@ export const READ_MAX_MEMORY_MB = 2_048;
  * model or a template the file, so eight hold at most 256 MiB, and an import into a model three
  * copies of it, the body of the request, the operation's base64 text of it (four thirds of the
  * file, on the heap), and the bytes decoded from that, some 107 MiB for a file of 32 MiB, so
- * eight such imports hold some 850 MiB (ADR-0010). A reading of a model within the default
- * capacity budget takes less than half a second, so eight wait some seconds at most; behind two
- * readings that run out their budget, a reading is refused at the end of its wait whatever the
- * length of the queue.
+ * eight such imports hold some 850 MiB (ADR-0010). A CSV import into a model (issue #446) holds
+ * its body and its texts, and beside them the read of its target, taken before its turn: the
+ * stored triples and the model, within the capacity of the store, not measured. A reading of a
+ * model within the default capacity budget takes less than half a second, so eight wait some
+ * seconds at most; behind two readings that run out their budget, a reading is refused at the end
+ * of its wait whatever the length of the queue.
  */
 export const READ_QUEUE_LENGTH = 8;
 

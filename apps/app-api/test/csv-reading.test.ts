@@ -12,12 +12,15 @@ import { IMPORT_MAX_BYTES, operate, operationsApp, type OperationsApp } from './
 /** The budget of a reading in this test's app: the app-api's is 5 s (`READ_BUDGET_MS`). */
 const BUDGET_MS = 1_000;
 /**
- * The processor time that the thread of the requests may spend on a CSV import whose texts are
- * applied elsewhere: taking in a body of nearly 32 MiB, checking it, and sending its texts to the
- * reading process, measured at some 300 ms. Applied on this thread, and refused there above the
- * capacity, the same texts held it for 4.6 s.
+ * The processor time that the app-api's process may spend on a CSV import whose texts are applied
+ * elsewhere: taking in a body of nearly 32 MiB, checking it, its garbage collection, and sending
+ * its texts to the reading process. Measured at 410 to 480 ms alone and 480 to 520 ms with eight
+ * copies of this test at once on 16 processors, at a load of 15 to 18 (issue #460 asks every time
+ * bound to say so). Applied on this thread, and refused there above the capacity, the same texts
+ * took 5.7 s of it, so the bound keeps about six times the loaded measurement, not the ten of
+ * #460, where the regression still passes it by nearly twice.
  */
-const HELD_PROCESSOR_MS = 1_000;
+const HELD_PROCESSOR_MS = 3_000;
 
 const HEADER = '"ID","Type","Name","Documentation","Specialization"';
 
