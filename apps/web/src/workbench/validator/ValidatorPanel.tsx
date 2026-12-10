@@ -449,7 +449,11 @@ export function ValidatorPanel() {
                             {t('validator.ok.name')}
                           </span>
                         </td>
-                        <td>{t('validator.ok.description')}</td>
+                        <td>
+                          {validation.data.invalidIds.length > 0
+                            ? t('validator.invalidIds.nothingElse')
+                            : t('validator.ok.description')}
+                        </td>
                         <td />
                       </tr>
                     );

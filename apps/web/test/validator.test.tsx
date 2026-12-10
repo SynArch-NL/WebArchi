@@ -311,7 +311,7 @@ describe('the rules to check (ValidatorPreferencePage)', () => {
     renderPanel();
     expect(
       await screen.findByText(
-        'Every rule is off, so nothing is checked. Turn rules on with Preferences...',
+        'Every rule is off, so nothing is checked and no IDs to repair are listed. Turn rules on with Preferences...',
       ),
     ).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Preferences...' }));
@@ -481,10 +481,11 @@ describe('the objects whose ID no new object may have (#459)', () => {
     const { sent, reads } = repairRoutes();
     renderWithUndo();
     const list = await screen.findByRole('region', { name: 'IDs to repair' });
-    // A long ID is shortened, with its count; an object without a name shows its ID.
+    // A long ID is shortened after 60 characters, with its count, beside the object's name; an
+    // object without a name shows its ID.
     expect(within(list).getByText('Long Actor')).toBeDefined();
     expect(list.textContent).toContain(
-      'The ID has more than 200 characters, which no address takes.',
+      `ID ${LONG.slice(0, 60)}… (250 characters) The ID has more than 200 characters, which no address takes.`,
     );
     expect(within(list).getByText('ID a view')).toBeDefined();
     expect(list.textContent).toContain('The ID holds white space, which a file reads as two IDs.');
@@ -539,6 +540,103 @@ describe('the objects whose ID no new object may have (#459)', () => {
     const list = await screen.findByRole('region', { name: 'IDs to repair' });
     expect(within(list).getByText('Long Actor')).toBeDefined();
     expect(within(list).queryByRole('button')).toBeNull();
-    expect(await row('Everything is OK')).toBeDefined();
+    // OK speaks of the checks only, not of the IDs listed above it.
+    expect(await row('The checks find nothing else.')).toBeDefined();
+    expect(screen.queryByText('Everything is OK')).toBeNull();
+  });
+
+  it('counts the characters of a long ID in code points, and never cuts one', async () => {
+    // 70 characters outside the Basic Multilingual Plane: 140 UTF-16 code units.
+    const wide = '\u{1F600}'.repeat(70);
+    server.use(
+      http.get('*/api/models/:modelId/validation', () =>
+        HttpResponse.json({
+          ...validation,
+          invalidIds: [{ ...entries[1], id: wide, problem: 'TooLong' }],
+        }),
+      ),
+    );
+    renderWithUndo();
+    const list = await screen.findByRole('region', { name: 'IDs to repair' });
+    expect(
+      within(list).getByText(`ID ${'\u{1F600}'.repeat(60)}… (70 characters)`, { exact: false }),
+    ).toBeDefined();
+  });
+
+  it('waits with New ID while a repair is under way', async () => {
+    repairRoutes();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post('*/api/models/:modelId/operations', async () => {
+        await gate;
+        return HttpResponse.json({ code: 'ConflictingChange', message: 'test' }, { status: 409 });
+      }),
+    );
+    renderWithUndo();
+    const list = await screen.findByRole('region', { name: 'IDs to repair' });
+    const button = within(list).getByRole('button', { name: 'New ID for Long Actor' });
+    fireEvent.click(button);
+    // A second press would send the same version again, which the operation refuses.
+    await waitFor(() => {
+      expect(button.hasAttribute('disabled')).toBe(true);
+    });
+    expect(
+      within(list).getByRole('button', { name: 'New ID for ID a view' }).hasAttribute('disabled'),
+    ).toBe(true);
+    release();
+    await waitFor(() => {
+      expect(
+        within(list)
+          .getByRole('button', { name: 'New ID for Long Actor' })
+          .hasAttribute('disabled'),
+      ).toBe(false);
+    });
+  });
+
+  it('validates again after a refused repair, so that a retry sends the version of now', async () => {
+    const sent: OperationRequest[] = [];
+    let version = 'v-long';
+    let validations = 0;
+    server.use(
+      http.get('*/api/models/:modelId/validation', () => {
+        validations += 1;
+        return HttpResponse.json({
+          ...validation,
+          invalidIds: [{ ...entries[0], version }],
+        });
+      }),
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        // Someone else changed the object since the validation.
+        version = 'v-later';
+        return HttpResponse.json(
+          { code: 'ConflictingChange', message: 'changed since it was read' },
+          { status: 409 },
+        );
+      }),
+    );
+    renderWithUndo();
+    const list = await screen.findByRole('region', { name: 'IDs to repair' });
+    fireEvent.click(within(list).getByRole('button', { name: 'New ID for Long Actor' }));
+    await waitFor(() => {
+      expect(validations).toBe(2);
+    });
+    await waitFor(() => {
+      expect(
+        within(list)
+          .getByRole('button', { name: 'New ID for Long Actor' })
+          .hasAttribute('disabled'),
+      ).toBe(false);
+    });
+    fireEvent.click(within(list).getByRole('button', { name: 'New ID for Long Actor' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(
+      sent.map(({ operation }) => (operation.type === 'changeId' ? operation.expected : '')),
+    ).toEqual(['v-long', 'v-later']);
   });
 });

@@ -49,7 +49,8 @@ export function useValidationCount(
     return undefined;
   }
   const { issues, invalidIds } = data;
-  // An ID to repair counts as an error: the export of the model is refused where it comes in again.
+  // An ID to repair counts as an error: the model cannot be exported with it, or its export is
+  // refused where it comes in again.
   const level = (['error', 'warning', 'advice'] as const).find(
     (each) =>
       (each === 'error' && invalidIds.length > 0) || issues.some((issue) => issue.level === each),
@@ -292,7 +293,9 @@ export function ValidatorSheet({
                 <InvalidIds modelId={modelId} entries={validation.data.invalidIds} />
                 <p className={cls('pickerNote')}>
                   <ClassIcon type="ValidatorOk" className={cls('listIcon')} />
-                  {t('validator.ok.description')}
+                  {validation.data.invalidIds.length > 0
+                    ? t('validator.invalidIds.nothingElse')
+                    : t('validator.ok.description')}
                 </p>
               </>
             ) : (

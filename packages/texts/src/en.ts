@@ -1054,13 +1054,14 @@ export const en = {
     validated: '{{model}}: validated at {{time}}',
     changed: 'The model has changed since.',
     missing: 'The object of this issue is no longer in the model.',
-    noRules: 'Every rule is off, so nothing is checked. Turn rules on with Preferences...',
+    noRules:
+      'Every rule is off, so nothing is checked and no IDs to repair are listed. Turn rules on with Preferences...',
     // WebArchi's own (issue #459): the objects whose stored ID no new object may have, and their
     // repair with a new ID (ADR-0007, "The repair of such an ID"). Not one of Archi's checks.
     invalidIds: {
       title: 'IDs to repair',
       intro:
-        'These objects have an ID that WebArchi no longer gives, so an export of the model is refused when it is imported again. A new ID repairs one: every reference to it follows, and Undo gives the old ID back.',
+        'These objects have an ID that WebArchi no longer gives: the model cannot be exported with it, or its export is refused when it is imported again. A new ID repairs one: every reference to it follows, and Undo gives the old ID back.',
       id: 'ID {{id}}',
       shortened: 'ID {{start}}… ({{count}} characters)',
       problems: {
@@ -1071,6 +1072,8 @@ export const en = {
       },
       repair: 'New ID',
       repairFor: 'New ID for {{object}}',
+      // In place of "Everything is OK" when the checks find nothing but IDs are listed to repair.
+      nothingElse: 'The checks find nothing else.',
     },
     // ValidatorPreferencePage_0 to _8 of preferences/messages.properties.
     rules: {

@@ -21,11 +21,11 @@ No Archi source was ported. Archi has no command that changes an ID; the new ID 
 
 ## Choices
 
-1. **Where the list shows.** **Chosen:** beside the issues, a region above the classic tree and a section before the touch categories, shown also when Archi's checks find nothing. **Not chosen:** a category or issue of the tree, since ADR-0007 (choice 8) keeps them out of Archi's checks, and the rules of Preferences... do not turn them off.
+1. **Where the list shows.** **Chosen:** beside the issues, a region above the classic tree and a section before the touch categories, shown also when Archi's checks find nothing. **Not chosen:** a category or issue of the tree, since ADR-0007 (choice 8) keeps them out of Archi's checks. The app-api answers them whatever checks are asked, but the web validates only with at least one rule of Preferences... on, so with every rule off the list does not show and the Validator says so (corrected by the review fixes, `commit-summary-459-review-fixes.md`).
 2. **The new ID.** **Chosen:** the client makes it, as Archi makes one (`id-` and a UUID), as for a created object. **Not chosen:** an ID that the user types, since the problem is the ID and not its text, and the rule could still refuse what is typed. Recorded in ADR-0007, choice 9.
-3. **After the repair.** **Chosen:** the Validator validates again, so the list shows what is left. **Not chosen:** removing the entry from the list in the web alone, since an Undo would bring the object back without the list knowing; the Validator says "The model has changed since." after an Undo, as after every edit, and Validate shows the entry again.
+3. **After the repair.** **Chosen:** the Validator validates again, so the list shows what is left. **Not chosen:** removing the entry from the list in the web alone, since an Undo would bring the object back without the list knowing; the classic Validator says "The model has changed since." after an Undo, as after every edit, the touch sheet keeps its result until Validate, as after every edit, and Validate shows the entry again in both (corrected by the review fixes).
 4. **A reader.** **Chosen:** sees the list without `New ID`, as every edit is offered only to an editor. **Not chosen:** hiding the list, since a reader may need to tell an editor about it.
-5. **The touch count.** **Chosen:** each such object counts as an error beside `⤢`, as an export of the model is refused where it comes in again. **Not chosen:** leaving the count to Archi's issues, which would show no count for a model whose only problem is such an ID.
+5. **The touch count.** **Chosen:** each such object counts as an error beside `⤢`, as the model cannot be exported with it, or its export is refused where it comes in again (corrected by the review fixes: white space and half of a surrogate pair make the export itself fail, ADR-0007, choice 7). **Not chosen:** leaving the count to Archi's issues, which would show no count for a model whose only problem is such an ID.
 
 ## Tests
 
@@ -38,7 +38,7 @@ No Archi source was ported. Archi has no command that changes an ID; the new ID 
 
 - Targeted: `apps/web/test/validator.test.tsx` and `touchTools.test.tsx` (28 tests), `apps/web/test/styles.test.ts`, `scripts/lib/text-keys.test.mjs`; the typecheck of the web and of the GUI suite; ESLint and Prettier on the changed files.
 - `pnpm check`: passed (377 test files, 5,523 tests, 2 skipped; the performance suite 24 of 24).
-- The smoke suite with `validator.spec.ts` on a fresh smoke stack with HealthyData `main`: not finished when this commit was made; its result and HealthyData commit are recorded on the pull request.
+- The smoke suite with `validator.spec.ts` on a fresh smoke stack with HealthyData `main` at `7befee5`: 169 of 169 smoke steps passed, and `validator.spec.ts` 3 of 3 (the run finished after this commit was made; its result was added by the review fixes).
 
 ## Known limitations and follow-up
 

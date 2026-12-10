@@ -57,7 +57,8 @@ export interface IdRepair {
   readonly busy: boolean;
   /**
    * Gives the object a new ID that Archi would make (`UUIDFactory.createID`), then validates
-   * again, so that the list shows what is left; Undo gives the old ID back.
+   * again, also when the operation is refused, so that the list shows what is left with the
+   * versions of now; Undo gives the old ID back.
    */
   readonly repair: (entry: InvalidIdObject) => Promise<void>;
 }
@@ -71,7 +72,7 @@ export function useIdRepair(modelId: string): IdRepair {
   const repair = async (entry: InvalidIdObject) => {
     setBusy(true);
     try {
-      const result = await editing.run(t('editing.labels.changeId'), {
+      await editing.run(t('editing.labels.changeId'), {
         type: 'changeId',
         target:
           entry.kind === 'profile'
@@ -80,9 +81,10 @@ export function useIdRepair(modelId: string): IdRepair {
         id: createArchiId(),
         expected: entry.version,
       });
-      if (result !== undefined) {
-        await requestValidation(client, modelId);
-      }
+      // Also after a refusal, such as a change by someone else since the validation: the list then
+      // holds the object's version of now, or no longer holds it, so that a retry is not refused
+      // again with the old version.
+      await requestValidation(client, modelId);
     } finally {
       setBusy(false);
     }

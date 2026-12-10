@@ -187,6 +187,11 @@ describe("the touch shell's model tools", () => {
     } as const;
     let repaired = false;
     const sent: OperationRequest[] = [];
+    // The repair waits until the test lets it answer.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     server.use(
       http.get('*/api/models/:modelId/validation', () =>
         HttpResponse.json({ ...validation, issues: [], invalidIds: repaired ? [] : [entry] }),
@@ -194,6 +199,7 @@ describe("the touch shell's model tools", () => {
       http.post('*/api/models/:modelId/operations', async ({ request }) => {
         const body = (await request.json()) as OperationRequest;
         sent.push(body);
+        await gate;
         const { operation } = body;
         if (operation.type !== 'changeId') {
           return HttpResponse.json({}, { status: 400 });
@@ -220,16 +226,22 @@ describe("the touch shell's model tools", () => {
     const sheet = await screen.findByRole('dialog', { name: 'Validator' });
     const list = await within(sheet).findByRole('list', { name: 'IDs to repair' });
     expect(within(list).getByText('Long Actor')).toBeTruthy();
+    // A long ID is shortened after 60 characters, with its count, beside the object's name.
     expect(list.textContent).toContain(
-      'The ID has more than 200 characters, which no address takes.',
+      `ID ${long.slice(0, 60)}… (250 characters) The ID has more than 200 characters, which no address takes.`,
     );
-    // Archi's checks found nothing; the ID to repair counts all the same.
-    expect(within(sheet).getByText('Everything is OK')).toBeTruthy();
+    // Archi's checks found nothing; OK speaks of them only, not of the ID to repair.
+    expect(within(sheet).getByText('The checks find nothing else.')).toBeTruthy();
+    expect(within(sheet).queryByText('Everything is OK')).toBeNull();
 
-    fireEvent.click(within(list).getByRole('button', { name: 'New ID for Long Actor' }));
+    const button = within(list).getByRole('button', { name: 'New ID for Long Actor' });
+    fireEvent.click(button);
     await waitFor(() => {
       expect(sent).toHaveLength(1);
     });
+    // It waits while the repair is under way: a second press would send the same version again.
+    expect(button.hasAttribute('disabled')).toBe(true);
+    release();
     const [repair] = sent;
     const newId = repair?.operation.type === 'changeId' ? repair.operation.id : '';
     // A new ID as Archi makes one (UUIDFactory.createID).
@@ -287,12 +299,11 @@ describe("the touch shell's model tools", () => {
     // The issues of Archi's checks follow it.
     expect(await within(sheet).findByRole('list', { name: /^Warnings/ })).toBeTruthy();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
-    // The count holds the ID to repair as an error.
-    expect(
-      screen.getByRole('button', {
-        name: `The Validator: ${String(validation.issues.length + 1)} issues`,
-      }),
-    ).toBeTruthy();
+    // The count holds the ID to repair as an error, above the warnings of Archi's checks.
+    const count = screen.getByRole('button', {
+      name: `The Validator: ${String(validation.issues.length + 1)} issues`,
+    });
+    expect(count.querySelector('img')?.getAttribute('src')).toMatch(/hammer\/error\.png$/);
   });
 
   it('shows "About this type" of a selected element in the details sheet', async () => {
