@@ -17,6 +17,47 @@ import insert from 'markdown-it-ins';
 const markdown = new MarkdownIt({ html: true, linkify: true }).use(insert);
 
 /**
+ * The most empty cells that end the rows of a text's Markdown tables (ADR-0022, issue #354).
+ * markdown-it fills each row of a table up to the columns of its head, so a row of two characters
+ * under a head of hundreds of columns makes hundreds of cells: up to 65,536 per table, which
+ * markdown-it bounds per table and not per text. A browser took seconds to lay out the tables of
+ * ten kilobytes of such text. Beyond this bound a row ends with its last cell that holds text, so
+ * nothing of the text is lost and no cell moves to another column; the cells left out are empty,
+ * and only their borders are missing.
+ */
+const EMPTY_END_CELLS = 10_000;
+
+markdown.core.ruler.after('block', 'bounded_empty_cells', (state) => {
+  let left = EMPTY_END_CELLS;
+  const kept: typeof state.tokens = [];
+  for (const token of state.tokens) {
+    if (token.type === 'tr_close') {
+      // A row's cells are an opening, the cell's inline text, and a closing.
+      let empty = 0;
+      while (isEmptyCell(kept, kept.length - 3 * (empty + 1))) {
+        empty += 1;
+      }
+      const dropped = Math.max(0, empty - left);
+      left -= empty - dropped;
+      kept.length -= 3 * dropped;
+    }
+    kept.push(token);
+  }
+  state.tokens = kept;
+});
+
+/** Whether the tokens from `at` are a cell of a table's body without text. */
+function isEmptyCell(tokens: readonly { type: string; content: string }[], at: number): boolean {
+  return (
+    at >= 0 &&
+    tokens[at]?.type === 'td_open' &&
+    tokens[at + 1]?.type === 'inline' &&
+    tokens[at + 1]?.content === '' &&
+    tokens[at + 2]?.type === 'td_close'
+  );
+}
+
+/**
  * The tags of rendered documentation. A tag that is not listed goes and its text stays; DOMPurify
  * drops the content too of the tags whose content is no text of the document, such as `script`,
  * `style`, `svg`, `math`, `title`, and the fallback of `video` and `audio` (its own list, which
@@ -138,8 +179,8 @@ const isNumber: Check = (value) => /^-?\d+$/.test(value);
  * The most cells that a cell of a table spans, each way: the months of a year under one heading. A
  * browser lays out every cell of the grid that the spans make, so a short text with large spans
  * holds the page for seconds or ends it. With this bound a table costs what the length of its
- * text costs, which has no bound yet (ADR-0022 has the measurements, issue #354 the bound). A span
- * of 0 is none either: for the rows it means every row that follows.
+ * text costs, which the preview bounds (`PREVIEW_LENGTH`, ADR-0022 with the measurements, issue
+ * #354). A span of 0 is none either: for the rows it means every row that follows.
  */
 const SPAN = 12;
 const isSpan: Check = (value) => /^[1-9]\d?$/.test(value) && Number(value) <= SPAN;
