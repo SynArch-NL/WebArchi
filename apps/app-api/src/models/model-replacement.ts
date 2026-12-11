@@ -14,6 +14,7 @@ import { objectMadeTooDeep, objectTooDeepMessage } from '@webarchi/archimate-io'
 import { checkModel, shownArchiId, type ArchimateModel } from '@webarchi/core';
 import {
   ModelRdfError,
+  modelTripleCount,
   modelToTriples,
   ownersOf,
   refOf,
@@ -43,7 +44,8 @@ export type ReplacementRefusalCode =
   | 'NestingTooDeep'
   | 'ModelCheckFailed'
   | 'InvalidText'
-  | 'ImageTooLarge';
+  | 'ImageTooLarge'
+  | 'ModelAboveCapacity';
 
 /** A problem that Archi's model checker finds in the next model. */
 export interface ReplacementIssue {
@@ -268,6 +270,18 @@ export interface ReplaceTask {
    */
   readonly next: ArchimateModel;
   readonly images: ReplaceModelOperation['images'];
+  /**
+   * The capacity of the store (`ModelStore.capacity`): a content with more triples is refused
+   * (`ModelAboveCapacity`, issue #488), unless it is the content of {@link restores}. Without it,
+   * no capacity is checked.
+   */
+  readonly tripleBudget?: number | undefined;
+  /**
+   * The version of a content that the model held, from a proof whose MAC the thread of the
+   * requests has checked (`restore-proof.ts`): a content of this version is written above the
+   * capacity budget.
+   */
+  readonly restores?: string | undefined;
 }
 
 /**
@@ -281,11 +295,27 @@ export interface ReplacedContent {
 }
 
 /**
+ * Refuses a content above the capacity budget that does not restore a content of the model (issue
+ * #488, ADR-0010), counted as the imports count the model of a file (`modelTripleCount`). A
+ * content without a proven version is refused by the count, before Archi's model checker and the
+ * mapping; one with a proven version is refused after the mapping when its triples have another
+ * version.
+ */
+function aboveCapacity(count: number, tripleBudget: number): ReplacementRefusal {
+  return new ReplacementRefusal(
+    'ModelAboveCapacity',
+    `The content has ${String(count)} triples; a dataset holds at most ${String(tripleBudget)} ` +
+      'in all, and the content is not one that the model held',
+  );
+}
+
+/**
  * The work of a `replaceModel` (ADR-0014): the version of the stored content against the one the
  * operation expects, the content's check (the model of this ID, every object a class of the
- * metamodel, the images), its check by Archi's model checker and its mapping (`nextTriples`), and
- * the difference from the stored triples, with the changed objects and the inverse. It runs in
- * the reading process (issue #470). Throws {@link ReplacementRefusal}.
+ * metamodel, the images), its capacity unless it restores a content of the model (issue #488),
+ * its check by Archi's model checker and its mapping (`nextTriples`), and the difference from the
+ * stored triples, with the changed objects and the inverse. It runs in the reading process (issue
+ * #470). Throws {@link ReplacementRefusal}.
  */
 export function replaceContent(task: ReplaceTask): ReplacedContent {
   const { baseIri, model, modelId, stored, current, next } = task;
@@ -329,9 +359,21 @@ export function replaceContent(task: ReplaceTask): ReplacedContent {
     }
     images.set(image.path, bytes);
   }
+  const { tripleBudget, restores } = task;
   let triples: RdfTriple[];
   try {
+    const count = tripleBudget === undefined ? 0 : modelTripleCount(next, images);
+    if (tripleBudget !== undefined && count > tripleBudget && restores === undefined) {
+      throw aboveCapacity(count, tripleBudget);
+    }
     triples = nextTriples(baseIri, modelId, next, current.model, images, () => true);
+    if (
+      tripleBudget !== undefined &&
+      count > tripleBudget &&
+      contentVersion(triples) !== restores
+    ) {
+      throw aboveCapacity(count, tripleBudget);
+    }
   } catch (error: unknown) {
     // A model whose objects lack the lists of their class cannot be visited by the checker.
     if (error instanceof TypeError) {

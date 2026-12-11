@@ -282,10 +282,11 @@ function withoutViews(model: ArchimateModel): ArchimateModel {
 /**
  * The work of a `replaceModel` (`replaceContent` of `model-replacement.ts`): the check of the
  * content of its body, its mapping, and the comparison with the stored triples, made in the
- * reading process within the limits of a reading under the capacity budget (issue #470). The
- * capacity sizes the limits alone: the content is not refused above it, so that the undo or the
- * redo of an import into a model that edits made larger than the budget is still written. Throws
- * {@link ReplacementRefusal}, and {@link UploadRefusal} for the limits.
+ * reading process within the limits of a reading under the capacity budget (issue #470). A
+ * content above the capacity is refused there unless it restores a content that the model held
+ * (`task.restores`, issue #488), so that the undo or the redo of an import into a model that edits
+ * made larger than the budget is still written. Throws {@link ReplacementRefusal}, and
+ * {@link UploadRefusal} for the limits.
  */
 export async function replaceModelContent(
   task: ReplaceTask,
@@ -293,7 +294,7 @@ export async function replaceModelContent(
   limits: Partial<ReadingLimits> = {},
 ): Promise<ReplacedContent> {
   return (await readings.run(
-    { kind: 'replace', task },
+    { kind: 'replace', task: { ...task, tripleBudget: options.tripleBudget } },
     limitsOf(options, limits),
   )) as ReplacedContent;
 }

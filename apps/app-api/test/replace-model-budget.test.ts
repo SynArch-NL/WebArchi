@@ -1,9 +1,12 @@
 // The work of the operation replaceModel is bounded as the reading of an uploaded file is (issue
 // #470): the content of its body is checked, mapped, and compared with the stored triples in the
-// reading process, within its budget, while the app-api answers other requests. It is not refused
-// above the capacity budget, so that the undo and the redo of a large import are still written.
+// reading process, within its budget, while the app-api answers other requests. Above the capacity
+// budget it is refused, unless it restores a content that the model held, with the app-api's proof
+// that the inverse of an import carries, so that the undo and the redo of a large import are still
+// written (issue #488).
 
-import { createModel } from '@webarchi/core';
+import { loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
+import { createModel, type ArchimateModel } from '@webarchi/core';
 import { MEMORY_CAPABILITIES } from '@webarchi/healthydata-client/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -48,8 +51,17 @@ interface Answer {
   readonly versions: readonly unknown[];
 }
 
-/** The app whose readings have the budget of {@link BUDGET_MS}. */
+/**
+ * The app whose readings have the budget of {@link BUDGET_MS}, under a capacity budget of four
+ * million triples, so that the content at the limit on the items of an operation is not refused
+ * by its count (issue #488) but by the time of its check.
+ */
 let context: OperationsApp | undefined;
+const LARGE_BUDGET = 4_000_000;
+const LARGE_CAPABILITIES = {
+  ...MEMORY_CAPABILITIES,
+  limits: { ...MEMORY_CAPABILITIES.limits, maxDataTriples: LARGE_BUDGET },
+};
 /**
  * The capacity budget of {@link roomy}: a tenth of the default, so that a content above it is
  * small enough to be read well within the budget of a reading on a loaded machine (#460).
@@ -57,6 +69,38 @@ let context: OperationsApp | undefined;
 const ROOMY_BUDGET = 20_000;
 /** The app with the app-api's own limits of a reading, under a capacity budget of {@link ROOMY_BUDGET}. */
 let roomy: OperationsApp | undefined;
+/** The number of business actors of the model that {@link held} holds. */
+const HELD_ACTORS = 4_000;
+/**
+ * The app under the capacity budget of {@link roomy} whose models hold more than it, as other
+ * operations than the imports can make them (ADR-0010): 4,000 business actors, six triples each.
+ */
+let held: OperationsApp | undefined;
+
+/** A model with `count` business actors with IDs from `first` on, read from a model file. */
+function modelOfActors(name: string, count: number, first = 0): ArchimateModel {
+  const elements: string[] = [];
+  for (let index = first; index < first + count; index += 1) {
+    elements.push(`<element xsi:type="archimate:BusinessActor" name="a" id="h${String(index)}"/>`);
+  }
+  const file =
+    '<?xml version="1.0" encoding="UTF-8"?>' +
+    '<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ' +
+    'xmlns:archimate="http://www.archimatetool.com/archimate" name="Actors" id="actors" ' +
+    'version="5.0.0"><folder name="Business" id="business" type="business">' +
+    `${elements.join('')}</folder></archimate:model>`;
+  const actors =
+    loadArchimateFile(new TextEncoder().encode(file)).model.folders.find(
+      (folder) => folder.type === 'business',
+    )?.elements ?? [];
+  const model = createModel(name);
+  return {
+    ...model,
+    folders: model.folders.map((folder) =>
+      folder.type === 'business' ? { ...folder, elements: actors } : folder,
+    ),
+  };
+}
 
 function app(of: OperationsApp | undefined = context) {
   if (of === undefined) {
@@ -68,13 +112,19 @@ function app(of: OperationsApp | undefined = context) {
 beforeAll(async () => {
   context = await operationsApp([['m1', createModel('Target')]], {
     readingLimits: { budgetMs: BUDGET_MS },
+    tripleBudget: LARGE_BUDGET,
+    capabilities: LARGE_CAPABILITIES,
   });
   roomy = await operationsApp([['m1', createModel('Target')]], { tripleBudget: ROOMY_BUDGET });
+  held = await operationsApp([['m1', modelOfActors('Held', HELD_ACTORS)]], {
+    tripleBudget: ROOMY_BUDGET,
+  });
 }, 30_000);
 
 afterAll(async () => {
   await context?.app.close();
   await roomy?.app.close();
+  await held?.app.close();
 });
 
 function send(body: string, to = app()) {
@@ -155,23 +205,87 @@ describe('the replaceModel off the thread of the requests (#470)', () => {
     },
   );
 
+  it('refuses a content above the capacity budget that restores no content of the model (#488)', async () => {
+    // 4,000 business actors, six triples each, beside the folders: above the 20,000 triples of
+    // this app's budget, which the CSV import refuses (csv-reading.test.ts). The inverse that the
+    // content is made from carries the proof of the model before the CSV import, a content of
+    // another version: a stale proof. Refused by the count, before Archi's checker.
+    const operation = await replacement(roomy, 4_000);
+    expect(operation.restores).toBeDefined();
+    const stored = roomy?.healthyData.stored().length;
+    const stale = await operate(app(roomy), operation);
+    expect(stale.statusCode, stale.body.slice(0, 300)).toBe(413);
+    expect(stale.json()).toMatchObject({ code: 'ModelAboveCapacity' });
+    // Without a proof, a plain replaceModel, it is refused as well.
+    const plain: ReplaceModel = { ...operation };
+    delete plain.restores;
+    const refused = await operate(app(roomy), plain);
+    expect(refused.statusCode, refused.body.slice(0, 300)).toBe(413);
+    expect(refused.json()).toMatchObject({ code: 'ModelAboveCapacity' });
+    expect(roomy?.healthyData.stored()).toHaveLength(stored ?? -1);
+    // Within the budget the same plain replaceModel is written.
+    const small = await operate(app(roomy), await replacement(roomy, 10));
+    expect(small.statusCode, small.body.slice(0, 300)).toBe(200);
+  });
+
   it(
-    'writes a content above the capacity budget, and its undo, as an undo of an import is',
+    'writes the undo and the redo of an import into a model above the capacity budget (#488)',
     { timeout: 60_000 },
     async () => {
-      // 4,000 business actors, six triples each, beside the folders: above the 20,000 triples of
-      // this app's budget, which the CSV import refuses (csv-reading.test.ts). The capacity is not
-      // what the test is about, the absence of its refusal is, so the content is a tenth of one
-      // above the default budget: it is checked, mapped, and compared in the reading process in
-      // 0.22 s and its undo in 0.16 s at a load of 9, against the 5 s of the budget of a reading,
-      // more than the margin of ten that #460 asks; 40,000 actors took 2.5 s of it under load.
-      const operation = await replacement(roomy, 4_000);
-      const replaced = await operate(app(roomy), operation);
-      expect(replaced.statusCode, replaced.body.slice(0, 300)).toBe(200);
-      expect(roomy?.healthyData.stored().length).toBeGreaterThan(ROOMY_BUDGET);
-      const undone = await operate(app(roomy), replaced.json<Answer>().inverse);
+      // The model holds more triples than the budget; an import of a file of one actor into it,
+      // whose model is within the budget, is written, and its undo puts the content back, and
+      // its redo the content of the import: both above the budget, each with the proof of a
+      // content that the model held.
+      expect(held?.healthyData.stored().length).toBeGreaterThan(ROOMY_BUDGET);
+      const file = serializeArchimateXml(modelOfActors('File', 1, HELD_ACTORS));
+      const imported = await operate(app(held), {
+        type: 'importModel',
+        file: Buffer.from(file).toString('base64'),
+        update: false,
+        updateAll: false,
+      });
+      expect(imported.statusCode, imported.body.slice(0, 300)).toBe(200);
+      const undo = imported.json<Answer>().inverse as ReplaceModel;
+      expect(undo.restores).toBeDefined();
+
+      // A forged proof, a proof of another model, a stale proof, and none: each checked as a
+      // plain replaceModel, and refused.
+      const proof = undo.restores ?? '';
+      const forged = `${proof.slice(0, proof.indexOf('.'))}.${'A'.repeat(43)}`;
+      const business = (undo.model as { readonly folders: { readonly type: string }[] }).folders;
+      const otherContent = {
+        ...undo,
+        model: {
+          ...undo.model,
+          folders: business.map((folder) =>
+            folder.type === 'business'
+              ? {
+                  ...folder,
+                  elements: [
+                    ...(folder as unknown as { readonly elements: unknown[] }).elements,
+                    { eClass: 'BusinessActor', id: 'not-held', name: 'a' },
+                  ],
+                }
+              : folder,
+          ),
+        },
+      };
+      const plain: ReplaceModel = { ...undo };
+      delete plain.restores;
+      for (const operation of [{ ...undo, restores: forged }, otherContent, plain]) {
+        const refused = await operate(app(held), operation);
+        expect(refused.statusCode, refused.body.slice(0, 300)).toBe(413);
+        expect(refused.json()).toMatchObject({ code: 'ModelAboveCapacity' });
+      }
+      const undone = await operate(app(held), undo);
       expect(undone.statusCode, undone.body.slice(0, 300)).toBe(200);
-      expect(roomy?.healthyData.stored().length).toBeLessThan(1_000);
+      expect(held?.healthyData.stored().length).toBeGreaterThan(ROOMY_BUDGET);
+      const redo = undone.json<Answer>().inverse as ReplaceModel;
+      expect(redo.restores).toBeDefined();
+      const redone = await operate(app(held), redo);
+      expect(redone.statusCode, redone.body.slice(0, 300)).toBe(200);
+      const undoneAgain = await operate(app(held), redone.json<Answer>().inverse);
+      expect(undoneAgain.statusCode, undoneAgain.body.slice(0, 300)).toBe(200);
     },
   );
 

@@ -214,6 +214,7 @@ import { idChanges } from './change-id.ts';
 import { modelReplacement, type ImportProblem } from './model-import.ts';
 import { objectLeftTooDeep } from './nesting.ts';
 import { overlayClient } from './overlay.ts';
+import { restoreProofs, type RestoreKeys } from './restore-proof.ts';
 import { belongsTo, objectVersion, objectVersions, storedRdf, storedVersions } from './versions.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
 
@@ -501,6 +502,12 @@ export interface ModelEditorOptions {
    * models; a dry run and an operation that changes nothing are no change.
    */
   readonly changes?: Pick<ModelChanges, 'publish'>;
+  /**
+   * The keys that sign the proof of the content that the inverse of an import or of a replaceModel
+   * restores (issue #488): the session keys; without them a key of this process, which a restart
+   * voids, so that an undo after it is held to the capacity budget.
+   */
+  readonly restoreKeys?: RestoreKeys;
 }
 
 /** The expected class of each stored reference, from the generated metamodel and mapping. */
@@ -1046,6 +1053,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
   const { store } = options;
   const healthyData = readsWithinEdit(options.client);
   const now = options.now ?? (() => new Date());
+  const proofs = restoreProofs(options.restoreKeys);
   /** The actor of the request that runs, read at every use, as a client may serve many users. */
   const actorNow = () => requestActor(options.baseIri);
 
@@ -6220,6 +6228,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       maxUnpackedBytes: options.maxUnpackedBytes,
       readingLimits: options.readingLimits,
       capacity: () => options.store.capacity(),
+      proofs,
       actor: actorNow,
       read,
       isModel: (own) => classesOf(own).some((mapping) => mapping.iriKind === 'model'),
