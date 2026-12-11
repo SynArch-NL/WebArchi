@@ -312,9 +312,39 @@ export function invalidateModel(
   );
 }
 
-/** Whether a refusal says that the model is not as it was read, so that it is read again. */
+/**
+ * The codes with which the app-api answers 404 for a model, or an object of it, that it does not
+ * have: a read of what an edit changes answers them as an operation does (#455).
+ */
+const MISSING_CODES: ReadonlySet<string> = new Set([
+  'ModelNotFound',
+  'FolderNotFound',
+  'ConceptNotFound',
+  'ViewNotFound',
+  'ImageNotFound',
+  'ObjectNotFound',
+]);
+
+/**
+ * Whether a refusal says that what an edit changes no longer exists: an operation's 404, or a 404
+ * of the app-api with one of its codes for a missing object, such as a read of a concept before
+ * its rename (#455). A 404 without such a code, such as a route that does not exist, is not one.
+ */
+function isMissing(error: unknown): boolean {
+  return (
+    error instanceof AppApiError &&
+    error.status === 404 &&
+    (error instanceof OperationFailure ||
+      (error.code !== undefined && MISSING_CODES.has(error.code)))
+  );
+}
+
+/**
+ * Whether a refusal says that the model is not as it was read, so that it is read again: a
+ * conflict (409) or a missing object, whether an operation or a read before it answered it.
+ */
 function needsRereading(error: unknown): boolean {
-  return error instanceof OperationFailure && (error.status === 409 || error.status === 404);
+  return (error instanceof AppApiError && error.status === 409) || isMissing(error);
 }
 
 /**
@@ -341,13 +371,11 @@ function rereadsAfter(error: unknown): boolean {
 
 /** Why an edit was not made, in the words of the catalogue where they are known. */
 function reasonOf(error: unknown, t: TFunction): string {
-  if (error instanceof OperationFailure) {
-    if (error.code === 'ConflictingChange') {
-      return t('editing.reasons.conflict');
-    }
-    if (error.status === 404) {
-      return t('editing.reasons.missing');
-    }
+  if (error instanceof AppApiError && error.code === 'ConflictingChange') {
+    return t('editing.reasons.conflict');
+  }
+  if (isMissing(error)) {
+    return t('editing.reasons.missing');
   }
   return error instanceof Error ? error.message : String(error);
 }

@@ -2891,6 +2891,41 @@ describe('direct editing in a view', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('reads the model again when the concept to rename was deleted since the view was read, as its notice says (#455)', async () => {
+    await openLayeredView();
+    const sent = operationsRoute(done);
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).not.toBeUndefined();
+    });
+    // Someone else deleted Client; the view still shows it. The editor reads the concept when it
+    // opens.
+    server.use(
+      http.get('*/api/models/:modelId/concepts/1337', () =>
+        HttpResponse.json(
+          { statusCode: 404, message: 'No concept 1337', code: 'ConceptNotFound' },
+          { status: 404 },
+        ),
+      ),
+    );
+    clickLabel('Client');
+    await waitFor(() => {
+      expect(noEditor()).not.toBeNull();
+    });
+    const reads = countReads();
+    fireEvent.change(editor(), { target: { value: 'Client Desk' } });
+    fireEvent.keyDown(editor(), { key: 'Enter' });
+    expect(
+      await screen.findByText(
+        'Rename was not done: what it changes no longer exists. The model has been read again.',
+      ),
+    ).toBeTruthy();
+    expect(sent).toHaveLength(0);
+    await waitFor(() => {
+      expect(reads.model).toBeGreaterThan(0);
+    });
+  });
+
   it("edits a group's own name with F2, cancels with Escape, and commits with the version of the view", async () => {
     await openLayeredView();
     const sent = operationsRoute(done);

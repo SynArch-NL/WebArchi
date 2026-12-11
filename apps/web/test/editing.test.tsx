@@ -8,7 +8,7 @@
 
 import { QueryObserver, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import type { Operation, OperationRequest } from '@webarchi/app-api-client';
+import { AppApiError, type Operation, type OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { Activity, useEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
@@ -580,6 +580,18 @@ describe('a dry run refused', () => {
     expect(sent).toEqual([]);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(count.reads).toBe(readsBefore);
+  });
+
+  it('before it was sent, with no access, reads the model and its access again, as a sent edit does', async () => {
+    before.current = new AppApiError(403, 'You may not change this model', 'Forbidden');
+    const sent = operationsRoute(HttpResponse.json(recorded.conflictError, { status: 409 }));
+    const { count, readsBefore, notice } = await failWith('Fail before the delete');
+    expect(notice.textContent).toContain('Delete was not done: You may not change this model');
+    expect(notice.textContent).not.toContain('read again');
+    expect(sent).toEqual([]);
+    await waitFor(() => {
+      expect(count.reads).toBeGreaterThan(readsBefore);
+    });
   });
 
   it('before it was sent, with the object gone, reads the model again, as its notice says', async () => {
