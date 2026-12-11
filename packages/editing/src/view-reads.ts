@@ -93,6 +93,56 @@ export const REFUSAL_CODES: ReadonlySet<string> = new Set([
   'UndeclaredRoute',
 ]);
 
+/**
+ * The refusals that pass (#487): the app-api answers them with 503 when a process it needs is busy,
+ * slow, or not reachable now, and the same operation may succeed when it is sent again. A refused
+ * undo or redo with one of them stays in the history. The other refusals with 503 do not pass for
+ * the same operation (a layout or a file that needs more memory or stack than its process has),
+ * and `StorageUnavailable` may follow a stored commit, so it is no refusal at all.
+ */
+export const PASSING_CODES: ReadonlySet<string> = new Set([
+  'LayoutTimeout',
+  'LayoutBusy',
+  'FileReadTimeout',
+  'FileReadBusy',
+  'MetamodelUnavailable',
+  'ValidationTimeout',
+  'WritesDisabled',
+]);
+
+/**
+ * The refusals that pass once (#487): a timeout may meet the same request every time, as the
+ * reading of a model far above the capacity budget or the validation of a dataset beyond the
+ * storage's limit does, so a command refused with one twice in a row leaves the history.
+ */
+export const PASSING_ONCE_CODES: ReadonlySet<string> = new Set([
+  'LayoutTimeout',
+  'FileReadTimeout',
+  'ValidationTimeout',
+]);
+
+/** The code of a refusal that passes, so that the same request may succeed, or nothing. */
+function passingCode(error: unknown): string | undefined {
+  return error instanceof AppApiError &&
+    error.status === 503 &&
+    error.code !== undefined &&
+    PASSING_CODES.has(error.code)
+    ? error.code
+    : undefined;
+}
+
+/**
+ * What the history does with an undo or redo that failed with this error (#487): it keeps one that
+ * passes, keeps one that passes once for one more try, and drops the rest.
+ */
+export function historyKeeps(error: unknown): 'keep' | 'once' | 'drop' {
+  const code = passingCode(error);
+  if (code === undefined) {
+    return 'drop';
+  }
+  return PASSING_ONCE_CODES.has(code) ? 'once' : 'keep';
+}
+
 /** How an edit that did not succeed ended: refused, dropped behind another, or not known. */
 export function outcomeOf(error: unknown): Extract<EditOutcome, 'refused' | 'unknown' | 'dropped'> {
   if (error instanceof DroppedEdit) {

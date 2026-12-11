@@ -171,6 +171,53 @@ describe('editing a model', () => {
     expect(button('Redo')).toHaveProperty('disabled', true);
   });
 
+  it('keeps an undo refused as busy and a redo refused by a timeout in the history, with the notice that fits (#487)', async () => {
+    const busy = (code: string, message: string) =>
+      HttpResponse.json({ code, message }, { status: 503 });
+    const sent = operationsRoute(
+      HttpResponse.json(recorded.renameResult),
+      busy(
+        'FileReadBusy',
+        'The file was not read: it waited 10 s behind the reading of other files. Send it again',
+      ),
+      HttpResponse.json(recorded.renameUndoResult),
+      busy('FileReadTimeout', 'The file was not read within 30 s'),
+      HttpResponse.json(recorded.renameResult),
+    );
+    renderHarness();
+    fireEvent.click(button('Rename Client'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo Rename' }));
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      'Undo Rename was not possible now: The file was not read: it waited 10 s behind the ' +
+        'reading of other files. Send it again. It stays in the undo history; try again.',
+    );
+    await waitFor(() => {
+      expect(button('Undo Rename')).toHaveProperty('disabled', false);
+    });
+    expect(button('Redo')).toHaveProperty('disabled', true);
+
+    fireEvent.click(button('Undo Rename'));
+    await screen.findByRole('button', { name: 'Redo Rename' });
+    expect(sent[2]).toEqual({ operation: recorded.renameResult.inverse });
+    expect(sent[1]).toEqual(sent[2]);
+
+    fireEvent.click(button('Redo Rename'));
+    await waitFor(() => {
+      expect(screen.getAllByRole('alert')).toHaveLength(2);
+    });
+    expect(screen.getAllByRole('alert')[1]?.textContent).toContain(
+      'Redo Rename was not possible now: The file was not read within 30 s. It stays in the ' +
+        'redo history for one more try.',
+    );
+    await waitFor(() => {
+      expect(button('Redo Rename')).toHaveProperty('disabled', false);
+    });
+    fireEvent.click(button('Redo Rename'));
+    await screen.findByRole('button', { name: 'Undo Rename' });
+    expect(sent[4]).toEqual({ operation: recorded.renameUndoResult.inverse });
+  });
+
   it('undoes with Ctrl+Z and redoes with Ctrl+Y or Ctrl+Shift+Z, but not inside a text field', async () => {
     const sent = operationsRoute(
       HttpResponse.json(recorded.renameResult),
