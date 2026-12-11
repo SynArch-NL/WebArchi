@@ -24,6 +24,7 @@ import {
   openModel,
   propertiesTab,
   quietOf,
+  readsAfterEdits,
   treeRow,
 } from '../support.ts';
 
@@ -251,6 +252,7 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   const placeOf = (text: string) => figureIn(page, text).getAttribute('transform');
   const agentBefore = await placeOf('Agent');
   const agentBox = await boxOf(agent);
+  const afterTheMove = readsAfterEdits(page);
   await drag(
     page,
     { x: agentBox.x + agentBox.width / 2, y: agentBox.y + agentBox.height / 2 },
@@ -259,8 +261,11 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   await expect(undo('Move/Resize')).toBeVisible();
   const agentMoved = await placeOf('Agent');
   expect(agentMoved).not.toBe(agentBefore);
-  // The view is read again after the move; the handles are measured once it is drawn again.
+  // The view is read again after the move, and keeps Agent where the move put it (#473): checked
+  // once the reads are in, as before them it would pass on what the move drew.
+  await afterTheMove();
   await expect(agent).toHaveAttribute('transform', agentMoved ?? '');
+  // The handles are measured once the view is drawn again and the page is quiet.
   await settled();
   await agent.click({ position: { x: 8, y: 30 } });
   const widthOf = async () => Math.round((await agent.boundingBox())?.width ?? 0);
