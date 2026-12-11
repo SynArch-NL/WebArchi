@@ -137,7 +137,7 @@ describe('the command stack', () => {
         }
         return store.apply(operation);
       },
-      (error) => error instanceof Busy,
+      (error) => (error instanceof Busy ? 'keep' : 'drop'),
     );
     await stack.run('Rename', set(store, 'a', 'one'));
     await stack.run('Change Documentation', set(store, 'b', 'two'));
@@ -165,6 +165,44 @@ describe('the command stack', () => {
     store.write('b', 'theirs');
     await expect(stack.undo()).rejects.toMatchObject({ kept: false });
     expect(stack.getState()).toMatchObject({ undo: 'Rename', undoDepth: 1 });
+  });
+
+  it('keeps an undo whose refusal passes once for one more try only, so the history below stays reachable (#487)', async () => {
+    const store = new FakeStore();
+    class Slow extends Error {}
+    let slow = 0;
+    const stack = new CommandStack(
+      (operation: SetOperation) => {
+        if (slow > 0) {
+          slow -= 1;
+          store.calls += 1;
+          return Promise.reject(new Slow('slow'));
+        }
+        return store.apply(operation);
+      },
+      (error) => (error instanceof Slow ? 'once' : 'drop'),
+    );
+    await stack.run('Rename', set(store, 'a', 'one'));
+    await stack.run('Change Documentation', set(store, 'b', 'two'));
+    // Kept once, then undone; the redo that follows has its own try.
+    slow = 1;
+    await expect(stack.undo()).rejects.toMatchObject({ kept: true });
+    await stack.undo();
+    expect(store.snapshot()).toEqual({ a: 'one' });
+    slow = 1;
+    await expect(stack.redo()).rejects.toMatchObject({ step: 'redo', kept: true });
+    await stack.redo();
+    expect(store.snapshot()).toEqual({ a: 'one', b: 'two' });
+    // A timeout that meets every try: kept once, then off the history, and Rename is reached.
+    slow = 2;
+    await expect(stack.undo()).rejects.toMatchObject({ kept: true });
+    expect(stack.getState()).toMatchObject({ undo: 'Change Documentation', undoDepth: 2 });
+    const failure = await stack.undo().catch((error: unknown) => error);
+    expect(failure).toMatchObject({ step: 'undo', label: 'Change Documentation', kept: false });
+    expect((failure as HistoryStepFailed).cause).toBeInstanceOf(Slow);
+    expect(stack.getState()).toMatchObject({ undo: 'Rename', undoDepth: 1, redoDepth: 0 });
+    await stack.undo();
+    expect(store.snapshot()).toEqual({ b: 'two' });
   });
 
   it('runs edits one after another, so that an undo right after an edit undoes it', async () => {

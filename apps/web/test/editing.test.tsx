@@ -171,7 +171,7 @@ describe('editing a model', () => {
     expect(button('Redo')).toHaveProperty('disabled', true);
   });
 
-  it('keeps an undo and a redo refused as busy in the history, and says to try again (#487)', async () => {
+  it('keeps an undo refused as busy and a redo refused by a timeout in the history, with the notice that fits (#487)', async () => {
     const busy = (code: string, message: string) =>
       HttpResponse.json({ code, message }, { status: 503 });
     const sent = operationsRoute(
@@ -208,7 +208,7 @@ describe('editing a model', () => {
     });
     expect(screen.getAllByRole('alert')[1]?.textContent).toContain(
       'Redo Rename was not possible now: The file was not read within 30 s. It stays in the ' +
-        'redo history; try again.',
+        'redo history for one more try.',
     );
     await waitFor(() => {
       expect(button('Redo Rename')).toHaveProperty('disabled', false);

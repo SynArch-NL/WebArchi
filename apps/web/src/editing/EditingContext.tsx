@@ -26,13 +26,13 @@ import {
   CommandStack,
   DroppedEdit,
   EVERYTHING_READ,
+  historyKeeps,
   HistoryStepFailed,
   OwnVersions,
   outcomeOf,
   READ_KINDS,
   readsChangedBy,
   readsChangedByTypes,
-  refusalPasses,
   type CommandHooks,
   type ReadKind,
   type ReadsChanged,
@@ -331,11 +331,26 @@ function reasonOf(error: unknown, t: TFunction): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * The notice of an undo or redo that stays in the history (#487), fitting its reason: a busy
+ * process asks to try again, a timeout keeps it for one more try only, and storage that takes no
+ * changes needs its administrator before a try can succeed.
+ */
+function keptKey(step: 'undo' | 'redo', cause: unknown) {
+  if (cause instanceof AppApiError && cause.code === 'WritesDisabled') {
+    return step === 'undo' ? 'editing.undoKeptDisabled' : 'editing.redoKeptDisabled';
+  }
+  if (historyKeeps(cause) === 'once') {
+    return step === 'undo' ? 'editing.undoKeptOnce' : 'editing.redoKeptOnce';
+  }
+  return step === 'undo' ? 'editing.undoKept' : 'editing.redoKept';
+}
+
 /** The notice of an edit, undo, or redo that was not made. */
 export function failureText(label: string, error: unknown, t: TFunction): string {
   if (error instanceof HistoryStepFailed) {
     if (error.kept) {
-      return t(error.step === 'undo' ? 'editing.undoKept' : 'editing.redoKept', {
+      return t(keptKey(error.step, error.cause), {
         label: error.label,
         reason: reasonOf(error.cause, t),
       });
@@ -647,7 +662,7 @@ export function EditingProvider({
         throw error;
       }
       // An undo or redo refused for a reason that passes stays in the history (#487).
-    }, refusalPasses);
+    }, historyKeeps);
     // A dry run expects what the edit will expect at its turn: the versions after the own edits
     // before it, once they are answered.
     const check = async (operation: Operation) => {

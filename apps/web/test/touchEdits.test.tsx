@@ -283,6 +283,70 @@ describe("the touch shell's edits", () => {
     );
   });
 
+  it('keeps an undo refused by a timeout for one more try, and drops it when that times out too (#487)', async () => {
+    const timeout = () =>
+      HttpResponse.json(
+        {
+          code: 'ValidationTimeout',
+          message:
+            'The storage did not finish validating the dataset with the change in time; try again later',
+        },
+        { status: 503 },
+      );
+    const { sent } = await deleteThenUndo(timeout(), timeout());
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      'Undo Delete from View was not possible now: The storage did not finish validating the ' +
+        'dataset with the change in time; try again later. It stays in the undo history for one ' +
+        'more try.',
+    );
+    const undo = screen.getByRole('button', { name: 'Undo Delete from View' });
+    expect(undo).toHaveProperty('disabled', false);
+    fireEvent.click(undo);
+    await waitFor(() => {
+      expect(sent).toHaveLength(3);
+    });
+    await waitFor(() => {
+      expect(
+        screen
+          .getAllByRole('alert')
+          .some((alert) =>
+            alert.textContent.includes(
+              'Undo Delete from View was not possible, so it has left the undo history',
+            ),
+          ),
+      ).toBe(true);
+    });
+    expect(screen.getByRole('button', { name: 'Nothing to undo' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+  });
+
+  it('keeps an undo refused because the storage takes no changes, without asking to try again (#487)', async () => {
+    await deleteThenUndo(
+      HttpResponse.json(
+        {
+          code: 'WritesDisabled',
+          message:
+            'The storage takes no changes from this installation now; its administrator finds the reason in the log',
+        },
+        { status: 503 },
+      ),
+    );
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      'Undo Delete from View was not possible now: The storage takes no changes from this ' +
+        'installation now; its administrator finds the reason in the log. It stays in the undo ' +
+        'history until the storage takes changes again.',
+    );
+    expect(notice.textContent).not.toContain('try again');
+    expect(screen.getByRole('button', { name: 'Undo Delete from View' })).toHaveProperty(
+      'disabled',
+      false,
+    );
+  });
+
   it('drops an undo refused as changed from the history, as before (#487)', async () => {
     await deleteThenUndo(
       HttpResponse.json(

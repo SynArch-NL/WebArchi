@@ -30,5 +30,5 @@ The comparable places: every undo and redo of the web goes through the one stack
 
 ## Known limitations and follow-up work
 
-- A command whose inverse keeps meeting a refusal that passes, such as `FileReadTimeout` for a file whose reading takes too long also on a quiet machine, stays on top of the history, and the commands under it are reached only after it succeeds. The user can still make new edits.
+- A command whose inverse keeps meeting a refusal that passes stays on top of the history, and the commands under it are reached only after it succeeds. The user can still make new edits. (Corrected by the review fixes, `commit-summary-487-review-fixes.md`: this no longer holds for a timeout such as `FileReadTimeout`, which now keeps the command for one more try only; it holds for a process that stays busy and for storage that takes no changes.)
 - The stack does not retry by itself; the user does, as the message says.
