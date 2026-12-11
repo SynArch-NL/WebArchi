@@ -218,6 +218,152 @@ describe("the touch shell's edits", () => {
     });
   });
 
+  /**
+   * Deletes Client from the view by the menu, and answers its undo with the given answers in turn
+   * (#487); each answer after them is the stored undo.
+   */
+  async function deleteThenUndo(...refusals: Response[]) {
+    withRole('editor');
+    const sent: OperationRequest[] = [];
+    const inverse = {
+      type: 'restore',
+      snapshot: 'the deleted figure',
+    } as unknown as OperationResult['inverse'];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        const refusal = sent.length > 1 ? refusals.shift() : undefined;
+        if (refusal !== undefined) {
+          return refusal;
+        }
+        const answer: OperationResult = {
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [{ target: { kind: 'view', id: LAYERED }, version: `v${String(sent.length)}` }],
+          inverse,
+        };
+        return HttpResponse.json(answer);
+      }),
+    );
+    const svg = await showLayered();
+    rightClick(svg, onFigure(svg, 'Client'));
+    const menu = await screen.findByRole('menu', { name: 'Client' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Delete from View' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    return { sent, inverse };
+  }
+
+  it('keeps an undo refused as busy in the history, says to try again, and undoes it then (#487)', async () => {
+    const { sent, inverse } = await deleteThenUndo(
+      HttpResponse.json(
+        {
+          code: 'FileReadBusy',
+          message: 'The file was not read: 4 other files wait for their reading. Send it again',
+        },
+        { status: 503 },
+      ),
+    );
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      'Undo Delete from View was not possible now: The file was not read: 4 other files wait ' +
+        'for their reading. Send it again. It stays in the undo history; try again.',
+    );
+    const undo = screen.getByRole('button', { name: 'Undo Delete from View' });
+    expect(undo).toHaveProperty('disabled', false);
+    fireEvent.click(undo);
+    await waitFor(() => {
+      expect(sent).toHaveLength(3);
+    });
+    expect(sent[2]?.operation).toEqual(inverse);
+    expect(await screen.findByRole('button', { name: 'Nothing to undo' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+  });
+
+  it('keeps an undo refused by a timeout for one more try, and drops it when that times out too (#487)', async () => {
+    const timeout = () =>
+      HttpResponse.json(
+        {
+          code: 'ValidationTimeout',
+          message:
+            'The storage did not finish validating the dataset with the change in time; try again later',
+        },
+        { status: 503 },
+      );
+    const { sent } = await deleteThenUndo(timeout(), timeout());
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      'Undo Delete from View was not possible now: The storage did not finish validating the ' +
+        'dataset with the change in time; try again later. It stays in the undo history for one ' +
+        'more try.',
+    );
+    const undo = screen.getByRole('button', { name: 'Undo Delete from View' });
+    expect(undo).toHaveProperty('disabled', false);
+    fireEvent.click(undo);
+    await waitFor(() => {
+      expect(sent).toHaveLength(3);
+    });
+    await waitFor(() => {
+      expect(
+        screen
+          .getAllByRole('alert')
+          .some((alert) =>
+            alert.textContent.includes(
+              'Undo Delete from View was not possible, so it has left the undo history',
+            ),
+          ),
+      ).toBe(true);
+    });
+    expect(screen.getByRole('button', { name: 'Nothing to undo' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+  });
+
+  it('keeps an undo refused because the storage takes no changes, without asking to try again (#487)', async () => {
+    await deleteThenUndo(
+      HttpResponse.json(
+        {
+          code: 'WritesDisabled',
+          message:
+            'The storage takes no changes from this installation now; its administrator finds the reason in the log',
+        },
+        { status: 503 },
+      ),
+    );
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      'Undo Delete from View was not possible now: The storage takes no changes from this ' +
+        'installation now; its administrator finds the reason in the log. It stays in the undo ' +
+        'history until the storage takes changes again.',
+    );
+    expect(notice.textContent).not.toContain('try again');
+    expect(screen.getByRole('button', { name: 'Undo Delete from View' })).toHaveProperty(
+      'disabled',
+      false,
+    );
+  });
+
+  it('drops an undo refused as changed from the history, as before (#487)', async () => {
+    await deleteThenUndo(
+      HttpResponse.json(
+        { code: 'ConflictingChange', message: 'changed', conflicts: [] },
+        { status: 409 },
+      ),
+    );
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      'Undo Delete from View was not possible, so it has left the undo history',
+    );
+    expect(screen.getByRole('button', { name: 'Nothing to undo' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+  });
+
   it("reads the next matches of the model's search at the end of them (#183)", async () => {
     withRole('editor');
     const answer = fixtures.searches['types=BusinessActor'];

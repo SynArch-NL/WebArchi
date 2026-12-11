@@ -9,7 +9,11 @@
 //   sets one).
 // Unlike Archi's, this stack meets other users: an undo or redo that the app-api refuses, such as
 // for an object that someone else changed since, leaves the history, because the state it would
-// restore no longer fits. The edits of one stack run one after another, in the order they come,
+// restore no longer fits. A refusal that passes, such as a busy reading process (`keeps`, #487),
+// keeps the command at its place, to be tried again: the steps run one after another, so nothing
+// came above it meanwhile, and a change by someone else meanwhile meets the retry as a refusal
+// that does not pass. A refusal that passes once, such as a timeout, which may meet the same
+// request every time, keeps it for one more try only, so that it never locks the history below. The edits of one stack run one after another, in the order they come,
 // so that an undo right after an edit applies to that edit. An edit may name a group, such as the
 // view it was made in: when an edit of a group is refused, the edits of that group that still wait
 // were made on a state that never existed, and the owner drops them (`drop`); each of them then
@@ -46,11 +50,15 @@ export interface CommandHooks<Result> {
   readonly redone?: (result: Result) => void;
 }
 
-/** A command in the history: its label, the operation that reverses it, and its hooks. */
+/**
+ * A command in the history: its label, the operation that reverses it, and its hooks; `retried`
+ * when its last step was refused with a refusal that passes once (#487).
+ */
 interface Entry<Operation, Result> {
   readonly label: string;
   readonly reverse: Operation;
   readonly hooks: CommandHooks<Result> | undefined;
+  readonly retried?: boolean;
 }
 
 /** What the controls of the stack show. */
@@ -65,18 +73,32 @@ export interface StackState {
   readonly busy: boolean;
 }
 
-/** An undo or redo that the app-api refused: the command left the history. */
+/**
+ * What an undo or redo that failed with this error does with its command (#487): `keep` keeps it in
+ * the history, to be tried again, as a refusal by a busy process does; `once` keeps it only when
+ * its last try did not meet a `once` refusal too, as a timeout, which may meet the same request
+ * every time, does; `drop` takes it off the history.
+ */
+export type KeepsStep = (error: unknown) => 'keep' | 'once' | 'drop';
+
+/**
+ * An undo or redo that the app-api refused: the command left the history, or, when `kept`, stays
+ * where it was, to be tried again.
+ */
 export class HistoryStepFailed extends Error {
   override readonly name = 'HistoryStepFailed';
   readonly step: 'undo' | 'redo';
   readonly label: string;
   override readonly cause: unknown;
+  /** Whether the command stays in the history, because the refusal passes (#487). */
+  readonly kept: boolean;
 
-  constructor(step: 'undo' | 'redo', label: string, cause: unknown) {
+  constructor(step: 'undo' | 'redo', label: string, cause: unknown, kept = false) {
     super(`${step === 'undo' ? 'Undo' : 'Redo'} ${label} failed`);
     this.step = step;
     this.label = label;
     this.cause = cause;
+    this.kept = kept;
   }
 }
 
@@ -108,6 +130,7 @@ const EMPTY: StackState = {
 
 export class CommandStack<Operation, Result extends Applied<Operation> = Applied<Operation>> {
   private readonly execute: Executor<Operation, Result>;
+  private readonly keeps: KeepsStep;
   private readonly undos: Entry<Operation, Result>[] = [];
   private readonly redos: Entry<Operation, Result>[] = [];
   private readonly listeners = new Set<() => void>();
@@ -116,8 +139,10 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
   private tail: Promise<unknown> = Promise.resolve();
   private state: StackState = EMPTY;
 
-  constructor(execute: Executor<Operation, Result>) {
+  /** `keeps` says which failures of an undo or redo pass; without it, none does. */
+  constructor(execute: Executor<Operation, Result>, keeps: KeepsStep = () => 'drop') {
     this.execute = execute;
+    this.keeps = keeps;
   }
 
   /** The state for the controls; a new object only when something changed. */
@@ -173,7 +198,7 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
   /**
    * Undoes the last edit. Resolves to nothing when there is none; rejects with
    * `HistoryStepFailed` when the app-api refuses the inverse, after which the edit has left the
-   * history.
+   * history, unless the refusal passes (`keeps`): then it stays where it was.
    */
   undo(): Promise<Result | undefined> {
     return this.queue(() => this.step(this.undos, this.redos, 'undo'), {
@@ -203,7 +228,13 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
     try {
       result = await this.execute(entry.reverse, step, undefined);
     } catch (error: unknown) {
-      throw new HistoryStepFailed(step, entry.label, error);
+      const keeps = this.keeps(error);
+      const kept = keeps === 'keep' || (keeps === 'once' && entry.retried !== true);
+      if (kept) {
+        // Only two `once` refusals in a row drop it: a `keep` refusal between them starts over.
+        from.push({ ...entry, retried: keeps === 'once' });
+      }
+      throw new HistoryStepFailed(step, entry.label, error, kept);
     }
     to.push({ label: entry.label, reverse: result.inverse, hooks: entry.hooks });
     const hook = step === 'undo' ? entry.hooks?.undone : entry.hooks?.redone;

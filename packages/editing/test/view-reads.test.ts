@@ -5,7 +5,14 @@ import { AppApiError } from '@webarchi/app-api-client';
 import { describe, expect, it } from 'vitest';
 
 import { DroppedEdit } from '../src/command-stack.ts';
-import { REFUSAL_CODES, ViewReads, outcomeOf } from '../src/view-reads.ts';
+import {
+  PASSING_CODES,
+  PASSING_ONCE_CODES,
+  REFUSAL_CODES,
+  ViewReads,
+  historyKeeps,
+  outcomeOf,
+} from '../src/view-reads.ts';
 
 /** A clock the test moves by hand. */
 function clock() {
@@ -165,5 +172,25 @@ describe('outcomeOf', () => {
   it('keeps StorageUnavailable off the list of refusals', () => {
     expect(REFUSAL_CODES.has('StorageUnavailable')).toBe(false);
     expect(REFUSAL_CODES.has('ConflictingChange')).toBe(true);
+  });
+
+  it('keeps only a refusal with 503 that may succeed when sent again, a timeout once (#487)', () => {
+    expect([...PASSING_CODES].filter((code) => !REFUSAL_CODES.has(code))).toEqual([]);
+    expect([...PASSING_ONCE_CODES].filter((code) => !PASSING_CODES.has(code))).toEqual([]);
+    expect(historyKeeps(new AppApiError(503, 'busy', 'FileReadBusy'))).toBe('keep');
+    expect(historyKeeps(new AppApiError(503, 'busy', 'LayoutBusy'))).toBe('keep');
+    expect(historyKeeps(new AppApiError(503, 'not loaded', 'MetamodelUnavailable'))).toBe('keep');
+    expect(historyKeeps(new AppApiError(503, 'no changes', 'WritesDisabled'))).toBe('keep');
+    expect(historyKeeps(new AppApiError(503, 'slow', 'FileReadTimeout'))).toBe('once');
+    expect(historyKeeps(new AppApiError(503, 'slow', 'LayoutTimeout'))).toBe('once');
+    expect(historyKeeps(new AppApiError(503, 'slow', 'ValidationTimeout'))).toBe('once');
+    expect(historyKeeps(new AppApiError(503, 'lost', 'StorageUnavailable'))).toBe('drop');
+    expect(historyKeeps(new AppApiError(503, 'memory', 'FileReadOutOfMemory'))).toBe('drop');
+    expect(historyKeeps(new AppApiError(503, 'deep', 'LayoutTooDeep'))).toBe('drop');
+    expect(historyKeeps(new AppApiError(409, 'changed', 'ConflictingChange'))).toBe('drop');
+    expect(historyKeeps(new AppApiError(404, 'gone', 'ObjectNotFound'))).toBe('drop');
+    expect(historyKeeps(new AppApiError(403, 'no', 'Forbidden'))).toBe('drop');
+    expect(historyKeeps(new AppApiError(503, 'Service Unavailable'))).toBe('drop');
+    expect(historyKeeps(new TypeError('Failed to fetch'))).toBe('drop');
   });
 });
