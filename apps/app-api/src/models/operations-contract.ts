@@ -18,7 +18,7 @@ import {
   READ_MEMORY_TRIPLES,
   READ_QUEUE_LENGTH,
   READ_WAIT_MS,
-} from './file-reading.ts';
+} from './reading-limits.ts';
 import {
   LAYOUT_BUDGET_MS,
   LAYOUT_MEMORY_MB,
@@ -1702,7 +1702,12 @@ export const ReplaceModelOperation = Type.Object(
       "the inverse of importModel and of itself. The model passes Archi's model checker (400 " +
       'ModelCheckFailed otherwise), and every text of it is one that an .archimate file can ' +
       'hold (400 InvalidText otherwise, naming the object and the field), as the model that an ' +
-      'importModel or an importCsv gives is asked, also a text that the stored model holds.',
+      'importModel or an importCsv gives is asked, also a text that the stored model holds. ' +
+      'The content is checked, mapped, and compared with the stored model in the process of ' +
+      'the reading of an importModel file, with its limits and answers: content that is not ' +
+      'checked within the time or the memory of a reading, or waits too long or behind too many ' +
+      'readings, answers 503 FileReadTimeout, FileReadOutOfMemory, or FileReadBusy. It is not ' +
+      'refused above the capacity budget, so that the undo of an import is written.',
   },
 );
 

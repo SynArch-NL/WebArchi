@@ -2,7 +2,9 @@
  * The import of a model into a stored model (iteration 17) and its inverse, which sets the whole
  * content of a model: the operations `importModel` and `replaceModel` (ADR-0014). Both read the
  * stored model whole, as the export does, compute the next model in memory, check it with Archi's
- * model checker, and write the difference of the triples of the mapping in one transaction. The
+ * model checker, and write the difference of the triples of the mapping in one transaction; the
+ * work that depends on the models alone is in `model-replacement.ts`, and `replaceModel`, whose
+ * next model comes whole in the body, runs it in the reading process (issue #470). The
  * version of the whole content, a hash of those triples, is what `replaceModel` expects, so that
  * an undo meets every change that another session made in between.
  *
@@ -10,16 +12,11 @@
  * difference keeps them; the last change is replaced as by every operation.
  */
 
-import { createHash } from 'node:crypto';
-
-import { objectMadeTooDeep, objectTooDeepMessage } from '@webarchi/archimate-io';
 import {
   ModelImportConflict,
   RDF_TERMS,
-  checkModel,
   imagePathsOf,
   importModel,
-  shownArchiId,
   visitModel,
   type ArchimateModel,
   type ImportModelResult,
@@ -27,9 +24,6 @@ import {
 } from '@webarchi/core';
 import {
   ModelRdfError,
-  modelToTriples,
-  ownersOf,
-  refOf,
   tripleChange,
   triplesToModel,
   type RdfTriple,
@@ -40,23 +34,31 @@ import {
 
 import type { HealthyDataClient, StoredTriple } from '../healthydata/client.ts';
 import type { TripleChange } from '../healthydata/client.ts';
-import { base64Bytes, base64Text } from './base64.ts';
-import { readCsvFiles, readSourceFile, type ReadingLimits } from './file-reading.ts';
-import { unknownClassAt } from './model-classes.ts';
+import { base64Bytes } from './base64.ts';
+import {
+  readCsvFiles,
+  readSourceFile,
+  replaceModelContent,
+  type ReadingLimits,
+} from './file-reading.ts';
+import {
+  changedObjects,
+  inversePartsOf,
+  nextTriples as checkedTriples,
+  ReplacementRefusal,
+  type InverseParts,
+} from './model-replacement.ts';
 import { toTripleInput } from './model-store.ts';
-import { firstNonXmlCharacter } from './xml-text.ts';
 import type {
   ImportCsvOperation,
   ImportModelOperation,
   Operation,
   OperationResult,
   ReplaceModelOperation,
-  TargetVersion,
-  VersionedTarget,
 } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
 import { csvRulesOf, UploadRefusal, type UploadRefusalCode } from './uploads.ts';
-import { objectVersions, storedRdf } from './versions.ts';
+import { storedRdf } from './versions.ts';
 
 /** What the two operations need of the editor: its reads, its errors, and the last change. */
 export interface ModelReplacementDeps {
@@ -70,7 +72,9 @@ export interface ModelReplacementDeps {
    * The capacity of the store (`ModelStore.capacity`), above which the model of an imported file
    * is refused where it is read (`uploads.ts`, issue #358): the importer's work follows the file's
    * objects, also where the model that it gives keeps the target's. So is the model that CSV
-   * files give (issue #446). Without it, nothing here checks a capacity.
+   * files give (issue #446). It sizes the limits of the work of a `replaceModel` in the reading
+   * process too, which it does not refuse (issue #470). Without it, nothing here checks a
+   * capacity, and the limits are those of the default budget.
    */
   readonly capacity?: (() => Promise<number>) | undefined;
   /** The actor of the request that runs, asked when the change is built (ADR-0016). */
@@ -118,105 +122,8 @@ export interface ReplacementBuilt {
   readonly importLog?: OperationResult['importLog'];
 }
 
-/** The version of the whole content of a model: a hash of all triples of its mapping. */
-export function contentVersion(triples: Iterable<RdfTriple>): string {
-  const keys: string[] = [];
-  for (const triple of triples) {
-    const { object } = triple;
-    keys.push(
-      JSON.stringify([
-        triple.subject,
-        triple.predicate,
-        object.termType,
-        object.value,
-        object.termType === 'literal' ? object.datatype : null,
-      ]),
-    );
-  }
-  keys.sort();
-  return createHash('sha256').update(keys.join('\n')).digest('hex').slice(0, 32);
-}
-
-/**
- * The objects that a change of the whole content changed, with their versions after and before
- * it: those that the model holds before and after it, whose version differs (ADR-0014, issue
- * #365). An import and its inverse expect no version of an object, so the answer gives the one
- * that each had: a client follows its own change from it, and forgets it after an undo or a redo.
- * An object that the change adds or takes away is not named, so the answer follows what the model
- * held, not what the file brings.
- *
- * An object's version covers the triples that belong to it (`ownersOf`), so only an object that a
- * triple of the difference belongs to, deleted or inserted, can have another version after it:
- * the versions are computed for those alone, from their triples, which are found by the owners of
- * each subject once, so that the cost follows the change and the subjects rather than every
- * triple's owners (`changed-objects.test.ts` holds the answer to the versions of every object).
- */
-export function changedObjects(
-  model: string,
-  stored: readonly StoredRdfTriple[],
-  next: readonly RdfTriple[],
-  difference: TripleChangeSet,
-): TargetVersion[] {
-  const deleted = new Set(difference.deleteIds);
-  const touched = new Set<string>();
-  const held = new Set<string>();
-  for (const { id, triple } of stored) {
-    held.add(triple.subject);
-    if (deleted.has(id)) {
-      ownersOf(triple.subject).forEach((owner) => touched.add(owner));
-    }
-  }
-  for (const { subject } of difference.insert) {
-    ownersOf(subject).forEach((owner) => touched.add(owner));
-  }
-  const holds = new Set(next.map(({ subject }) => subject));
-  const targets = new Map<string, VersionedTarget>();
-  for (const owner of touched) {
-    const target =
-      owner === model
-        ? { kind: 'model' as const }
-        : held.has(owner)
-          ? refOf(model, owner)
-          : undefined;
-    if (target !== undefined && holds.has(owner)) {
-      targets.set(owner, target);
-    }
-  }
-  const belongs = new Map<string, boolean>();
-  const theirs = (triples: Iterable<RdfTriple>): RdfTriple[] => {
-    const found: RdfTriple[] = [];
-    for (const triple of triples) {
-      let theirsToo = belongs.get(triple.subject);
-      if (theirsToo === undefined) {
-        theirsToo = ownersOf(triple.subject).some((owner) => targets.has(owner));
-        belongs.set(triple.subject, theirsToo);
-      }
-      if (theirsToo) {
-        found.push(triple);
-      }
-    }
-    return found;
-  };
-  const was = objectVersions(targets.keys(), theirs(stored.map(({ triple }) => triple)));
-  const is = objectVersions(targets.keys(), theirs(next));
-  return [...targets].flatMap(([subject, target]) => {
-    const previous = was.get(subject);
-    const version = is.get(subject);
-    return previous === undefined || version === undefined || previous === version
-      ? []
-      : [{ target, version, previous }];
-  });
-}
-
 export function modelReplacement(deps: ModelReplacementDeps) {
   const { client, baseIri, actor } = deps;
-
-  function sameBytes(a: Uint8Array | undefined, b: Uint8Array): boolean {
-    if (a === undefined) {
-      return false;
-    }
-    return a.length === b.length && a.every((byte, index) => byte === b[index]);
-  }
 
   /** The stored model whole: its triples of the mapping with their IDs, and the model they map. */
   async function readWhole(
@@ -264,18 +171,8 @@ export function modelReplacement(deps: ModelReplacementDeps) {
   }
 
   /**
-   * The triples of the next model with the images it keeps, refused when Archi would not save it.
-   *
-   * The two rules of an ID that only an address asks are asked of what comes in, not of what is
-   * stored (ADR-0007, issue #326): `isStoredId` says of which objects they are not asked. An
-   * import names the objects that the stored model held already, so that a model stored with such
-   * an ID still takes an import; `replaceModel`, an inverse, names every object, as it puts back
-   * what was stored (ADR-0014).
-   *
-   * The next model keeps its objects within the depth that an edit leaves them (issue #360): an
-   * import adds to folders that may lie deep already, and moves stored folders. An object that
-   * `current`, a model stored before that limit, held deeper already, and that lies no deeper in
-   * the next model, is left to it, as the edits leave it.
+   * The triples of the next model of an import (`nextTriples` of `model-replacement.ts`), on the
+   * thread of the requests after the merge, with the refusal as the editor's error.
    */
   function nextTriples(
     modelId: string,
@@ -284,40 +181,19 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     images: ReadonlyMap<string, Uint8Array>,
     isStoredId: (id: string) => boolean,
   ): RdfTriple[] {
-    const tooDeep = objectMadeTooDeep(next, current);
-    if (tooDeep !== undefined) {
-      throw deps.error(
-        'NestingTooDeep',
-        objectTooDeepMessage(`Object ${shownArchiId(tooDeep.id)}`, tooDeep.depth, true),
-      );
-    }
-    const problems = checkModel(next, { isStoredId });
-    if (problems.length > 0) {
-      throw deps.error(
-        'ModelCheckFailed',
-        "Archi's model checker finds problems in the model, so Archi would not save it",
-        problems.map((problem) => ({
-          code: problem.code,
-          message: problem.message,
-          ...(problem.objectId === undefined ? {} : { objectId: problem.objectId }),
-        })),
-      );
-    }
     try {
-      return modelToTriples(next, { baseIri, modelId, images, isStoredId });
+      return checkedTriples(baseIri, modelId, next, current, images, isStoredId);
     } catch (error: unknown) {
-      if (error instanceof ModelRdfError) {
-        // A text of the next model that a model file cannot hold is InvalidText, as in every other
-        // operation (ADR-0007, issue #445), also one that the stored model holds already.
-        throw deps.error(
-          error.code === 'ImageTooLarge' || error.code === 'InvalidText'
-            ? error.code
-            : 'InvalidObject',
-          error.message,
-        );
-      }
-      throw error;
+      throw asEditorError(error);
     }
+  }
+
+  /** A refusal of the reading process or of the check of a model as the editor's error. */
+  function asEditorError(error: unknown): unknown {
+    if (error instanceof UploadRefusal || error instanceof ReplacementRefusal) {
+      return deps.error(error.code, error.message, error.issues);
+    }
+    return error;
   }
 
   /** The change from the stored triples to the next ones, with the last change of the model. */
@@ -339,22 +215,12 @@ export function modelReplacement(deps: ModelReplacementDeps) {
   }
 
   /** The inverse: the current content back, with the images that the change added taken away. */
-  function inverseOf(
-    current: StoredModel,
-    next: readonly RdfTriple[],
-    nextImages: ReadonlyMap<string, Uint8Array>,
-  ): Operation {
+  function inverseOf(current: StoredModel, parts: InverseParts): Operation {
     return {
       type: 'replaceModel',
-      expected: contentVersion(next),
+      expected: parts.expected,
       model: current.model as unknown as Record<string, unknown>,
-      images: {
-        // An image that the change takes away or gives other bytes comes back as it was.
-        add: [...current.images]
-          .filter(([path, bytes]) => !sameBytes(nextImages.get(path), bytes))
-          .map(([path, bytes]) => ({ path, data: base64Text(bytes) })),
-        remove: [...nextImages.keys()].filter((path) => !current.images.has(path)),
-      },
+      images: parts.images,
     };
   }
 
@@ -383,10 +249,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
         deps.readingLimits,
       );
     } catch (error: unknown) {
-      if (error instanceof UploadRefusal) {
-        throw deps.error(error.code, error.message, error.issues);
-      }
-      throw error;
+      throw asEditorError(error);
     }
     const whole = await readWhole(model, modelId);
     let result: ImportModelResult;
@@ -430,7 +293,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     return {
       change: change(model, modelOwn, difference, at, operation),
       versions: changedObjects(model, stored, next, difference),
-      inverse: inverseOf(current, next, images),
+      inverse: inverseOf(current, inversePartsOf(current, next, images)),
       importLog: result.messages.map((message) => ({
         ...message,
         labels: [...message.labels],
@@ -476,10 +339,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
         deps.readingLimits,
       );
     } catch (error: unknown) {
-      if (error instanceof UploadRefusal) {
-        throw deps.error(error.code, error.message, error.issues);
-      }
-      throw error;
+      throw asEditorError(error);
     }
     let result: ImportModelResult;
     try {
@@ -507,61 +367,36 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     at: string,
   ): Promise<ReplacementBuilt> {
     const { modelOwn, stored, current } = await readWhole(model, modelId);
-    const version = contentVersion(stored.map(({ triple }) => triple));
-    if (version !== operation.expected) {
-      throw deps.error('ConflictingChange', 'The model has changed since it was read');
-    }
-    const next = operation.model as unknown as ArchimateModel;
-    if (operation.model.eClass !== 'ArchimateModel' || next.id !== current.model.id) {
-      throw deps.error('InvalidObject', 'The content is not a model with the ID of this model');
-    }
-    // The content comes whole from the client: every object names a class of the metamodel, as
-    // a restore checks, and the model has its folders.
-    const unknown = unknownClassAt(operation.model, 'the model');
-    if (unknown !== undefined) {
-      throw deps.error('InvalidObject', `${unknown} names no class of the metamodel`);
-    }
-    if (!Array.isArray(next.folders)) {
-      throw deps.error('InvalidObject', 'The model has no folders');
-    }
-    const images = new Map(current.images);
-    for (const path of operation.images.remove) {
-      images.delete(path);
-    }
-    for (const image of operation.images.add) {
-      // An image back under its path as it was, as the restore of addImage puts it back: its
-      // bytes need no known format, as an imported model may hold any, but its path is text.
-      const character = firstNonXmlCharacter(image.path);
-      if (image.path === '' || character !== undefined) {
-        throw deps.error(
-          'UnsupportedImage',
-          `The image path ${JSON.stringify(image.path)} is not valid`,
-        );
-      }
-      const bytes = base64Bytes(image.data);
-      if (bytes === undefined) {
-        throw deps.error('UnsupportedImage', `The image ${image.path} is not base64`);
-      }
-      images.set(image.path, bytes);
-    }
-    let triples: RdfTriple[];
+    // The content comes whole in the body, and its check, its mapping, and the comparison with
+    // the stored triples grow with it, so they run in the reading process, within the limits of
+    // a reading (issue #470). The capacity sizes those limits, as for the imports, but the
+    // content is not refused above it, so that an undo of an import stays possible (ADR-0010).
+    const { capacity } = deps;
+    const tripleBudget = capacity === undefined ? undefined : await deps.read(capacity);
+    let replaced;
     try {
-      triples = nextTriples(modelId, next, current.model, images, () => true);
+      replaced = await replaceModelContent(
+        {
+          baseIri,
+          model,
+          modelId,
+          stored,
+          current,
+          expected: operation.expected,
+          next: operation.model as unknown as ArchimateModel,
+          images: operation.images,
+        },
+        tripleBudget === undefined ? {} : { tripleBudget },
+        deps.readingLimits,
+      );
     } catch (error: unknown) {
-      // A model whose objects lack the lists of their class cannot be visited by the checker.
-      if (error instanceof TypeError) {
-        throw deps.error(
-          'InvalidObject',
-          `The content is not a model that Archi opens: ${error.message}`,
-        );
-      }
-      throw error;
+      throw asEditorError(error);
     }
-    const difference = tripleChange(stored, triples);
+    const { difference, versions, inverse } = replaced;
     return {
       change: change(model, modelOwn, difference, at, operation.type),
-      versions: changedObjects(model, stored, triples, difference),
-      inverse: inverseOf(current, triples, images),
+      versions,
+      inverse: inverseOf(current, inverse),
     };
   }
 
