@@ -1291,6 +1291,51 @@ describe('the labels of components with a label expression', () => {
     // An empty expression renders nothing of its own.
     expect(labels).not.toHaveProperty('v-group');
   });
+
+  it('reads a view whose label shows 100 kB of Markdown tables as one with a short text (#475)', async () => {
+    // markdown-it fills each short row of a table up to the columns of its head: rendering this
+    // documentation took 9.7 s before the bound on the empty cells at the ends of rows.
+    const table = `|${'x|'.repeat(256)}\n|${'-|'.repeat(256)}\n${'|x\n'.repeat(260)}\n`;
+    const documentation = table.repeat(Math.ceil(100_000 / table.length));
+    const modelWith = (text: string): ArchimateModel => {
+      let next = 0;
+      const base = createModel('Tables', { newId: () => `id-${String(++next)}` });
+      const actor = createObject('BusinessActor', { id: 'a', name: 'A', documentation: text });
+      const view = createObject('ArchimateDiagramModel', {
+        id: 'view',
+        name: 'View',
+        children: [
+          createObject('DiagramModelArchimateObject', {
+            id: 'v-a',
+            archimateElement: 'a',
+            features: [
+              createObject('Feature', { name: 'labelExpression', value: '${documentation}' }),
+            ],
+          }),
+        ],
+      });
+      return {
+        ...base,
+        folders: base.folders.map((folder) =>
+          folder.type === 'business'
+            ? { ...folder, elements: [actor] }
+            : folder.type === 'diagrams'
+              ? { ...folder, elements: [view] }
+              : folder,
+        ),
+      };
+    };
+    const { reader } = readerOver([
+      ['long', modelWith(documentation)],
+      ['short', modelWith('|a|b|\n|-|-|\n|x\n')],
+    ]);
+    const short = await counted(() => reader.view('short', 'view'));
+    expect(short.result.labels['v-a']).toBe('a| b\nx| ');
+    const long = await counted(() => reader.view('long', 'view'));
+    expect(long.calls).toBe(short.calls);
+    expect(long.result.labels['v-a']).toBe(markdownText(documentation));
+    expect(long.result.labels['v-a']?.length).toBeLessThan(documentation.length + 20_000);
+  });
 });
 
 describe('the label expressions of folders in the model tree', () => {
