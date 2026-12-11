@@ -11,6 +11,7 @@ import {
   LABEL_LENGTH,
   LABEL_RECURSION_ERROR,
   LABEL_RENDER_LENGTH,
+  LABEL_WORK,
   ancestorFolderExpression,
   containedObjects,
   createModel,
@@ -25,6 +26,7 @@ import {
   type ArchimateModel,
   type Folder,
   type LabelContext,
+  type LabelWork,
   type ModelObject,
 } from '../src/index.ts';
 
@@ -969,6 +971,142 @@ describe('the work and the length of a label (issue #484)', () => {
     const expression = 'x'.repeat(LABEL_RENDER_LENGTH + 10);
     expect(render(context, dmo, expression)).toBe(
       'x'.repeat(LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT,
+    );
+  });
+
+  /** Renders with the work of the rendering counted. */
+  function measured(context: LabelContext, target: ModelObject, value: string) {
+    const work: LabelWork = { characters: 0, properties: 0 };
+    const label = renderLabelExpression(target, value, context, '', { work });
+    return { label, work };
+  }
+
+  /**
+   * Properties `k0` to `k<n-1>` whose values name `1_<i>`, which names `2_<i>`, and so on over
+   * `levels` levels, the last holding `v<i>` (the review's chain of distinct matches).
+   */
+  function chain(count: number, levels: number) {
+    const chained = [];
+    for (let at = 0; at < count; at += 1) {
+      chained.push(property(`k${at}`, `\${property:1_${at}}`));
+    }
+    for (let level = 1; level < levels; level += 1) {
+      for (let at = 0; at < count; at += 1) {
+        const next = level + 1 < levels ? `\${property:${level + 1}_${at}}` : `v${at}`;
+        chained.push(property(`${level}_${at}`, next));
+      }
+    }
+    return chained;
+  }
+
+  it('renders a chain of distinct matches with work linear in the text', () => {
+    // 6,000 distinct matches in a text at the bound, in each of nine passes: a copy of the text
+    // for each match took some 5 billion characters (44 s); the cut keeps only the first level of
+    // values, so each pass replaces one level, up to the recursion error.
+    const { context, dmo } = objectFixture({ conceptProperties: chain(6_000, 9) });
+    const { label, work } = measured(context, dmo, '${propertiesvalues}');
+    expect(label).toBe(LABEL_RECURSION_ERROR);
+    // Each property is read once, not once per match.
+    expect(work.properties).toBe(54_000);
+    // About 1.1 million characters a pass: the scans of the text and one build of it.
+    expect(work.characters).toBeGreaterThan(0);
+    expect(work.characters).toBeLessThan(12 * LABEL_RENDER_LENGTH * 10);
+  });
+
+  it("replaces a match that an earlier replacement brings in within the pass, as Archi's sequence does", () => {
+    // Each value names the next property, in the order of the text, so Java's replacements, each
+    // over the text so far, resolve the whole chain in one pass.
+    const chained = Array.from({ length: 10 }, (_, at) =>
+      property(`p${at}`, `\${property:p${at + 1}}`),
+    );
+    const { context, dmo } = objectFixture({
+      conceptProperties: [...chained, property('p10', 'end')],
+    });
+    const value = Array.from({ length: 11 }, (_, at) => `\${property:p${at}}`).join('');
+    expect(render(context, dmo, value)).toBe('end'.repeat(11));
+    // The chain of the review with all its levels within the bound: the later levels are in the
+    // text, so it resolves in one pass, as Archi's.
+    const short = objectFixture({ conceptProperties: chain(200, 9) });
+    const rendered = measured(short.context, short.dmo, '${propertiesvalues}');
+    expect(rendered.label).toBe(
+      [
+        ...Array.from({ length: 200 * 8 }, (_, at) => `v${at % 200}`),
+        ...Array.from({ length: 200 }, (_, at) => `v${at}`),
+      ].join('\n'),
+    );
+    expect(rendered.work.properties).toBe(1_800);
+  });
+
+  it('gives the recursion error for a value that holds its own expression twice, at little work', () => {
+    // Replacing each repeat of the match over the whole text doubled the matches with each one:
+    // 2,048 matches in the third pass, each over 100,000 characters (4 s).
+    for (const documentation of ['${doc}${doc}', '${doc}${doc}$model{', '${doc}${doc}${name}']) {
+      const { context, dmo } = objectFixture({ documentation });
+      const { label, work } = measured(context, dmo, '${doc}');
+      expect(label, documentation).toBe(LABEL_RECURSION_ERROR);
+      expect(work.characters, documentation).toBeGreaterThan(0);
+      expect(work.characters, documentation).toBeLessThan(2 * LABEL_RENDER_LENGTH);
+    }
+  });
+
+  it('gives the recursion error for a text that grows past the bound and stops only by the cut', () => {
+    // On each pass the text grows beyond the bound again, and the cut makes it the text of the
+    // pass before: Archi's text goes on growing, so the label is its recursion error, not the
+    // expressions as text.
+    for (const options of [
+      { documentation: `\${documentation} ${long}` },
+      { conceptName: '${name}'.repeat(20) },
+    ]) {
+      const { context, dmo } = objectFixture(options);
+      const value = options.documentation === undefined ? '${name}' : '${documentation}';
+      expect(render(context, dmo, value), value).toBe(LABEL_RECURSION_ERROR);
+    }
+  });
+
+  it('stops building a text at the bound, and marks a cut text that renders short', () => {
+    // A replacement 1,000 times of 108 kB builds the text up to the bound only, not 108 MB.
+    const named = objectFixture({ conceptName: long });
+    const { label, work } = measured(named.context, named.dmo, '${name}'.repeat(1_000));
+    expect(label).toBe(long.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT);
+    expect(work.characters).toBeGreaterThan(0);
+    expect(work.characters).toBeLessThan(30 * LABEL_RENDER_LENGTH);
+    // An expression cut before it renders, whose missing properties then render empty, keeps the
+    // mark: the cut start of the last match stays, and is not the whole text.
+    const { context, dmo } = objectFixture();
+    expect(render(context, dmo, '${property:zz}'.repeat(8_000))).toBe(`\${property:z${LABEL_CUT}`);
+  });
+
+  it('gives the error text for a label beyond its work', () => {
+    // Each of 1,000 values brings in the next match with a character more, and the last match
+    // holds 108 kB: each replacement is a text beyond the bound of its own, so the pass would build
+    // 108 million characters, which Archi does over a text that grows with each.
+    const chained = Array.from({ length: 1_000 }, (_, at) =>
+      property(`p${at}`, `\${property:p${at + 1}}x`),
+    );
+    const { context, dmo } = objectFixture({
+      conceptProperties: [...chained, property('p1000', long)],
+    });
+    const { label, work } = measured(context, dmo, '${propertiesvalues}');
+    expect(label).toBe(LABEL_ERROR);
+    expect(work.characters).toBeGreaterThan(LABEL_WORK);
+    expect(work.characters).toBeLessThan(LABEL_WORK + 2 * LABEL_RENDER_LENGTH);
+  });
+
+  it('cuts between grapheme clusters, keeping a letter with its marks and an emoji sequence whole', () => {
+    const accented = createObject('DiagramModelNote', {
+      id: 'note',
+      content: 'e\u0301'.repeat(6_000),
+    });
+    expect(render(detached(accented), accented, '${content}')).toBe(
+      'e\u0301'.repeat((LABEL_LENGTH - LABEL_CUT.length - 1) / 2) + LABEL_CUT,
+    );
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    const families = createObject('DiagramModelNote', {
+      id: 'note',
+      content: family.repeat(2_000),
+    });
+    expect(render(detached(families), families, '${content}')).toBe(
+      family.repeat(Math.floor((LABEL_LENGTH - LABEL_CUT.length) / family.length)) + LABEL_CUT,
     );
   });
 

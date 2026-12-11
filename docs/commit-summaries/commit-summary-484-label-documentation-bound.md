@@ -44,5 +44,5 @@ Archi sources involved (no new port): `TextRenderer.renderWithExpression` and `D
 
 ## Known limitations and follow-up
 
-- An expression's own length is bounded only by the 100,000 characters while it renders; a long expression whose matches repeat still searches the text once per match, as Archi does. The longest measured, `${documentation}${name}` 4,000 times, took 0.26 s.
+- An expression's own length is bounded only by the 100,000 characters while it renders, and each distinct match still copied the whole text, as Archi does. The longest case measured here, `${documentation}${name}` 4,000 times, took 0.26 s, but that is not a bound: the review of the pull request found a 19-character expression over a chain of 6,000 distinct property values that took 44 s for one label (corrected by the review fixes, `commit-summary-484-review-fixes.md`, which bound the work of a label).
 - The patterns of `${if:…}` and `${nvl:…}` take time that grows exponentially with a run of `\:` inside them (a run of 26 took several seconds). That is other work than this issue's: it was found while working on it and is reported with the pull request, to become an issue of its own.

@@ -46,6 +46,8 @@ export interface LabelOptions {
    * Without it, documentation is used as it is.
    */
   readonly documentationText?: (markdown: string) => string;
+  /** Counts the work of the rendering, for tests and measurements (issue #484). */
+  readonly work?: LabelWork;
 }
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -232,6 +234,25 @@ function objectFromPrefix(
   return undefined;
 }
 
+/**
+ * The object that a prefix refers to from the object of a rendering, found once per label: the
+ * renderers ask for it with every distinct match (issue #484).
+ */
+function targetOf(
+  object: ModelObject,
+  prefix: string | undefined,
+  context: LabelContext,
+  rendering: Rendering,
+): ModelObject | undefined {
+  const key = prefix ?? '';
+  if (rendering.targets.has(key)) {
+    return rendering.targets.get(key);
+  }
+  const target = objectFromPrefix(object, prefix, context);
+  rendering.targets.set(key, target);
+  return target;
+}
+
 function connectionsFrom(object: ModelObject): ModelObject[] {
   const value = fields(object).sourceConnections;
   return Array.isArray(value) ? (value as ModelObject[]) : [];
@@ -283,23 +304,94 @@ export const LABEL_RENDER_LENGTH = 100_000;
 export const LABEL_LENGTH = 10_000;
 /** The mark at the end of a label whose text was cut. */
 export const LABEL_CUT = '\u2026';
+/**
+ * The work that one label may take, in characters that its renderers scan and build over all its
+ * passes (issue #484): a label beyond it gives `LABEL_ERROR`. In each pass the sixteen scans of the
+ * text each read and build at most `LABEL_RENDER_LENGTH`, so a text at that bound through every
+ * pass up to the recursion error stays within it; a text that its values make longer than the
+ * bound again and again, in every renderer and every pass, can reach it. A label within the bound
+ * takes some tens of milliseconds at most.
+ */
+export const LABEL_WORK = 32_000_000;
 
-/** The start of a text, at most `length` code units, without half of a surrogate pair. */
+/** What the rendering of labels did, counted for tests and measurements (issue #484). */
+export interface LabelWork {
+  /** The characters that the renderers scanned and built. */
+  characters: number;
+  /** The properties that the renderers read, each once per object and label. */
+  properties: number;
+}
+
+/** Splits text into the characters that a reader sees, its extended grapheme clusters. */
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+/** How far around a cut its grapheme clusters are looked for, in code units. */
+const CLUSTER_WINDOW = 64;
+
+/**
+ * The start of a text, at most `length` code units, ending between two grapheme clusters, so that
+ * a combining mark stays with its letter and an emoji sequence stays whole (issue #484's review, as
+ * the wrapping of a view's text does). A cluster longer than the window around the cut is cut
+ * between code points.
+ */
 function startOf(value: string, length: number): string {
   if (value.length <= length) {
     return value;
+  }
+  const from = Math.max(0, length - CLUSTER_WINDOW);
+  let end = from;
+  for (const { index, segment } of GRAPHEMES.segment(value.slice(from, length + CLUSTER_WINDOW))) {
+    const clusterEnd = from + index + segment.length;
+    if (clusterEnd > length) {
+      break;
+    }
+    end = clusterEnd;
+  }
+  if (end > from || from === 0) {
+    return value.slice(0, end);
   }
   const last = value.charCodeAt(length - 1);
   return value.slice(0, last >= 0xd800 && last <= 0xdbff ? length - 1 : length);
 }
 
+/** The work of a label went beyond `LABEL_WORK`. */
+class LabelWorkExceeded extends Error {}
+
+/** The properties of one object, by key, in their order (issue #484). */
+interface PropertyIndex {
+  readonly all: readonly KeyValue[];
+  readonly byKey: ReadonlyMap<string, readonly string[]>;
+}
+
 /**
- * The rendering of one label: the bound on its text, whether it was cut, and the documentation
- * that it converted to text, by its Markdown, so that each is converted once (issue #484).
+ * The rendering of one label (issue #484): the bound on its text, whether it was cut and whether
+ * the current pass cut it, the work that it took, the documentation that it converted to text, by
+ * its Markdown, the properties of each object that it read, and the object that each prefix refers
+ * to, so that each is found once.
  */
 interface Rendering {
   cut: boolean;
+  passCut: boolean;
+  work: number;
+  readonly counted: LabelWork | undefined;
   readonly documentation: Map<string, string>;
+  readonly properties: Map<ModelObject, PropertyIndex>;
+  readonly targets: Map<string, ModelObject | undefined>;
+}
+
+/** Starts a pass of the renderers, which has not cut the text yet. */
+function startPass(rendering: Rendering): void {
+  rendering.passCut = false;
+}
+
+/** Counts work of a rendering, and ends a label that goes beyond `LABEL_WORK`. */
+function spend(rendering: Rendering, characters: number): void {
+  rendering.work += characters;
+  if (rendering.counted !== undefined) {
+    rendering.counted.characters += characters;
+  }
+  if (rendering.work > LABEL_WORK) {
+    throw new LabelWorkExceeded('The label expression takes more work than its bound');
+  }
 }
 
 /** The text within the bound of a rendering, which notes a cut. */
@@ -308,6 +400,7 @@ function bounded(value: string, rendering: Rendering): string {
     return value;
   }
   rendering.cut = true;
+  rendering.passCut = true;
   return startOf(value, LABEL_RENDER_LENGTH);
 }
 
@@ -321,6 +414,7 @@ function replaceAllBounded(
   value: string,
   rendering: Rendering,
 ): string {
+  spend(rendering, given.length);
   let at = given.indexOf(search);
   if (at < 0) {
     return given;
@@ -328,21 +422,66 @@ function replaceAllBounded(
   let result = '';
   let from = 0;
   while (at >= 0) {
-    result += given.slice(from, at) + value;
+    const part = given.slice(from, at) + value;
+    spend(rendering, part.length);
+    result += part;
     from = at + search.length;
     if (result.length > LABEL_RENDER_LENGTH) {
       return bounded(result, rendering);
     }
     at = given.indexOf(search, from);
   }
+  spend(rendering, given.length - from);
   return bounded(result + given.slice(from), rendering);
 }
 
 /**
+ * A text with the matches of a renderer that it holds replaced, built once from left to right and
+ * stopping once it passes the bound while rendering. `replacementOf` gives the replacement of a
+ * match; a match without one (`undefined`) stays.
+ */
+function buildReplaced(
+  given: string,
+  matches: Iterable<RegExpExecArray>,
+  replacementOf: (match: string) => string | undefined,
+  rendering: Rendering,
+): { readonly text: string; readonly replaced: boolean } {
+  let result = '';
+  let from = 0;
+  for (const match of matches) {
+    const value = replacementOf(match[0]);
+    if (value === undefined) {
+      continue;
+    }
+    const part = given.slice(from, match.index) + value;
+    spend(rendering, part.length);
+    result += part;
+    from = match.index + match[0].length;
+    if (result.length > LABEL_RENDER_LENGTH) {
+      return { text: result, replaced: true };
+    }
+  }
+  if (from === 0 && result === '') {
+    return { text: given, replaced: false };
+  }
+  spend(rendering, given.length - from);
+  return { text: result + given.slice(from), replaced: true };
+}
+
+/**
  * Java's `while(matcher.find()) text = text.replace(matcher.group(), …)`: the matches are those
- * of the given text, and each replaces every occurrence of itself in the text so far. A match
- * without a replacement (`undefined`) stays. The replacement of a match that the text holds again
- * is the one found first: it depends on the match alone, so it is not computed again (issue #484).
+ * of the given text, in their order, and each replaces every occurrence of itself in the text so
+ * far, so also one that the replacement of an earlier match brought in, but not one that its own
+ * or a later replacement brings in. A match without a replacement (`undefined`) stays.
+ *
+ * The work is linear in the text (issue #484), where Java copies the whole text for each match:
+ * the replacement of each match is found once, with the matches after it that it holds replaced
+ * (from the last match to the first, so each is made once), and the text is then built once from
+ * left to right. A match that the text holds again is replaced once, with its first occurrence:
+ * its replacement depends on the match alone, and Java's second replacement of it differs only
+ * when a replacement brings in the match again, which goes on to the recursion error. An
+ * occurrence that a replacement makes together with the text beside it, such as `n` + `am` + `e`
+ * inside `$model{…}`, is replaced in the next pass instead of this one.
  */
 function replaceMatches(
   given: string,
@@ -350,21 +489,54 @@ function replaceMatches(
   rendering: Rendering,
   replacement: (match: RegExpExecArray) => string | undefined,
 ): string {
-  let result = given;
-  const replacements = new Map<string, string | undefined>();
-  for (const match of given.matchAll(regex)) {
-    let value: string | undefined;
-    if (replacements.has(match[0])) {
-      value = replacements.get(match[0]);
-    } else {
-      value = replacement(match);
-      replacements.set(match[0], value);
+  spend(rendering, given.length);
+  const matches = [...given.matchAll(regex)];
+  const order = new Map<string, number>();
+  const values: string[] = [];
+  const seen = new Set<string>();
+  for (const match of matches) {
+    if (seen.has(match[0])) {
+      continue;
     }
+    seen.add(match[0]);
+    const value = replacement(match);
     if (value !== undefined) {
-      result = replaceAllBounded(result, match[0], value, rendering);
+      order.set(match[0], values.length);
+      values.push(value);
     }
   }
-  return result;
+  if (values.length === 0) {
+    return given;
+  }
+  // The replacement of each match, with the later matches that it holds replaced in turn.
+  const expanded: string[] = [];
+  for (let at = values.length - 1; at >= 0; at -= 1) {
+    const value = values[at] ?? '';
+    if (!value.includes('$')) {
+      expanded[at] = value;
+      continue;
+    }
+    spend(rendering, value.length);
+    expanded[at] = buildReplaced(
+      value,
+      value.matchAll(regex),
+      (inner) => {
+        const later = order.get(inner) ?? -1;
+        return later > at ? expanded[later] : undefined;
+      },
+      rendering,
+    ).text;
+  }
+  const built = buildReplaced(
+    given,
+    matches,
+    (match) => {
+      const at = order.get(match);
+      return at === undefined ? undefined : expanded[at];
+    },
+    rendering,
+  );
+  return built.replaced ? bounded(built.text, rendering) : given;
 }
 
 type Renderer = (
@@ -377,13 +549,13 @@ type Renderer = (
 
 const renderName: Renderer = (object, given, context, _options, rendering) =>
   replaceMatches(given, NAME, rendering, (match) => {
-    const target = objectFromPrefix(object, match[1], context);
+    const target = targetOf(object, match[1], context, rendering);
     return target === undefined ? '' : text(target, 'name');
   });
 
 const renderDocumentation: Renderer = (object, given, context, options, rendering) =>
   replaceMatches(given, DOCUMENTATION, rendering, (match) => {
-    const target = objectFromPrefix(object, match[1], context);
+    const target = targetOf(object, match[1], context, rendering);
     const markdown =
       target !== undefined && isA(target, 'Documentable')
         ? text(target, 'documentation')
@@ -405,13 +577,13 @@ const renderDocumentation: Renderer = (object, given, context, options, renderin
 
 const renderType: Renderer = (object, given, context, _options, rendering) =>
   replaceMatches(given, TYPE, rendering, (match) => {
-    const target = objectFromPrefix(object, match[1], context);
+    const target = targetOf(object, match[1], context, rendering);
     return target === undefined ? '' : defaultName(target.eClass);
   });
 
 const renderSpecialization: Renderer = (object, given, context, _options, rendering) =>
   replaceMatches(given, SPECIALIZATION, rendering, (match) => {
-    const target = objectFromPrefix(object, match[1], context);
+    const target = targetOf(object, match[1], context, rendering);
     if (!is(target, 'Profiles')) {
       return '';
     }
@@ -435,35 +607,73 @@ function propertiesOf(object: ModelObject): KeyValue[] {
     : [];
 }
 
+/** The properties of an object, read once per label and indexed by key (issue #484). */
+function propertyIndex(object: ModelObject, rendering: Rendering): PropertyIndex {
+  let index = rendering.properties.get(object);
+  if (index === undefined) {
+    const all = propertiesOf(object);
+    const byKey = new Map<string, string[]>();
+    for (const { key, value } of all) {
+      const values = byKey.get(key);
+      if (values === undefined) {
+        byKey.set(key, [value]);
+      } else {
+        values.push(value);
+      }
+    }
+    if (rendering.counted !== undefined) {
+      rendering.counted.properties += all.length;
+    }
+    index = { all, byKey };
+    rendering.properties.set(object, index);
+  }
+  return index;
+}
+
+/**
+ * The texts of items joined with a separator, as `map` and `join` do, but stopping once the result
+ * passes the bound while rendering: the text that it goes into is cut there anyway (issue #484).
+ */
+function joinBounded<T>(
+  items: readonly T[],
+  textOf: (item: T) => string,
+  separator: string,
+  rendering: Rendering,
+): string {
+  let result = '';
+  for (const [at, item] of items.entries()) {
+    const part = at === 0 ? textOf(item) : separator + textOf(item);
+    spend(rendering, part.length);
+    result += part;
+    if (result.length > LABEL_RENDER_LENGTH) {
+      break;
+    }
+  }
+  return result;
+}
+
 const renderProperties: Renderer = (object, given, context, _options, rendering) => {
   const target = (match: RegExpExecArray) => {
-    const found = objectFromPrefix(object, match[1], context);
-    return is(found, 'Properties') ? found : undefined;
+    const found = targetOf(object, match[1], context, rendering);
+    return is(found, 'Properties') ? propertyIndex(found, rendering) : undefined;
   };
   // The value of the first property with the key.
   let result = replaceMatches(given, PROPERTY_VALUE, rendering, (match) => {
     const found = target(match);
-    const key = match[2] ?? '';
-    return found === undefined
-      ? ''
-      : (propertiesOf(found).find((property) => property.key === key)?.value ?? '');
+    return found === undefined ? '' : (found.byKey.get(match[2] ?? '')?.[0] ?? '');
   });
   // Every property as "key: value", or only the values, one per line.
   result = replaceMatches(result, PROPERTIES, rendering, (match) => {
     const found = target(match);
     return found === undefined
       ? undefined
-      : propertiesOf(found)
-          .map((property) => `${property.key}: ${property.value}`)
-          .join('\n');
+      : joinBounded(found.all, (property) => `${property.key}: ${property.value}`, '\n', rendering);
   });
   result = replaceMatches(result, PROPERTIES_VALUES, rendering, (match) => {
     const found = target(match);
     return found === undefined
       ? undefined
-      : propertiesOf(found)
-          .map((property) => property.value)
-          .join('\n');
+      : joinBounded(found.all, (property) => property.value, '\n', rendering);
   });
   // The values of every property with the key, with a separator between them.
   return replaceMatches(result, FILTERED_PROPERTIES, rendering, (match) => {
@@ -472,16 +682,13 @@ const renderProperties: Renderer = (object, given, context, _options, rendering)
     const key = match[3] ?? '';
     return found === undefined
       ? undefined
-      : propertiesOf(found)
-          .filter((property) => property.key === key)
-          .map((property) => property.value)
-          .join(separator);
+      : joinBounded(found.byKey.get(key) ?? [], (value) => value, separator, rendering);
   });
 };
 
 const renderContent: Renderer = (object, given, context, _options, rendering) =>
   replaceMatches(given, CONTENT, rendering, (match) => {
-    const target = objectFromPrefix(object, match[1], context);
+    const target = targetOf(object, match[1], context, rendering);
     return is(target, 'TextContent') ? text(target, 'content') : '';
   });
 
@@ -629,7 +836,15 @@ export function renderLabelExpression(
   if (expression === undefined || expression === '') {
     return defaultText;
   }
-  const rendering: Rendering = { cut: false, documentation: new Map() };
+  const rendering: Rendering = {
+    cut: false,
+    passCut: false,
+    work: 0,
+    counted: options.work,
+    documentation: new Map(),
+    properties: new Map(),
+    targets: new Map(),
+  };
   let result = bounded(expression.replaceAll('\\n', '\n'), rendering);
   const results = new Set<string>();
   try {
@@ -638,12 +853,19 @@ export function renderLabelExpression(
       if (results.size === MAX_RECURSION) {
         return LABEL_RECURSION_ERROR;
       }
+      startPass(rendering);
       for (const render of RENDERERS) {
         result = render(object, result, context, options, rendering);
       }
     } while (!results.has(result));
   } catch {
     return LABEL_ERROR;
+  }
+  // A pass that had to cut the text changed it, as its text grew beyond the bound; when the cut
+  // text is one that the label had before, Archi's text goes on growing, up to its recursion error
+  // (issue #484's review).
+  if (rendering.passCut) {
+    return LABEL_RECURSION_ERROR;
   }
   result = result.replaceAll('\\:', ':').replaceAll('\\\\', '\\');
   // A label shows at most `LABEL_LENGTH` code units; one that was cut ends with the mark.
