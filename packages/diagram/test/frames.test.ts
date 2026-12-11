@@ -789,20 +789,21 @@ describe('the same snapped place (E2)', () => {
   });
 });
 
-describe('a scene changed during a drag', () => {
-  it('builds the scene again at the same place when a nudge changed it', () => {
+describe('a nudge during a drag', () => {
+  it('changes nothing, so the drag builds no new scene at the same place (#477)', () => {
     const { diagram } = mount({ snap: true, size: 12 });
     diagram.select(['r2']);
     fire(diagram, 'pointerdown', 560, 60);
     fire(diagram, 'pointermove', 585, 60);
     frame();
     expect(boundsOf(diagram, 'r2')?.x).toBe(528);
+    const dragged = diagram.scene();
     diagram.nudge(12, 0);
-    expect(boundsOf(diagram, 'r2')?.x).toBe(540);
-    // The same snapped place as before the nudge: the drag shows its own scene again.
+    expect(diagram.scene()).toBe(dragged);
+    // The same snapped place: the drag keeps the scene it shows.
     fire(diagram, 'pointermove', 586, 61);
     frame();
-    expect(boundsOf(diagram, 'r2')?.x).toBe(528);
+    expect(diagram.scene()).toBe(dragged);
     fire(diagram, 'pointercancel', 586, 61);
   });
 });

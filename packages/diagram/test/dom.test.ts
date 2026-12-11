@@ -1662,6 +1662,119 @@ describe('the own engine, editing: moving and resizing', () => {
       vi.useRealTimers();
     }
   });
+
+  /** An engine that records every change with the scene it started on, and the gestures. */
+  function mountRecording() {
+    const host = document.createElement('div');
+    Object.defineProperty(host, 'clientWidth', { value: 800 });
+    Object.defineProperty(host, 'clientHeight', { value: 600 });
+    document.body.append(host);
+    const changes: { scene: Scene; before: Scene }[] = [];
+    const gestures: boolean[] = [];
+    mounted = mountDiagram(host, scene, {
+      onChange: (changed, before) => changes.push({ scene: changed, before }),
+      onGesture: (underWay) => gestures.push(underWay),
+      grid: { ...DEFAULT_GRID, snap: false, visible: false, guides: false },
+    });
+    return { diagram: mounted, changes, gestures };
+  }
+
+  // The middle of c2, from s up to r2, where a selected c2 shows a handle that adds a bendpoint.
+  const [c2Start, c2End] = scene.connections.find((each) => each.id === 'c2')?.points ?? [];
+  const c2Middle = [
+    ((c2Start?.x ?? 0) + (c2End?.x ?? 0)) / 2,
+    ((c2Start?.y ?? 0) + (c2End?.y ?? 0)) / 2,
+  ] as const;
+  it.each([
+    // r2 (500, 40, 120, 55) is dragged from its middle, or resized by its south-east handle;
+    // with c2 selected beside it, a bendpoint is added to c2, and the keys would move r2.
+    ['a drag', ['r2'], [560, 60], [600, 90]],
+    ['a resize', ['r2'], [620, 95], [660, 125]],
+    ['a bendpoint drag', ['r2', 'c2'], c2Middle, [c2Middle[0] + 80, c2Middle[1]]],
+  ] as const)(
+    'takes no move by the keys during %s, so a cancel reports no change (#477)',
+    (_name, ids, from, to) => {
+      // Only the keys' rest is faked: a frame still comes at once (beforeEach).
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const { diagram, changes, gestures } = mountRecording();
+        diagram.select(ids);
+        fireWith(diagram.svg, 'pointerdown', from[0], from[1]);
+        fireWith(diagram.svg, 'pointermove', to[0], to[1]);
+        const dragged = diagram.scene();
+        diagram.nudge(0, 12);
+        expect(diagram.scene()).toBe(dragged);
+        // Escape, within the keys' rest.
+        diagram.cancel();
+        expect(diagram.scene()).toBe(scene);
+        expect(gestures).toEqual([true, false]);
+        fireWith(diagram.svg, 'pointerup', to[0], to[1]);
+        vi.advanceTimersByTime(NUDGE_REST_MS * 2);
+        expect(changes).toEqual([]);
+        expect(diagram.scene()).toBe(scene);
+        expect(gestures).toEqual([true, false]);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('reports a drag with a key pressed during it as one change, without the key (#477)', () => {
+    // Only the keys' rest is faked: a frame still comes at once (beforeEach).
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { diagram, changes, gestures } = mountRecording();
+      diagram.select(['r2']);
+      fireWith(diagram.svg, 'pointerdown', 560, 60);
+      fireWith(diagram.svg, 'pointermove', 600, 90);
+      diagram.nudge(0, 12);
+      fireWith(diagram.svg, 'pointerup', 600, 90);
+      vi.advanceTimersByTime(NUDGE_REST_MS * 2);
+      expect(changes).toHaveLength(1);
+      expect(changes[0]?.before).toBe(scene);
+      expect(boundsOf(diagram, 'r2')).toEqual(at(540, 70, 120, 55));
+      expect(gestures).toEqual([true, false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports moves by the keys before a drag that begins while they wait to rest (#477)', () => {
+    // Only the keys' rest is faked: a frame still comes at once (beforeEach).
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { diagram, changes, gestures } = mountRecording();
+      diagram.select(['r2']);
+      diagram.nudge(0, 12);
+      const nudged = diagram.scene();
+      // r2 is now at (500, 52); the press reports the keys' moves before the drag begins.
+      fireWith(diagram.svg, 'pointerdown', 560, 72);
+      expect(changes).toEqual([{ scene: nudged, before: scene }]);
+      expect(gestures).toEqual([true, false, true]);
+      fireWith(diagram.svg, 'pointermove', 600, 102);
+      fireWith(diagram.svg, 'pointerup', 600, 102);
+      vi.advanceTimersByTime(NUDGE_REST_MS * 2);
+      // Two changes, each from where the one before ended: none reports a move twice.
+      expect(changes).toHaveLength(2);
+      expect(changes[1]?.before).toBe(nudged);
+      expect(boundsOf(diagram, 'r2')).toEqual(at(540, 82, 120, 55));
+      expect(gestures).toEqual([true, false, true, false]);
+      // A drag cancelled after such moves keeps them: they were reported before it began.
+      diagram.nudge(0, 12);
+      const kept = diagram.scene();
+      fireWith(diagram.svg, 'pointerdown', 580, 104);
+      fireWith(diagram.svg, 'pointermove', 620, 134);
+      diagram.cancel();
+      fireWith(diagram.svg, 'pointerup', 620, 134);
+      vi.advanceTimersByTime(NUDGE_REST_MS * 2);
+      expect(changes).toHaveLength(3);
+      expect(changes[2]).toEqual({ scene: kept, before: changes[1]?.scene });
+      expect(diagram.scene()).toBe(kept);
+      expect(gestures).toEqual([true, false, true, false, true, false, true, false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('the own engine, editing: nesting', () => {
