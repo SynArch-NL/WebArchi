@@ -73,6 +73,123 @@ describe('word wrapping', () => {
   });
 });
 
+describe('wrapping a long word (#474)', () => {
+  /**
+   * A measure that counts its calls and the characters it measured, and fails at a budget, so that
+   * a wrapping that costs more stops at once instead of running for minutes (#460: work, not time).
+   */
+  function countingMeasure(inner: TextMeasure, budget: { calls: number; characters: number }) {
+    const counted = { calls: 0, characters: 0 };
+    const measure: TextMeasure = {
+      width(text, font) {
+        counted.calls += 1;
+        counted.characters += text.length;
+        if (counted.calls > budget.calls || counted.characters > budget.characters) {
+          throw new Error(`over budget: ${JSON.stringify(counted)}`);
+        }
+        return inner.width(text, font);
+      },
+      lineHeight: (font) => inner.lineHeight(font),
+    };
+    return { measure, counted };
+  }
+
+  /** The wrapping before #474: the longest piece found by trying ever shorter ones. */
+  function wrapByShorterPieces(text: string, maxWidth: number, measure: TextMeasure): string[] {
+    const lines: string[] = [];
+    const fits = (value: string) => measure.width(value, DEFAULT_FONT) <= maxWidth;
+    const breakWord = (word: string): string => {
+      let rest = word;
+      while (rest.length > 1 && !fits(rest)) {
+        let end = rest.length - 1;
+        while (end > 1 && !fits(rest.slice(0, end))) {
+          end -= 1;
+        }
+        lines.push(rest.slice(0, end));
+        rest = rest.slice(end);
+      }
+      return rest;
+    };
+    for (const paragraph of text.split(/\r\n|\r|\n/)) {
+      let line = '';
+      for (const word of paragraph.split(' ')) {
+        const candidate = line === '' ? word : `${line} ${word}`;
+        if (fits(candidate)) {
+          line = candidate;
+          continue;
+        }
+        if (line !== '') {
+          lines.push(line);
+        }
+        line = breakWord(word);
+      }
+      lines.push(line);
+    }
+    return lines;
+  }
+
+  for (const length of [10_000, 100_000]) {
+    it(`wraps a word of ${String(length)} characters with work linear in its length`, () => {
+      const word = 'Wil'.repeat(Math.ceil(length / 3)).slice(0, length);
+      // A line of some 15 characters: the word breaks into thousands of pieces.
+      const { measure, counted } = countingMeasure(ESTIMATED_MEASURE, {
+        calls: length,
+        characters: 20 * length,
+      });
+      const lines = wrapText(word, 100, DEFAULT_FONT, measure);
+      expect(lines.join('')).toBe(word);
+      expect(lines.length).toBeGreaterThan(length / 30);
+      for (const [index, line] of lines.entries()) {
+        expect(ESTIMATED_MEASURE.width(line, DEFAULT_FONT)).toBeLessThanOrEqual(100);
+        const next = lines[index + 1];
+        if (next !== undefined) {
+          // Each piece is the longest that fits.
+          expect(ESTIMATED_MEASURE.width(`${line}${next.charAt(0)}`, DEFAULT_FONT)).toBeGreaterThan(
+            100,
+          );
+        }
+      }
+      expect(counted.calls).toBeLessThan(length);
+    });
+  }
+
+  it('breaks a long word after other words, and in a box too narrow for a character', () => {
+    const word = 'x'.repeat(10_000);
+    const { measure } = countingMeasure(MONO, { calls: 20_000, characters: 200_000 });
+    expect(wrapText(`ab ${word} cd`, 7, DEFAULT_FONT, measure)).toEqual([
+      'ab',
+      ...Array.from({ length: 1428 }, () => 'xxxxxxx'),
+      'xxxx cd',
+    ]);
+    const narrow = countingMeasure(MONO, { calls: 20_000, characters: 200_000 });
+    expect(wrapText(word, 0, DEFAULT_FONT, narrow.measure)).toEqual(
+      Array.from({ length: 10_000 }, () => 'x'),
+    );
+  });
+
+  it('gives the lines that trying ever shorter pieces gave', () => {
+    // A pseudo-random sample of texts and widths, the same on every run.
+    let seed = 474;
+    const next = (limit: number) => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed % limit;
+    };
+    const characters = 'iIlWMm w.-\n';
+    for (let sample = 0; sample < 500; sample += 1) {
+      const text = Array.from(
+        { length: 1 + next(60) },
+        () => characters[next(characters.length)],
+      ).join('');
+      const width = next(80);
+      for (const measure of [MONO, ESTIMATED_MEASURE]) {
+        expect(wrapText(text, width, DEFAULT_FONT, measure)).toEqual(
+          wrapByShorterPieces(text, width, measure),
+        );
+      }
+    }
+  });
+});
+
 describe('the place of a label', () => {
   const bounds = { x: 0, y: 0, width: 40, height: 60 };
 

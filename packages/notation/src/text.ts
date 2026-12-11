@@ -116,6 +116,12 @@ function estimatedMetrics(font: Font): LineMetrics {
  * Breaks text into lines of at most `maxWidth`, at spaces where possible and at line breaks. A
  * word wider than the line is broken by characters wherever it stands (Archi's default soft word
  * wrap); its last piece starts the next line.
+ *
+ * Each piece of a broken word is the longest one that fits, at least a character. It is found by
+ * doubling and halving its length (#474), so a word costs measurements in proportion to its length
+ * and the logarithm of a line's length, where trying ever shorter pieces of the whole rest cost
+ * work cubic in the word's length. That gives the same pieces because a text measures at least as
+ * wide as each of its beginnings.
  */
 export function wrapText(
   text: string,
@@ -126,16 +132,18 @@ export function wrapText(
   const lines: string[] = [];
   const fits = (value: string) => measure.width(value, font) <= maxWidth;
   const breakWord = (word: string): string => {
-    let rest = word;
-    while (rest.length > 1 && !fits(rest)) {
-      let end = rest.length - 1;
-      while (end > 1 && !fits(rest.slice(0, end))) {
-        end -= 1;
+    let start = 0;
+    while (word.length - start > 1) {
+      const rest = word.length - start;
+      const length = longestFitting(rest, (count) => fits(word.slice(start, start + count)));
+      if (length === rest) {
+        break;
       }
-      lines.push(rest.slice(0, end));
-      rest = rest.slice(end);
+      const end = start + Math.max(1, length);
+      lines.push(word.slice(start, end));
+      start = end;
     }
-    return rest;
+    return word.slice(start);
   };
   for (const paragraph of text.split(/\r\n|\r|\n/)) {
     let line = '';
@@ -153,6 +161,37 @@ export function wrapText(
     lines.push(line);
   }
   return lines;
+}
+
+/**
+ * The largest count from 1 to `limit` for which `fitsCount` holds, or 0 when it holds for none,
+ * for a test that holds up to some count and not beyond: the count doubles until the test fails,
+ * then the gap is halved. It asks the test about twice the logarithm of the answer times.
+ */
+function longestFitting(limit: number, fitsCount: (count: number) => boolean): number {
+  let low = 0;
+  let high = limit + 1;
+  let probe = 1;
+  while (probe <= limit) {
+    if (!fitsCount(probe)) {
+      high = probe;
+      break;
+    }
+    low = probe;
+    if (probe === limit) {
+      break;
+    }
+    probe = Math.min(probe * 2, limit);
+  }
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (fitsCount(middle)) {
+      low = middle;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
 }
 
 export const TEXT_ALIGNMENT_LEFT = 1;
@@ -303,8 +342,8 @@ export const KEPT_TEXT_WIDTHS = 20_000;
 
 /**
  * The longest text whose width a canvas measure keeps. A label's lines and the candidates of its
- * wrapping are shorter; a word wider than its line is broken by trying ever shorter pieces of it,
- * and a long one, such as a pasted address, would fill the cache with long keys.
+ * wrapping are shorter; a word wider than its line is broken by trying pieces of it, and a long
+ * one, such as a pasted address, would fill the cache with long keys.
  */
 export const KEPT_TEXT_LENGTH = 200;
 
