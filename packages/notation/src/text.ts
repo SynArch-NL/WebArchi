@@ -120,8 +120,9 @@ function estimatedMetrics(font: Font): LineMetrics {
  * Each piece of a broken word is the longest one that fits, at least a character, as trying ever
  * shorter pieces of the whole rest found it, which cost work cubic in the word's length. It is now
  * found by doubling and halving its length (#474), then checked a little further
- * (`longestFittingPiece`), so a word costs measurements in proportion to its length and the
- * logarithm of a line's length.
+ * (`longestFittingPiece`) by at most a fixed number of measurements, so a word costs measurements
+ * in proportion to its length and the logarithm of a line's length, also when it holds no letters
+ * but marks or format characters.
  */
 export function wrapText(
   text: string,
@@ -179,13 +180,24 @@ const WIDENING_LETTERS = 3;
 const NOT_A_LETTER = /[\p{M}\p{Cf}]/u;
 
 /**
+ * The most code units by which a piece is tried longer than the first count that does not fit,
+ * however few letters they hold. It bounds the work for a run of marks or format characters, such
+ * as a word of zero-width non-joiners (#474's second review). Two letters with a few marks each,
+ * where a text of a joining script was seen to narrow, take less than half of it.
+ */
+const WIDENING_UNITS = 16;
+
+/**
  * The length of the longest beginning of `word` from `start` that fits, from 2 to the whole rest,
  * or 1 or 0 when only one character or none fits: the answer of trying ever shorter beginnings,
  * from the whole rest down. The doubling and halving of `longestFitting` finds a beginning that
  * fits whose next one does not. Where widths only grow as characters are added, that is the
  * answer; where they can shrink (`WIDENING_LETTERS`), a longer beginning may still fit, but only
  * one with fewer than that many letters beyond the one that did not fit, so those are tried too,
- * longest first: two more measurements a piece.
+ * longest first. Letters are counted by code point. The window also ends after `WIDENING_UNITS`
+ * code units, so a run of marks or format characters, which counts no letters, costs at most that
+ * many more measurements a piece, and a word's work stays linear in its length; a Latin word costs
+ * two more.
  */
 function longestFittingPiece(
   word: string,
@@ -198,17 +210,26 @@ function longestFittingPiece(
     return found;
   }
   // `found + 1` was measured and does not fit.
+  const end = Math.min(limit, found + 1 + WIDENING_UNITS);
   let reach = found + 1;
   let letters = 0;
-  while (reach < limit) {
-    if (!NOT_A_LETTER.test(word.charAt(start + reach))) {
+  while (reach < end) {
+    const code = word.charCodeAt(start + reach);
+    if (code >= 0xdc00 && code <= 0xdfff) {
+      // The second half of a character that the count before began.
+      reach += 1;
+      continue;
+    }
+    const character = String.fromCodePoint(word.codePointAt(start + reach) ?? code);
+    if (!NOT_A_LETTER.test(character)) {
       letters += 1;
       if (letters === WIDENING_LETTERS) {
         break;
       }
     }
-    reach += 1;
+    reach += character.length;
   }
+  reach = Math.min(reach, end);
   for (let count = reach; count > found + 1; count -= 1) {
     if (fitsCount(count)) {
       return count;

@@ -258,6 +258,64 @@ describe('wrapping a long word (#474)', () => {
       wrapByShorterPieces(word.slice(0, 700), 30, JOINING).slice(0, 50),
     );
   });
+
+  for (const [name, word] of [
+    ['combining marks', '\u0301'.repeat(10_000)],
+    ['zero-width non-joiners', '\u200c'.repeat(10_000)],
+    ['letters with 50 combining marks each', `a${'\u0301'.repeat(50)}`.repeat(200)],
+  ] as const) {
+    it(`wraps a word of 10,000 ${name} with work linear in its length`, () => {
+      // Marks and format characters count no letters, so only the bound in code units ends the
+      // pieces tried past the search (#474's second review): with the estimate, pieces of some 14
+      // characters cost about 24 measurements each. Without that bound, a piece tries every
+      // longer one up to the word's end, and the work is cubic.
+      for (const inner of [MONO, ESTIMATED_MEASURE]) {
+        const { measure } = countingMeasure(inner, {
+          calls: 2 * word.length,
+          characters: 40 * word.length,
+        });
+        const lines = wrapText(word, 100, DEFAULT_FONT, measure);
+        expect(lines.join('')).toBe(word);
+        expect(lines.length).toBeGreaterThan(word.length / 150);
+      }
+    });
+  }
+
+  it('does not count a format character as a letter of the pieces tried past the search', () => {
+    // A zero-width non-joiner that measures nothing: `Y` does not fit in 11, but `Y`, the
+    // non-joiner, and `EE`, two letters longer, does.
+    const nonJoiner = '\u200c';
+    const withNonJoiner: TextMeasure = {
+      width: (text, font) => JOINING.width(text.replaceAll(nonJoiner, ''), font),
+      lineHeight: () => 10,
+    };
+    const piece = `Y${nonJoiner}EE`;
+    expect(wrapText(piece.repeat(3), 11, DEFAULT_FONT, withNonJoiner)).toEqual([
+      piece,
+      piece,
+      piece,
+    ]);
+    expect(wrapText(piece.repeat(3), 11, DEFAULT_FONT, withNonJoiner)).toEqual(
+      wrapByShorterPieces(piece.repeat(3), 11, withNonJoiner),
+    );
+  });
+
+  it('counts the letters of a joining script outside the Basic Multilingual Plane by character', () => {
+    // `Y` and `E` of the joining measure as two letters of Adlam, each two code units long.
+    const adlamY = '\u{1E900}';
+    const adlamE = '\u{1E901}';
+    const adlam: TextMeasure = {
+      width: (text, font) =>
+        JOINING.width(text.replaceAll(adlamY, 'Y').replaceAll(adlamE, 'E'), font),
+      lineHeight: () => 10,
+    };
+    const piece = `${adlamY}${adlamE}${adlamE}`;
+    // `Y` does not fit in 11, but `YEE`, two letters and four code units longer, does.
+    expect(wrapText(piece.repeat(3), 11, DEFAULT_FONT, adlam)).toEqual([piece, piece, piece]);
+    expect(wrapText(piece.repeat(3), 11, DEFAULT_FONT, adlam)).toEqual(
+      wrapByShorterPieces(piece.repeat(3), 11, adlam),
+    );
+  });
 });
 
 describe('the place of a label', () => {
