@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
 import { createModel, type ArchimateModel } from '@webarchi/core';
 import { MEMORY_CAPABILITIES } from '@webarchi/healthydata-client/testing';
-import { modelIri } from '@webarchi/model-rdf';
+import { modelIri, modelToTriples } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { readingProcess } from '../src/models/file-reading.ts';
@@ -480,6 +480,166 @@ describe('the replaceModel off the thread of the requests (#470)', () => {
         expect(gaps.healthyData.stored().length).toBeGreaterThan(ROOMY_BUDGET);
       } finally {
         await gaps.app.close();
+      }
+    },
+  );
+
+  it(
+    'proves the images of the content that an inverse restores above the capacity budget (#488)',
+    { timeout: 60_000 },
+    async () => {
+      // The model holds more triples than the budget, and two images. The proof of an inverse
+      // signs the version of the mapping with the images (`restoredVersion`): signed without
+      // them, an undo above the budget of any change to a model with an image would be refused.
+      const model = modelOfActors('Pictured', HELD_ACTORS);
+      const kept = 'images/kept.png';
+      const changed = 'images/changed.png';
+      const removed = 'images/removed.png';
+      const images = new Map([
+        [kept, Uint8Array.of(1, 2, 3)],
+        [changed, Uint8Array.of(4, 5, 6)],
+        [removed, Uint8Array.of(7, 8, 9)],
+      ]);
+      const pictured = await operationsApp([['m1', model]], {
+        tripleBudget: ROOMY_BUDGET,
+        images: { m1: images },
+      });
+      try {
+        expect(pictured.healthyData.stored().length).toBeGreaterThan(ROOMY_BUDGET);
+        const image = async (path: string) => {
+          const response = await pictured.app.inject({
+            method: 'GET',
+            url: `/api/models/m1/image?path=${encodeURIComponent(path)}`,
+          });
+          return response.statusCode === 200 ? [...response.rawPayload] : response.statusCode;
+        };
+        // An import of a file of one actor into it, within the budget: its undo, above the
+        // budget, puts the content back with its images, and its redo the import's.
+        const file = serializeArchimateXml(modelOfActors('File', 1, HELD_ACTORS));
+        const imported = await operate(pictured.app, {
+          type: 'importModel',
+          file: Buffer.from(file).toString('base64'),
+          update: false,
+          updateAll: false,
+        });
+        expect(imported.statusCode, imported.body.slice(0, 300)).toBe(200);
+        const undo = imported.json<Answer>().inverse as ReplaceModel;
+        expect(undo.restores).toBeDefined();
+        const undone = await operate(pictured.app, undo);
+        expect(undone.statusCode, undone.body.slice(0, 300)).toBe(200);
+        expect(await image(removed)).toEqual([7, 8, 9]);
+        const redone = await operate(pictured.app, undone.json<Answer>().inverse);
+        expect(redone.statusCode, redone.body.slice(0, 300)).toBe(200);
+        const undoneAgain = await operate(pictured.app, redone.json<Answer>().inverse);
+        expect(undoneAgain.statusCode, undoneAgain.body.slice(0, 300)).toBe(200);
+
+        // A replaceModel within the budget that takes one image away and gives another other
+        // bytes: its inverse brings both back as they were, above the budget.
+        const replaced = await operate(pictured.app, {
+          type: 'replaceModel',
+          expected: storedVersion(pictured),
+          model: { ...modelOfActors('Pictured', 3_000), id: model.id } as unknown as Record<
+            string,
+            unknown
+          >,
+          images: {
+            remove: [removed],
+            add: [{ path: changed, data: Buffer.from([10, 11, 12]).toString('base64') }],
+          },
+        });
+        expect(replaced.statusCode, replaced.body.slice(0, 300)).toBe(200);
+        expect(pictured.healthyData.stored().length).toBeLessThan(ROOMY_BUDGET);
+        expect(await image(removed)).toBe(404);
+        expect(await image(changed)).toEqual([10, 11, 12]);
+        const inverse = replaced.json<Answer>().inverse as ReplaceModel;
+        expect(inverse.restores).toBeDefined();
+        expect(inverse.images.remove).toEqual([]);
+        expect(inverse.images.add.map(({ path }) => path).sort()).toEqual([changed, removed]);
+        // The same content with an image that comes back with other bytes is not the content
+        // that the proof names: refused.
+        const otherBytes: ReplaceModel = {
+          ...inverse,
+          images: {
+            ...inverse.images,
+            add: inverse.images.add.map((added) =>
+              added.path === changed
+                ? { path: changed, data: Buffer.from([4, 5, 7]).toString('base64') }
+                : added,
+            ),
+          },
+        };
+        const refused = await operate(pictured.app, otherBytes);
+        expect(refused.statusCode, refused.body.slice(0, 300)).toBe(413);
+        expect(refused.json()).toMatchObject({ code: 'ModelAboveCapacity' });
+        const restored = await operate(pictured.app, inverse);
+        expect(restored.statusCode, restored.body.slice(0, 300)).toBe(200);
+        expect(pictured.healthyData.stored().length).toBeGreaterThan(ROOMY_BUDGET);
+        expect(await image(kept)).toEqual([1, 2, 3]);
+        expect(await image(changed)).toEqual([4, 5, 6]);
+        expect(await image(removed)).toEqual([7, 8, 9]);
+      } finally {
+        await pictured.app.close();
+      }
+    },
+  );
+
+  it(
+    'gives no proof for a stored model that the mapping refuses, and refuses its undo above the capacity budget (#488)',
+    { timeout: 60_000 },
+    async () => {
+      // A model above the budget, stored with a name that a model file cannot hold, as an
+      // earlier version could store it (issue #445): the mapping of today refuses it, so the
+      // inverse of a change over it carries no proof (`restoredVersion`), and the change is
+      // written all the same.
+      const model = modelOfActors('Unmappable', HELD_ACTORS);
+      const unmappable = await operationsApp([], {
+        tripleBudget: ROOMY_BUDGET,
+        stored: modelToTriples(model, { baseIri: BASE_IRI, modelId: 'm1' }).map((triple) =>
+          triple.subject.endsWith('/h7') &&
+          triple.object.termType === 'literal' &&
+          triple.object.value === 'a'
+            ? { ...triple, object: { ...triple.object, value: 'a\u0001b' } }
+            : triple,
+        ),
+      });
+      try {
+        expect(unmappable.healthyData.stored().length).toBeGreaterThan(ROOMY_BUDGET);
+        const stored = unmappable.healthyData
+          .stored()
+          .filter(({ triple }) => triple.object.value === 'a\u0001b');
+        expect(stored).toHaveLength(1);
+        // An import into it asks that text too (ADR-0014, issue #445), so only a replaceModel,
+        // which brings its whole content, is written over it.
+        const file = serializeArchimateXml(modelOfActors('File', 1, HELD_ACTORS));
+        const imported = await operate(unmappable.app, {
+          type: 'importModel',
+          file: Buffer.from(file).toString('base64'),
+          update: false,
+          updateAll: false,
+        });
+        expect(imported.statusCode, imported.body.slice(0, 300)).toBe(400);
+        expect(imported.json()).toMatchObject({ code: 'InvalidText' });
+        // A replaceModel within the budget, without that text.
+        const replaced = await operate(unmappable.app, {
+          type: 'replaceModel',
+          expected: storedVersion(unmappable),
+          model: { ...modelOfActors('Unmappable', 3_000), id: model.id } as unknown as Record<
+            string,
+            unknown
+          >,
+          images: { add: [], remove: [] },
+        });
+        expect(replaced.statusCode, replaced.body.slice(0, 300)).toBe(200);
+        expect(unmappable.healthyData.stored().length).toBeLessThan(ROOMY_BUDGET);
+        const inverse = replaced.json<Answer>().inverse as ReplaceModel;
+        expect(inverse.type).toBe('replaceModel');
+        expect(inverse).not.toHaveProperty('restores');
+        // Its undo, above the budget, is a plain replaceModel: refused by its count.
+        const undone = await operate(unmappable.app, inverse);
+        expect(undone.statusCode, undone.body.slice(0, 300)).toBe(413);
+        expect(undone.json()).toMatchObject({ code: 'ModelAboveCapacity' });
+      } finally {
+        await unmappable.app.close();
       }
     },
   );
