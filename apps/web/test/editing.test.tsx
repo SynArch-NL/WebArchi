@@ -29,7 +29,7 @@ import {
 } from '../src/editing/EditingContext.tsx';
 import { ConfirmDialog } from '../src/dialog/ConfirmDialog.tsx';
 import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
-import { readVersions } from '../src/editing/operations.ts';
+import { OperationFailure, readVersions } from '../src/editing/operations.ts';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
@@ -433,6 +433,9 @@ describe('a dry run refused', () => {
     targets: [{ target: { kind: 'concept', id: CLIENT }, expected: client.version }],
   };
 
+  /** What a step before the delete, such as a read of its versions, failed with. */
+  const before: { current: unknown } = { current: undefined };
+
   function RefusedHarness() {
     const editing = useEditingActions();
     const model = useModel(fixtures.MODEL_ID);
@@ -451,6 +454,14 @@ describe('a dry run refused', () => {
           }}
         >
           Check the delete
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            editing.report('Delete', before.current);
+          }}
+        >
+          Fail before the delete
         </button>
         <output aria-label="model">{model.data?.name}</output>
       </>
@@ -513,6 +524,74 @@ describe('a dry run refused', () => {
     expect(notice.textContent).not.toContain('read again');
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(count.reads).toBe(before);
+  });
+
+  /** Renders the harness, clicks `name`, and returns the notice and the reads before the click. */
+  async function failWith(name: string) {
+    const count = countModelReads();
+    renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+        <RefusedHarness />
+      </WorkbenchProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('status', { name: 'model' }).textContent).not.toBe('');
+    });
+    const readsBefore = count.reads;
+    fireEvent.click(button(name));
+    const notice = await screen.findByRole('alert');
+    return { count, readsBefore, notice };
+  }
+
+  it('for no access reads the model and its access again, as a refused edit does', async () => {
+    operationsRoute(
+      HttpResponse.json(
+        { code: 'Forbidden', message: 'You may not change this model' },
+        { status: 403 },
+      ),
+    );
+    const { count, readsBefore, notice } = await failWith('Check the delete');
+    expect(notice.textContent).toContain('Delete was not done: You may not change this model');
+    await waitFor(() => {
+      expect(count.reads).toBeGreaterThan(readsBefore);
+    });
+  });
+
+  it('with an outcome not known reads the model again, and says that nothing was changed', async () => {
+    operationsRoute(HttpResponse.json({ message: 'Bad gateway' }, { status: 502 }));
+    const { count, readsBefore, notice } = await failWith('Check the delete');
+    // A dry run writes nothing: it was not done, and the view takes no change to wait for.
+    expect(notice.textContent).toMatch(
+      /Delete was not done: .+\. Nothing was changed, and the model has been read again\./,
+    );
+    expect(notice.textContent).not.toContain('is not known');
+    await waitFor(() => {
+      expect(count.reads).toBeGreaterThan(readsBefore);
+    });
+  });
+
+  it('before it was sent, with nothing found, reads nothing again and does not say so', async () => {
+    before.current = new Error('The versions could not be read');
+    const sent = operationsRoute(HttpResponse.json(recorded.conflictError, { status: 409 }));
+    const { count, readsBefore, notice } = await failWith('Fail before the delete');
+    expect(notice.textContent).toContain('Delete was not done: The versions could not be read');
+    expect(notice.textContent).not.toContain('read again');
+    expect(notice.textContent).not.toContain('not known');
+    expect(sent).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(count.reads).toBe(readsBefore);
+  });
+
+  it('before it was sent, with the object gone, reads the model again, as its notice says', async () => {
+    before.current = new OperationFailure(404, {
+      code: 'ObjectNotFound',
+      message: 'The model has no concept',
+    });
+    const { count, readsBefore, notice } = await failWith('Fail before the delete');
+    expect(notice.textContent).toContain('The model has been read again.');
+    await waitFor(() => {
+      expect(count.reads).toBeGreaterThan(readsBefore);
+    });
   });
 });
 

@@ -309,6 +309,35 @@ describe('deleting in the model tree', () => {
     });
   });
 
+  it('says only that it was not done when the read of its versions fails, before any dry run (#455)', async () => {
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        return HttpResponse.json(recorded.deleteDryRun);
+      }),
+      http.get('*/api/models/:modelId/versions', () =>
+        HttpResponse.json({ message: 'The versions are not available' }, { status: 500 }),
+      ),
+    );
+    renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+        <Notices />
+        <ModelTree />
+      </WorkbenchProvider>,
+    );
+    await openActors();
+    fireEvent.click(row('Client'));
+    fireEvent.keyDown(row('Client'), { key: 'Delete', code: 'Delete' });
+    const notice = await screen.findByRole('alert');
+    // Nothing was sent and nothing is read again, so the notice says neither.
+    expect(notice.textContent).toContain('Delete was not done: The versions are not available');
+    expect(notice.textContent).not.toContain('not known');
+    expect(notice.textContent).not.toContain('read again');
+    expect(sent).toEqual([]);
+    expect(screen.queryByRole('dialog', { name: 'Delete' })).toBeNull();
+  });
+
   it('offers no Delete for a top-level folder, and Duplicate only for elements and views', async () => {
     routes(() => recorded.deleteDryRun);
     renderTree();

@@ -494,7 +494,11 @@ describe('a new image (iteration 15)', () => {
         types: ['Files'],
       },
     });
-    expect(await screen.findByText(/Not a supported image file/)).toBeTruthy();
+    // Nothing was sent and nothing is read again, so the notice says neither (#455).
+    const notice = await screen.findByText(/Not a supported image file/);
+    expect(notice.textContent).toContain('Set Image was not done: Not a supported image file');
+    expect(notice.textContent).not.toContain('not known');
+    expect(notice.textContent).not.toContain('read again');
     expect(sent).toHaveLength(0);
   });
 });

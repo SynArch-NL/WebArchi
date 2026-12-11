@@ -35,8 +35,8 @@ Mutation: with `check` in `EditingContext.tsx` as on `main` (no reread), all of 
 - Targeted: the eight affected web test files passed (212 tests); ESLint and Prettier on the changed files; the web's types.
 - `pnpm check`: passed (383 test files, 5,671 tests passed and 2 skipped; the scripts' 7 files, 32 tests; lint, formatting, types, dependency-cruiser, `pnpm docs:check`, and `pnpm generate:check`).
 - The smoke run (`pnpm smoke:integration` and the GUI specs `connections`, `tree`, `images`, `specializations`, and `touch-shell-model`) on a fresh smoke stack had not finished when this commit was made; its result and HealthyData commit are reported on the pull request, and the pull request's CI runs the smoke suite and the whole GUI suite.
+- Correction (review fixes, #455): the smoke run's result and the HealthyData commit it used are named in `commit-summary-455-review-fixes.md`.
 
 ## Known limitations and follow-up
 
-- A dry run whose outcome is not known (no answer, or an answer that is no refusal) now reads the model again, as its notice says, but the notice also says that the view takes no change until it shows what is stored, which holds for an edit and not for a dry run, which writes nothing.
-- The notice of a failure before any dry run, such as a file that cannot be an image (`ImageRefused`) or a failed read of the versions that a delete expects, is the notice of an edit whose outcome is not known ("Whether ... was done is not known ... The model has been read again"), and nothing is read again. Both were so before this change; they are other work than this issue.
+- Correction (review fixes, #455): the two limitations that this section listed, the notice of a dry run whose outcome is not known and the notice of a failure before any dry run, are fixed in the review fixes (`commit-summary-455-review-fixes.md`) and are no longer limitations.
