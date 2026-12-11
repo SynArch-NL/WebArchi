@@ -27,7 +27,7 @@ The diagram engine (`packages/diagram/src/dom.ts`) reported a change the user di
 
 ## Validation
 
-- `pnpm exec vitest run` in `packages/diagram`: 262 passed.
+- `pnpm exec vitest run` in `packages/diagram`: 263 passed.
 - `pnpm check`: see the pull request.
 - Smoke and GUI specs: not run. The change is inside the engine, and neither shell's key handling changes; the pull request's CI runs the smoke suite and the whole GUI suite. HealthyData `main` at the time: 7befee5 (no stack test used it).
 
