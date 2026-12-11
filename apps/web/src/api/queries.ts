@@ -45,8 +45,13 @@ import {
 } from '@tanstack/react-query';
 import type { ReadKind } from '@webarchi/editing';
 import type { SceneImage } from '@webarchi/notation';
+import i18next from 'i18next';
 
-export const api = createAppApi();
+// The refusal of an ID that no address can name (#489) says it in a text of the catalogue
+// (ADR-0013), as the views do, wherever a reader shows the message of its failure.
+export const api = createAppApi({
+  describeUnaddressable: (id) => i18next.t('app.unaddressableId', { id }),
+});
 
 /** The message of a refusal or a failure, for the screens that show it as it is. */
 export function messageOf(error: unknown): string {

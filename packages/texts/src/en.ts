@@ -19,6 +19,10 @@ export const en = {
       reload: 'Reload the page',
       library: 'All models',
     },
+    // A read of an object whose ID no address can name, which the client refuses (#489): what the
+    // readers show after their own "could not be read", as the views say it (ADR-0007, choice 11).
+    unaddressableId:
+      'No address can name the ID {{id}}. New ID in the Validator gives the object an ID that one can.',
   },
   library: {
     heading: 'Models',

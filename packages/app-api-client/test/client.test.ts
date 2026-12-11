@@ -206,6 +206,17 @@ describe('the app-api client', () => {
     ]);
   });
 
+  it('refuses such a call with the message that its caller gives, as the web gives its catalogue text', async () => {
+    const api = createAppApi({
+      baseUrl: 'http://app-api.test',
+      fetch: () => Promise.reject(new Error('sent')),
+      describeUnaddressable: (id) => `No address for ${id}`,
+    });
+    await expect(
+      getApiModelsByModelIdViewsByViewId({ client: api, path: { modelId: 'm', viewId: '..' } }),
+    ).rejects.toMatchObject({ name: 'UnaddressableIdError', message: 'No address for ..' });
+  });
+
   it('puts an ID into a path that it builds itself, but . and ..', () => {
     expect(pathSegment('a b/c')).toBe('a%20b%2Fc');
     expect(pathSegment('...')).toBe('...');

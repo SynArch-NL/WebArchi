@@ -154,6 +154,44 @@ describe('a view with the ID . or .. (#489)', () => {
     });
   }
 
+  // A view with an ordinary ID whose read fails keeps the failure's own message: only an ID that
+  // no address names gets the message that names the repair (review of #489).
+  const failNormalView = () => {
+    server.use(
+      http.get(`*/api/models/${MODEL}/views/4056`, () =>
+        HttpResponse.json(
+          { error: 'Internal Server Error', message: 'Broken store' },
+          { status: 500 },
+        ),
+      ),
+    );
+  };
+
+  it('says that an ordinary view could not be read in the classic shell, without the repair', async () => {
+    failNormalView();
+    renderWithProviders(<Workbench modelId={MODEL} />);
+    await waitFor(() => {
+      expect(row('Layered View')).toBeTruthy();
+    });
+    fireEvent.click(row('Layered View'));
+    fireEvent.doubleClick(row('Layered View'));
+    await waitFor(() => {
+      expect(alerts()).toContainEqual(expect.stringMatching(/^The view could not be read: /));
+    });
+    expect(alerts()).not.toContainEqual(expect.stringMatching(UNREADABLE));
+  });
+
+  it('says that an ordinary view could not be read in the touch shell, without the repair', async () => {
+    failNormalView();
+    window.location.hash = `#/models/${MODEL}/views/4056`;
+    switchShell('touch');
+    renderWithProviders(<App />);
+    await waitFor(() => {
+      expect(alerts()).toContainEqual(expect.stringMatching(/^The view could not be read: /));
+    });
+    expect(alerts()).not.toContainEqual(expect.stringMatching(UNREADABLE));
+  });
+
   it('shows why the properties of an element or a folder with such an ID cannot be read', async () => {
     // An ID names one object of a model, so the element and the folder take the views' place.
     serveViewsFolder([
@@ -183,10 +221,13 @@ describe('a view with the ID . or .. (#489)', () => {
         expect(row(title)).toBeTruthy();
       });
       fireEvent.click(row(title));
-      // The client's refusal, which names the repair; the panel stays.
+      // The client's refusal in the catalogue's text, which names the repair; the panel stays.
+      const id = title === 'Dotted actor' ? '..' : '.';
       await waitFor(() => {
         expect(alerts()).toContainEqual(
-          expect.stringMatching(/cannot be named in an address.*New ID/),
+          expect.stringContaining(
+            `No address can name the ID ${id}. New ID in the Validator gives the object an ID that one can.`,
+          ),
         );
       });
     }

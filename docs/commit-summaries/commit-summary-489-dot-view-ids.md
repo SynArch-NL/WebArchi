@@ -54,4 +54,4 @@ This workset makes the web and the generated client never send such a request, a
 ## Known limitations and follow-up
 
 - A view whose ID is too long (more than 200 characters) or holds half a character is still asked for. The app-api refuses it (`400`, or `414` beyond 400 code units), and both shells now show the same message naming the repair. The client refuses only `.` and `..`, the IDs whose request would name another resource.
-- The properties panel and the other readers show the client's English message (`UnaddressableIdError`) after their own "could not be read", as they show an app-api refusal. They have no text of the catalogue of their own for it.
+- (Corrected by the review fixes, `commit-summary-489-review-fixes.md`: the readers now show a text of the catalogue for the client's refusal, so this limitation no longer holds.) The properties panel and the other readers showed the client's English message (`UnaddressableIdError`) after their own "could not be read".

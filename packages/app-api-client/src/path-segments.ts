@@ -14,17 +14,24 @@ export function isDotSegment(text: string): boolean {
   return text === '.' || text === '..';
 }
 
+/**
+ * The message of an {@link UnaddressableIdError}. A client with screens gives its own text, as the
+ * web gives the one of its catalogue (ADR-0013); this English one is for the other callers.
+ */
+export type DescribeUnaddressable = (id: string) => string;
+
+const describeInEnglish: DescribeUnaddressable = (id) =>
+  `The ID ${id} cannot be named in an address, which reads it as a step in its path; ` +
+  "give the object a new ID with the Validator's repair (New ID)";
+
 /** A call that would name an object by an ID that no address can name; nothing was sent. */
 export class UnaddressableIdError extends Error {
   /** The parameter of the path that held the ID, such as `viewId`. */
   readonly parameter: string;
   readonly id: string;
 
-  constructor(parameter: string, id: string) {
-    super(
-      `The ID ${id} cannot be named in an address, which reads it as a step in its path; ` +
-        "give the object a new ID with the Validator's repair (New ID)",
-    );
+  constructor(parameter: string, id: string, describe: DescribeUnaddressable = describeInEnglish) {
+    super(describe(id));
     this.name = 'UnaddressableIdError';
     this.parameter = parameter;
     this.id = id;
@@ -44,15 +51,19 @@ export function pathSegment(id: string, parameter = 'id'): string {
 
 /**
  * Makes a generated client refuse a call with `.` or `..` as a parameter of its path, before it
- * builds the request: the call rejects with an {@link UnaddressableIdError} and sends nothing.
+ * builds the request: the call rejects with an {@link UnaddressableIdError}, with the message that
+ * `describe` gives, and sends nothing.
  */
-export function refuseDotSegments(client: Client): void {
+export function refuseDotSegments(
+  client: Client,
+  describe: DescribeUnaddressable = describeInEnglish,
+): void {
   client.setConfig({
     requestValidator: (options: unknown) => {
       const { path } = options as { readonly path?: Readonly<Record<string, unknown>> };
       for (const [parameter, value] of Object.entries(path ?? {})) {
         if (typeof value === 'string' && isDotSegment(value)) {
-          return Promise.reject(new UnaddressableIdError(parameter, value));
+          return Promise.reject(new UnaddressableIdError(parameter, value, describe));
         }
       }
       return Promise.resolve();
