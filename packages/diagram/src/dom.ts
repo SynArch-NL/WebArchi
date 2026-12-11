@@ -405,7 +405,8 @@ export interface Diagram {
   setGrid(settings: GridSettings): void;
   /**
    * Moves the selection by (dx, dy), as the arrow keys do; the change is reported once the keys
-   * rest (`NUDGE_REST_MS`), or at `flush`.
+   * rest (`NUDGE_REST_MS`), or at `flush`. Nothing moves while a pointer drags, resizes, or moves
+   * a bendpoint (#477).
    */
   nudge(dx: number, dy: number): void;
   /** Reports a move by the keys at once. */
@@ -2198,7 +2199,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       // The same place as the scene shown builds no new scene (performance plan, E2); the
       // container under the pointer and its feedback follow the pointer itself.
-      // A scene that something else changed since, such as a nudge, is built again.
+      // A scene that something else changed since is built again; the keys no longer can during
+      // a drag (#477), so this only guards.
       const rounded = { dx: Math.round(dx), dy: Math.round(dy) };
       if (
         drag.shown?.dx !== rounded.dx ||
@@ -2882,6 +2884,14 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     nudge(dx, dy) {
       handleMoves();
       if (!editable || frozen) {
+        return;
+      }
+      // A pointer's gesture that changes the scene takes no move by the keys, as GEF's drag
+      // tracker takes the arrow keys only while no drag by the mouse is under way (#477): moves
+      // made meanwhile would be reported after a cancel of the gesture, against the gesture's
+      // intermediate scene, or reported a second time beside the gesture's own change. Moves
+      // that wait to rest when a press begins such a gesture are reported at that press.
+      if (drag !== undefined || resize !== undefined || bend !== undefined) {
         return;
       }
       const ids = topLevelIds(scene, selected.ids);
