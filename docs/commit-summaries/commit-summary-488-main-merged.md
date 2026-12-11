@@ -13,7 +13,7 @@
 
 ## Validation
 
-- `pnpm check` after the merge, as recorded in the pull request.
+- `pnpm check` after the merge passed: 5,663 unit tests passed and 2 skipped, and the scripts' 32 tests passed.
 - No smoke run for the merge: only documents conflicted. The branch's smoke run, with HealthyData `7befee5`, stands, and CI runs the suite on the merged head.
 
 ## Known limitations
