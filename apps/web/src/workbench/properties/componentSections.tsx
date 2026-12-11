@@ -25,7 +25,6 @@ import {
 } from '../../views/componentEdits.ts';
 import { Appearance } from './formatSections.tsx';
 import { styleSections, useImageObjectStyle } from '../../views/styleControls.ts';
-import { useWorkbench } from '../WorkbenchContext.tsx';
 import { FigureTab, ImageChooser, ImageTab } from './figureImageSections.tsx';
 import { ComponentLabelTab } from './labelSection.tsx';
 import { LegendTab } from './legendSection.tsx';
@@ -110,8 +109,7 @@ function ImageObjectMain({
   version: string;
   t: TFunction;
 }) {
-  const { modelId } = useWorkbench();
-  const image = useImageObjectStyle(selection, modelId);
+  const image = useImageObjectStyle(selection);
   const [first] = selection.components;
   if (first === undefined || image === undefined) {
     return null;

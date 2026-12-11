@@ -10,7 +10,7 @@ import type { Operation } from '@webarchi/app-api-client';
 import { createImagePath, IMAGE_MEDIA_TYPES, imageFormat, MAX_IMAGE_BYTES } from '@webarchi/core';
 
 import { imageUrl } from '../api/queries.ts';
-import { applyOperation } from './operations.ts';
+import type { EditingActions } from './EditingContext.tsx';
 
 /** What the gallery chose. */
 export type ImageChoice =
@@ -87,10 +87,12 @@ async function bytesOfImage(modelId: string, path: string): Promise<Uint8Array> 
 /**
  * The path of the image that an edit shows, and the addImage that comes first when the model does
  * not hold the bytes yet. A file or an image of another model takes a new path of Archi's form; a
- * dry run of its addImage answers the path of the same bytes when the model holds them.
+ * dry run of its addImage answers the path of the same bytes when the model holds them. The dry run
+ * goes through the editing (`dryRun`), which reads the model again when it is refused as a refused
+ * edit does (#455).
  */
 export async function imageEdit(
-  modelId: string,
+  dryRun: EditingActions['dryRun'],
   choice: ImageChoice,
 ): Promise<{ readonly path: string; readonly add?: AddImage }> {
   if (choice.kind === 'stored') {
@@ -106,7 +108,7 @@ export async function imageEdit(
     path: createImagePath(fileName),
     data: base64Of(bytes),
   };
-  const result = await applyOperation(modelId, add, { dryRun: true });
+  const result = await dryRun(add);
   const path = result.image ?? add.path;
   return result.changed ? { path, add } : { path };
 }

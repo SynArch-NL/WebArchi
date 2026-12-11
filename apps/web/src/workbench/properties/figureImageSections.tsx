@@ -182,8 +182,7 @@ export function ImageTab({
   /** The image of the primary specialization of a concept, by the concept's ID. */
   specializationImage: (conceptId: string) => string | undefined;
 }) {
-  const { modelId } = useWorkbench();
-  const controls = useImageStyle(selection, modelId, specializationImage);
+  const controls = useImageStyle(selection, specializationImage);
   return (
     <>
       {controls.map((control) =>

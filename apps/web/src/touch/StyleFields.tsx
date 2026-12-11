@@ -370,10 +370,9 @@ export function StyleDetails({
   const figure = useFigureStyle(selection);
   const image = useImageStyle(
     selection,
-    modelId,
     (conceptId) => content.concepts.find((each) => each.id === conceptId)?.specializationImage,
   );
-  const imageObject = useImageObjectStyle(selection, modelId);
+  const imageObject = useImageObjectStyle(selection);
   const [first] = selection.components;
   if (first === undefined) {
     return null;

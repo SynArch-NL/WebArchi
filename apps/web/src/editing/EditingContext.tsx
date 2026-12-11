@@ -126,7 +126,9 @@ export interface EditingActions {
    * (the views that a reconnect changes, what a delete takes along): once the edits handed over so
    * far are done, it sends the operation moved on over this client's own edits as `run` moves the
    * edit on at its turn (ADR-0014), so that the dry run meets a conflict only where the edit would
-   * (#449). It changes nothing, keeps nothing for Undo, and rejects with the app-api's error.
+   * (#449). It changes nothing, keeps nothing for Undo, and rejects with the app-api's error;
+   * refused, it reads the model again as a refused edit does, so that `report` may show it with the
+   * edit's notice (#455).
    */
   readonly dryRun: (operation: Operation) => Promise<OperationResult>;
   /**
@@ -316,6 +318,21 @@ function needsRereading(error: unknown): boolean {
  */
 function outcomeUnknown(error: unknown): boolean {
   return outcomeOf(error) === 'unknown';
+}
+
+/**
+ * Whether a failed edit or dry run reads the whole model again: a refusal that says the model is
+ * not as read, or that the user may no longer change it (ADR-0016), and an outcome that is not
+ * known, which for an edit may have been stored. A dry run reads again as its edit would (#455),
+ * so that its notice, the same as the edit's (`failureText`), says what happened. A dropped edit
+ * never reached the app-api.
+ */
+function rereadsAfter(error: unknown): boolean {
+  return (
+    needsRereading(error) ||
+    (error instanceof AppApiError && error.status === 403) ||
+    outcomeUnknown(error)
+  );
 }
 
 /** Why an edit was not made, in the words of the catalogue where they are known. */
@@ -650,13 +667,8 @@ export function EditingProvider({
         }
         // A refused edit that says the model is not as read, or that the user may no longer
         // change it (ADR-0016), reads the model and its `access` again; so does an edit whose
-        // outcome is not known, which may have been stored. A dropped edit never reached the
-        // app-api.
-        if (
-          needsRereading(error) ||
-          (error instanceof AppApiError && error.status === 403) ||
-          outcomeUnknown(error)
-        ) {
+        // outcome is not known, which may have been stored (`rereadsAfter`).
+        if (rereadsAfter(error)) {
           reread();
         }
         throw error;
@@ -664,10 +676,18 @@ export function EditingProvider({
       // An undo or redo refused for a reason that passes stays in the history (#487).
     }, historyKeeps);
     // A dry run expects what the edit will expect at its turn: the versions after the own edits
-    // before it, once they are answered.
+    // before it, once they are answered. Refused, it reads again what the edit would (#455): its
+    // caller reports it with the edit's notice, which says that the model has been read again.
     const check = async (operation: Operation) => {
       await stack.settled();
-      return applyOperation(modelId, own.rebase(operation), { dryRun: true });
+      try {
+        return await applyOperation(modelId, own.rebase(operation), { dryRun: true });
+      } catch (error: unknown) {
+        if (rereadsAfter(error)) {
+          reread();
+        }
+        throw error;
+      }
     };
     return { stack, hold, tryFlush, remote, reread, takeLastChange, life, check };
   });

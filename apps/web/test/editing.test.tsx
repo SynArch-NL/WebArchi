@@ -425,6 +425,97 @@ describe('a dry run after an own edit', () => {
   });
 });
 
+// A dry run refused as a conflict reads the model again, as a refused edit does, so that the notice
+// of its refusal, the edit's, says what happened (#455).
+describe('a dry run refused', () => {
+  const remove: Operation = {
+    type: 'delete',
+    targets: [{ target: { kind: 'concept', id: CLIENT }, expected: client.version }],
+  };
+
+  function RefusedHarness() {
+    const editing = useEditingActions();
+    const model = useModel(fixtures.MODEL_ID);
+    return (
+      <>
+        <Notices />
+        <button
+          type="button"
+          onClick={() => {
+            editing.dryRun(remove).then(
+              () => undefined,
+              (error: unknown) => {
+                editing.report('Delete', error);
+              },
+            );
+          }}
+        >
+          Check the delete
+        </button>
+        <output aria-label="model">{model.data?.name}</output>
+      </>
+    );
+  }
+
+  /** Counts the reads of the model's details from now on. */
+  function countModelReads() {
+    const count = { reads: 0 };
+    server.use(
+      http.get('*/api/models/:modelId', () => {
+        count.reads += 1;
+        return HttpResponse.json(fixtures.model);
+      }),
+    );
+    return count;
+  }
+
+  it('as a conflict reads the model again, as its notice says', async () => {
+    const count = countModelReads();
+    const sent = operationsRoute(HttpResponse.json(recorded.conflictError, { status: 409 }));
+    renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+        <RefusedHarness />
+      </WorkbenchProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('status', { name: 'model' }).textContent).not.toBe('');
+    });
+    const before = count.reads;
+    fireEvent.click(button('Check the delete'));
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      'Delete was not done: what it changes was changed since it was read, perhaps by someone ' +
+        'else. The model has been read again.',
+    );
+    expect(sent).toEqual([{ operation: remove, dryRun: true }]);
+    await waitFor(() => {
+      expect(count.reads).toBeGreaterThan(before);
+    });
+  });
+
+  it('for a rule reads nothing again, as a refused edit does not, and its notice says nothing of it', async () => {
+    const count = countModelReads();
+    operationsRoute(HttpResponse.json(recorded.fixedFolderError, { status: 400 }));
+    renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+        <RefusedHarness />
+      </WorkbenchProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('status', { name: 'model' }).textContent).not.toBe('');
+    });
+    const before = count.reads;
+    fireEvent.click(button('Check the delete'));
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      `Delete was not done: ${recorded.fixedFolderError.message}`,
+    );
+    expect(notice.textContent).not.toContain('read again');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(count.reads).toBe(before);
+  });
+});
+
 describe('reading the versions of a selection', () => {
   it('reads at most 100 IDs per call, and keeps the URL short', async () => {
     const queries: string[][] = [];
