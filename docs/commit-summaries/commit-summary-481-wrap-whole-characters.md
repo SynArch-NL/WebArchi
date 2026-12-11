@@ -37,5 +37,5 @@ No Archi code is ported: the word wrapping stays rebuilt from the behaviour of d
 
 ## Known limitations
 
-- The model tree's rendered text is still cut at 256 code units in the app-api (above).
+- The model tree's rendered text is still cut at 256 code units in the app-api (above): issue #493.
 - Grapheme clusters follow the engine's Unicode version, so a cluster formed by characters newer than the engine may still break between its parts there.
