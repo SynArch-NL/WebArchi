@@ -2,13 +2,16 @@
 // but for the empty cells at the ends of rows beyond the bound per text, which it leaves out as the
 // web's preview of documentation does (`apps/web/src/markdown.ts`, ADR-0022 choice 10).
 
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 
+import { MARKDOWN_EMPTY_END_CELLS } from '@webarchi/core';
 import MarkdownIt from 'markdown-it';
 import insert from 'markdown-it-ins';
 import { describe, expect, it } from 'vitest';
 
-import { boundTables, EMPTY_END_CELLS } from '../src/models/markdown-table.ts';
+import { boundTables } from '../src/models/markdown-table.ts';
 import { markdownText } from '../src/models/markdown-text.ts';
 
 type Token = ReturnType<InstanceType<typeof MarkdownIt>['parse']>[number];
@@ -24,7 +27,7 @@ boundTables(bounded);
  */
 const oracle = parser();
 oracle.core.ruler.after('block', 'bounded_empty_cells', (state) => {
-  let left = EMPTY_END_CELLS;
+  let left = MARKDOWN_EMPTY_END_CELLS;
   const kept: Token[] = [];
   const isEmptyCell = (at: number) =>
     at >= 0 &&
@@ -63,10 +66,7 @@ function difference(first: string, second: string): string | undefined {
 
 const head = (columns: number) => `|${'h|'.repeat(columns)}\n|${'-|'.repeat(columns)}\n`;
 
-/**
- * Tables of every shape that markdown-it's rule tells apart; the last two fill more than the bound
- * of empty cells, and the last also more than markdown-it's own bound per table, where it ends.
- */
+/** Tables of every shape that markdown-it's rule tells apart, each within the bound of empty cells. */
 const TABLES = [
   '| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |',
   'a | b\n--|--\n1 | 2',
@@ -87,8 +87,25 @@ const TABLES = [
   '|a|b|\n|-|-|\n  |1|2|\n',
   'a\n|-|\n',
   '|a|b|\n|-|-|\n|1|2|\n# heading\n',
+  // A head indented as code, a delimiter row outdented below a list item's head or indented as
+  // code, and a body row outdented out of a list item: none of them is a line of the table.
+  '    |a|b|\n|-|-|\n',
+  '- |a|b|\n|-|-|\n',
+  '|a|b|\n    |-|-|\n',
+  '- |a|b|\n  |-|-|\n|1|2|\n',
+];
+
+/**
+ * Tables that fill more than the bound of empty cells, two of them up to markdown-it's own bound
+ * per table, where it ends: 256 rows of one cell under a head of 257 columns fill exactly 65,536
+ * cells and keep the full row after them; 255 such rows and a row without cells fill 65,537, and
+ * that row ends the table.
+ */
+const FILLED = [
   `${head(300)}${'|x\n'.repeat(218)}`,
   `${head(300)}${'|x\n'.repeat(220)}|after the cut|\n`,
+  `${head(257)}${'|x\n'.repeat(256)}|${'y|'.repeat(257)}\nafter\n`,
+  `${head(257)}${'|x\n'.repeat(255)}|\n|${'y|'.repeat(257)}\n`,
 ];
 
 /** The cases of Archi's text conversion, whose expected text the other test file holds. */
@@ -98,7 +115,7 @@ const CASES = readFileSync(
 ).split('\n=====\n');
 
 describe("the app-api's rule of Markdown tables", () => {
-  it.each(TABLES.map((source, index) => [index, source]))(
+  it.each([...TABLES, ...FILLED].map((source, index) => [index, source]))(
     'makes the tokens of markdown-it, with the bound of the web, for table %i',
     (_index, source) => {
       expect(difference(tokens(bounded, source), tokens(oracle, source))).toBeUndefined();
@@ -110,7 +127,7 @@ describe("the app-api's rule of Markdown tables", () => {
       expect(difference(tokens(bounded, source), tokens(parser(), source))).toBeUndefined();
     }
     // Within the bound, the web's tokens are markdown-it's own.
-    for (const source of TABLES.slice(0, -2)) {
+    for (const source of TABLES) {
       expect(difference(tokens(oracle, source), tokens(parser(), source))).toBeUndefined();
     }
   });
@@ -131,7 +148,7 @@ describe("the app-api's rule of Markdown tables", () => {
       .filter((count) => count > 0);
     expect(cells).toHaveLength(201);
     expect(cells.slice(0, 39)).toEqual(Array.from({ length: 39 }, () => 256));
-    expect(cells[39]).toBe(1 + EMPTY_END_CELLS - 39 * 255);
+    expect(cells[39]).toBe(1 + MARKDOWN_EMPTY_END_CELLS - 39 * 255);
     expect(cells.slice(40)).toEqual([...Array.from({ length: 160 }, () => 1), 3]);
   });
 
@@ -143,11 +160,37 @@ describe("the app-api's rule of Markdown tables", () => {
     expect(difference(tokens(bounded, spent), tokens(oracle, spent))).toBeUndefined();
   });
 
+  it('counts the bound per text also when a parse has no environment', () => {
+    const source = `${head(256)}${'|x\n'.repeat(50)}`;
+    // markdown-it's own `parse` leaves the environment undefined when a caller gives none, which
+    // its types do not allow but JavaScript does.
+    const alone: unknown = Reflect.apply(bounded.parse.bind(bounded), undefined, [source]);
+    expect(difference(JSON.stringify(alone), tokens(oracle, source))).toBeUndefined();
+  });
+
   it('writes the text of the cells it keeps', () => {
     // The first 39 rows of one cell are filled up to the head's 256 columns; the rest end with x.
     const text = markdownText(`${head(256)}${'|x\n'.repeat(100)}`);
     const rows = text.split('\n').slice(1);
     expect(rows.slice(0, 39)).toEqual(Array.from({ length: 39 }, () => `x${'| '.repeat(255)}`));
     expect(rows.slice(40)).toEqual(Array.from({ length: 60 }, () => 'x'));
+  });
+
+  it('was ported from the rule of tables of the markdown-it that is installed', () => {
+    // The port follows `src/rules_block/table.ts` of markdown-it 15.0.3. An update of markdown-it
+    // that changes that rule, in its tokens or only in its cost, fails here: compare the new rule
+    // with the port, bring the port up to date, and then pin the new rule's hash here.
+    const bundle = createRequire(import.meta.url).resolve('markdown-it');
+    const map = JSON.parse(readFileSync(`${bundle}.map`, 'utf8')) as {
+      sources: string[];
+      sourcesContent: string[];
+    };
+    const rule = map.sourcesContent[map.sources.indexOf('../src/rules_block/table.ts')];
+    expect(rule).toBeDefined();
+    expect(
+      createHash('sha256')
+        .update(rule ?? '')
+        .digest('hex'),
+    ).toBe('14abf7febcfbe8a6e1d6659725f6f6eb65510cea11e2ed1c284c11900afd822e');
   });
 });

@@ -31,5 +31,5 @@ No Archi source is ported; the ported code is markdown-it's (src/rules_block/tab
 
 ## Known limitations and follow-up
 
-- The port has to follow markdown-it's rule of tables: a dependency update of markdown-it that changes that rule fails `markdown-table.test.ts`, which compares the two, and the port is then brought up to date with it.
+- The port has to follow markdown-it's rule of tables. `markdown-table.test.ts` compares the tokens of the two on fixed inputs only, so a dependency update of markdown-it that changes the rule's cost or its tokens on other inputs would pass it; the review fixes (`commit-summary-475-review-fixes.md`) add a test that pins the hash of the installed rule's source, so that such an update fails and the port is then brought up to date with it. (Corrected in the review fixes: this statement said that the comparison of tokens alone catches every change of the rule.)
 - The text of documentation still has no bound on its length; its cost grows with the length for every shape found, as with the inputs of markdown-it's advisories.

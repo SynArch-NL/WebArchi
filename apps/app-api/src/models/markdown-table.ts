@@ -1,7 +1,7 @@
 // markdown-it's block rule of tables (`src/rules_block/table.ts` of markdown-it 15.0.3, MIT,
 // THIRD_PARTY_NOTICES.md), ported with one change: the rows of one text's tables get at most
-// `EMPTY_END_CELLS` empty cells at their ends, as the web's preview of documentation shows them
-// (`apps/web/src/markdown.ts`, ADR-0022 choice 10, issues #354 and #475).
+// `MARKDOWN_EMPTY_END_CELLS` empty cells at their ends, the bound of the web's preview of
+// documentation (`apps/web/src/markdown.ts`, ADR-0022 choice 10, issues #354 and #475).
 //
 // markdown-it fills each row of a table up to the columns of its head, so a row of two characters
 // under a head of hundreds of columns makes hundreds of cells, up to 65,536 per table and without a
@@ -9,22 +9,21 @@
 // that its preview cuts to 10,000 characters. The app-api renders the whole text for a label's
 // `${documentation}`, where creating those cells took 0.1 s per kilobyte of such tables and 200 kB
 // ran the app-api out of memory, so here the cells beyond the bound are never made. The rule
-// otherwise makes the tokens that markdown-it's own makes (`test/markdown-table.test.ts`).
+// otherwise makes the tokens that markdown-it's own makes (`test/markdown-table.test.ts`, which also
+// fails when the installed markdown-it's rule is no longer the one ported here).
 
+import { MARKDOWN_EMPTY_END_CELLS } from '@webarchi/core';
 import type { MarkdownIt, StateBlock } from 'markdown-it';
-
-/**
- * The most empty cells that end the rows of a text's Markdown tables: the web's bound (ADR-0022,
- * issue #354). Beyond it a row ends with its last cell that holds text; a row whose cells are all
- * empty keeps its first, so that it still shows.
- */
-export const EMPTY_END_CELLS = 10_000;
 
 /** markdown-it's bound on the cells that it adds to the rows of one table. */
 const MAX_AUTOCOMPLETED_CELLS = 0x10000;
 
-/** The empty end cells that a text has left, by the environment of its parse. */
-const leftOf = new WeakMap<object, { cells: number }>();
+/**
+ * The empty end cells that a text has left, by the block state of its parse: markdown-it makes one
+ * per text and parses the blocks inside a quote or a list item with it too, and it is an object
+ * also when the caller gives the parse no environment.
+ */
+const leftOf = new WeakMap<StateBlock, { cells: number }>();
 
 const isSpace = (code: number) => code === 0x09 || code === 0x20;
 
@@ -161,8 +160,8 @@ const table: Rule = (state, startLine, endLine, silent) => {
   if (columnCount === 0 || columnCount !== aligns.length) return false;
   if (silent) return true;
 
-  const left = leftOf.get(state.env) ?? { cells: EMPTY_END_CELLS };
-  leftOf.set(state.env, left);
+  const left = leftOf.get(state) ?? { cells: MARKDOWN_EMPTY_END_CELLS };
+  leftOf.set(state, left);
   const oldParentType = state.parentType;
   state.parentType = 'table';
   const terminators = state.md.block.ruler.getRules('blockquote');
