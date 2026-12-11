@@ -19,9 +19,13 @@ import { isJavaBlank } from '@webarchi/core';
 import MarkdownIt from 'markdown-it';
 import insert from 'markdown-it-ins';
 
+import { boundTables } from './markdown-table.ts';
+
 type Token = ReturnType<InstanceType<typeof MarkdownIt>['parse']>[number];
 
 const markdown = new MarkdownIt({ html: true, linkify: true }).use(insert);
+// The rows of the text's tables end without the empty cells beyond the web's bound (issue #475).
+boundTables(markdown);
 // The text keeps a destination as it is written: no URL encoding, and no refused protocols, since
 // nothing becomes a link.
 markdown.normalizeLink = (url) => url;
