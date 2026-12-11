@@ -70,7 +70,7 @@ import {
   type QuickAddEntry,
 } from '@webarchi/core';
 import { useConnectionEdits, type ExistingQuestion } from '../../views/connectionEdits.ts';
-import { useViewEdits, type Rename } from '../../views/viewEdits.ts';
+import { useViewEdits, whenDropped, type Rename } from '../../views/viewEdits.ts';
 import { timed, useViewScene } from '../../views/viewScene.ts';
 import {
   paintableComponent,
@@ -483,17 +483,26 @@ function ViewEditor({
       concepts: latest.current.concepts,
       viewpoint: latest.current.viewSelection?.viewpoint,
     }),
-    askExisting: (question) =>
+    // A refusal that drops the gesture closes its question (#457).
+    askExisting: (question, dropped) =>
       new Promise<string | undefined>((resolve) => {
         setChosenRelationship(question.relationships[0]?.id);
         setExistingChoice({ ...question, choose: resolve });
+        whenDropped(dropped, () => {
+          setExistingChoice((open) => (open?.choose === resolve ? undefined : open));
+          resolve(undefined);
+        });
       }),
-    askChoice: (entries, client) =>
+    askChoice: (entries, client, dropped) =>
       new Promise<MagicChoice | undefined>((resolve) => {
         setMagicMenu({ at: client, entries, choose: resolve });
         magicClosed.current = () => {
           resolve(undefined);
         };
+        whenDropped(dropped, () => {
+          setMagicMenu((open) => (open?.choose === resolve ? undefined : open));
+          resolve(undefined);
+        });
       }),
     askReconnect: () =>
       new Promise<boolean>((resolve) => {

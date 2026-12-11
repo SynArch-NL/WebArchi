@@ -18,6 +18,9 @@
 // The rules, the connections, and the questions' data are the classic shell's
 // (`views/connectionEdits.ts`, `@webarchi/editing`'s Magic Connector); a new element named in the
 // picker is not edited in place, as with the picker of T3.
+// - A refusal of an edit of the view while `⊕`'s gesture reads, asks, or has its picker open drops
+//   the gesture, as it drops the edits that wait (`OutsideOrder`, #457): the picker or the question
+//   closes, and nothing is made.
 
 import type { Relation, TreeResponse } from '@webarchi/app-api-client';
 import {
@@ -46,7 +49,7 @@ import { useRef, useState, type RefObject } from 'react';
 import type { EditingActions } from '../editing/EditingContext.tsx';
 import { relationshipLabel, type ConnectionEdits } from '../views/connectionEdits.ts';
 import { magicContainerAt } from '../views/magicConnector.ts';
-import type { ViewEdits } from '../views/viewEdits.ts';
+import { wasDropped, whenDropped, type OutsideOrder, type ViewEdits } from '../views/viewEdits.ts';
 import type { ConnectMode } from './AddPicker.tsx';
 import type { ConnectQuestions } from './connectQuestions.tsx';
 import {
@@ -73,6 +76,8 @@ export interface ConnectPicking {
   readonly containerId: string | undefined;
   /** Where the picker opens, in the window, on a wide screen. */
   readonly client: { readonly x: number; readonly y: number } | undefined;
+  /** The gesture, prepared outside the view's order: a refusal closes the picker. */
+  readonly gesture: OutsideOrder;
 }
 
 export interface TouchConnectInput {
@@ -184,6 +189,8 @@ export function besideOf(
 export function useTouchConnect(input: TouchConnectInput): TouchConnect {
   const { viewId, diagram, edits, connections, questions, matrix, tree, editing, t } = input;
   const [picking, setPicking] = useState<ConnectPicking | undefined>(undefined);
+  /** The gesture of the picker that opened last, which a picker opened after it ends. */
+  const pickerGesture = useRef<OutsideOrder>(undefined);
   // The engine's rules read the latest of these at each use.
   const latest = useRef(input);
   latest.current = input;
@@ -238,6 +245,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     sourceId: string,
     source: ConceptRef,
     target: ConceptRef,
+    dropped: AbortSignal,
     targetName?: string,
   ): Promise<
     | {
@@ -256,6 +264,9 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       editing.report(t('editing.labels.createConnection'), error);
       return undefined;
     }
+    if (wasDropped(dropped)) {
+      return undefined;
+    }
     const scene = sceneNow();
     const graph =
       scene === undefined ? createRelationshipGraph([]) : graphWith(relations, scene, sourceId);
@@ -270,32 +281,44 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       nameOf(source),
       nameOf(target, targetName),
       options,
+      dropped,
     );
-    return option === undefined ? undefined : { option, relations };
+    return option === undefined || wasDropped(dropped) ? undefined : { option, relations };
   };
 
   /** A connection between two components that the view shows: a relationship's, or a plain one. */
   const connectShown = async (sourceId: string, targetId: string) => {
-    const scene = sceneNow();
-    if (scene === undefined) {
-      return;
+    const gesture = edits.outsideOrder();
+    try {
+      const scene = sceneNow();
+      if (scene === undefined) {
+        return;
+      }
+      const source = conceptIn(scene, sourceId);
+      const target = conceptIn(scene, targetId);
+      if (source === undefined || target === undefined) {
+        await connections.writeConnection(
+          PLAIN_CONNECTION,
+          undefined,
+          { sourceId, targetId },
+          gesture,
+        );
+        return;
+      }
+      const chosen = await relationshipBetween(sourceId, source, target, gesture.dropped);
+      if (chosen === undefined) {
+        return;
+      }
+      const { option } = chosen;
+      await connections.writeConnection(
+        option.type,
+        undefined,
+        option.reverse ? { sourceId: targetId, targetId: sourceId } : { sourceId, targetId },
+        gesture,
+      );
+    } finally {
+      gesture.end();
     }
-    const source = conceptIn(scene, sourceId);
-    const target = conceptIn(scene, targetId);
-    if (source === undefined || target === undefined) {
-      await connections.writeConnection(PLAIN_CONNECTION, undefined, { sourceId, targetId });
-      return;
-    }
-    const chosen = await relationshipBetween(sourceId, source, target);
-    if (chosen === undefined) {
-      return;
-    }
-    const { option } = chosen;
-    await connections.writeConnection(
-      option.type,
-      undefined,
-      option.reverse ? { sourceId: targetId, targetId: sourceId } : { sourceId, targetId },
-    );
   };
 
   /** Opens the picker of `⊕` from a component, with a new target at a point or beside it. */
@@ -314,11 +337,18 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     if (matrix === undefined) {
       return;
     }
+    // From here until a choice in the picker hands its edit over, or the picker closes.
+    const gesture = edits.outsideOrder();
     let relations: Relation[][];
     try {
       relations = await connections.readRelations([source.id]);
     } catch (error: unknown) {
+      gesture.end();
       editing.report(t('editing.labels.createConnection'), error);
+      return;
+    }
+    if (wasDropped(gesture.dropped)) {
+      gesture.end();
       return;
     }
     const targets = connectTargets(
@@ -328,7 +358,14 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       matrix,
     );
     const { at, containerId } = place ?? besideOf(scene, sourceId);
+    whenDropped(gesture.dropped, () => {
+      setPicking((open) => (open?.gesture === gesture ? undefined : open));
+    });
+    // A picker that this one replaces makes nothing any more.
+    pickerGesture.current?.end();
+    pickerGesture.current = gesture;
     setPicking({
+      gesture,
       mode: {
         from: nameOf(source),
         allows: (element) =>
@@ -378,52 +415,78 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     );
   };
 
-  const chooseExisting: TouchConnect['chooseExisting'] = (element) => {
+  /** Takes the open picker off the screen; its gesture is the caller's from then on. */
+  const takePicking = () => {
     const opened = picking;
     setPicking(undefined);
+    if (opened !== undefined && pickerGesture.current === opened.gesture) {
+      pickerGesture.current = undefined;
+    }
+    return opened;
+  };
+
+  const chooseExisting: TouchConnect['chooseExisting'] = (element) => {
+    const opened = takePicking();
     if (opened === undefined) {
       return;
     }
+    const { gesture } = opened;
     void (async () => {
-      const target: ConceptRef = { id: element.id, type: element.type as ConceptType };
-      const chosen = await relationshipBetween(
-        opened.sourceId,
-        opened.source,
-        target,
-        element.name,
-      );
-      const scene = sceneNow();
-      if (chosen === undefined || scene === undefined) {
-        return;
+      try {
+        await connectExisting(opened, element);
+      } finally {
+        gesture.end();
       }
-      const { option, relations } = chosen;
-      // An element that the view shows is connected where it is.
-      const shown = scene.objects.find((object) => object.elementId === element.id);
-      if (shown !== undefined) {
-        await connections.writeConnection(
-          option.type,
-          undefined,
-          option.reverse
-            ? { sourceId: shown.id, targetId: opened.sourceId }
-            : { sourceId: opened.sourceId, targetId: shown.id },
-        );
-        return;
-      }
-      // Otherwise its object comes with the connection, and with the relationship unless one of
-      // the type exists between the two and the user references it.
-      const from = option.reverse ? target : opened.source;
-      const to = option.reverse ? opened.source : target;
-      const labels = relationshipLabels(relations);
-      const existing = existingRelationshipsOfType(
-        graphWith(relations, sceneNow() ?? scene, opened.sourceId),
-        from,
-        to,
+    })();
+  };
+  /** Connects to an element of the model chosen in the picker that `opened` was. */
+  const connectExisting = async (
+    opened: ConnectPicking,
+    element: Parameters<TouchConnect['chooseExisting']>[0],
+  ) => {
+    const { dropped } = opened.gesture;
+    const target: ConceptRef = { id: element.id, type: element.type as ConceptType };
+    const chosen = await relationshipBetween(
+      opened.sourceId,
+      opened.source,
+      target,
+      dropped,
+      element.name,
+    );
+    const scene = sceneNow();
+    if (chosen === undefined || scene === undefined) {
+      return;
+    }
+    const { option, relations } = chosen;
+    // An element that the view shows is connected where it is.
+    const shown = scene.objects.find((object) => object.elementId === element.id);
+    if (shown !== undefined) {
+      await connections.writeConnection(
         option.type,
+        undefined,
+        option.reverse
+          ? { sourceId: shown.id, targetId: opened.sourceId }
+          : { sourceId: opened.sourceId, targetId: shown.id },
+        opened.gesture,
       );
-      const referenced =
-        existing.length === 0
-          ? undefined
-          : await questions.askExisting({
+      return;
+    }
+    // Otherwise its object comes with the connection, and with the relationship unless one of
+    // the type exists between the two and the user references it.
+    const from = option.reverse ? target : opened.source;
+    const to = option.reverse ? opened.source : target;
+    const labels = relationshipLabels(relations);
+    const existing = existingRelationshipsOfType(
+      graphWith(relations, sceneNow() ?? scene, opened.sourceId),
+      from,
+      to,
+      option.type,
+    );
+    const referenced =
+      existing.length === 0
+        ? undefined
+        : await questions.askExisting(
+            {
               type: defaultName(option.type),
               relationshipType: option.type,
               source: option.reverse ? element.name : nameOf(opened.source),
@@ -432,45 +495,49 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
                 id: each.id,
                 label: labels.get(each.id) ?? defaultName(each.type),
               })),
-            });
-      const ids = { object: createArchiId(), connection: createArchiId() };
-      const operation = magicExistingOperation(
-        sceneNow() ?? scene,
-        {
-          sourceId: opened.sourceId,
-          containerId: opened.containerId,
-          viewId,
-          at: opened.at,
-          size: defaultSize(
-            'DiagramModelArchimateObject',
-            element.type,
-            edits.newFigure(element.type),
-          ),
-          element: { id: element.id, type: element.type as ElementType },
-          relationship:
-            referenced === undefined
-              ? { create: true, type: option.type, id: createArchiId() }
-              : { create: false, type: option.type, id: referenced },
-          reverse: option.reverse,
-          ids,
-        },
-        edits.appearance,
-      );
-      if (operation === undefined) {
-        return;
-      }
-      edits.selectWhenRead([ids.object]);
-      void edits.runEdit(t('editing.labels.createConnection'), operation, {
-        redone: () => {
-          edits.selectWhenRead([ids.object]);
-        },
-      });
-    })();
+            },
+            dropped,
+          );
+    // The question closed with the gesture: it makes nothing.
+    if (wasDropped(dropped)) {
+      return;
+    }
+    const ids = { object: createArchiId(), connection: createArchiId() };
+    const operation = magicExistingOperation(
+      sceneNow() ?? scene,
+      {
+        sourceId: opened.sourceId,
+        containerId: opened.containerId,
+        viewId,
+        at: opened.at,
+        size: defaultSize(
+          'DiagramModelArchimateObject',
+          element.type,
+          edits.newFigure(element.type),
+        ),
+        element: { id: element.id, type: element.type as ElementType },
+        relationship:
+          referenced === undefined
+            ? { create: true, type: option.type, id: createArchiId() }
+            : { create: false, type: option.type, id: referenced },
+        reverse: option.reverse,
+        ids,
+      },
+      edits.appearance,
+    );
+    if (operation === undefined) {
+      return;
+    }
+    edits.selectWhenRead([ids.object]);
+    void edits.runEdit(t('editing.labels.createConnection'), operation, {
+      redone: () => {
+        edits.selectWhenRead([ids.object]);
+      },
+    });
   };
 
   const chooseNew: TouchConnect['chooseNew'] = (entry, name) => {
-    const opened = picking;
-    setPicking(undefined);
+    const opened = takePicking();
     if (opened === undefined) {
       return false;
     }
@@ -479,36 +546,54 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       (item) => item.kind === 'folder' && item.folderType === defaultFolderType(entry.elementType),
     );
     if (options.length === 0 || hasFolder !== true) {
+      opened.gesture.end();
       editing.notice(t('touch.add.notCreated'));
       return false;
     }
+    const { gesture } = opened;
     void (async () => {
-      const option = await questions.askRelationship(
-        nameOf(opened.source),
-        name === '' ? (entry.profile?.name ?? defaultName(entry.elementType)) : name,
-        options,
-      );
-      const scene = sceneNow();
-      if (option === undefined || scene === undefined) {
-        return;
+      try {
+        await connectNew(opened, entry, name, options);
+      } finally {
+        gesture.end();
       }
-      // Archi edits the name of a new element at once (EDIT_NAME_ON_NEW_OBJECT), unless the picker
-      // named it, or it is a junction.
-      connections.createConnectedElement(
-        scene,
-        {
-          sourceId: opened.sourceId,
-          containerId: opened.containerId,
-          at: opened.at,
-          elementType: entry.elementType as ElementType,
-          relationshipType: option.type,
-          ...(name === '' ? {} : { name }),
-          ...(entry.profile === undefined ? {} : { profile: entry.profile.id }),
-        },
-        name === '' && entry.elementType !== 'Junction',
-      );
     })();
     return true;
+  };
+  /** Connects to a new element of an entry chosen in the picker that `opened` was. */
+  const connectNew = async (
+    opened: ConnectPicking,
+    entry: NewEntry,
+    name: string,
+    options: readonly RelationshipOption[],
+  ) => {
+    const { dropped } = opened.gesture;
+    const option = await questions.askRelationship(
+      nameOf(opened.source),
+      name === '' ? (entry.profile?.name ?? defaultName(entry.elementType)) : name,
+      options,
+      dropped,
+    );
+    const scene = sceneNow();
+    // The question closed with the gesture: it makes nothing.
+    if (option === undefined || scene === undefined || wasDropped(dropped)) {
+      return;
+    }
+    // Archi edits the name of a new element at once (EDIT_NAME_ON_NEW_OBJECT), unless the picker
+    // named it, or it is a junction.
+    connections.createConnectedElement(
+      scene,
+      {
+        sourceId: opened.sourceId,
+        containerId: opened.containerId,
+        at: opened.at,
+        elementType: entry.elementType as ElementType,
+        relationshipType: option.type,
+        ...(name === '' ? {} : { name }),
+        ...(entry.profile === undefined ? {} : { profile: entry.profile.id }),
+      },
+      name === '' && entry.elementType !== 'Junction',
+    );
   };
 
   return {
@@ -518,8 +603,17 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       void pickAt(sourceId, undefined, undefined);
     },
     picking,
+    // The picker reports its close before the choice that closed it: the choice, in the same
+    // task, takes the gesture over (`takePicking`), and a close alone ends it.
     closePicker: () => {
+      const open = pickerGesture.current;
       setPicking(undefined);
+      queueMicrotask(() => {
+        if (open !== undefined && pickerGesture.current === open) {
+          pickerGesture.current = undefined;
+          open.end();
+        }
+      });
     },
     chooseExisting,
     chooseNew,

@@ -172,6 +172,36 @@ const textOf = (object: Record<string, unknown>, key: string): string => {
 type CommandHooksOf = NonNullable<Parameters<EditingActions['run']>[2]>;
 
 /**
+ * A gesture of the view whose edit is prepared outside the view's order, on the scene as it was
+ * when the gesture began: a connection drawn, or the Magic Connector's or `⊕`'s, which reads
+ * relationships and may ask the user before its edit takes its place in the order (#457). A
+ * refusal of an edit of the view, or an edit whose outcome is not known, drops it as it drops the
+ * edits that wait in the order (decision 10 of the performance plan): `dropped` aborts, so that its
+ * open question closes, and the gesture makes nothing; the message of the dropped edits counts it.
+ */
+export interface OutsideOrder {
+  /** Aborts when a refusal drops the gesture. */
+  readonly dropped: AbortSignal;
+  /** The gesture handed its edit over to the view's order, or made none: no refusal counts it. */
+  readonly end: () => void;
+}
+
+/**
+ * Whether a gesture was dropped (`OutsideOrder.dropped`), read anew at each call: a refusal may
+ * drop it while the gesture waits for a read or an answer.
+ */
+export const wasDropped = (dropped: AbortSignal): boolean => dropped.aborted;
+
+/** Calls `close` once when a gesture is dropped (`OutsideOrder.dropped`), at once if it was. */
+export function whenDropped(dropped: AbortSignal, close: () => void): void {
+  if (dropped.aborted) {
+    close();
+    return;
+  }
+  dropped.addEventListener('abort', close, { once: true });
+}
+
+/**
  * One edit under its guard: the generation it belongs to, whether it was handed over to the
  * command stack, and whether its guard ended.
  */
@@ -360,6 +390,11 @@ export interface ViewEdits {
    * so it reads and asks nothing more either.
    */
   readonly dropped: (guard: Guard) => boolean;
+  /**
+   * Begins a gesture whose edit is prepared outside the view's order (`OutsideOrder`): a refusal
+   * before it ends drops it, and closes its open question.
+   */
+  readonly outsideOrder: () => OutsideOrder;
   /** The version of a component, or of the view, as the read that the engine shows has it. */
   readonly versionOf: (id: string) => string;
   /** The relationships of the concepts whose relations are read: what the rules know of the model. */
@@ -470,6 +505,18 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const generation = useRef(0);
   /** The preparations of edits that wait their turn, not handed over yet. */
   const preparing = useRef(0);
+  /** The gestures prepared outside the view's order that have not ended (`OutsideOrder`). */
+  const outside = useRef(new Set<AbortController>());
+  const outsideOrder = (): OutsideOrder => {
+    const controller = new AbortController();
+    outside.current.add(controller);
+    return {
+      dropped: controller.signal,
+      end: () => {
+        outside.current.delete(controller);
+      },
+    };
+  };
   /** The answer of the last edit of the view handed over, its refusal handled, for `answered`. */
   const lastAnswer = useRef<Promise<unknown>>(Promise.resolve());
   /** The holds on the reads of the guards that have not ended, released when the view closes. */
@@ -540,8 +587,9 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   /**
    * Drops the edits of the view that wait behind a refused one, or one whose outcome is not
    * known: the preparations not handed over yet, also one whose ARM question is open; the edits
-   * in the command stack's queue left it with the failure (`takeDropped`). They were made on a
-   * scene that holds the refused edit (decision 10 of the performance plan). Answers how many.
+   * in the command stack's queue left it with the failure (`takeDropped`); and the gestures
+   * prepared outside the view's order, whose questions close (#457). They were made on a scene
+   * that holds the refused edit (decision 10 of the performance plan). Answers how many.
    */
   const dropWaiting = (): number => {
     generation.current += 1;
@@ -555,7 +603,13 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       setArmQuestion(undefined);
       open(new Map<string, NestedRelationshipOption>());
     }
-    return editing.takeDropped(editGroup) + preparing.current;
+    // So do the questions of the gestures outside the order: they make nothing after this.
+    const gestures = [...outside.current];
+    outside.current.clear();
+    for (const gesture of gestures) {
+      gesture.abort();
+    }
+    return editing.takeDropped(editGroup) + preparing.current + gestures.length;
   };
   /**
    * Hands an edit of the view over to the command stack, under its guard. A refused edit takes
@@ -1827,6 +1881,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     settled: () => order.current.then(() => editing.settled()),
     answered: () => lastAnswer.current.then(() => undefined),
     dropped: (guard: Guard) => guard.generation !== generation.current,
+    outsideOrder,
     versionOf,
     knownRelations,
     appearance,

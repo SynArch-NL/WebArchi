@@ -2483,6 +2483,205 @@ describe('reconnecting in a view', () => {
   });
 });
 
+// A connection drawn, or the Magic Connector's, reads relationships and may ask the user before its
+// edit takes its place in the view's order: a refusal of an edit of the view meanwhile drops it as
+// it drops the edits that wait, and closes its question (#457).
+describe('a refusal while the question of a connection drawn is open (#457)', () => {
+  // The serving relationship from Claim Registration Service to Insurant; Client (1337, in its
+  // group at 20, 20) and Archisurance (275, in its group at 20, 330).
+  const CONNECTION = '4150';
+  const palette = () => screen.getByRole('complementary', { name: 'Palette' });
+  const pointer = (type: string, x: number, y: number) => {
+    canvas()?.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y }),
+    );
+  };
+  const click = (x: number, y: number) => {
+    pointer('pointerdown', x, y);
+    pointer('pointerup', x, y);
+  };
+  /** Selects the connection, and drags its middle away: a bendpoint, the user's own edit. */
+  const bendTheConnection = () => {
+    const points = (
+      layer(1)
+        .find((node) => node.getAttribute('data-id') === CONNECTION)
+        ?.querySelector('polyline')
+        ?.getAttribute('points') ?? ''
+    )
+      .split(' ')
+      .map((pair) => pair.split(',').map(Number));
+    const [source, target] = points;
+    const middle = {
+      x: ((source?.[0] ?? 0) + (target?.[0] ?? 0)) / 2,
+      y: ((source?.[1] ?? 0) + (target?.[1] ?? 0)) / 2,
+    };
+    click(middle.x, middle.y);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointermove', middle.x - 20, middle.y);
+    pointer('pointermove', middle.x - 40, middle.y);
+    pointer('pointerup', middle.x - 40, middle.y);
+  };
+  const notices = () => screen.queryAllByRole('alert').map((each) => each.textContent);
+  /**
+   * The app-api that holds the bendpoint until `refuse`, and then refuses it as a conflict; the
+   * operations sent, and the reads of the view.
+   */
+  function heldBendpoint() {
+    let refuse: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      refuse = resolve;
+    });
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        if (body.operation.type === 'setBendpoints') {
+          await held;
+          return HttpResponse.json(
+            {
+              ...recorded.conflictError,
+              message: `component ${CONNECTION} has changed since it was read`,
+            },
+            { status: 409 },
+          );
+        }
+        const result: OperationResult = {
+          dryRun: body.dryRun === true,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [],
+          inverse: body.operation,
+        };
+        return HttpResponse.json(result);
+      }),
+    );
+    const reads = { count: 0 };
+    const count = ({ request }: { request: Request }) => {
+      if (request.method === 'GET' && new URL(request.url).pathname.endsWith(`/views/${LAYERED}`)) {
+        reads.count += 1;
+      }
+    };
+    server.events.on('request:start', count);
+    return {
+      sent,
+      reads,
+      refuse: () => {
+        refuse();
+      },
+      done: () => {
+        server.events.removeListener('request:start', count);
+      },
+    };
+  }
+  /** Says that the gesture was dropped: nothing sent after the refusal, one message, a read. */
+  async function droppedAfterRefusal(held: ReturnType<typeof heldBendpoint>, readsBefore: number) {
+    await waitFor(() => {
+      expect(notices()).toContainEqual(
+        expect.stringContaining('The edit of this view after it was not done either.'),
+      );
+    });
+    // The view is read again: no guard of the gesture holds the reads.
+    await waitFor(() => {
+      expect(held.reads.count).toBeGreaterThan(readsBefore);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(held.sent.map((each) => each.operation.type)).toEqual(['setBendpoints']);
+  }
+
+  it("closes Archi's New Connection question, and writes nothing", async () => {
+    await openLayeredView();
+    const held = heldBendpoint();
+    try {
+      // An association exists already between Client and Archisurance: Archi's question asks.
+      server.use(
+        http.get('*/api/models/:modelId/concepts/:conceptId/relations', ({ params }) =>
+          HttpResponse.json({
+            items:
+              params.conceptId === '1337'
+                ? [
+                    {
+                      relationship: {
+                        id: 'existing-association',
+                        kind: 'relationship',
+                        type: 'AssociationRelationship',
+                        name: '',
+                        label: 'Association relation',
+                        text: 'Association relation (Client - ArchiSurance)',
+                        usedInViews: false,
+                      },
+                      source: {
+                        id: '1337',
+                        kind: 'element',
+                        type: 'BusinessActor',
+                        name: 'Client',
+                        label: 'Client',
+                      },
+                      target: {
+                        id: '275',
+                        kind: 'element',
+                        type: 'BusinessActor',
+                        name: 'ArchiSurance',
+                        label: 'ArchiSurance',
+                      },
+                      direction: 'outgoing',
+                    },
+                  ]
+                : [],
+          }),
+        ),
+      );
+      bendTheConnection();
+      await waitFor(() => {
+        expect(held.sent.map((each) => each.operation.type)).toEqual(['setBendpoints']);
+      });
+      // While the bendpoint is not answered: an association from Client to Archisurance.
+      fireEvent.click(within(palette()).getByRole('button', { name: 'Association relation' }));
+      click(435, 83);
+      click(659, 413);
+      expect(await screen.findByRole('dialog', { name: 'New Connection' })).toBeTruthy();
+      const readsBefore = held.reads.count;
+      held.refuse();
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: 'New Connection' })).toBeNull();
+      });
+      await droppedAfterRefusal(held, readsBefore);
+    } finally {
+      held.done();
+    }
+  });
+
+  it("closes the Magic Connector's menu, and makes nothing", async () => {
+    await openLayeredView();
+    const held = heldBendpoint();
+    try {
+      server.use(
+        http.get('*/api/models/:modelId/concepts/:conceptId/relations', () =>
+          HttpResponse.json({ items: [] }),
+        ),
+      );
+      bendTheConnection();
+      await waitFor(() => {
+        expect(held.sent.map((each) => each.operation.type)).toEqual(['setBendpoints']);
+      });
+      fireEvent.click(within(palette()).getByRole('button', { name: 'Magic Connector' }));
+      click(435, 83);
+      click(659, 413);
+      expect(await screen.findByRole('menu', { name: 'Magic Connector' })).toBeTruthy();
+      const readsBefore = held.reads.count;
+      held.refuse();
+      await waitFor(() => {
+        expect(screen.queryByRole('menu', { name: 'Magic Connector' })).toBeNull();
+      });
+      expect(magicQuestions).toEqual([{ settled: true, choice: undefined }]);
+      await droppedAfterRefusal(held, readsBefore);
+    } finally {
+      held.done();
+    }
+  });
+});
+
 describe('order and position in a view', () => {
   const canvasHost = () => {
     const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
