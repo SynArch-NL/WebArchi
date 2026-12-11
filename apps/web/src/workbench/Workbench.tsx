@@ -14,7 +14,9 @@ import { useTranslation } from 'react-i18next';
 import { modelQuery } from '../api/queries.ts';
 import { useEditingActions, useUndoKeys } from '../editing/EditingContext.tsx';
 import { Notices, UndoRedo } from '../editing/EditingControls.tsx';
+import { addressable, useIdChanges } from '../model/idRepair.ts';
 import { OpenModel } from '../model/OpenModel.tsx';
+import { withChangedId } from '../model/selected.ts';
 import { hrefOf } from '../routing.ts';
 import { UserMenu } from '../session/UserMenu.tsx';
 import { peekHandover, provideHandover, takeHandover } from '../shells/shell.ts';
@@ -132,6 +134,48 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
     }
   }, []);
 
+  // A view that this client gave a new ID, or its old one again by Undo (issue #459): its tab
+  // follows, in its place, in front of its area and active as it was. A tab of the new ID that is
+  // open already stays, and one ID that no address names closes the tab, as its view cannot be read.
+  // The figures selected in it (`selected`, the workbench's selection in it) stay selected in the
+  // new tab when that is in front of its area (ADR-0007, choice 10).
+  const replaceView = useCallback(
+    (from: string, to: string, selected: readonly string[]) => {
+      const api = dockview.current;
+      const old = api?.getPanel(viewPanelId(from));
+      if (api === undefined || old === undefined) {
+        return;
+      }
+      if (!addressable(to) || api.getPanel(viewPanelId(to)) !== undefined) {
+        old.api.close();
+        return;
+      }
+      const { group } = old;
+      const previous = api.activePanel;
+      const active = previous?.id === old.id;
+      const select = selected.length > 0 && old.api.isVisible ? selected : undefined;
+      requests.current += 1;
+      api.addPanel({
+        id: viewPanelId(to),
+        component: 'view',
+        title: old.title ?? t('views.loading'),
+        params: { viewId: to, modelId, request: requests.current, select },
+        position: { referencePanel: old.id, index: group.panels.indexOf(old) },
+        inactive: !active,
+      });
+      // Added at the old tab's place, the new tab comes to the front of its area as the old one
+      // goes, when that was in front; closing it activates the area, which gives way to the panel
+      // that was active.
+      old.api.close();
+      if (!active && previous !== undefined && api.activePanel?.id !== previous.id) {
+        previous.api.setActive();
+      }
+    },
+    // The placeholder title comes from the catalogue.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [modelId],
+  );
+
   // A panel comes to the front; a closed one comes back where the default layout has it.
   const showPanel = useCallback((id: ShownPanel) => {
     const api = dockview.current;
@@ -209,6 +253,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
         selectionHandedOver={selectionHandedOver}
       >
         <UndoKeys />
+        <IdChanges replaceView={replaceView} />
         <Handover
           shownView={() => {
             // The view in front of the editor area, also while it is still read and drawn; before
@@ -331,6 +376,34 @@ function Handover({ shownView }: { shownView: () => string | undefined }) {
       }),
     [],
   );
+  return null;
+}
+
+/**
+ * Follows an ID that this client changed (issue #459): the tab of a view, and the selection, which
+ * Properties and Hints show, take the new ID.
+ */
+function IdChanges({
+  replaceView,
+}: {
+  replaceView: (from: string, to: string, selected: readonly string[]) => void;
+}) {
+  const { modelId, selection, select } = useWorkbench();
+  useIdChanges(modelId, (change) => {
+    if (change.kind === 'view') {
+      replaceView(
+        change.from,
+        change.to,
+        selection.flatMap(({ component }) =>
+          component?.viewId === change.from ? [component.id] : [],
+        ),
+      );
+    }
+    const renamed = selection.map((each) => withChangedId(each, change));
+    if (renamed.some((each, index) => each !== selection[index])) {
+      select(renamed);
+    }
+  });
   return null;
 }
 

@@ -45,6 +45,8 @@ import { forgetCreated, wasCreated } from '../model/newModel.ts';
 import { menuProfiles } from '../model/profiles.ts';
 import type { NewId } from '../model/treeActions.ts';
 import { useCreate, type CreateIn } from '../model/treeCreate.ts';
+import { addressable, useIdChanges } from '../model/idRepair.ts';
+import { withChangedId } from '../model/selected.ts';
 import { hrefOf, navigate } from '../routing.ts';
 import { useBackLayer } from '../shells/backLayers.tsx';
 import { useGenerateView } from '../views/generateView.tsx';
@@ -293,6 +295,34 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   // The object whose sheet shows, for a copy that takes its place.
   const shownObject = useRef(object);
   shownObject.current = object;
+
+  // An ID that this client changed, by a repair in the Validator or its Undo or Redo (issue #459):
+  // the open view follows it in the route, or is left when no address names its ID; the sheet of
+  // an object, and the components selected in the view, take the new ID; those of a view that
+  // follows its new ID stay selected in it (ADR-0007, choice 10).
+  useIdChanges(modelId, (change) => {
+    const { kind, from, to } = change;
+    if (kind === 'view' && viewId === from) {
+      if (addressable(to) && selection.length > 0) {
+        selectInView.current = { viewId: to, ids: selection };
+      }
+      navigate(
+        addressable(to)
+          ? { screen: 'workbench', modelId, viewId: to }
+          : { screen: 'workbench', modelId },
+      );
+    }
+    const shown = shownObject.current;
+    if (shown !== undefined) {
+      const renamed = withChangedId(shown, change);
+      if (renamed !== shown) {
+        setObject(renamed);
+      }
+    }
+    if (kind === 'component' && selection.includes(from)) {
+      setSelection(selection.map((each) => (each === from ? to : each)));
+    }
+  });
 
   // The selection belongs to the view: another view starts without one, and the view that a
   // switch handed over starts with what was selected in it.

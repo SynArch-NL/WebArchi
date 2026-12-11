@@ -6,7 +6,9 @@
 // Object): a concept's sheet, a view opened, or a component selected in its opened view; an issue's
 // `Explanation` shows Archi's explanation of it (Show Explanation Hint). The read, the wording, the
 // categories, and where an object shows are both shells' (`model/validation.ts`,
-// `@webarchi/editing`'s validator).
+// `@webarchi/editing`'s validator). The objects whose stored ID no new object may have show
+// before the issues, each with `New ID` for an editor, which repairs it (issue #459;
+// `model/idRepair.ts`); Archi does not have them.
 
 import type { ValidationIssue } from '@webarchi/app-api-client';
 import { categoryRows, placeOf, selectedKind, type IssueRow } from '@webarchi/editing';
@@ -18,11 +20,13 @@ import { useTranslation } from 'react-i18next';
 import { conceptQuery, uncancelled, useModel, viewQuery } from '../api/queries.ts';
 import { ValidatorPreferences } from '../dialog/ValidatorPreferences.tsx';
 import { ClassIcon } from '../icons.tsx';
+import { useIdRepair, useInvalidIdTexts } from '../model/idRepair.ts';
 import {
   LEVEL_ICONS,
   requestValidation,
   translateWith,
   validationQuery,
+  type InvalidIdObject,
   type IssueLevel,
 } from '../model/validation.ts';
 import { enabledRules, subscribeRules } from '../model/validatorRules.ts';
@@ -40,14 +44,74 @@ export function useValidationCount(
   modelId: string,
 ): { readonly count: number; readonly level: IssueLevel | undefined } | undefined {
   const validation = useQuery({ ...validationQuery(modelId, enabledRules), enabled: false });
-  const issues = validation.data?.issues;
-  if (issues === undefined) {
+  const data = validation.data;
+  if (data === undefined) {
     return undefined;
   }
-  const level = (['error', 'warning', 'advice'] as const).find((each) =>
-    issues.some((issue) => issue.level === each),
+  const { issues, invalidIds } = data;
+  // An ID to repair counts as an error: the model cannot be exported with it, or its export is
+  // refused where it comes in again.
+  const level = (['error', 'warning', 'advice'] as const).find(
+    (each) =>
+      (each === 'error' && invalidIds.length > 0) || issues.some((issue) => issue.level === each),
   );
-  return { count: issues.length, level };
+  return { count: issues.length + invalidIds.length, level };
+}
+
+/** The objects whose ID no new object may have, each with its repair for an editor (#459). */
+function InvalidIds({
+  modelId,
+  entries,
+}: {
+  modelId: string;
+  entries: readonly InvalidIdObject[];
+}) {
+  const { t } = useTranslation();
+  const textsOf = useInvalidIdTexts();
+  const { canRepair, busy, repair } = useIdRepair(modelId);
+  if (entries.length === 0) {
+    return null;
+  }
+  const title = t('validator.invalidIds.title');
+  return (
+    <section className={cls('section')}>
+      <h3 className={cls('sectionHeading')}>{title}</h3>
+      <p className={cls('muted', 'pickerNote')}>{t('validator.invalidIds.intro')}</p>
+      <ul className={cls('rows')} aria-label={title}>
+        {entries.map((entry, index) => {
+          const texts = textsOf(entry);
+          return (
+            // The ID may be any text, and repeat across kinds: the place in the list is the key.
+            <li key={`${String(index)}-${entry.kind}`} className={cls('issue', 'invalidId')}>
+              <span className={cls('rowText')}>
+                <span className={cls('issueObject')}>
+                  <ClassIcon type={entry.type} className={cls('listIcon')} />
+                  {texts.label}
+                </span>
+                <span className={cls('muted', 'invalidIdText')}>
+                  {entry.name === '' ? '' : `${texts.id} `}
+                  {texts.problem}
+                </span>
+              </span>
+              {canRepair ? (
+                <button
+                  type="button"
+                  className={cls('fieldSwitch')}
+                  aria-label={t('validator.invalidIds.repairFor', { object: texts.label })}
+                  disabled={busy}
+                  onClick={() => {
+                    void repair(entry);
+                  }}
+                >
+                  {t('validator.invalidIds.repair')}
+                </button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
 }
 
 export function ValidatorSheet({
@@ -225,10 +289,15 @@ export function ValidatorSheet({
                 {t('validator.validating')}
               </p>
             ) : categories.length === 0 ? (
-              <p className={cls('pickerNote')}>
-                <ClassIcon type="ValidatorOk" className={cls('listIcon')} />
-                {t('validator.ok.description')}
-              </p>
+              <>
+                <InvalidIds modelId={modelId} entries={validation.data.invalidIds} />
+                <p className={cls('pickerNote')}>
+                  <ClassIcon type="ValidatorOk" className={cls('listIcon')} />
+                  {validation.data.invalidIds.length > 0
+                    ? t('validator.invalidIds.nothingElse')
+                    : t('validator.ok.description')}
+                </p>
+              </>
             ) : (
               <>
                 {model.data === undefined ? null : (
@@ -242,6 +311,7 @@ export function ValidatorSheet({
                     })}
                   </p>
                 )}
+                <InvalidIds modelId={modelId} entries={validation.data.invalidIds} />
                 {categories.map((category) => (
                   <section key={category.level} className={cls('section')}>
                     <h3 className={cls('sectionHeading')}>{category.text}</h3>

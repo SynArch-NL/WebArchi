@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 
 // The model's tools in the touch shell (#176): the tools in `⋯`, the Validator's sheet with its
-// count and an issue that shows its object, "About this type", the model's ARM settings and
+// count and an issue that shows its object, the objects whose ID no new object may have with their
+// repair and its Undo (#459), "About this type", the model's ARM settings and
 // appearance defaults, and the managers, on the Layered View of Archisurance.
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -90,6 +91,88 @@ const itemsOf = (menu: HTMLElement) =>
     .getAllByRole('menuitem')
     .map((item) => item.textContent);
 
+/**
+ * Lists the Layered View as an object whose ID no new object may have, answers its repair and the
+ * Undo and Redo of it as made, and reads the view by the ID that it has now, and by no other.
+ */
+function viewRepairRoutes(): OperationRequest[] {
+  const sent: OperationRequest[] = [];
+  const layered = fixtures.views[LAYERED];
+  if (layered === undefined) {
+    throw new Error('No Layered View');
+  }
+  server.use(
+    http.get('*/api/models/:modelId/validation', () =>
+      HttpResponse.json({
+        ...validation,
+        invalidIds: [
+          {
+            kind: 'view',
+            id: LAYERED,
+            type: 'ArchimateDiagramModel',
+            name: 'Layered View',
+            problem: 'WhiteSpace',
+            version: 'v-view',
+          },
+        ],
+      }),
+    ),
+    // The view is read by the ID that it has now, and by no other.
+    http.get('*/api/models/:modelId/views/:viewId', ({ params }) => {
+      const id = String(params.viewId);
+      const last = sent.at(-1)?.operation;
+      const current = last?.type === 'changeId' ? last.id : LAYERED;
+      return id === current
+        ? HttpResponse.json({ ...layered, view: { ...layered.view, id } })
+        : HttpResponse.json({ code: 'ViewNotFound', message: `No view ${id}` }, { status: 404 });
+    }),
+    http.post('*/api/models/:modelId/operations', async ({ request }) => {
+      const body = (await request.json()) as OperationRequest;
+      sent.push(body);
+      const { operation } = body;
+      if (operation.type !== 'changeId') {
+        return HttpResponse.json({}, { status: 400 });
+      }
+      return HttpResponse.json({
+        dryRun: false,
+        changed: true,
+        valid: true,
+        violations: [],
+        versions: [{ target: { kind: 'view', id: operation.id }, version: 'v-new' }],
+        inverse: {
+          type: 'changeId',
+          target: { kind: 'view', id: operation.id },
+          id: operation.target.id,
+          expected: 'v-new',
+          restore: true,
+        },
+      });
+    }),
+  );
+  return sent;
+}
+
+/** Repairs the Layered View's ID in the Validator sheet, and answers the new ID once the route has it. */
+async function repairLayered(sent: readonly OperationRequest[]): Promise<string> {
+  await more('Validate Model');
+  const sheet = await screen.findByRole('dialog', { name: 'Validator' });
+  const list = await within(sheet).findByRole('list', { name: 'IDs to repair' });
+  fireEvent.click(within(list).getByRole('button', { name: 'New ID for Layered View' }));
+  await waitFor(() => {
+    expect(sent).toHaveLength(1);
+  });
+  const [repair] = sent;
+  const newId = repair?.operation.type === 'changeId' ? repair.operation.id : '';
+  await waitFor(() => {
+    expect(window.location.hash).toBe(`#/models/${MODEL}/views/${newId}`);
+  });
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+  return newId;
+}
+
+const drawnView = (id: string) =>
+  document.querySelector(`[data-view="${id}"] > div > svg`) !== null;
+
 describe("the touch shell's model tools", () => {
   it("offers an editor the model's tools in `⋯`, and a reader all but the managers", async () => {
     withRole('editor');
@@ -170,6 +253,214 @@ describe("the touch shell's model tools", () => {
     vi.restoreAllMocks();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
     expect(screen.getByRole('button', { name: 'The Validator: 1 issue' })).toBeTruthy();
+  });
+
+  it('lists the objects whose ID no new object may have, and repairs one with Undo (#459)', async () => {
+    withRole('editor');
+    // An ID of 250 characters, which no address takes: only its version reaches the object.
+    const long = `long-${'x'.repeat(245)}`;
+    const entry = {
+      kind: 'concept',
+      id: long,
+      type: 'BusinessActor',
+      name: 'Long Actor',
+      problem: 'TooLong',
+      version: 'v-long',
+    } as const;
+    let repaired = false;
+    const sent: OperationRequest[] = [];
+    // The repair waits until the test lets it answer.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get('*/api/models/:modelId/validation', () =>
+        HttpResponse.json({ ...validation, issues: [], invalidIds: repaired ? [] : [entry] }),
+      ),
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        await gate;
+        const { operation } = body;
+        if (operation.type !== 'changeId') {
+          return HttpResponse.json({}, { status: 400 });
+        }
+        repaired = operation.restore !== true;
+        return HttpResponse.json({
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [{ target: { kind: 'concept', id: operation.id }, version: 'v-new' }],
+          inverse: {
+            type: 'changeId',
+            target: { kind: 'concept', id: operation.id },
+            id: operation.target.id,
+            expected: 'v-new',
+            restore: true,
+          },
+        });
+      }),
+    );
+    await showLayered();
+    await more('Validate Model');
+    const sheet = await screen.findByRole('dialog', { name: 'Validator' });
+    const list = await within(sheet).findByRole('list', { name: 'IDs to repair' });
+    expect(within(list).getByText('Long Actor')).toBeTruthy();
+    // A long ID is shortened after 60 characters, with its count, beside the object's name.
+    expect(list.textContent).toContain(
+      `ID ${long.slice(0, 60)}… (250 characters) The ID has more than 200 characters, which no address takes.`,
+    );
+    // Archi's checks found nothing; OK speaks of them only, not of the ID to repair.
+    expect(within(sheet).getByText('The checks find nothing else.')).toBeTruthy();
+    expect(within(sheet).queryByText('Everything is OK')).toBeNull();
+
+    const button = within(list).getByRole('button', { name: 'New ID for Long Actor' });
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // It waits while the repair is under way: a second press would send the same version again.
+    expect(button.hasAttribute('disabled')).toBe(true);
+    release();
+    const [repair] = sent;
+    const newId = repair?.operation.type === 'changeId' ? repair.operation.id : '';
+    // A new ID as Archi makes one (UUIDFactory.createID).
+    expect(newId).toMatch(/^id-[0-9a-f]{32}$/);
+    expect(repair?.operation).toEqual({
+      type: 'changeId',
+      target: { kind: 'concept', id: long },
+      id: newId,
+      expected: 'v-long',
+    });
+    // The validation is read again, and the object has left the list.
+    await waitFor(() => {
+      expect(within(sheet).queryByRole('list', { name: 'IDs to repair' })).toBeNull();
+    });
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo New ID' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.operation).toEqual({
+      type: 'changeId',
+      target: { kind: 'concept', id: newId },
+      id: long,
+      expected: 'v-new',
+      restore: true,
+    });
+  });
+
+  it('shows a reader the objects whose ID no new object may have, without their repair (#459)', async () => {
+    withRole('reader');
+    server.use(
+      http.get('*/api/models/:modelId/validation', () =>
+        HttpResponse.json({
+          ...validation,
+          invalidIds: [
+            {
+              kind: 'view',
+              id: 'a view',
+              type: 'ArchimateDiagramModel',
+              name: '',
+              problem: 'WhiteSpace',
+              version: 'v-view',
+            },
+          ],
+        }),
+      ),
+    );
+    await showLayered();
+    await more('Validate Model');
+    const sheet = await screen.findByRole('dialog', { name: 'Validator' });
+    const list = await within(sheet).findByRole('list', { name: 'IDs to repair' });
+    expect(within(list).getByText('ID a view')).toBeTruthy();
+    expect(within(list).queryByRole('button')).toBeNull();
+    // The issues of Archi's checks follow it.
+    expect(await within(sheet).findByRole('list', { name: /^Warnings/ })).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    // The count holds the ID to repair as an error, above the warnings of Archi's checks.
+    const count = screen.getByRole('button', {
+      name: `The Validator: ${String(validation.issues.length + 1)} issues`,
+    });
+    expect(count.querySelector('img')?.getAttribute('src')).toMatch(/hammer\/error\.png$/);
+  });
+
+  it('follows a view that the Validator gives a new ID, and its Undo and Redo, in the route (#459)', async () => {
+    withRole('editor');
+    const sent = viewRepairRoutes();
+    await showLayered();
+    const newId = await repairLayered(sent);
+    await waitFor(() => {
+      expect(drawnView(newId)).toBe(true);
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo New ID' }));
+    await waitFor(() => {
+      expect(window.location.hash).toBe(`#/models/${MODEL}/views/${LAYERED}`);
+    });
+    await waitFor(() => {
+      expect(drawnView(LAYERED)).toBe(true);
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Redo New ID' }));
+    await waitFor(() => {
+      expect(window.location.hash).toBe(`#/models/${MODEL}/views/${newId}`);
+    });
+    expect(
+      sent.map(({ operation }) => (operation.type === 'changeId' ? operation.id : '')),
+    ).toEqual([newId, LAYERED, newId]);
+  });
+
+  it('leaves the old address of a view that the Validator gave a new ID, as a view that is gone (#459)', async () => {
+    withRole('editor');
+    const sent = viewRepairRoutes();
+    await showLayered();
+    const newId = await repairLayered(sent);
+    await waitFor(() => {
+      expect(drawnView(newId)).toBe(true);
+    });
+    // Back, or a link, to the old address: no view has that ID any more.
+    window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
+    await waitFor(() => {
+      expect(window.location.hash).toBe(`#/models/${MODEL}`);
+    });
+    expect(await screen.findByText('The view no longer exists.')).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Views' })).toBeTruthy();
+    expect(document.querySelector(`[data-view="${LAYERED}"]`)).toBeNull();
+  });
+
+  it('keeps the components selected in a view that the Validator gives a new ID (#459)', async () => {
+    withRole('editor');
+    const sent = viewRepairRoutes();
+    await showLayered();
+    const svg = document.querySelector(`[data-view="${LAYERED}"] > div > svg`);
+    if (svg === null) {
+      throw new Error('No Layered View');
+    }
+    svg.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        button: 2,
+        pointerType: 'mouse',
+        clientX: 1,
+        clientY: 1,
+      }),
+    );
+    svg.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 1, clientY: 1 }),
+    );
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Select All' }));
+    const before = (
+      await screen.findByRole('toolbar', { name: /^Actions of \d+ selected objects$/ })
+    ).getAttribute('aria-label');
+    const newId = await repairLayered(sent);
+    await waitFor(() => {
+      expect(drawnView(newId)).toBe(true);
+    });
+    const after = await screen.findByRole('toolbar', { name: /^Actions of \d+ selected objects$/ });
+    expect(after.getAttribute('aria-label')).toBe(before);
   });
 
   it('shows "About this type" of a selected element in the details sheet', async () => {

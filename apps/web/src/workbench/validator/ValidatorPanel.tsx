@@ -11,7 +11,8 @@
 // Deviations from Archi: the panel validates the open model, which the workbench has one of; it
 // shows when it validated and whether the model changed since; an issue whose object was deleted
 // meanwhile says so instead of revealing it; one issue is selected at a time. SWT's tree viewer is
-// rebuilt as a tree grid.
+// rebuilt as a tree grid. The objects whose stored ID no new object may have show above the tree,
+// each with its repair (`InvalidIds.tsx`, issue #459), which Archi does not have.
 
 import type { ValidationIssue } from '@webarchi/app-api-client';
 import {
@@ -50,6 +51,7 @@ import {
 } from '../../model/validation.ts';
 import styles from './ValidatorPanel.module.css';
 import { ValidatorPreferences } from '../../dialog/ValidatorPreferences.tsx';
+import { InvalidIds } from './InvalidIds.tsx';
 
 const COLUMNS: readonly IssueColumn[] = ['type', 'description', 'object'];
 const OK_KEY = 'ok';
@@ -380,6 +382,11 @@ export function ValidatorPanel() {
               {t('validator.missing')}
             </p>
           ) : null}
+          <InvalidIds
+            modelId={modelId}
+            entries={validation.data.invalidIds}
+            fetching={validation.isFetching}
+          />
           <div className={styles.frame}>
             <table
               ref={grid}
@@ -442,7 +449,11 @@ export function ValidatorPanel() {
                             {t('validator.ok.name')}
                           </span>
                         </td>
-                        <td>{t('validator.ok.description')}</td>
+                        <td>
+                          {validation.data.invalidIds.length > 0
+                            ? t('validator.invalidIds.nothingElse')
+                            : t('validator.ok.description')}
+                        </td>
                         <td />
                       </tr>
                     );

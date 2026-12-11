@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { OperationRequest } from '@webarchi/app-api-client';
+import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { App } from '../src/App.tsx';
@@ -10,7 +13,8 @@ import { SessionGate } from '../src/session/SessionGate.tsx';
 import { resetShell } from '../src/shells/shell.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
-import { renderWithProviders, useFixtureServer } from './render.tsx';
+import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { validation } from './fixtures/validation.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 const LAYOUT_KEY = 'webarchi.workbench.layout.v1';
@@ -536,5 +540,294 @@ describe('the workbench', () => {
       await screen.findByText('The model could not be opened: No model no-such-model'),
     ).toBeTruthy();
     expect(document.querySelector('.dv-dockview')).toBeNull();
+  });
+});
+
+describe('a view that the Validator gives a new ID (#459)', () => {
+  const LAYERED = '4056';
+
+  /**
+   * Lists the Layered View as an object whose ID no new object may have, answers its repair and
+   * the Undo and Redo of it as made, and reads the view by its new ID too.
+   */
+  function repairRoutes(
+    entry: { readonly id: string; readonly problem: string } = {
+      id: LAYERED,
+      problem: 'WhiteSpace',
+    },
+  ) {
+    const sent: OperationRequest[] = [];
+    const reads: string[] = [];
+    const layered = fixtures.views[LAYERED];
+    if (layered === undefined) {
+      throw new Error('No Layered View');
+    }
+    server.use(
+      http.get('*/api/models/:modelId/validation', () =>
+        HttpResponse.json({
+          ...validation,
+          invalidIds: [
+            {
+              kind: 'view',
+              id: entry.id,
+              type: 'ArchimateDiagramModel',
+              name: 'Layered View',
+              problem: entry.problem,
+              version: 'v-view',
+            },
+          ],
+        }),
+      ),
+      // The view is read by the ID that it has now, and by no other.
+      http.get('*/api/models/:modelId/views/:viewId', ({ params }) => {
+        const id = String(params.viewId);
+        reads.push(id);
+        const last = sent.at(-1)?.operation;
+        const current = last?.type === 'changeId' ? last.id : LAYERED;
+        return id === current
+          ? HttpResponse.json({ ...layered, view: { ...layered.view, id } })
+          : HttpResponse.json({ code: 'ViewNotFound', message: `No view ${id}` }, { status: 404 });
+      }),
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        const { operation } = body;
+        if (operation.type !== 'changeId') {
+          return HttpResponse.json({}, { status: 400 });
+        }
+        return HttpResponse.json({
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [{ target: { kind: 'view', id: operation.id }, version: 'v-new' }],
+          inverse: {
+            type: 'changeId',
+            target: { kind: 'view', id: operation.id },
+            id: operation.target.id,
+            expected: 'v-new',
+            restore: true,
+          },
+        });
+      }),
+    );
+    return { sent, reads };
+  }
+
+  /** Opens the Validator with its key, and gives the view a new ID there. */
+  async function repairInValidator(sent: readonly OperationRequest[]): Promise<string> {
+    fireEvent.keyDown(window, { code: 'Digit8', ctrlKey: true, shiftKey: true });
+    const list = await screen.findByRole('region', { name: 'IDs to repair' });
+    fireEvent.click(within(list).getByRole('button', { name: 'New ID for Layered View' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const [repair] = sent;
+    return repair?.operation.type === 'changeId' ? repair.operation.id : '';
+  }
+
+  /** The tab in front of the active area: the active panel. */
+  const activeTab = () =>
+    document.querySelector('.dv-groupview.dv-active-group .dv-active-tab')?.textContent;
+  /** The tab in front of each area. */
+  const frontTabs = () =>
+    Array.from(document.querySelectorAll('.dv-active-tab'), (tab) => tab.textContent).sort();
+
+  const drawn = (id: string) => document.querySelector(`[data-view="${id}"] svg`) !== null;
+
+  it('opens the view under its new ID in the place of its tab, and under the old one after Undo', async () => {
+    const { sent } = repairRoutes();
+    renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} viewId={LAYERED} />);
+    await waitFor(() => {
+      expect(drawn(LAYERED)).toBe(true);
+    });
+    await treeRead();
+    const before = tabsPerGroup().find((titles) => titles.includes('Layered View'));
+    const newId = await repairInValidator(sent);
+    const front = frontTabs();
+    expect(front).toContain('Layered View');
+    await waitFor(() => {
+      expect(drawn(newId)).toBe(true);
+    });
+    expect(document.querySelector(`[data-view="${LAYERED}"]`)).toBeNull();
+    // One tab of the view, where it was, and the Validator stays active.
+    expect(tabsPerGroup().find((titles) => titles.includes('Layered View'))).toEqual(before);
+    expect(frontTabs()).toEqual(front);
+    expect(activeTab()).toBe('Validator');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo New ID' }));
+    await waitFor(() => {
+      expect(drawn(LAYERED)).toBe(true);
+    });
+    expect(document.querySelector(`[data-view="${newId}"]`)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Redo New ID' }));
+    await waitFor(() => {
+      expect(drawn(newId)).toBe(true);
+    });
+    expect(document.querySelector(`[data-view="${LAYERED}"]`)).toBeNull();
+    expect(
+      sent.map(({ operation }) => (operation.type === 'changeId' ? operation.id : '')),
+    ).toEqual([newId, LAYERED, newId]);
+  });
+
+  it('keeps the figures selected in the view selected in its tab under the new ID', async () => {
+    const { sent } = repairRoutes();
+    renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} viewId={LAYERED} />);
+    await waitFor(() => {
+      expect(drawn(LAYERED)).toBe(true);
+    });
+    await treeRead();
+    // The figure Client pressed; in happy-dom the view is at (0, 0) and not zoomed.
+    const layers = (id: string) =>
+      document.querySelector(`[data-view="${id}"] svg`)?.firstElementChild?.children;
+    const figure = [...(layers(LAYERED)?.[0]?.children ?? [])].find(
+      (node) => node.textContent === 'Client',
+    );
+    const at = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+    if (at === null) {
+      throw new Error('No figure Client');
+    }
+    document.querySelector(`[data-view="${LAYERED}"] svg`)?.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: Number(at[1]) + 5,
+        clientY: Number(at[2]) + 5,
+      }),
+    );
+    // The selection's layer holds the handles of the figure.
+    const handles = () => layers(LAYERED)?.[3]?.children.length ?? 0;
+    await waitFor(() => {
+      expect(handles()).toBeGreaterThan(0);
+    });
+    const selected = handles();
+    const newId = await repairInValidator(sent);
+    await waitFor(() => {
+      expect(drawn(newId)).toBe(true);
+    });
+    await waitFor(() => {
+      expect(layers(newId)?.[3]?.children.length).toBe(selected);
+    });
+  });
+
+  it('selects nothing in the tab under the new ID when the tab was behind another', async () => {
+    const { sent } = repairRoutes();
+    // A second view, read under its own ID and name, that comes to the front of the same area.
+    const OTHER = '4056-other';
+    const layered = fixtures.views[LAYERED];
+    if (layered === undefined) {
+      throw new Error('No Layered View');
+    }
+    server.use(
+      http.get(`*/api/models/:modelId/views/${OTHER}`, () =>
+        HttpResponse.json({
+          ...layered,
+          view: { ...layered.view, id: OTHER, name: 'Other View' },
+        }),
+      ),
+    );
+    const { rerender, client } = renderWithProviders(
+      <Workbench modelId={fixtures.MODEL_ID} viewId={LAYERED} />,
+    );
+    await waitFor(() => {
+      expect(drawn(LAYERED)).toBe(true);
+    });
+    await treeRead();
+    const layers = (id: string) =>
+      document.querySelector(`[data-view="${id}"] svg`)?.firstElementChild?.children;
+    const figure = [...(layers(LAYERED)?.[0]?.children ?? [])].find(
+      (node) => node.textContent === 'Client',
+    );
+    const at = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+    if (at === null) {
+      throw new Error('No figure Client');
+    }
+    document.querySelector(`[data-view="${LAYERED}"] svg`)?.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: Number(at[1]) + 5,
+        clientY: Number(at[2]) + 5,
+      }),
+    );
+    await waitFor(() => {
+      expect(layers(LAYERED)?.[3]?.children.length ?? 0).toBeGreaterThan(0);
+    });
+    // The second view comes to the front by its link; activating it leaves the selection as it was,
+    // the figure Client in the view behind it.
+    rerender(
+      <QueryClientProvider client={client}>
+        <Workbench modelId={fixtures.MODEL_ID} viewId={OTHER} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(drawn(OTHER)).toBe(true);
+    });
+    const newId = await repairInValidator(sent);
+    // The tab under the new ID is behind the second view; the user brings it to the front.
+    const tab = await waitFor(() => {
+      const found = Array.from(document.querySelectorAll('.dv-default-tab')).find(
+        (each) => each.textContent === 'Layered View',
+      );
+      if (found === undefined) {
+        throw new Error('No tab Layered View');
+      }
+      return found;
+    });
+    fireEvent.pointerDown(tab);
+    fireEvent.click(tab);
+    await waitFor(() => {
+      expect(drawn(newId)).toBe(true);
+    });
+    await readsSettled();
+    // Its scene is read and drawn, and nothing in it is selected: the figure selected before stays
+    // unselected, as the selection may have moved since the tab went behind.
+    expect(layers(newId)?.[0]?.children.length).toBeGreaterThan(0);
+    expect(layers(newId)?.[3]?.children.length).toBe(0);
+  });
+
+  it('keeps the view selected in the model tree under its new ID, for its properties', async () => {
+    const { sent, reads } = repairRoutes();
+    renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
+    await treeRead();
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'Layered View' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Layered View' })).toBeDefined();
+    const newId = await repairInValidator(sent);
+    // The Validator opened over Properties; the user shows Properties again.
+    const tab = Array.from(document.querySelectorAll('.dv-default-tab')).find(
+      (each) => each.textContent === 'Properties',
+    );
+    if (tab === undefined) {
+      throw new Error('No tab Properties');
+    }
+    fireEvent.pointerDown(tab);
+    fireEvent.click(tab);
+    // Properties reads the view by its new ID, as the old one names nothing any more.
+    await waitFor(() => {
+      expect(reads).toContain(newId);
+    });
+    expect(await screen.findByRole('heading', { level: 2, name: 'Layered View' })).toBeDefined();
+    expect(screen.queryByText(/The properties could not be read/)).toBeNull();
+  });
+
+  it('closes the tab when Undo gives back an ID that no address names', async () => {
+    // A tab of a view whose ID has more than 200 characters reads nothing, as no route takes the
+    // ID; its repair opens the view.
+    const long = `long-${'x'.repeat(245)}`;
+    const { sent } = repairRoutes({ id: long, problem: 'TooLong' });
+    renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} viewId={long} />);
+    await treeRead();
+    const newId = await repairInValidator(sent);
+    await waitFor(() => {
+      expect(drawn(newId)).toBe(true);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo New ID' }));
+    await waitFor(() => {
+      expect(document.querySelector(`[data-view="${newId}"]`)).toBeNull();
+    });
+    expect(document.querySelector(`[data-view="${long}"]`)).toBeNull();
+    expect(tabTitles()).not.toContain('Layered View');
   });
 });
