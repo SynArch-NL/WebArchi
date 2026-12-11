@@ -117,11 +117,11 @@ function estimatedMetrics(font: Font): LineMetrics {
  * word wider than the line is broken by characters wherever it stands (Archi's default soft word
  * wrap); its last piece starts the next line.
  *
- * Each piece of a broken word is the longest one that fits, at least a character. It is found by
- * doubling and halving its length (#474), so a word costs measurements in proportion to its length
- * and the logarithm of a line's length, where trying ever shorter pieces of the whole rest cost
- * work cubic in the word's length. That gives the same pieces because a text measures at least as
- * wide as each of its beginnings.
+ * Each piece of a broken word is the longest one that fits, at least a character, as trying ever
+ * shorter pieces of the whole rest found it, which cost work cubic in the word's length. It is now
+ * found by doubling and halving its length (#474), then checked a little further
+ * (`longestFittingPiece`), so a word costs measurements in proportion to its length and the
+ * logarithm of a line's length.
  */
 export function wrapText(
   text: string,
@@ -135,7 +135,9 @@ export function wrapText(
     let start = 0;
     while (word.length - start > 1) {
       const rest = word.length - start;
-      const length = longestFitting(rest, (count) => fits(word.slice(start, start + count)));
+      const length = longestFittingPiece(word, start, (count) =>
+        fits(word.slice(start, start + count)),
+      );
       if (length === rest) {
         break;
       }
@@ -164,9 +166,63 @@ export function wrapText(
 }
 
 /**
+ * How many letters added to a text always make it wider: a text measures wider than each of its
+ * beginnings that is this many letters shorter, not counting marks and format characters, which
+ * may add nothing. Adding one letter may make a text narrower in a script whose letters join: in a
+ * canvas, Arabic `ل` measures wider than `لا`, a ligature, and `ث` wider than `ثع`, whose `ث` takes
+ * its narrower joining form; a Persian word with a zero-width non-joiner narrowed over two letters
+ * in bold.
+ */
+const WIDENING_LETTERS = 3;
+
+/** A combining mark or a format character, such as a zero-width joiner: no letter of its own. */
+const NOT_A_LETTER = /[\p{M}\p{Cf}]/u;
+
+/**
+ * The length of the longest beginning of `word` from `start` that fits, from 2 to the whole rest,
+ * or 1 or 0 when only one character or none fits: the answer of trying ever shorter beginnings,
+ * from the whole rest down. The doubling and halving of `longestFitting` finds a beginning that
+ * fits whose next one does not. Where widths only grow as characters are added, that is the
+ * answer; where they can shrink (`WIDENING_LETTERS`), a longer beginning may still fit, but only
+ * one with fewer than that many letters beyond the one that did not fit, so those are tried too,
+ * longest first: two more measurements a piece.
+ */
+function longestFittingPiece(
+  word: string,
+  start: number,
+  fitsCount: (count: number) => boolean,
+): number {
+  const limit = word.length - start;
+  const found = longestFitting(limit, fitsCount);
+  if (found === limit) {
+    return found;
+  }
+  // `found + 1` was measured and does not fit.
+  let reach = found + 1;
+  let letters = 0;
+  while (reach < limit) {
+    if (!NOT_A_LETTER.test(word.charAt(start + reach))) {
+      letters += 1;
+      if (letters === WIDENING_LETTERS) {
+        break;
+      }
+    }
+    reach += 1;
+  }
+  for (let count = reach; count > found + 1; count -= 1) {
+    if (fitsCount(count)) {
+      return count;
+    }
+  }
+  return found;
+}
+
+/**
  * The largest count from 1 to `limit` for which `fitsCount` holds, or 0 when it holds for none,
  * for a test that holds up to some count and not beyond: the count doubles until the test fails,
- * then the gap is halved. It asks the test about twice the logarithm of the answer times.
+ * then the gap is halved. It asks the test about twice the logarithm of the answer times. For any
+ * other test it gives a count for which the test holds and not for the next one, or 0 when it
+ * does not hold for 1.
  */
 function longestFitting(limit: number, fitsCount: (count: number) => boolean): number {
   let low = 0;

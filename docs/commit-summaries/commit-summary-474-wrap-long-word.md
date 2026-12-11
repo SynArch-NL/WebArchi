@@ -7,7 +7,7 @@ Issue #474: `wrapText` in `packages/notation/src/text.ts` broke a word wider tha
 ## Changes
 
 - **`packages/notation/src/text.ts`:** each piece of a broken word is found by `longestFitting`, which doubles the length of the piece until it no longer fits and then halves the gap. The word is walked by an index, without slicing its rest. A piece costs about twice the logarithm of its length in measurements, each no longer than twice the piece, so a word costs measured characters in proportion to its length times the logarithm of a line's length, and the whole word is measured once, as before. The doc comment of `wrapText` says why, and the one of `KEPT_TEXT_LENGTH` no longer speaks of ever shorter pieces.
-- **The result is the same:** the old loop took the longest beginning of the rest that fits, and at least one character; the new search finds the same length because a text measures at least as wide as each of its beginnings. That holds for the estimated and approximate measures (sums of character widths) and for a canvas, whose text widths only grow as characters are added.
+- **The result is the same:** the old loop took the longest beginning of the rest that fits, and at least one character; the new search finds the same length where a text measures at least as wide as each of its beginnings. That holds for the estimated and approximate measures (sums of character widths), but not for a canvas with a script whose letters join, where adding a letter can make a text narrower; the review fixes (`commit-summary-474-review-fixes.md`) keep the result there too. (Corrected by those fixes: this statement first said that a canvas's widths only grow as characters are added.)
 - **`packages/notation/test/text.test.ts`:** a new block "wrapping a long word (#474)":
   - words of 10,000 and of 100,000 characters wrap within a budget of work, counted by a measure that counts its calls and the characters it measured and throws at the budget (fewer calls than characters, at most 20 measured characters per character of the word), not by the clock (#460); every line fits and is the longest that fits, and the lines rejoin into the word;
   - a long word after and before other words, and a box too narrow for one character, give the expected lines within a budget;
@@ -32,4 +32,4 @@ No Archi code is ported: the word wrapping stays rebuilt from the behaviour of d
 
 ## Known limitations
 
-- A word is broken at UTF-16 code units, as before, so a character outside the Basic Multilingual Plane, an emoji for example, can be split between two lines. That is unchanged by this workset.
+- A word is broken at UTF-16 code units, as before, so a character outside the Basic Multilingual Plane, an emoji for example, can be split between two lines. That is unchanged by this workset; #481 tracks it.

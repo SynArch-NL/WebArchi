@@ -161,7 +161,9 @@ describe('wrapping a long word (#474)', () => {
       ...Array.from({ length: 1428 }, () => 'xxxxxxx'),
       'xxxx cd',
     ]);
-    const narrow = countingMeasure(MONO, { calls: 20_000, characters: 200_000 });
+    // Each character costs three measurements here: itself, and the two longer pieces that a
+    // joining script could still fit (#474's review).
+    const narrow = countingMeasure(MONO, { calls: 40_000, characters: 200_000 });
     expect(wrapText(word, 0, DEFAULT_FONT, narrow.measure)).toEqual(
       Array.from({ length: 10_000 }, () => 'x'),
     );
@@ -186,7 +188,75 @@ describe('wrapping a long word (#474)', () => {
           wrapByShorterPieces(text, width, measure),
         );
       }
+      // The same texts in the letters of a joining script, whose widths can shrink.
+      const joined = text.replace(
+        /[iIlWM]/g,
+        (character) => JOINING_LETTERS[character] ?? character,
+      );
+      expect(wrapText(joined, width / 3, DEFAULT_FONT, JOINING)).toEqual(
+        wrapByShorterPieces(joined, width / 3, JOINING),
+      );
     }
+  });
+
+  /**
+   * A measure like a canvas's for a script whose letters join, where adding a letter can make a
+   * text narrower: `L` alone is 9 wide but `LA`, a ligature like Arabic lam-alef, 7; `T` alone 11
+   * but `TE` 9, as Arabic `ث` and `ثع` measure at 12 pixels; and `Y` alone 12 but `YE` 7 and `YEE`
+   * 11, narrower over two letters. A letter not last takes its narrower joining form.
+   */
+  const FINAL_WIDTHS: Record<string, number> = { L: 9, A: 5, T: 11, E: 4, Y: 12 };
+  const JOINING_WIDTHS: Record<string, number> = { L: 4, A: 5, T: 5, E: 4, Y: 3 };
+  const JOINING: TextMeasure = {
+    width(text) {
+      let width = 0;
+      for (let index = 0; index < text.length; index += 1) {
+        const character = text.charAt(index);
+        if (character === 'L' && text.charAt(index + 1) === 'A') {
+          width += 7;
+          index += 1;
+          continue;
+        }
+        const widths = index === text.length - 1 ? FINAL_WIDTHS : JOINING_WIDTHS;
+        width += widths[character] ?? 3;
+      }
+      return width;
+    },
+    lineHeight: () => 10,
+  };
+  /** The letters of the reference comparison mapped onto the joining ones. */
+  const JOINING_LETTERS: Record<string, string> = { i: 'L', I: 'A', l: 'T', W: 'E', M: 'Y' };
+
+  it('keeps the longest piece that fits where adding a letter narrows the text', () => {
+    // `L` does not fit in 8, but `LA` does, as trying ever shorter pieces found.
+    expect(wrapText('LALALA', 8, DEFAULT_FONT, JOINING)).toEqual(['LA', 'LA', 'LA']);
+    // `T` does not fit in 10, but `TE` does.
+    expect(wrapText('TETETE', 10, DEFAULT_FONT, JOINING)).toEqual(['TE', 'TE', 'TE']);
+    // `Y` does not fit in 11, but `YEE`, two letters longer, does.
+    expect(wrapText('YEEYEEYEE', 11, DEFAULT_FONT, JOINING)).toEqual(['YEE', 'YEE', 'YEE']);
+    for (const [text, width] of [
+      ['LALALA', 8],
+      ['TETETE', 10],
+      ['YEEYEEYEE', 11],
+    ] as const) {
+      expect(wrapText(text, width, DEFAULT_FONT, JOINING)).toEqual(
+        wrapByShorterPieces(text, width, JOINING),
+      );
+    }
+  });
+
+  it('wraps a long word of a joining script with work linear in its length', () => {
+    const word = 'LATEYEE'.repeat(1_500);
+    // Pieces of some five letters: about eight measurements each, two of them past the search.
+    const { measure } = countingMeasure(JOINING, {
+      calls: 2 * word.length,
+      characters: 20 * word.length,
+    });
+    const lines = wrapText(word, 30, DEFAULT_FONT, measure);
+    expect(lines.join('')).toBe(word);
+    expect(lines.slice(0, 50)).toEqual(
+      wrapByShorterPieces(word.slice(0, 700), 30, JOINING).slice(0, 50),
+    );
   });
 });
 
