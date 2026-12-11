@@ -39,6 +39,6 @@ Issue #488, option 2 as the owner chose it. Since issue #470 the content of a `r
 ## Known limitations and follow-up
 
 - A proof holds as long as the session key verifies it: after a rotation past the key that signed it, or after a restart of an app-api without a key file, the undo or redo of a large import is held to the capacity budget (ADR-0010).
-- The version is a hash of all triples of the mapping, so a model stored by an earlier version whose triples today's mapping gives otherwise has a proof that no content matches; its undo above the budget is refused.
+- The version is a hash of all triples of the mapping, so a model stored by an earlier version whose triples today's mapping gives otherwise has a proof that no content matches; its undo above the budget is refused. Missing here, and found by the review of this pull request: the same held for every model that a delete or a move had touched, since a stored list keeps the gaps and the order of places that they leave while the mapping of a whole model numbers each list from 0, so the proof signed the version of the stored triples, which no restored content has. `commit-summary-488-review-fixes.md` signs the version of the mapping of the restored model instead.
 - An undo refused with `413` leaves the web's history, as every refused undo does; issue #487 covers the busy refusal only.
 - The operations other than `replaceModel` and the imports are still held only to HealthyData's own limit, as the owner chose.

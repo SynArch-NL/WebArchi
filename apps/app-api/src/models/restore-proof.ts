@@ -1,9 +1,10 @@
 /**
  * The proof that a `replaceModel` restores a content that its model held (issue #488, ADR-0010):
  * the inverse of an import and of a `replaceModel` carries, in `restores`, the version of the
- * content that it puts back (`contentVersion`), with an HMAC-SHA-256 over the model and that
- * version under the session key. The app-api gives the proof only for the content of the stored
- * model as it read it, so an editor cannot make one for another content or another model. A
+ * content that it puts back, as the mapping of that content gives it (`restoredVersion`), with an
+ * HMAC-SHA-256 over the model and that version under the session key. The app-api gives the proof
+ * only for the content of the stored model as it read it, so an editor cannot make one for another
+ * content or another model. A
  * content above the capacity budget is written only with a proof whose MAC holds and whose version
  * is that of the content (`replaceContent`); any other is checked as a plain `replaceModel` is.
  *

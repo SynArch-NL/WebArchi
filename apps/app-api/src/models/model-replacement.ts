@@ -228,21 +228,64 @@ function sameBytes(a: Uint8Array | undefined, b: Uint8Array): boolean {
 
 /**
  * The inverse of a change of the whole content but its model, which is the current one: the
- * version of the content after the change, and the images that it added taken away.
+ * version of the content after the change, the images that it added taken away, and the version
+ * of the content that it restores, for its proof (issue #488).
  */
 export interface InverseParts {
   readonly expected: string;
   readonly images: ReplaceModelOperation['images'];
+  /**
+   * The version of the content that the inverse writes, as `replaceContent` computes it from the
+   * content that the inverse carries (`restoredVersion`); none when that content cannot be mapped.
+   */
+  readonly restores: string | undefined;
 }
 
-/** The parts of the inverse: the current content back, with the images that the change added taken away. */
+/**
+ * The version of the content that a `replaceModel` with the stored model `current` writes: that
+ * of the mapping of its model whole, with its images, as `replaceContent` maps the content of the
+ * operation (review of #488). It is not the version of the stored triples: a list of the stored
+ * model keeps the gaps and the order of places that deletes and moves leave (`positions` of
+ * `objectsToTriples`), while the mapping of a whole model numbers each list from 0, so a stored
+ * model that any delete or move touched has another version than the content that restores it.
+ * Undefined when the stored model cannot be mapped, so that no proof is given for it.
+ */
+export function restoredVersion(
+  baseIri: string,
+  modelId: string,
+  current: StoredModel,
+): string | undefined {
+  try {
+    return contentVersion(
+      modelToTriples(current.model, {
+        baseIri,
+        modelId,
+        images: current.images,
+        isStoredId: () => true,
+      }),
+    );
+  } catch (error: unknown) {
+    if (error instanceof ModelRdfError) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+/**
+ * The parts of the inverse: the current content back, with the images that the change added taken
+ * away, and the version of that content.
+ */
 export function inversePartsOf(
+  baseIri: string,
+  modelId: string,
   current: StoredModel,
   next: readonly RdfTriple[],
   nextImages: ReadonlyMap<string, Uint8Array>,
 ): InverseParts {
   return {
     expected: contentVersion(next),
+    restores: restoredVersion(baseIri, modelId, current),
     images: {
       // An image that the change takes away or gives other bytes comes back as it was.
       add: [...current.images]
@@ -388,6 +431,6 @@ export function replaceContent(task: ReplaceTask): ReplacedContent {
   return {
     difference,
     versions: changedObjects(model, stored, triples, difference),
-    inverse: inversePartsOf(current, triples, images),
+    inverse: inversePartsOf(baseIri, modelId, current, triples, images),
   };
 }

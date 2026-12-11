@@ -5,14 +5,21 @@
 // that the inverse of an import carries, so that the undo and the redo of a large import are still
 // written (issue #488).
 
+import { randomBytes } from 'node:crypto';
+
 import { loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
 import { createModel, type ArchimateModel } from '@webarchi/core';
 import { MEMORY_CAPABILITIES } from '@webarchi/healthydata-client/testing';
+import { modelIri } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { readingProcess } from '../src/models/file-reading.ts';
+import { contentVersion } from '../src/models/model-replacement.ts';
 import { MAX_OPERATION_ITEMS, type Operation } from '../src/models/operations-contract.ts';
+import { restoreProofs } from '../src/models/restore-proof.ts';
+import { storedRdf } from '../src/models/versions.ts';
 import {
+  BASE_IRI,
   IMPORT_MAX_BYTES,
   operate,
   operationsApp,
@@ -76,6 +83,23 @@ const HELD_ACTORS = 4_000;
  * operations than the imports can make them (ADR-0010): 4,000 business actors, six triples each.
  */
 let held: OperationsApp | undefined;
+/** The keys of the proofs of {@link held}, so that a test signs a proof of another model. */
+const HELD_KEY = randomBytes(32);
+const HELD_KEYS = { current: HELD_KEY, accepted: [HELD_KEY] };
+
+/** The version of the content of model m1 as the app-api reads it from the store. */
+function storedVersion(of: OperationsApp | undefined): string {
+  return contentVersion(
+    storedRdf(
+      (of?.healthyData.stored() ?? []).map(({ id, triple }) => ({
+        id,
+        subject: triple.subject,
+        predicate: triple.predicate,
+        object: triple.object.value,
+      })),
+    ).map(({ triple }) => triple),
+  );
+}
 
 /** A model with `count` business actors with IDs from `first` on, read from a model file. */
 function modelOfActors(name: string, count: number, first = 0): ArchimateModel {
@@ -118,6 +142,7 @@ beforeAll(async () => {
   roomy = await operationsApp([['m1', createModel('Target')]], { tripleBudget: ROOMY_BUDGET });
   held = await operationsApp([['m1', modelOfActors('Held', HELD_ACTORS)]], {
     tripleBudget: ROOMY_BUDGET,
+    restoreKeys: HELD_KEYS,
   });
 }, 30_000);
 
@@ -248,10 +273,15 @@ describe('the replaceModel off the thread of the requests (#470)', () => {
       const undo = imported.json<Answer>().inverse as ReplaceModel;
       expect(undo.restores).toBeDefined();
 
-      // A forged proof, a proof of another model, a stale proof, and none: each checked as a
+      // A forged proof; a proof of another model, signed under the app's own key for the very
+      // version of this content; the proof with another content; and none: each checked as a
       // plain replaceModel, and refused.
       const proof = undo.restores ?? '';
-      const forged = `${proof.slice(0, proof.indexOf('.'))}.${'A'.repeat(43)}`;
+      const version = proof.slice(0, proof.indexOf('.'));
+      const forged = `${version}.${'A'.repeat(43)}`;
+      const ofOtherModel = restoreProofs(HELD_KEYS).sign(modelIri(BASE_IRI, 'm2'), version);
+      // The control: the same signature for this model is the proof that the inverse carries.
+      expect(restoreProofs(HELD_KEYS).sign(modelIri(BASE_IRI, 'm1'), version)).toBe(proof);
       const business = (undo.model as { readonly folders: { readonly type: string }[] }).folders;
       const otherContent = {
         ...undo,
@@ -272,7 +302,12 @@ describe('the replaceModel off the thread of the requests (#470)', () => {
       };
       const plain: ReplaceModel = { ...undo };
       delete plain.restores;
-      for (const operation of [{ ...undo, restores: forged }, otherContent, plain]) {
+      for (const operation of [
+        { ...undo, restores: forged },
+        { ...undo, restores: ofOtherModel },
+        otherContent,
+        plain,
+      ]) {
         const refused = await operate(app(held), operation);
         expect(refused.statusCode, refused.body.slice(0, 300)).toBe(413);
         expect(refused.json()).toMatchObject({ code: 'ModelAboveCapacity' });
@@ -286,6 +321,166 @@ describe('the replaceModel off the thread of the requests (#470)', () => {
       expect(redone.statusCode, redone.body.slice(0, 300)).toBe(200);
       const undoneAgain = await operate(app(held), redone.json<Answer>().inverse);
       expect(undoneAgain.statusCode, undoneAgain.body.slice(0, 300)).toBe(200);
+
+      // A stale proof: that of the content that the model held before a later edit, sent with
+      // the content as that edit left it, which the model holds but no proof names. Refused; the
+      // same proof with the content that it names is written.
+      const target = { kind: 'concept', id: 'h3' } as const;
+      const renamed = await operate(app(held), {
+        type: 'rename',
+        target,
+        name: 'renamed',
+        expected: await versionOf(app(held), target),
+      });
+      expect(renamed.statusCode, renamed.body.slice(0, 300)).toBe(200);
+      const edited = {
+        ...undo.model,
+        folders: business.map((folder) =>
+          folder.type === 'business'
+            ? {
+                ...folder,
+                elements: (
+                  folder as unknown as { readonly elements: { id: string }[] }
+                ).elements.map((element) =>
+                  element.id === 'h3' ? { ...element, name: 'renamed' } : element,
+                ),
+              }
+            : folder,
+        ),
+      };
+      const stale: ReplaceModel = {
+        ...undo,
+        expected: storedVersion(held),
+        model: edited,
+        images: { add: [], remove: [] },
+      };
+      const refusedStale = await operate(app(held), stale);
+      expect(refusedStale.statusCode, refusedStale.body.slice(0, 300)).toBe(413);
+      expect(refusedStale.json()).toMatchObject({ code: 'ModelAboveCapacity' });
+      const back = await operate(app(held), { ...stale, model: undo.model });
+      expect(back.statusCode, back.body.slice(0, 300)).toBe(200);
+    },
+  );
+
+  /**
+   * The edits that leave gaps or another order in a list of the stored model, which the stored
+   * places keep (`positions` of `objectsToTriples`), while the mapping of the whole model that an
+   * undo restores numbers each list from 0 (review of #488).
+   */
+  const gapMaking: readonly {
+    readonly name: string;
+    readonly edit: (to: OperationsApp, business: string) => Promise<void>;
+  }[] = [
+    {
+      name: 'a delete',
+      async edit(to) {
+        const expected = await versionOf(to.app, { kind: 'concept', id: 'h0' });
+        const deleted = await operate(to.app, {
+          type: 'delete',
+          targets: [{ target: { kind: 'concept', id: 'h0' }, expected }],
+        });
+        expect(deleted.statusCode, deleted.body.slice(0, 300)).toBe(200);
+      },
+    },
+    {
+      name: 'a move to another folder',
+      async edit(to, business) {
+        const created = await operate(to.app, {
+          type: 'createFolder',
+          parent: business,
+          id: 'moved-here',
+        });
+        expect(created.statusCode, created.body.slice(0, 300)).toBe(200);
+        const expected = await versionOf(to.app, { kind: 'concept', id: 'h1' });
+        const moved = await operate(to.app, {
+          type: 'move',
+          moves: [{ target: { kind: 'concept', id: 'h1' }, expected, folder: 'moved-here' }],
+        });
+        expect(moved.statusCode, moved.body.slice(0, 300)).toBe(200);
+      },
+    },
+    {
+      name: 'a list put in another order',
+      async edit(to, business) {
+        // h2 to another folder and back, to the end of the business folder: the list holds the
+        // actors in another order, with a gap at h2's old place.
+        const created = await operate(to.app, {
+          type: 'createFolder',
+          parent: business,
+          id: 'away',
+        });
+        expect(created.statusCode, created.body.slice(0, 300)).toBe(200);
+        for (const folder of ['away', business]) {
+          const expected = await versionOf(to.app, { kind: 'concept', id: 'h2' });
+          const moved = await operate(to.app, {
+            type: 'move',
+            moves: [{ target: { kind: 'concept', id: 'h2' }, expected, folder }],
+          });
+          expect(moved.statusCode, moved.body.slice(0, 300)).toBe(200);
+        }
+      },
+    },
+  ];
+
+  it.each(gapMaking)(
+    'writes the undo and the redo of an import into a model above the capacity budget after $name (#488)',
+    { timeout: 60_000 },
+    async ({ edit }) => {
+      const model = modelOfActors('Gaps', HELD_ACTORS);
+      const business = model.folders.find((folder) => folder.type === 'business')?.id ?? '';
+      const gaps = await operationsApp([['m1', model]], { tripleBudget: ROOMY_BUDGET });
+      try {
+        await edit(gaps, business);
+        expect(gaps.healthyData.stored().length).toBeGreaterThan(ROOMY_BUDGET);
+        const file = serializeArchimateXml(modelOfActors('File', 1, HELD_ACTORS));
+        const imported = await operate(gaps.app, {
+          type: 'importModel',
+          file: Buffer.from(file).toString('base64'),
+          update: false,
+          updateAll: false,
+        });
+        expect(imported.statusCode, imported.body.slice(0, 300)).toBe(200);
+        const undone = await operate(gaps.app, imported.json<Answer>().inverse);
+        expect(undone.statusCode, undone.body.slice(0, 300)).toBe(200);
+        const redone = await operate(gaps.app, undone.json<Answer>().inverse);
+        expect(redone.statusCode, redone.body.slice(0, 300)).toBe(200);
+        const undoneAgain = await operate(gaps.app, redone.json<Answer>().inverse);
+        expect(undoneAgain.statusCode, undoneAgain.body.slice(0, 300)).toBe(200);
+      } finally {
+        await gaps.app.close();
+      }
+    },
+  );
+
+  it(
+    'writes the inverse of a replaceModel written over a model with a gap, above the capacity budget (#488)',
+    { timeout: 60_000 },
+    async () => {
+      // A plain replaceModel within the budget, written over the model after a delete left a gap
+      // in its list; its inverse puts that content back, above the budget, as a redo would.
+      const model = modelOfActors('Gaps', HELD_ACTORS);
+      const gaps = await operationsApp([['m1', model]], { tripleBudget: ROOMY_BUDGET });
+      try {
+        await gapMaking[0]?.edit(gaps, '');
+        // The version of the stored content, with the gap, as the app-api reads it.
+        const expected = storedVersion(gaps);
+        const smaller = modelOfActors('Gaps', 3_000, 1);
+        const replaced = await operate(gaps.app, {
+          type: 'replaceModel',
+          expected,
+          model: { ...smaller, id: model.id } as unknown as Record<string, unknown>,
+          images: { add: [], remove: [] },
+        });
+        expect(replaced.statusCode, replaced.body.slice(0, 300)).toBe(200);
+        expect(gaps.healthyData.stored().length).toBeLessThan(ROOMY_BUDGET);
+        const inverse = replaced.json<Answer>().inverse as ReplaceModel;
+        expect(inverse.restores).toBeDefined();
+        const restored = await operate(gaps.app, inverse);
+        expect(restored.statusCode, restored.body.slice(0, 300)).toBe(200);
+        expect(gaps.healthyData.stored().length).toBeGreaterThan(ROOMY_BUDGET);
+      } finally {
+        await gaps.app.close();
+      }
     },
   );
 

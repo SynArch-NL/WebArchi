@@ -43,7 +43,6 @@ import {
 } from './file-reading.ts';
 import {
   changedObjects,
-  contentVersion,
   inversePartsOf,
   nextTriples as checkedTriples,
   ReplacementRefusal,
@@ -224,20 +223,18 @@ export function modelReplacement(deps: ModelReplacementDeps) {
 
   /**
    * The inverse: the current content back, with the images that the change added taken away, and
-   * the proof that the model held it, by `version`, the version of the stored content (issue #488).
+   * the proof that the model held it, by the version of that content as the inverse carries it
+   * (issue #488, `restoredVersion`).
    */
-  function inverseOf(
-    model: string,
-    current: StoredModel,
-    version: string,
-    parts: InverseParts,
-  ): Operation {
+  function inverseOf(model: string, current: StoredModel, parts: InverseParts): Operation {
     return {
       type: 'replaceModel',
       expected: parts.expected,
       model: current.model as unknown as Record<string, unknown>,
       images: parts.images,
-      restores: deps.proofs.sign(model, version),
+      ...(parts.restores === undefined
+        ? {}
+        : { restores: deps.proofs.sign(model, parts.restores) }),
     };
   }
 
@@ -310,12 +307,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     return {
       change: change(model, modelOwn, difference, at, operation),
       versions: changedObjects(model, stored, next, difference),
-      inverse: inverseOf(
-        model,
-        current,
-        contentVersion(stored.map(({ triple }) => triple)),
-        inversePartsOf(current, next, images),
-      ),
+      inverse: inverseOf(model, current, inversePartsOf(baseIri, modelId, current, next, images)),
       importLog: result.messages.map((message) => ({
         ...message,
         labels: [...message.labels],
@@ -421,9 +413,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     return {
       change: change(model, modelOwn, difference, at, operation.type),
       versions,
-      // The stored content has the version that the operation expected, which the reading
-      // process checked before anything else.
-      inverse: inverseOf(model, current, operation.expected, inverse),
+      inverse: inverseOf(model, current, inverse),
     };
   }
 
