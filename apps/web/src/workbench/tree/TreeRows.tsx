@@ -21,6 +21,7 @@ import { getViewpoint } from '@webarchi/core';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useId,
   useMemo,
   useRef,
@@ -233,7 +234,9 @@ function inTreeOrder(tree: TreeInstance<TreeItem>, ids: readonly string[]): stri
 
 /**
  * Makes the selection of a tree the selection of the workbench, in the order of the tree, every
- * time the tree sets it, once the data of its items is there.
+ * time the tree sets it, once the data of its items is there. It does so in the commit that shows
+ * the rows selected, before the browser takes any input: a selection made after that, such as a
+ * right click on a view's background, comes after it and is not taken back by it (#478).
  */
 export function useSelection(
   tree: TreeInstance<TreeItem>,
@@ -252,7 +255,7 @@ export function useSelection(
   // Until the data of every selected item is read, the selection waits.
   const complete = selection.length === data.length;
   const key = selection.map((each) => `${each.kind}:${each.id}`).join();
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (state.serial === handled.current || !complete) {
       return;
     }

@@ -660,13 +660,19 @@ describe('the selection and the menu of a view', () => {
     expect(item(/^Delete from View/).getAttribute('aria-disabled')).not.toBe('true');
     expect(item(/^Select in Model Tree/).getAttribute('aria-disabled')).not.toBe('true');
     fireEvent.click(item(/^Select in Model Tree/));
-    await waitFor(() => {
-      expect(row('Client').getAttribute('aria-selected')).toBe('true');
-    });
     expect(screen.queryByRole('menu', { name: 'View menu' })).toBeNull();
 
-    // A right click on the background selects the view and offers its menu.
-    fireEvent.contextMenu(svg, { clientX: -50, clientY: -50 });
+    // A right click on the background selects the view and offers its menu. It comes at the first
+    // moment that the tree shows the concept selected, before anything that React runs later: the
+    // tree's selection has reached the workbench by then, and does not take the view's back (#478).
+    let clicked = false;
+    await waitFor(() => {
+      if (!clicked) {
+        expect(row('Client').getAttribute('aria-selected')).toBe('true');
+        clicked = true;
+        fireEvent.contextMenu(svg, { clientX: -50, clientY: -50 });
+      }
+    });
     const background = await screen.findByRole('menu', { name: 'View menu' });
     expect(
       within(background)
