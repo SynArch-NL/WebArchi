@@ -259,15 +259,19 @@ describe('wrapping a long word (#474)', () => {
     );
   });
 
-  for (const [name, word] of [
-    ['combining marks', '\u0301'.repeat(10_000)],
-    ['zero-width non-joiners', '\u200c'.repeat(10_000)],
-    ['letters with 50 combining marks each', `a${'\u0301'.repeat(50)}`.repeat(200)],
+  for (const [name, word, characters] of [
+    // A word of marks alone, or of zero-width non-joiners, is one character as a reader sees it,
+    // a grapheme cluster (#481): it takes a line of its own, measured once.
+    ['combining marks', '\u0301'.repeat(10_000), 1],
+    ['zero-width non-joiners', '\u200c'.repeat(10_000), 1],
+    // Word joiners are format characters that are each a character of their own.
+    ['word joiners', '\u2060'.repeat(10_000), 10_000],
+    ['letters with 50 combining marks each', `a${'\u0301'.repeat(50)}`.repeat(200), 200],
   ] as const) {
     it(`wraps a word of 10,000 ${name} with work linear in its length`, () => {
       // Marks and format characters count no letters, so only the bound in code units ends the
       // pieces tried past the search (#474's second review): with the estimate, pieces of some 14
-      // characters cost about 24 measurements each. Without that bound, a piece tries every
+      // word joiners cost about 24 measurements each. Without that bound, a piece tries every
       // longer one up to the word's end, and the work is cubic.
       for (const inner of [MONO, ESTIMATED_MEASURE]) {
         const { measure } = countingMeasure(inner, {
@@ -276,7 +280,7 @@ describe('wrapping a long word (#474)', () => {
         });
         const lines = wrapText(word, 100, DEFAULT_FONT, measure);
         expect(lines.join('')).toBe(word);
-        expect(lines.length).toBeGreaterThan(word.length / 150);
+        expect(lines.length).toBeGreaterThan(Math.min(characters, word.length / 150) - 1);
       }
     });
   }
@@ -315,6 +319,71 @@ describe('wrapping a long word (#474)', () => {
     expect(wrapText(piece.repeat(3), 11, DEFAULT_FONT, adlam)).toEqual(
       wrapByShorterPieces(piece.repeat(3), 11, adlam),
     );
+  });
+});
+
+describe('breaking a word between whole characters (#481)', () => {
+  const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  const characters = (text: string) =>
+    Array.from(graphemes.segment(text), ({ segment }) => segment);
+
+  /** The lines hold whole characters: no half of a surrogate pair, no mark without its base. */
+  function expectWholeCharacters(text: string, lines: readonly string[]) {
+    expect(lines.join('')).toBe(text);
+    expect(lines.flatMap(characters)).toEqual(characters(text));
+    for (const line of lines) {
+      expect(line).not.toMatch(/^[\p{M}\udc00-\udfff]|[\ud800-\udbff]$/u);
+    }
+  }
+
+  const emoji = '\u{1F600}';
+  const family = '\u{1F469}\u200d\u{1F469}\u200d\u{1F467}';
+  const flag = '\u{1F1F3}\u{1F1F1}';
+  const accented = 'e\u0301';
+
+  it('keeps an emoji whole where the line ends inside it', () => {
+    // The line of three code units ends in the middle of the emoji.
+    const lines = wrapText(`ab${emoji}cd`, 3, DEFAULT_FONT, MONO);
+    expect(lines).toEqual(['ab', `${emoji}c`, 'd']);
+    expectWholeCharacters(`ab${emoji}cd`, lines);
+  });
+
+  it('keeps a letter with its combining mark', () => {
+    const lines = wrapText(`ab${accented}cd`, 3, DEFAULT_FONT, MONO);
+    expect(lines).toEqual(['ab', `${accented}c`, 'd']);
+    expectWholeCharacters(`ab${accented}cd`, lines);
+  });
+
+  it('keeps a sequence of emoji joined into one, and a flag, whole', () => {
+    // Code points would split the family between its people and the flag between its letters.
+    const text = `a${family}b${flag}c`;
+    for (const width of [1, 2, 3, 4, 6, 9]) {
+      expectWholeCharacters(text, wrapText(text, width, DEFAULT_FONT, MONO));
+    }
+    expect(wrapText(text, 6, DEFAULT_FONT, MONO)).toEqual(['a', family, `b${flag}c`]);
+  });
+
+  it('breaks between whole characters at every width, with either measure', () => {
+    const text = `Wil${emoji}${accented}x${family}${'\u0301'.repeat(3)}${flag}a\u0308\u0301Wil`;
+    for (const measure of [MONO, ESTIMATED_MEASURE]) {
+      for (let width = 0; width < 60; width += 1) {
+        expectWholeCharacters(text, wrapText(text, width, DEFAULT_FONT, measure));
+      }
+    }
+  });
+
+  it('gives a character wider than the line a line of its own, measured a few times', () => {
+    const wide = `x${'\u0301'.repeat(10_000)}`;
+    let measured = 0;
+    const counting: TextMeasure = {
+      width: (text, font) => {
+        measured += text.length;
+        return MONO.width(text, font);
+      },
+      lineHeight: () => 10,
+    };
+    expect(wrapText(`${wide}yz`, 100, DEFAULT_FONT, counting)).toEqual([wide, 'yz']);
+    expect(measured).toBeLessThan(5 * wide.length);
   });
 });
 
