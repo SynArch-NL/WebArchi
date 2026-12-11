@@ -114,6 +114,9 @@ const catalog = createModelCatalog({
   rules: async () => (await metamodel.get()).matrix,
 });
 const reader = createModelReader({ client: healthyData, baseIri: config.semanticBaseIri });
+// The keys that sign the session tokens (ADR-0016) sign the proof of the content that the inverse
+// of an import restores too (issue #488), under a prefix of its own.
+const sessionKeys = loadSessionKeys();
 const editor = createModelEditor({
   client: healthyData,
   store,
@@ -126,6 +129,7 @@ const editor = createModelEditor({
   relatedTripleIds: accessData.relatedTripleIds,
   whileDeleting: accessData.whileDeleting,
   changes: accessData.changes,
+  restoreKeys: sessionKeys,
 });
 const templates = createTemplateService({
   client: healthyData,
@@ -142,7 +146,6 @@ const templates = createTemplateService({
 // The end users (ADR-0016): the store over HealthyData, the keys that sign the session tokens, the
 // authentication of every request, and the limits on failed logins.
 const accessStore = accessData.access;
-const sessionKeys = loadSessionKeys();
 // Mail (ADR-0017): SMTP when configured; without it, whatever needs mail answers 503 MailUnavailable.
 const mailer =
   config.mail === undefined

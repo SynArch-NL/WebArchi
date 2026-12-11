@@ -57,6 +57,7 @@ import type {
   ReplaceModelOperation,
 } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
+import type { RestoreProofs } from './restore-proof.ts';
 import { csvRulesOf, UploadRefusal, type UploadRefusalCode } from './uploads.ts';
 import { storedRdf } from './versions.ts';
 
@@ -73,10 +74,16 @@ export interface ModelReplacementDeps {
    * is refused where it is read (`uploads.ts`, issue #358): the importer's work follows the file's
    * objects, also where the model that it gives keeps the target's. So is the model that CSV
    * files give (issue #446). It sizes the limits of the work of a `replaceModel` in the reading
-   * process too, which it does not refuse (issue #470). Without it, nothing here checks a
-   * capacity, and the limits are those of the default budget.
+   * process too, and refuses its content above it unless the content restores one that the model
+   * held (issue #488). Without it, nothing here checks a capacity, and the limits are those of the
+   * default budget.
    */
   readonly capacity?: (() => Promise<number>) | undefined;
+  /**
+   * The proofs that the inverses carry of the content that they restore, and their check (issue
+   * #488, `restore-proof.ts`).
+   */
+  readonly proofs: RestoreProofs;
   /** The actor of the request that runs, asked when the change is built (ADR-0016). */
   readonly actor: () => string;
   read<T>(task: () => Promise<T>): Promise<T>;
@@ -214,13 +221,20 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     };
   }
 
-  /** The inverse: the current content back, with the images that the change added taken away. */
-  function inverseOf(current: StoredModel, parts: InverseParts): Operation {
+  /**
+   * The inverse: the current content back, with the images that the change added taken away, and
+   * the proof that the model held it, by the version of that content as the inverse carries it
+   * (issue #488, `restoredVersion`).
+   */
+  function inverseOf(model: string, current: StoredModel, parts: InverseParts): Operation {
     return {
       type: 'replaceModel',
       expected: parts.expected,
       model: current.model as unknown as Record<string, unknown>,
       images: parts.images,
+      ...(parts.restores === undefined
+        ? {}
+        : { restores: deps.proofs.sign(model, parts.restores) }),
     };
   }
 
@@ -293,7 +307,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     return {
       change: change(model, modelOwn, difference, at, operation),
       versions: changedObjects(model, stored, next, difference),
-      inverse: inverseOf(current, inversePartsOf(current, next, images)),
+      inverse: inverseOf(model, current, inversePartsOf(baseIri, modelId, current, next, images)),
       importLog: result.messages.map((message) => ({
         ...message,
         labels: [...message.labels],
@@ -369,9 +383,11 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     const { modelOwn, stored, current } = await readWhole(model, modelId);
     // The content comes whole in the body, and its check, its mapping, and the comparison with
     // the stored triples grow with it, so they run in the reading process, within the limits of
-    // a reading (issue #470). The capacity sizes those limits, as for the imports, but the
-    // content is not refused above it, so that an undo of an import stays possible (ADR-0010).
+    // a reading (issue #470). The capacity sizes those limits, as for the imports, and the
+    // content is refused above it unless the operation proves that the model held it, as the
+    // inverse of an import does, so that its undo and redo stay possible (issue #488, ADR-0010).
     const { capacity } = deps;
+    const restores = deps.proofs.verify(model, operation.restores);
     const tripleBudget = capacity === undefined ? undefined : await deps.read(capacity);
     let replaced;
     try {
@@ -385,6 +401,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
           expected: operation.expected,
           next: operation.model as unknown as ArchimateModel,
           images: operation.images,
+          restores,
         },
         tripleBudget === undefined ? {} : { tripleBudget },
         deps.readingLimits,
@@ -396,7 +413,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     return {
       change: change(model, modelOwn, difference, at, operation.type),
       versions,
-      inverse: inverseOf(current, inverse),
+      inverse: inverseOf(model, current, inverse),
     };
   }
 

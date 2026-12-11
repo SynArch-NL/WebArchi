@@ -140,6 +140,11 @@ export async function operationsApp(
     readonly readingLimits?: Parameters<typeof createModelEditor>[0]['readingLimits'];
     /** The capacity budget of a dataset in triples (ADR-0010); 200,000 by default. */
     readonly tripleBudget?: number;
+    /**
+     * The keys of the proofs of a restored content (issue #488), for a test that signs one itself;
+     * a key of the editor's own by default.
+     */
+    readonly restoreKeys?: Parameters<typeof createModelEditor>[0]['restoreKeys'];
     /** The log, for a test that reads its lines: the level and where they go; silent by default. */
     readonly log?: { readonly level: LogLevel; readonly stream: LogStream };
     /**
@@ -194,6 +199,7 @@ export async function operationsApp(
     layoutLimits,
     readingLimits,
     tripleBudget = 200_000,
+    restoreKeys,
     log,
     ...memoryOptions
   } = options;
@@ -342,6 +348,7 @@ export async function operationsApp(
     maxUnpackedBytes: IMPORT_MAX_BYTES,
     ...(layoutLimits === undefined ? {} : { layoutLimits }),
     ...(readingLimits === undefined ? {} : { readingLimits }),
+    ...(restoreKeys === undefined ? {} : { restoreKeys }),
     rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
     viewpoints: viewpoints ?? (() => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id))),
     changes: access?.changes ?? changes,

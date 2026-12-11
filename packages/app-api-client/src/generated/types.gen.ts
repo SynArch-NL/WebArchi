@@ -5866,6 +5866,10 @@ export type PostApiModelsByModelIdImportResponses = {
             eClass: string;
             [key: string]: unknown;
           };
+          /**
+           * The proof, given by the app-api in the inverse of an importModel, an importCsv, or a replaceModel, that the content is one that this model held: the version of that content with a signature of the app-api. A client sends it back as it was given.
+           */
+          restores?: string;
           type: 'replaceModel';
         }
       | {
@@ -7392,6 +7396,10 @@ export type PostApiModelsByModelIdImportResponses = {
                   eClass: string;
                   [key: string]: unknown;
                 };
+                /**
+                 * The proof, given by the app-api in the inverse of an importModel, an importCsv, or a replaceModel, that the content is one that this model held: the version of that content with a signature of the app-api. A client sends it back as it was given.
+                 */
+                restores?: string;
                 type: 'replaceModel';
               }
             | {
@@ -8998,6 +9006,10 @@ export type PostApiModelsByModelIdOperationsData = {
             eClass: string;
             [key: string]: unknown;
           };
+          /**
+           * The proof, given by the app-api in the inverse of an importModel, an importCsv, or a replaceModel, that the content is one that this model held: the version of that content with a signature of the app-api. A client sends it back as it was given.
+           */
+          restores?: string;
           type: 'replaceModel';
         }
       | {
@@ -10524,6 +10536,10 @@ export type PostApiModelsByModelIdOperationsData = {
                   eClass: string;
                   [key: string]: unknown;
                 };
+                /**
+                 * The proof, given by the app-api in the inverse of an importModel, an importCsv, or a replaceModel, that the content is one that this model held: the version of that content with a signature of the app-api. A client sends it back as it was given.
+                 */
+                restores?: string;
                 type: 'replaceModel';
               }
             | {
@@ -12660,6 +12676,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
             eClass: string;
             [key: string]: unknown;
           };
+          /**
+           * The proof, given by the app-api in the inverse of an importModel, an importCsv, or a replaceModel, that the content is one that this model held: the version of that content with a signature of the app-api. A client sends it back as it was given.
+           */
+          restores?: string;
           type: 'replaceModel';
         }
       | {
@@ -14186,6 +14206,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
                   eClass: string;
                   [key: string]: unknown;
                 };
+                /**
+                 * The proof, given by the app-api in the inverse of an importModel, an importCsv, or a replaceModel, that the content is one that this model held: the version of that content with a signature of the app-api. A client sends it back as it was given.
+                 */
+                restores?: string;
                 type: 'replaceModel';
               }
             | {

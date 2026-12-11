@@ -33,6 +33,7 @@ import {
   LastChange,
   Version,
 } from './read-contract.ts';
+import { MAX_RESTORE_PROOF_LENGTH } from './restore-proof.ts';
 
 /**
  * The kinds of object that an operation addresses by their Archi ID: a folder, a concept, a view,
@@ -1695,6 +1696,15 @@ export const ReplaceModelOperation = Type.Object(
       },
       { description: 'The images to store again, and those to take away, by path.' },
     ),
+    restores: Type.Optional(
+      Type.String({
+        maxLength: MAX_RESTORE_PROOF_LENGTH,
+        description:
+          'The proof, given by the app-api in the inverse of an importModel, an importCsv, or a ' +
+          'replaceModel, that the content is one that this model held: the version of that ' +
+          'content with a signature of the app-api. A client sends it back as it was given.',
+      }),
+    ),
   },
   {
     description:
@@ -1706,8 +1716,11 @@ export const ReplaceModelOperation = Type.Object(
       'The content is checked, mapped, and compared with the stored model in the process of ' +
       'the reading of an importModel file, with its limits and answers: content that is not ' +
       'checked within the time or the memory of a reading, or waits too long or behind too many ' +
-      'readings, answers 503 FileReadTimeout, FileReadOutOfMemory, or FileReadBusy. It is not ' +
-      'refused above the capacity budget, so that the undo of an import is written.',
+      'readings, answers 503 FileReadTimeout, FileReadOutOfMemory, or FileReadBusy. A content ' +
+      'with more triples than the capacity budget is refused (413 ModelAboveCapacity), as the ' +
+      'model of an imported file is, unless the operation restores it: its restores is the ' +
+      "app-api's proof that the model held that very content, as the inverse of an import or " +
+      'of a replaceModel carries it, so that the undo and the redo of an import are written.',
   },
 );
 

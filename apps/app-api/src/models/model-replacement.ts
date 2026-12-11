@@ -14,6 +14,7 @@ import { objectMadeTooDeep, objectTooDeepMessage } from '@webarchi/archimate-io'
 import { checkModel, shownArchiId, type ArchimateModel } from '@webarchi/core';
 import {
   ModelRdfError,
+  modelTripleCount,
   modelToTriples,
   ownersOf,
   refOf,
@@ -43,7 +44,8 @@ export type ReplacementRefusalCode =
   | 'NestingTooDeep'
   | 'ModelCheckFailed'
   | 'InvalidText'
-  | 'ImageTooLarge';
+  | 'ImageTooLarge'
+  | 'ModelAboveCapacity';
 
 /** A problem that Archi's model checker finds in the next model. */
 export interface ReplacementIssue {
@@ -226,21 +228,64 @@ function sameBytes(a: Uint8Array | undefined, b: Uint8Array): boolean {
 
 /**
  * The inverse of a change of the whole content but its model, which is the current one: the
- * version of the content after the change, and the images that it added taken away.
+ * version of the content after the change, the images that it added taken away, and the version
+ * of the content that it restores, for its proof (issue #488).
  */
 export interface InverseParts {
   readonly expected: string;
   readonly images: ReplaceModelOperation['images'];
+  /**
+   * The version of the content that the inverse writes, as `replaceContent` computes it from the
+   * content that the inverse carries (`restoredVersion`); none when that content cannot be mapped.
+   */
+  readonly restores: string | undefined;
 }
 
-/** The parts of the inverse: the current content back, with the images that the change added taken away. */
+/**
+ * The version of the content that a `replaceModel` with the stored model `current` writes: that
+ * of the mapping of its model whole, with its images, as `replaceContent` maps the content of the
+ * operation (review of #488). It is not the version of the stored triples: a list of the stored
+ * model keeps the gaps and the order of places that deletes and moves leave (`positions` of
+ * `objectsToTriples`), while the mapping of a whole model numbers each list from 0, so a stored
+ * model that any delete or move touched has another version than the content that restores it.
+ * Undefined when the stored model cannot be mapped, so that no proof is given for it.
+ */
+export function restoredVersion(
+  baseIri: string,
+  modelId: string,
+  current: StoredModel,
+): string | undefined {
+  try {
+    return contentVersion(
+      modelToTriples(current.model, {
+        baseIri,
+        modelId,
+        images: current.images,
+        isStoredId: () => true,
+      }),
+    );
+  } catch (error: unknown) {
+    if (error instanceof ModelRdfError) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+/**
+ * The parts of the inverse: the current content back, with the images that the change added taken
+ * away, and the version of that content.
+ */
 export function inversePartsOf(
+  baseIri: string,
+  modelId: string,
   current: StoredModel,
   next: readonly RdfTriple[],
   nextImages: ReadonlyMap<string, Uint8Array>,
 ): InverseParts {
   return {
     expected: contentVersion(next),
+    restores: restoredVersion(baseIri, modelId, current),
     images: {
       // An image that the change takes away or gives other bytes comes back as it was.
       add: [...current.images]
@@ -268,6 +313,18 @@ export interface ReplaceTask {
    */
   readonly next: ArchimateModel;
   readonly images: ReplaceModelOperation['images'];
+  /**
+   * The capacity of the store (`ModelStore.capacity`): a content with more triples is refused
+   * (`ModelAboveCapacity`, issue #488), unless it is the content of {@link restores}. Without it,
+   * no capacity is checked.
+   */
+  readonly tripleBudget?: number | undefined;
+  /**
+   * The version of a content that the model held, from a proof whose MAC the thread of the
+   * requests has checked (`restore-proof.ts`): a content of this version is written above the
+   * capacity budget.
+   */
+  readonly restores?: string | undefined;
 }
 
 /**
@@ -281,11 +338,27 @@ export interface ReplacedContent {
 }
 
 /**
+ * Refuses a content above the capacity budget that does not restore a content of the model (issue
+ * #488, ADR-0010), counted as the imports count the model of a file (`modelTripleCount`). A
+ * content without a proven version is refused by the count, before Archi's model checker and the
+ * mapping; one with a proven version is refused after the mapping when its triples have another
+ * version.
+ */
+function aboveCapacity(count: number, tripleBudget: number): ReplacementRefusal {
+  return new ReplacementRefusal(
+    'ModelAboveCapacity',
+    `The content has ${String(count)} triples; a dataset holds at most ${String(tripleBudget)} ` +
+      'in all, and the content is not one that the model held',
+  );
+}
+
+/**
  * The work of a `replaceModel` (ADR-0014): the version of the stored content against the one the
  * operation expects, the content's check (the model of this ID, every object a class of the
- * metamodel, the images), its check by Archi's model checker and its mapping (`nextTriples`), and
- * the difference from the stored triples, with the changed objects and the inverse. It runs in
- * the reading process (issue #470). Throws {@link ReplacementRefusal}.
+ * metamodel, the images), its capacity unless it restores a content of the model (issue #488),
+ * its check by Archi's model checker and its mapping (`nextTriples`), and the difference from the
+ * stored triples, with the changed objects and the inverse. It runs in the reading process (issue
+ * #470). Throws {@link ReplacementRefusal}.
  */
 export function replaceContent(task: ReplaceTask): ReplacedContent {
   const { baseIri, model, modelId, stored, current, next } = task;
@@ -329,9 +402,21 @@ export function replaceContent(task: ReplaceTask): ReplacedContent {
     }
     images.set(image.path, bytes);
   }
+  const { tripleBudget, restores } = task;
   let triples: RdfTriple[];
   try {
+    const count = tripleBudget === undefined ? 0 : modelTripleCount(next, images);
+    if (tripleBudget !== undefined && count > tripleBudget && restores === undefined) {
+      throw aboveCapacity(count, tripleBudget);
+    }
     triples = nextTriples(baseIri, modelId, next, current.model, images, () => true);
+    if (
+      tripleBudget !== undefined &&
+      count > tripleBudget &&
+      contentVersion(triples) !== restores
+    ) {
+      throw aboveCapacity(count, tripleBudget);
+    }
   } catch (error: unknown) {
     // A model whose objects lack the lists of their class cannot be visited by the checker.
     if (error instanceof TypeError) {
@@ -346,6 +431,6 @@ export function replaceContent(task: ReplaceTask): ReplacedContent {
   return {
     difference,
     versions: changedObjects(model, stored, triples, difference),
-    inverse: inversePartsOf(current, triples, images),
+    inverse: inversePartsOf(baseIri, modelId, current, triples, images),
   };
 }
