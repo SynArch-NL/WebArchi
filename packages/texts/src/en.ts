@@ -179,6 +179,9 @@ export const en = {
     fit: 'Fit',
     loading: 'Reading the view…',
     failed: 'The view could not be read: {{message}}',
+    // A view whose ID no address names, such as `..` (issue #489; ADR-0007).
+    unaddressable:
+      'The view cannot be read: no address can name its ID. New ID in the Validator gives the view an ID that one can.',
     outline: 'Outline of the active view',
     export: 'Export',
     exportTitle: 'Export View As Image',
@@ -1515,6 +1518,8 @@ export const en = {
       label: 'View {{name}}',
       loading: 'Reading the view…',
       failed: 'The view could not be read: {{message}}',
+      unaddressable:
+        'The view cannot be read: no address can name its ID. New ID in the Validator gives the view an ID that one can.',
       gone: 'The view no longer exists.',
       fit: 'Fit',
       opening: 'Opening the model…',

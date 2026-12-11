@@ -7,6 +7,7 @@ import {
   expectData,
   type TemplateSummary,
   getApiTemplates,
+  pathSegment,
 } from '@webarchi/app-api-client';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -28,12 +29,12 @@ export function useTemplates() {
 
 /** Where the browser finds a thumbnail of a template. */
 export function thumbnailUrl(templateId: string, number: number): string {
-  return `/api/templates/${encodeURIComponent(templateId)}/thumbnails/${String(number)}`;
+  return `/api/templates/${pathSegment(templateId, 'templateId')}/thumbnails/${String(number)}`;
 }
 
 /** The URL that downloads a template as an .architemplate file. */
 export function templateExportUrl(templateId: string): string {
-  return `/api/templates/${encodeURIComponent(templateId)}/export`;
+  return `/api/templates/${pathSegment(templateId, 'templateId')}/export`;
 }
 
 /** A refused request of the app-api, with the problems it names. */
@@ -97,7 +98,7 @@ export async function updateTemplate(
   templateId: string,
   changes: { readonly name?: string; readonly description?: string },
 ): Promise<TemplateSummary> {
-  return (await send(`/api/templates/${encodeURIComponent(templateId)}`, {
+  return (await send(`/api/templates/${pathSegment(templateId, 'templateId')}`, {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(changes),
@@ -105,7 +106,7 @@ export async function updateTemplate(
 }
 
 export async function deleteTemplate(templateId: string): Promise<void> {
-  await send(`/api/templates/${encodeURIComponent(templateId)}`, { method: 'DELETE' });
+  await send(`/api/templates/${pathSegment(templateId, 'templateId')}`, { method: 'DELETE' });
 }
 
 /** New Model From Template: the template's model with new IDs, as a new model. */

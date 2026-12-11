@@ -161,10 +161,16 @@ describe('the routes of the web app', () => {
     // A broken escape names nothing, and throws nothing (#328).
     expect(routeOf('#/models/%')).toEqual({ screen: 'library' });
     expect(routeOf('#/models/m/views/%E0%A4%A')).toEqual({ screen: 'library' });
+    // No model has the ID `.` or `..`, which no address names; a view with one is opened, and says
+    // why it cannot be read (#489).
+    expect(routeOf('#/models/..')).toEqual({ screen: 'library' });
+    expect(routeOf('#/models/%2E/views/v')).toEqual({ screen: 'library' });
     for (const route of [
       { screen: 'library' } as const,
       { screen: 'workbench', modelId: 'm 1' } as const,
       { screen: 'workbench', modelId: 'm', viewId: 'id-view/1' } as const,
+      { screen: 'workbench', modelId: 'm', viewId: '..' } as const,
+      { screen: 'workbench', modelId: 'm', viewId: '.' } as const,
     ]) {
       expect(routeOf(hrefOf(route))).toEqual(route);
     }

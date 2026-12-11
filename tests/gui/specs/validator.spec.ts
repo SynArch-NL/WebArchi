@@ -4,7 +4,8 @@
 // opens an empty view, and opens the view of a component with it selected; Ctrl+Shift+8 brings the
 // panel to the front again. On a small model with issues of every level that the test imports and deletes again.
 // An object stored with an ID that no new object may have shows above the issues, and `New ID`
-// repairs it, undoably (issue #459).
+// repairs it, undoably (issue #459); a view with the ID `..` opens, says why it cannot be read,
+// and is read after its repair (issue #489).
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -292,6 +293,62 @@ test('lists an object whose ID no new object may have, and repairs it with a new
     // Repaired again, the model's export passes the checker.
     await repairs.getByRole('button', { name: 'New ID for Server' }).click();
     await expect(repairs).toBeHidden();
+    await exportPassesTheChecker(request, modelId);
+  } finally {
+    await deleteModel(request, modelId);
+  }
+});
+
+test('opens a view with the ID .., says why it cannot be read, and reads it after New ID (#489)', async ({
+  page,
+  request,
+}) => {
+  const imported = await request.post('/api/models/import?fileName=Validator.archimate', {
+    headers: {
+      ...MUTATION_HEADERS,
+      'content-type': 'application/octet-stream',
+      accept: 'application/json',
+    },
+    data: Buffer.from(MODEL),
+    timeout: 60_000,
+  });
+  expect(imported.status()).toBe(201);
+  const modelId = ((await imported.json()) as { id: string }).id;
+  try {
+    // The empty view gets the ID `..`, as a model stored before the rule of issue #326 can hold.
+    const versions = (await (
+      await request.get(`/api/models/${modelId}/versions?ids=vt-empty`)
+    ).json()) as { items: { version: string }[] };
+    const broken = await request.post(`/api/models/${modelId}/operations`, {
+      headers: MUTATION_HEADERS,
+      data: {
+        operation: {
+          type: 'changeId',
+          target: { kind: 'view', id: 'vt-empty' },
+          id: '..',
+          expected: versions.items[0]?.version,
+          restore: true,
+        },
+      },
+    });
+    expect(broken.status()).toBe(200);
+
+    // A link to the view: the browser would read `..` as a step of the request's path, so the web
+    // asks for nothing and says why, where the editor failed on the model's answer.
+    await page.goto(`/#/models/${encodeURIComponent(modelId)}/views/..`);
+    const unreadable = page.getByText(
+      'The view cannot be read: no address can name its ID. New ID in the Validator gives the view an ID that one can.',
+    );
+    await expect(unreadable).toBeVisible();
+
+    // The Validator names the view, and New ID gives it an ID that its tab follows and reads.
+    await page.keyboard.press('Control+Shift+Digit8');
+    const repairs = page.getByRole('region', { name: 'IDs to repair' });
+    await expect(repairs).toContainText('The ID is . or .., which no address can name.');
+    await repairs.getByRole('button', { name: 'New ID for Empty' }).click();
+    await expect(repairs).toBeHidden();
+    await expect(unreadable).toBeHidden();
+    await expect(page.locator('[data-view] svg')).toBeVisible();
     await exportPassesTheChecker(request, modelId);
   } finally {
     await deleteModel(request, modelId);

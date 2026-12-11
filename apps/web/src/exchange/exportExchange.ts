@@ -6,6 +6,7 @@
 // validates the file; the browser saves it under the name the dialog gives. The metadata, which
 // the user typed for a model, is kept for the user's session only (#301, browserStorage.ts).
 
+import { pathSegment } from '@webarchi/app-api-client';
 import { safeFileName } from '@webarchi/core';
 
 import { readStoredJson, writeStoredJson } from '../browserStorage.ts';
@@ -109,7 +110,7 @@ export function exchangeExportUrl(modelId: string, options: ExchangeExportOption
       query.set(`dc.${term}`, value);
     }
   }
-  return `/api/models/${encodeURIComponent(modelId)}/export?${query.toString()}`;
+  return `/api/models/${pathSegment(modelId, 'modelId')}/export?${query.toString()}`;
 }
 
 /** A failed export, with the problems of the XSD validation when there are any. */

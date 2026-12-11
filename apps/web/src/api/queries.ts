@@ -30,6 +30,7 @@ import {
   getApiModels,
   postApiModels,
   deleteApiModelsByModelId,
+  pathSegment,
 } from '@webarchi/app-api-client';
 import {
   CancelledError,
@@ -525,7 +526,7 @@ export function readView(modelId: string, viewId: string) {
 
 /** Where the browser finds an image of a model. */
 export function imageUrl(modelId: string, path: string): string {
-  return `/api/models/${encodeURIComponent(modelId)}/image?path=${encodeURIComponent(path)}`;
+  return `/api/models/${pathSegment(modelId, 'modelId')}/image?path=${encodeURIComponent(path)}`;
 }
 
 /** How long an image may take to load before the view is drawn without it: a read's hard limit. */
@@ -654,7 +655,7 @@ export function useModel(modelId: string) {
 
 /** The URL that downloads a model as Archi saves it. */
 export function exportUrl(modelId: string): string {
-  return `/api/models/${encodeURIComponent(modelId)}/export`;
+  return `/api/models/${pathSegment(modelId, 'modelId')}/export`;
 }
 
 /** A refused import: the app-api's reason, and the problems of the file when there are any. */

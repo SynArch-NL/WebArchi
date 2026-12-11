@@ -4,6 +4,7 @@
 // share.
 
 import { createClient, type Client } from './generated/client/index.ts';
+import { refuseDotSegments } from './path-segments.ts';
 import { rejectWithoutAnswer } from './reject-without-answer.ts';
 import type {
   GetApiHealthResponses,
@@ -50,6 +51,8 @@ import type {
 // The contract: one function per operation, such as `getApiModelsByModelId`, each called with the
 // caller's client, and the types of its requests and answers.
 export * from './generated/index.ts';
+// An ID that no address can name, `.` or `..`, is never put into a path (issue #489).
+export { isDotSegment, pathSegment, UnaddressableIdError } from './path-segments.ts';
 
 /**
  * The client of the app-api, which every generated function of the contract takes as its
@@ -77,6 +80,8 @@ export function createAppApi(options: AppApiOptions = {}): AppApi {
     fetch: (input, init) => (doFetch ?? globalThis.fetch)(input, init),
   });
   rejectWithoutAnswer(client);
+  // A call with `.` or `..` as a parameter of its path would ask for another resource (issue #489).
+  refuseDotSegments(client);
   return client;
 }
 

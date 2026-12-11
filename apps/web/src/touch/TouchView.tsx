@@ -57,7 +57,7 @@ import { DeleteDialog } from '../editing/DeleteDialog.tsx';
 import type { DeleteQuestion } from '../editing/deletes.ts';
 import { isTextField, useEditingActions } from '../editing/EditingContext.tsx';
 import { ClassIcon } from '../icons.tsx';
-import { useIdChanges } from '../model/idRepair.ts';
+import { addressable, useIdChanges } from '../model/idRepair.ts';
 import { openFindReplace } from '../model/findReplace.ts';
 import { LEVEL_ICONS, type IssueLevel } from '../model/validation.ts';
 import { menuProfiles } from '../model/profiles.ts';
@@ -1425,7 +1425,9 @@ export function TouchView({
         />
         {content.isError ? (
           <p role="alert" className={styles.stageMessage}>
-            {t('touch.view.failed', { message: content.error.message })}
+            {addressable(viewId)
+              ? t('touch.view.failed', { message: content.error.message })
+              : t('touch.view.unaddressable')}
           </p>
         ) : scene === undefined ? (
           <p role="status" className={styles.stageMessage}>

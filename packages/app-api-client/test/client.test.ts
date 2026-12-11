@@ -8,6 +8,11 @@ import {
   type FolderResponse,
   getApiModelsByModelIdTreeByFolderId,
   getApiModelsByModelId,
+  getApiModelsByModelIdViewsByViewId,
+  isDotSegment,
+  pathSegment,
+  postApiModelsByModelIdViewsByViewIdSnapshot,
+  UnaddressableIdError,
 } from '../src/index.ts';
 
 const json = (status: number, body: unknown) =>
@@ -158,5 +163,60 @@ describe('the app-api client', () => {
         }),
       ),
     ).rejects.toMatchObject({ status: 403, code: 'Forbidden', message: 'No access' });
+  });
+
+  // The URL standard reads `.` and `..` as steps in the path, also percent-encoded (issue #489).
+  it('sends no call with . or .. as a parameter of its path, which would name another resource', async () => {
+    const urls: string[] = [];
+    const api = createAppApi({
+      baseUrl: 'http://app-api.test',
+      fetch: (request) => {
+        urls.push(new Request(request).url);
+        return Promise.resolve(json(200, {}));
+      },
+    });
+    for (const viewId of ['..', '.']) {
+      const read = getApiModelsByModelIdViewsByViewId({
+        client: api,
+        path: { modelId: 'm', viewId },
+      });
+      await expect(read).rejects.toBeInstanceOf(UnaddressableIdError);
+      await expect(read).rejects.toMatchObject({ parameter: 'viewId', id: viewId });
+      await expect(
+        postApiModelsByModelIdViewsByViewIdSnapshot({
+          client: api,
+          path: { modelId: 'm', viewId },
+          body: { components: ['c'] },
+        }),
+      ).rejects.toBeInstanceOf(UnaddressableIdError);
+    }
+    await expect(
+      getApiModelsByModelId({ client: api, path: { modelId: '..' } }),
+    ).rejects.toMatchObject({ parameter: 'modelId' });
+    expect(urls).toEqual([]);
+    // An ID that only holds dots beside other characters is an ID like any other.
+    await getApiModelsByModelIdViewsByViewId({
+      client: api,
+      path: { modelId: 'm', viewId: '...' },
+    });
+    await getApiModelsByModelIdViewsByViewId({ client: api, path: { modelId: 'm', viewId: '.a' } });
+    expect(urls).toEqual([
+      'http://app-api.test/api/models/m/views/...',
+      'http://app-api.test/api/models/m/views/.a',
+    ]);
+  });
+
+  it('puts an ID into a path that it builds itself, but . and ..', () => {
+    expect(pathSegment('a b/c')).toBe('a%20b%2Fc');
+    expect(pathSegment('...')).toBe('...');
+    expect(() => pathSegment('..', 'modelId')).toThrow(UnaddressableIdError);
+    expect(() => pathSegment('.')).toThrow(/New ID/);
+    expect(['.', '..', '...', '.a', '%2E'].map(isDotSegment)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
   });
 });

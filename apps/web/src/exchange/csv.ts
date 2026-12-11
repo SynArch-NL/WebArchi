@@ -5,6 +5,7 @@
 // of the file names, which the user typed for a model, is kept for the user's session only (#301,
 // browserStorage.ts).
 
+import { pathSegment } from '@webarchi/app-api-client';
 import { safeFileName } from '@webarchi/core';
 
 import { readStoredJson, writeStoredJson } from '../browserStorage.ts';
@@ -70,7 +71,7 @@ export function csvExportUrl(modelId: string, options: CsvExportOptions): string
     stripNewlines: String(options.stripNewlines),
     excel: String(options.excelCompatible),
   });
-  return `/api/models/${encodeURIComponent(modelId)}/export?${query.toString()}`;
+  return `/api/models/${pathSegment(modelId, 'modelId')}/export?${query.toString()}`;
 }
 
 /** Asks the app-api for the zip of the three files and saves it. */

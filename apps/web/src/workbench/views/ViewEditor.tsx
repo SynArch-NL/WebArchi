@@ -125,6 +125,7 @@ import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon, MenuIcon } from '../../icons.tsx';
 import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
+import { addressable } from '../../model/idRepair.ts';
 import { useDelete } from '../../model/removeAndDuplicate.tsx';
 import { heldCopy, useHeldCopy, whenCopied } from '../../views/clipboard.ts';
 import { openFindReplace } from '../../model/findReplace.ts';
@@ -1453,7 +1454,9 @@ function ViewEditor({
       )}
       {content.isError ? (
         <p role="alert" className={styles.message}>
-          {t('views.failed', { message: content.error.message })}
+          {addressable(viewId)
+            ? t('views.failed', { message: content.error.message })
+            : t('views.unaddressable')}
         </p>
       ) : content.isPending ? (
         <p role="status" className={styles.message}>
