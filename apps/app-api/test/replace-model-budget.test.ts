@@ -1,0 +1,278 @@
+// The work of the operation replaceModel is bounded as the reading of an uploaded file is (issue
+// #470): the content of its body is checked, mapped, and compared with the stored triples in the
+// reading process, within its budget, while the app-api answers other requests. It is not refused
+// above the capacity budget, so that the undo and the redo of a large import are still written.
+
+import { createModel } from '@webarchi/core';
+import { MEMORY_CAPABILITIES } from '@webarchi/healthydata-client/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { readingProcess } from '../src/models/file-reading.ts';
+import { MAX_OPERATION_ITEMS, type Operation } from '../src/models/operations-contract.ts';
+import {
+  IMPORT_MAX_BYTES,
+  operate,
+  operationsApp,
+  versionOf,
+  type OperationsApp,
+} from './operations-app.ts';
+
+/** The budget of a reading in this test's app: the app-api's is 5 s (`READ_BUDGET_MS`). */
+const BUDGET_MS = 1_000;
+/**
+ * The processor time that the app-api's process may spend on a replaceModel whose content is
+ * checked elsewhere: taking in and checking its body, reading the stored model, sending both to
+ * the reading process, and its garbage collection. Measured at 210 to 220 ms alone and 180 to
+ * 350 ms with eight copies of this test at once on 16 processors, at a load of 13 (issue #460
+ * asks every time bound to say so). Checked, mapped, and compared on this thread, the same content
+ * took 4.6 s of it for that work alone, so the bound keeps nearly six times the loaded
+ * measurement, not the ten of #460, where the regression still passes it by more than twice.
+ */
+const HELD_PROCESSOR_MS = 2_000;
+
+const HEADER = '"ID","Type","Name","Documentation","Specialization"';
+
+/** An elements file of `count` business actors with IDs from `first` on. */
+function actors(count: number, first = 0): string {
+  const rows = [HEADER];
+  for (let index = first; index < first + count; index += 1) {
+    rows.push(`"e${String(index)}","BusinessActor","a","",""`);
+  }
+  return rows.join('\r\n');
+}
+
+type ReplaceModel = Extract<Operation, { type: 'replaceModel' }>;
+
+interface Answer {
+  readonly inverse: Operation;
+  readonly versions: readonly unknown[];
+}
+
+/** The app whose readings have the budget of {@link BUDGET_MS}. */
+let context: OperationsApp | undefined;
+/**
+ * The capacity budget of {@link roomy}: a tenth of the default, so that a content above it is
+ * small enough to be read well within the budget of a reading on a loaded machine (#460).
+ */
+const ROOMY_BUDGET = 20_000;
+/** The app with the app-api's own limits of a reading, under a capacity budget of {@link ROOMY_BUDGET}. */
+let roomy: OperationsApp | undefined;
+
+function app(of: OperationsApp | undefined = context) {
+  if (of === undefined) {
+    throw new Error('The app was not built; see the beforeAll failure.');
+  }
+  return of.app;
+}
+
+beforeAll(async () => {
+  context = await operationsApp([['m1', createModel('Target')]], {
+    readingLimits: { budgetMs: BUDGET_MS },
+  });
+  roomy = await operationsApp([['m1', createModel('Target')]], { tripleBudget: ROOMY_BUDGET });
+}, 30_000);
+
+afterAll(async () => {
+  await context?.app.close();
+  await roomy?.app.close();
+});
+
+function send(body: string, to = app()) {
+  return to.inject({
+    method: 'POST',
+    url: '/api/models/m1/operations',
+    headers: { 'content-type': 'application/json' },
+    payload: body,
+  });
+}
+
+/**
+ * A replaceModel that the model takes: the inverse of a CSV import of one actor, with the ID
+ * `e<first>`, which sets the model back to what it was, with `count` business actors added to its
+ * content.
+ */
+async function replacement(
+  to: OperationsApp | undefined,
+  count: number,
+  first = 9_000_000,
+): Promise<ReplaceModel> {
+  const imported = await operate(app(to), { type: 'importCsv', elements: actors(1, first) });
+  expect(imported.statusCode, imported.body).toBe(200);
+  const inverse = imported.json<Answer>().inverse as ReplaceModel;
+  const model = structuredClone(inverse.model) as {
+    readonly folders: { readonly type: string; readonly elements: unknown[] }[];
+  };
+  const business = model.folders.find((folder) => folder.type === 'business');
+  for (let index = 0; index < count; index += 1) {
+    business?.elements.push({ eClass: 'BusinessActor', id: `a${String(index)}`, name: 'a' });
+  }
+  return { ...inverse, model };
+}
+
+describe('the replaceModel off the thread of the requests (#470)', () => {
+  it(
+    'answers other requests while a content at the limit on the items of an operation is checked, and refuses it after the budget',
+    { timeout: 60_000 },
+    async () => {
+      // Nearly as many actors as an operation carries items: checked, mapped, and compared on the
+      // thread of the requests, they held every request for 4.6 s.
+      const operation = await replacement(context, MAX_OPERATION_ITEMS - 1_000);
+      const body = JSON.stringify({ operation });
+      expect(body.length).toBeLessThan(IMPORT_MAX_BYTES);
+      const stored = context?.healthyData.stored().length;
+      // The reading process started before the measurement, by texts that it refuses.
+      const first = await send(
+        JSON.stringify({ operation: { type: 'importCsv', elements: '"x"' } }),
+      );
+      expect(first.statusCode, first.body).toBe(400);
+
+      const started = performance.now();
+      const processor = process.cpuUsage();
+      let replaceAnswered: number | undefined;
+      const replacing = send(body).then((response) => {
+        replaceAnswered = performance.now();
+        return response;
+      });
+      // Another request, sent while the content is checked.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const health = await app().inject({ method: 'GET', url: '/api/health' });
+      // Answered while the content is still checked: by the order of the answers, not by a clock,
+      // which a loaded machine stretches. On the thread of the requests the replaceModel held the
+      // other request until its end.
+      expect(health.statusCode).toBe(200);
+      expect(replaceAnswered).toBeUndefined();
+
+      const response = await replacing;
+      const { user, system } = process.cpuUsage(processor);
+      expect((user + system) / 1000).toBeLessThan(HELD_PROCESSOR_MS);
+      expect(response.statusCode, response.body.slice(0, 300)).toBe(503);
+      expect(response.json()).toMatchObject({ code: 'FileReadTimeout' });
+      const took = (replaceAnswered ?? Number.NaN) - started;
+      // Refused at the budget; the time around the request also holds taking in the body.
+      expect(took).toBeGreaterThanOrEqual(BUDGET_MS - 1);
+      expect(took).toBeLessThan(BUDGET_MS + 10_000);
+      expect(context?.healthyData.stored()).toHaveLength(stored ?? -1);
+    },
+  );
+
+  it(
+    'writes a content above the capacity budget, and its undo, as an undo of an import is',
+    { timeout: 60_000 },
+    async () => {
+      // 4,000 business actors, six triples each, beside the folders: above the 20,000 triples of
+      // this app's budget, which the CSV import refuses (csv-reading.test.ts). The capacity is not
+      // what the test is about, the absence of its refusal is, so the content is a tenth of one
+      // above the default budget: it is checked, mapped, and compared in the reading process in
+      // 0.22 s and its undo in 0.16 s at a load of 9, against the 5 s of the budget of a reading,
+      // more than the margin of ten that #460 asks; 40,000 actors took 2.5 s of it under load.
+      const operation = await replacement(roomy, 4_000);
+      const replaced = await operate(app(roomy), operation);
+      expect(replaced.statusCode, replaced.body.slice(0, 300)).toBe(200);
+      expect(roomy?.healthyData.stored().length).toBeGreaterThan(ROOMY_BUDGET);
+      const undone = await operate(app(roomy), replaced.json<Answer>().inverse);
+      expect(undone.statusCode, undone.body.slice(0, 300)).toBe(200);
+      expect(roomy?.healthyData.stored().length).toBeLessThan(1_000);
+    },
+  );
+
+  it('keeps the answers of the check of a content: a conflict, a refused model', async () => {
+    const operation = await replacement(roomy, 0);
+    const conflicting = await operate(app(roomy), { ...operation, expected: 'other' });
+    expect(conflicting.statusCode).toBe(409);
+    expect(conflicting.json()).toMatchObject({ code: 'ConflictingChange' });
+    const model = structuredClone(operation.model) as {
+      readonly folders: { readonly type: string; readonly elements: unknown[] }[];
+    };
+    // Two objects with one ID, which Archi's model checker refuses.
+    model.folders
+      .find((folder) => folder.type === 'business')
+      ?.elements.push(
+        { eClass: 'BusinessActor', id: 'twice', name: 'a' },
+        { eClass: 'BusinessRole', id: 'twice', name: 'b' },
+      );
+    const refused = await operate(app(roomy), { ...operation, model });
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(refused.json()).toMatchObject({
+      code: 'ModelCheckFailed',
+      issues: [expect.objectContaining({ objectId: 'twice' })],
+    });
+    const unknown = await operate(app(roomy), {
+      ...operation,
+      model: { ...operation.model, folders: [{ eClass: 'Nothing' }] },
+    });
+    expect(unknown.statusCode, unknown.body).toBe(400);
+    expect(unknown.json()).toMatchObject({ code: 'InvalidObject' });
+  });
+
+  it('answers the versions of the objects that it changed, and an inverse that takes away an image it added', async () => {
+    // The inverse of a CSV import of one actor, which sets the model back to what it was, with
+    // that actor renamed in place of taken away: its object changes, and it existed before.
+    const operation = await replacement(roomy, 0, 8_000_000);
+    const imported = 'e8000000';
+    const model = structuredClone(operation.model) as {
+      readonly folders: { readonly type: string; readonly elements: unknown[] }[];
+    };
+    model.folders
+      .find((folder) => folder.type === 'business')
+      ?.elements.push({ eClass: 'BusinessActor', id: imported, name: 'renamed' });
+    const target = { kind: 'concept', id: imported } as const;
+    const before = await versionOf(app(roomy), target);
+    const path = 'images/added-by-replace.png';
+    const replaced = await operate(app(roomy), {
+      ...operation,
+      model,
+      images: { remove: [], add: [{ path, data: 'AAAA' }] },
+    });
+    expect(replaced.statusCode, replaced.body.slice(0, 300)).toBe(200);
+    // The changed object with its version after the change and the one before it, from which
+    // the web follows its own change (#448).
+    const after = await versionOf(app(roomy), target);
+    expect(after).not.toBe(before);
+    expect(replaced.json<Answer>()).toMatchObject({
+      versions: [{ target, version: after, previous: before }],
+    });
+    const image = () =>
+      app(roomy).inject({
+        method: 'GET',
+        url: `/api/models/m1/image?path=${encodeURIComponent(path)}`,
+      });
+    expect((await image()).statusCode).toBe(200);
+    // Its inverse takes the image away again, and gives the object back its version.
+    const inverse = replaced.json<Answer>().inverse as ReplaceModel;
+    expect(inverse.images).toEqual({ add: [], remove: [path] });
+    const undone = await operate(app(roomy), inverse);
+    expect(undone.statusCode, undone.body.slice(0, 300)).toBe(200);
+    expect((await image()).statusCode).toBe(404);
+    expect(undone.json<Answer>()).toMatchObject({
+      versions: [{ target, version: before, previous: after }],
+    });
+  });
+
+  it('checks the content within the limits of a reading under the capacity budget', async () => {
+    // Under a capacity budget of four million triples a reading may take 2,048 MiB, twice the
+    // memory under the default one (file-reading.test.ts); the reading process has that heap.
+    const large = await operationsApp([['m1', createModel('Target')]], {
+      tripleBudget: 4_000_000,
+      capabilities: {
+        ...MEMORY_CAPABILITIES,
+        limits: { ...MEMORY_CAPABILITIES.limits, maxDataTriples: 4_000_000 },
+      },
+    });
+    try {
+      const operation = await replacement(large, 1);
+      // The CSV import before it read under the same budget; a refused text read under the
+      // default one in between, so that the heap is the replaceModel's own.
+      const refused = await send(
+        JSON.stringify({ operation: { type: 'importCsv', elements: '"x"' } }),
+        app(roomy),
+      );
+      expect(refused.statusCode, refused.body).toBe(400);
+      expect(readingProcess()?.spawnargs).toContain('--max-old-space-size=1024');
+      const replaced = await operate(large.app, operation);
+      expect(replaced.statusCode, replaced.body.slice(0, 300)).toBe(200);
+      expect(readingProcess()?.spawnargs).toContain('--max-old-space-size=2048');
+    } finally {
+      await large.app.close();
+    }
+  });
+});

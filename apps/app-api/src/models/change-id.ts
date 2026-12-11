@@ -28,7 +28,7 @@ import {
 import { idChangeOf, tripleChange, type RdfTriple } from '@webarchi/model-rdf';
 
 import type { HealthyDataClient, StoredTriple, TripleChange } from '../healthydata/client.ts';
-import { changedObjects } from './model-import.ts';
+import { changedObjects } from './model-replacement.ts';
 import { toTripleInput } from './model-store.ts';
 import type {
   ChangeIdOperation,

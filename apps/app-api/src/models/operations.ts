@@ -290,7 +290,8 @@ export type OperationErrorCode =
   | 'InvalidFile'
   /**
    * importModel and importCsv: the file, or the CSV texts, were not read within the limits of
-   * their reading (issues #358 and #446).
+   * their reading (issues #358 and #446); replaceModel: its content was not checked within them
+   * (issue #470).
    */
   | 'FileReadTimeout'
   | 'FileReadOutOfMemory'
