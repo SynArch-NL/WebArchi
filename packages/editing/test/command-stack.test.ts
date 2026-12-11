@@ -118,9 +118,53 @@ describe('the command stack', () => {
     expect(failure).toBeInstanceOf(HistoryStepFailed);
     expect(failure).toMatchObject({ step: 'undo', label: 'Change Documentation' });
     expect((failure as HistoryStepFailed).cause).toBeInstanceOf(Conflict);
+    expect((failure as HistoryStepFailed).kept).toBe(false);
     expect(stack.getState()).toMatchObject({ undo: 'Rename', undoDepth: 1, redoDepth: 0 });
     await stack.undo();
     expect(store.snapshot()).toEqual({ b: 'theirs' });
+  });
+
+  it('keeps an undo or redo whose refusal passes at its place, and sends it again (#487)', async () => {
+    const store = new FakeStore();
+    class Busy extends Error {}
+    let busy = 0;
+    const stack = new CommandStack(
+      (operation: SetOperation) => {
+        if (busy > 0) {
+          busy -= 1;
+          store.calls += 1;
+          return Promise.reject(new Busy('busy'));
+        }
+        return store.apply(operation);
+      },
+      (error) => error instanceof Busy,
+    );
+    await stack.run('Rename', set(store, 'a', 'one'));
+    await stack.run('Change Documentation', set(store, 'b', 'two'));
+    busy = 1;
+    const failure = await stack.undo().catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(HistoryStepFailed);
+    expect(failure).toMatchObject({ step: 'undo', label: 'Change Documentation', kept: true });
+    expect(stack.getState()).toMatchObject({
+      undo: 'Change Documentation',
+      undoDepth: 2,
+      redoDepth: 0,
+      busy: false,
+    });
+    await stack.undo();
+    expect(store.snapshot()).toEqual({ a: 'one' });
+    expect(stack.getState()).toMatchObject({ undo: 'Rename', redo: 'Change Documentation' });
+    busy = 1;
+    await expect(stack.redo()).rejects.toMatchObject({ step: 'redo', kept: true });
+    expect(stack.getState()).toMatchObject({ redo: 'Change Documentation', redoDepth: 1 });
+    await stack.redo();
+    expect(store.snapshot()).toEqual({ a: 'one', b: 'two' });
+    // A change by someone else meanwhile meets the retry as a refusal that does not pass.
+    busy = 1;
+    await expect(stack.undo()).rejects.toMatchObject({ kept: true });
+    store.write('b', 'theirs');
+    await expect(stack.undo()).rejects.toMatchObject({ kept: false });
+    expect(stack.getState()).toMatchObject({ undo: 'Rename', undoDepth: 1 });
   });
 
   it('runs edits one after another, so that an undo right after an edit undoes it', async () => {

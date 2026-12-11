@@ -687,6 +687,10 @@ export const en = {
     viewGone: 'The view no longer exists; its tab is closed.',
     undoFailed: 'Undo {{label}} was not possible, so it has left the undo history: {{reason}}',
     redoFailed: 'Redo {{label}} was not possible, so it has left the redo history: {{reason}}',
+    undoKept:
+      'Undo {{label}} was not possible now: {{reason}}. It stays in the undo history; try again.',
+    redoKept:
+      'Redo {{label}} was not possible now: {{reason}}. It stays in the redo history; try again.',
     reasons: {
       conflict: 'what it changes was changed since it was read, perhaps by someone else',
       missing: 'what it changes no longer exists',

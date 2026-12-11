@@ -32,6 +32,7 @@ import {
   READ_KINDS,
   readsChangedBy,
   readsChangedByTypes,
+  refusalPasses,
   type CommandHooks,
   type ReadKind,
   type ReadsChanged,
@@ -333,6 +334,12 @@ function reasonOf(error: unknown, t: TFunction): string {
 /** The notice of an edit, undo, or redo that was not made. */
 export function failureText(label: string, error: unknown, t: TFunction): string {
   if (error instanceof HistoryStepFailed) {
+    if (error.kept) {
+      return t(error.step === 'undo' ? 'editing.undoKept' : 'editing.redoKept', {
+        label: error.label,
+        reason: reasonOf(error.cause, t),
+      });
+    }
     return t(error.step === 'undo' ? 'editing.undoFailed' : 'editing.redoFailed', {
       label: error.label,
       reason: reasonOf(error.cause, t),
@@ -639,7 +646,8 @@ export function EditingProvider({
         }
         throw error;
       }
-    });
+      // An undo or redo refused for a reason that passes stays in the history (#487).
+    }, refusalPasses);
     // A dry run expects what the edit will expect at its turn: the versions after the own edits
     // before it, once they are answered.
     const check = async (operation: Operation) => {

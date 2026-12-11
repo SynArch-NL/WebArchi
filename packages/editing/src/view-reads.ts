@@ -93,6 +93,33 @@ export const REFUSAL_CODES: ReadonlySet<string> = new Set([
   'UndeclaredRoute',
 ]);
 
+/**
+ * The refusals that pass (#487): the app-api answers them with 503 when a process it needs is busy,
+ * slow, or not reachable now, and the same operation may succeed when it is sent again. A refused
+ * undo or redo with one of them stays in the history. The other refusals with 503 do not pass for
+ * the same operation (a layout or a file that needs more memory or stack than its process has),
+ * and `StorageUnavailable` may follow a stored commit, so it is no refusal at all.
+ */
+export const PASSING_CODES: ReadonlySet<string> = new Set([
+  'LayoutTimeout',
+  'LayoutBusy',
+  'FileReadTimeout',
+  'FileReadBusy',
+  'MetamodelUnavailable',
+  'ValidationTimeout',
+  'WritesDisabled',
+]);
+
+/** Whether the app-api refused with a refusal that passes, so that the same request may succeed. */
+export function refusalPasses(error: unknown): boolean {
+  return (
+    error instanceof AppApiError &&
+    error.status === 503 &&
+    error.code !== undefined &&
+    PASSING_CODES.has(error.code)
+  );
+}
+
 /** How an edit that did not succeed ended: refused, dropped behind another, or not known. */
 export function outcomeOf(error: unknown): Extract<EditOutcome, 'refused' | 'unknown' | 'dropped'> {
   if (error instanceof DroppedEdit) {
