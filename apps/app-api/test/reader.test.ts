@@ -5,9 +5,12 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
+import MarkdownIt from 'markdown-it';
 import { buildLargeModel } from '@webarchi/core/testing';
 import {
   ACCESS_TYPES,
+  LABEL_CUT,
+  LABEL_LENGTH,
   RDF_FEATURES,
   RDF_TERMS,
   createModel,
@@ -1333,8 +1336,68 @@ describe('the labels of components with a label expression', () => {
     expect(short.result.labels['v-a']).toBe('a| b\nx| ');
     const long = await counted(() => reader.view('long', 'view'));
     expect(long.calls).toBe(short.calls);
-    expect(long.result.labels['v-a']).toBe(markdownText(documentation));
-    expect(long.result.labels['v-a']?.length).toBeLessThan(documentation.length + 20_000);
+    // The label shows the start of the text, within the bound of a label (#484).
+    expect(long.result.labels['v-a']).toBe(
+      markdownText(documentation).slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT,
+    );
+  });
+
+  it('converts each documentation once per read, and bounds every label of it (#484)', async () => {
+    // 108 kB of paragraphs: a view whose labels show it 100 times each made 200 conversions of it
+    // and labels of 10.8 MB.
+    const documentation = 'A paragraph of documentation.\n\n'.repeat(3_500);
+    let next = 0;
+    const base = createModel('Repeats', { newId: () => `id-${String(++next)}` });
+    const actor = createObject('BusinessActor', { id: 'a', name: 'A', documentation });
+    const component = (id: string, expression: string) =>
+      createObject('DiagramModelArchimateObject', {
+        id,
+        archimateElement: 'a',
+        features: [createObject('Feature', { name: 'labelExpression', value: expression })],
+      });
+    const view = createObject('ArchimateDiagramModel', {
+      id: 'view',
+      name: 'View',
+      children: [
+        component('v-1', '${documentation}'.repeat(100)),
+        component('v-2', '${doc}|$model{documentation}'.repeat(100)),
+      ],
+    });
+    const model: ArchimateModel = {
+      ...base,
+      purpose: '**Purpose**',
+      folders: base.folders.map((folder) =>
+        folder.type === 'business'
+          ? { ...folder, elements: [actor] }
+          : folder.type === 'diagrams'
+            ? { ...folder, elements: [view] }
+            : folder,
+      ),
+    };
+    const { reader } = readerOver([['m1', model]]);
+    // Counted, not spied on: a spy would keep the arguments of every call.
+    const prototype = MarkdownIt.prototype;
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- called with its own instance below
+    const parse = prototype.parse;
+    const parsed: number[] = [];
+    prototype.parse = function (...args) {
+      parsed.push(args[0].length);
+      return parse.apply(this, args);
+    };
+    try {
+      const { labels } = await reader.view('m1', 'view');
+      // The concept's documentation and the model's purpose, once each for the whole read.
+      expect(parsed.toSorted((a, b) => a - b)).toEqual([
+        '**Purpose**'.length,
+        documentation.length,
+      ]);
+      const text = markdownText(documentation);
+      expect(labels['v-1']).toBe(text.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT);
+      // The text of the documentation alone is longer than the bound.
+      expect(labels['v-2']).toBe(labels['v-1']);
+    } finally {
+      prototype.parse = parse;
+    }
   });
 });
 

@@ -6,8 +6,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  LABEL_CUT,
   LABEL_ERROR,
+  LABEL_LENGTH,
   LABEL_RECURSION_ERROR,
+  LABEL_RENDER_LENGTH,
   ancestorFolderExpression,
   containedObjects,
   createModel,
@@ -858,5 +861,128 @@ describe('WordWrapRenderer', () => {
     );
     // A word that only fits without its space loses the space (Archi's edge case).
     expect(wordWrap('one two\nthree four', 5)).toBe('one \ntwo\nthree\nfour');
+  });
+});
+
+describe('the work and the length of a label (issue #484)', () => {
+  // 108 kB of plain documentation, as the review of pull request #483 measured.
+  const long = 'Lorem ipsum dolor sit amet. '.repeat(3_858);
+
+  /** Renders with a conversion of documentation that counts what it converts. */
+  function counting(context: LabelContext, target: ModelObject, value: string) {
+    const converted: string[] = [];
+    const label = renderLabelExpression(target, value, context, '', {
+      documentationText: (markdown) => {
+        converted.push(markdown);
+        return markdown;
+      },
+    });
+    return { label, converted };
+  }
+
+  it("converts each object's documentation once, however often the expression shows it", () => {
+    const { context, dmo } = objectFixture({ documentation: long });
+    const { label, converted } = counting(
+      context,
+      dmo,
+      '${documentation}'.repeat(1_000) + '${doc}$view{documentation}'.repeat(500),
+    );
+    // The concept's documentation and the view's, once each.
+    expect(converted).toEqual([long, 'View Documentation']);
+    expect(label.length).toBe(LABEL_LENGTH);
+    expect(label).toBe(long.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT);
+  });
+
+  it('converts documentation that shows the expression again once, up to the recursion error', () => {
+    const { context, dmo } = objectFixture({ documentation: 'again ${documentation}' });
+    const { label, converted } = counting(context, dmo, '${documentation}');
+    expect(label).toBe(LABEL_RECURSION_ERROR);
+    expect(converted).toEqual(['again ${documentation}']);
+  });
+
+  it('cuts a long documentation that shows the expression again, which then ends', () => {
+    // The first pass makes a text of 108 kB with the expression at its end, which the cut takes
+    // away, so the text no longer changes.
+    const { context, dmo } = objectFixture({ documentation: `${long}\${documentation}` });
+    const { label, converted } = counting(context, dmo, '${documentation}');
+    expect(converted).toHaveLength(1);
+    expect(label).toBe(long.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT);
+  });
+
+  it('finds what a repeated expression refers to once per pass', () => {
+    const { context, dmo } = objectFixture({ conceptName: long });
+    let lookups = 0;
+    const counted: LabelContext = {
+      ...context,
+      byId: (id) => {
+        lookups += 1;
+        return context.byId(id);
+      },
+    };
+    const label = render(counted, dmo, '${name}'.repeat(1_000));
+    expect(label).toBe(long.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT);
+    // One lookup of the concept for the name, and one for each later renderer that looks at
+    // the object, in each of the two passes; not one per repeat.
+    expect(lookups).toBeLessThan(40);
+  });
+
+  it('bounds a label of long names, properties, content, and relationship texts', () => {
+    const { context, dmo } = objectFixture({
+      conceptName: long,
+      conceptProperties: [property('k', long), property('k', long)],
+    });
+    const cut = long.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT;
+    for (const value of [
+      '${name}'.repeat(1_000),
+      '${property:k}'.repeat(1_000),
+      '${properties}'.repeat(1_000),
+      '${propertiesvalues}'.repeat(1_000),
+      '${properties:, :k}'.repeat(1_000),
+    ]) {
+      const label = render(context, dmo, value);
+      expect(label.length, value.slice(0, 20)).toBe(LABEL_LENGTH);
+      expect(label.endsWith(LABEL_CUT), value.slice(0, 20)).toBe(true);
+    }
+    expect(render(context, dmo, '${name}'.repeat(1_000))).toBe(cut);
+    const note = createObject('DiagramModelNote', { id: 'note', content: long });
+    expect(render(detached(note), note, '${content}'.repeat(1_000))).toBe(cut);
+    const influence = createObject('InfluenceRelationship', { id: 'r', strength: long });
+    const connection = createObject('DiagramModelArchimateConnection', {
+      id: 'c',
+      archimateRelationship: 'r',
+    });
+    expect(render(detached(influence, connection), connection, '${strength}'.repeat(1_000))).toBe(
+      cut,
+    );
+  });
+
+  it('cuts the text while it renders, and keeps a long value whole inside an expression', () => {
+    // A value of 90 kB inside `${if:…}` renders, as the bound while rendering is above it.
+    const within = objectFixture({ documentation: long.slice(0, 90_000) });
+    expect(render(within.context, within.dmo, '${if:${documentation}:yes:no}')).toBe('yes');
+    // One of 108 kB is cut before the end of the expression, which then shows as text.
+    const { context, dmo } = objectFixture({ documentation: long });
+    expect(render(context, dmo, '${if:${documentation}:yes:no}')).toBe(
+      `\${if:${long.slice(0, LABEL_LENGTH - LABEL_CUT.length - 5)}${LABEL_CUT}`,
+    );
+    // An expression longer than the bound is cut before it renders.
+    const expression = 'x'.repeat(LABEL_RENDER_LENGTH + 10);
+    expect(render(context, dmo, expression)).toBe(
+      'x'.repeat(LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT,
+    );
+  });
+
+  it('cuts without leaving half of a surrogate pair, and keeps a label of the bound whole', () => {
+    const note = createObject('DiagramModelNote', {
+      id: 'note',
+      content: 'a'.repeat(LABEL_LENGTH - LABEL_CUT.length - 1) + '\u{1F600}b',
+    });
+    const label = render(detached(note), note, '${content}');
+    expect(label).toBe('a'.repeat(LABEL_LENGTH - LABEL_CUT.length - 1) + LABEL_CUT);
+    const exact = createObject('DiagramModelNote', {
+      id: 'note',
+      content: 'a'.repeat(LABEL_LENGTH),
+    });
+    expect(render(detached(exact), exact, '${content}')).toBe('a'.repeat(LABEL_LENGTH));
   });
 });

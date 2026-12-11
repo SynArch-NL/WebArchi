@@ -322,6 +322,23 @@ function chunks<T>(items: readonly T[]): T[][] {
   }
   return result;
 }
+
+/**
+ * The text of documentation for the labels of one read: each documentation is converted once,
+ * however many labels show it (issue #484).
+ */
+function documentationTexts(): (source: string) => string {
+  const texts = new Map<string, string>();
+  return (source) => {
+    let converted = texts.get(source);
+    if (converted === undefined) {
+      converted = markdownText(source);
+      texts.set(source, converted);
+    }
+    return converted;
+  };
+}
+
 // Canvas views belong to a plug-in of Archi outside archimate.ecore, which WebArchi does not store.
 const VIEW_CLASSES = ['ArchimateDiagramModel', 'SketchModel'];
 /**
@@ -1175,10 +1192,15 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       relationships: () => [],
     };
     const texts = new Map<string, string>();
+    const options = { documentationText: documentationTexts() };
     for (const { iri, object, expression } of pending) {
-      const rendered = renderLabelExpression(objects.get(iri) ?? object, expression, context, '', {
-        documentationText: markdownText,
-      });
+      const rendered = renderLabelExpression(
+        objects.get(iri) ?? object,
+        expression,
+        context,
+        '',
+        options,
+      );
       texts.set(iri, normaliseLineBreaks(rendered));
     }
     return texts;
@@ -1337,6 +1359,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         ordered.filter((relationship) => text(relationship, end) === text(concept, 'id')),
     };
     const labels: Record<string, string> = {};
+    const options = { documentationText: documentationTexts() };
     for (const [id, component] of components) {
       const expression = labelExpressionOf(component);
       if (
@@ -1344,7 +1367,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         expression !== '' &&
         supportsLabelExpression(component, context)
       ) {
-        labels[id] = renderLabel(component, context, '', { documentationText: markdownText });
+        labels[id] = renderLabel(component, context, '', options);
       }
     }
     return labels;

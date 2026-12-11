@@ -273,20 +273,95 @@ const NVL = pattern(String.raw`\$\{nvl:(?<COND>${T}):(?<ALT>${T})\}`);
 const WORD_WRAP = pattern(String.raw`\$\{wordwrap:([0-9]+):(${KEY})\}`);
 
 /**
+ * How long the text of a label may grow while it renders, in UTF-16 code units (issue #484,
+ * ADR-0022): beyond it the text is cut, so that an expression that repeats a long value, or a value
+ * that holds the expression again, cannot make a text of megabytes. Above `LABEL_LENGTH`, so that a
+ * long value inside `${if:…}` or `${wordwrap:…}` still renders whole up to this length.
+ */
+export const LABEL_RENDER_LENGTH = 100_000;
+/** How much of a label's text is shown, in UTF-16 code units with the cut's mark (issue #484). */
+export const LABEL_LENGTH = 10_000;
+/** The mark at the end of a label whose text was cut. */
+export const LABEL_CUT = '\u2026';
+
+/** The start of a text, at most `length` code units, without half of a surrogate pair. */
+function startOf(value: string, length: number): string {
+  if (value.length <= length) {
+    return value;
+  }
+  const last = value.charCodeAt(length - 1);
+  return value.slice(0, last >= 0xd800 && last <= 0xdbff ? length - 1 : length);
+}
+
+/**
+ * The rendering of one label: the bound on its text, whether it was cut, and the documentation
+ * that it converted to text, by its Markdown, so that each is converted once (issue #484).
+ */
+interface Rendering {
+  cut: boolean;
+  readonly documentation: Map<string, string>;
+}
+
+/** The text within the bound of a rendering, which notes a cut. */
+function bounded(value: string, rendering: Rendering): string {
+  if (value.length <= LABEL_RENDER_LENGTH) {
+    return value;
+  }
+  rendering.cut = true;
+  return startOf(value, LABEL_RENDER_LENGTH);
+}
+
+/**
+ * Every occurrence of `search` in `given` replaced by `value`, as `split` and `join` do, but
+ * stopping once the result passes the bound of the rendering, which is then cut.
+ */
+function replaceAllBounded(
+  given: string,
+  search: string,
+  value: string,
+  rendering: Rendering,
+): string {
+  let at = given.indexOf(search);
+  if (at < 0) {
+    return given;
+  }
+  let result = '';
+  let from = 0;
+  while (at >= 0) {
+    result += given.slice(from, at) + value;
+    from = at + search.length;
+    if (result.length > LABEL_RENDER_LENGTH) {
+      return bounded(result, rendering);
+    }
+    at = given.indexOf(search, from);
+  }
+  return bounded(result + given.slice(from), rendering);
+}
+
+/**
  * Java's `while(matcher.find()) text = text.replace(matcher.group(), …)`: the matches are those
  * of the given text, and each replaces every occurrence of itself in the text so far. A match
- * without a replacement (`undefined`) stays.
+ * without a replacement (`undefined`) stays. The replacement of a match that the text holds again
+ * is the one found first: it depends on the match alone, so it is not computed again (issue #484).
  */
 function replaceMatches(
   given: string,
   regex: RegExp,
+  rendering: Rendering,
   replacement: (match: RegExpExecArray) => string | undefined,
 ): string {
   let result = given;
+  const replacements = new Map<string, string | undefined>();
   for (const match of given.matchAll(regex)) {
-    const value = replacement(match);
+    let value: string | undefined;
+    if (replacements.has(match[0])) {
+      value = replacements.get(match[0]);
+    } else {
+      value = replacement(match);
+      replacements.set(match[0], value);
+    }
     if (value !== undefined) {
-      result = result.split(match[0]).join(value);
+      result = replaceAllBounded(result, match[0], value, rendering);
     }
   }
   return result;
@@ -297,16 +372,17 @@ type Renderer = (
   text: string,
   context: LabelContext,
   options: LabelOptions,
+  rendering: Rendering,
 ) => string;
 
-const renderName: Renderer = (object, given, context) =>
-  replaceMatches(given, NAME, (match) => {
+const renderName: Renderer = (object, given, context, _options, rendering) =>
+  replaceMatches(given, NAME, rendering, (match) => {
     const target = objectFromPrefix(object, match[1], context);
     return target === undefined ? '' : text(target, 'name');
   });
 
-const renderDocumentation: Renderer = (object, given, context, options) =>
-  replaceMatches(given, DOCUMENTATION, (match) => {
+const renderDocumentation: Renderer = (object, given, context, options, rendering) =>
+  replaceMatches(given, DOCUMENTATION, rendering, (match) => {
     const target = objectFromPrefix(object, match[1], context);
     const markdown =
       target !== undefined && isA(target, 'Documentable')
@@ -314,17 +390,27 @@ const renderDocumentation: Renderer = (object, given, context, options) =>
         : target?.eClass === 'ArchimateModel'
           ? text(target, 'purpose')
           : '';
-    return options.documentationText === undefined ? markdown : options.documentationText(markdown);
+    const convert = options.documentationText;
+    if (convert === undefined) {
+      return markdown;
+    }
+    // Each documentation is converted once per label, however often the label reaches it.
+    let converted = rendering.documentation.get(markdown);
+    if (converted === undefined) {
+      converted = convert(markdown);
+      rendering.documentation.set(markdown, converted);
+    }
+    return converted;
   });
 
-const renderType: Renderer = (object, given, context) =>
-  replaceMatches(given, TYPE, (match) => {
+const renderType: Renderer = (object, given, context, _options, rendering) =>
+  replaceMatches(given, TYPE, rendering, (match) => {
     const target = objectFromPrefix(object, match[1], context);
     return target === undefined ? '' : defaultName(target.eClass);
   });
 
-const renderSpecialization: Renderer = (object, given, context) =>
-  replaceMatches(given, SPECIALIZATION, (match) => {
+const renderSpecialization: Renderer = (object, given, context, _options, rendering) =>
+  replaceMatches(given, SPECIALIZATION, rendering, (match) => {
     const target = objectFromPrefix(object, match[1], context);
     if (!is(target, 'Profiles')) {
       return '';
@@ -349,13 +435,13 @@ function propertiesOf(object: ModelObject): KeyValue[] {
     : [];
 }
 
-const renderProperties: Renderer = (object, given, context) => {
+const renderProperties: Renderer = (object, given, context, _options, rendering) => {
   const target = (match: RegExpExecArray) => {
     const found = objectFromPrefix(object, match[1], context);
     return is(found, 'Properties') ? found : undefined;
   };
   // The value of the first property with the key.
-  let result = replaceMatches(given, PROPERTY_VALUE, (match) => {
+  let result = replaceMatches(given, PROPERTY_VALUE, rendering, (match) => {
     const found = target(match);
     const key = match[2] ?? '';
     return found === undefined
@@ -363,7 +449,7 @@ const renderProperties: Renderer = (object, given, context) => {
       : (propertiesOf(found).find((property) => property.key === key)?.value ?? '');
   });
   // Every property as "key: value", or only the values, one per line.
-  result = replaceMatches(result, PROPERTIES, (match) => {
+  result = replaceMatches(result, PROPERTIES, rendering, (match) => {
     const found = target(match);
     return found === undefined
       ? undefined
@@ -371,7 +457,7 @@ const renderProperties: Renderer = (object, given, context) => {
           .map((property) => `${property.key}: ${property.value}`)
           .join('\n');
   });
-  result = replaceMatches(result, PROPERTIES_VALUES, (match) => {
+  result = replaceMatches(result, PROPERTIES_VALUES, rendering, (match) => {
     const found = target(match);
     return found === undefined
       ? undefined
@@ -380,7 +466,7 @@ const renderProperties: Renderer = (object, given, context) => {
           .join('\n');
   });
   // The values of every property with the key, with a separator between them.
-  return replaceMatches(result, FILTERED_PROPERTIES, (match) => {
+  return replaceMatches(result, FILTERED_PROPERTIES, rendering, (match) => {
     const found = target(match);
     const separator = match[2] ?? '';
     const key = match[3] ?? '';
@@ -393,8 +479,8 @@ const renderProperties: Renderer = (object, given, context) => {
   });
 };
 
-const renderContent: Renderer = (object, given, context) =>
-  replaceMatches(given, CONTENT, (match) => {
+const renderContent: Renderer = (object, given, context, _options, rendering) =>
+  replaceMatches(given, CONTENT, rendering, (match) => {
     const target = objectFromPrefix(object, match[1], context);
     return is(target, 'TextContent') ? text(target, 'content') : '';
   });
@@ -402,20 +488,20 @@ const renderContent: Renderer = (object, given, context) =>
 /** The names of the access types, by their value (`RelationshipRenderer`). */
 const ACCESS_TYPE_NAMES = ['Write', 'Read', 'Access', 'Read/Write'];
 
-const renderRelationship: Renderer = (object, given, context) => {
+const renderRelationship: Renderer = (object, given, context, _options, rendering) => {
   const actual = actualObject(object, context);
   if (actual?.eClass === 'InfluenceRelationship') {
-    return given.split('${strength}').join(text(actual, 'strength'));
+    return replaceAllBounded(given, '${strength}', text(actual, 'strength'), rendering);
   }
   if (actual?.eClass === 'AccessRelationship') {
     const value = fields(actual).accessType;
     const name = ACCESS_TYPE_NAMES[typeof value === 'number' ? value : 0];
-    return given.split('${accessType}').join(name ?? missing('access type'));
+    return replaceAllBounded(given, '${accessType}', name ?? missing('access type'), rendering);
   }
   return given;
 };
 
-const renderViewpoint: Renderer = (object, given, context) => {
+const renderViewpoint: Renderer = (object, given, context, _options, rendering) => {
   let replacement = '';
   if (isA(object, 'DiagramModelComponent')) {
     const view = diagramModelOf(object, context);
@@ -423,7 +509,7 @@ const renderViewpoint: Renderer = (object, given, context) => {
       replacement = getViewpoint(text(view, 'viewpoint')).name;
     }
   }
-  return given.split('${viewpoint}').join(replacement);
+  return replaceAllBounded(given, '${viewpoint}', replacement, rendering);
 };
 
 /**
@@ -445,18 +531,18 @@ export function isJavaBlank(value: string): boolean {
   return true;
 }
 
-const renderIf: Renderer = (_object, given) => {
+const renderIf: Renderer = (_object, given, _context, _options, rendering) => {
   let result = given;
   if (result.includes('{if:')) {
-    result = replaceMatches(result, IF_THEN_ELSE, (match) =>
+    result = replaceMatches(result, IF_THEN_ELSE, rendering, (match) =>
       isJavaBlank(match.groups?.IF ?? '') ? (match.groups?.ELSE ?? '') : (match.groups?.THEN ?? ''),
     );
-    result = replaceMatches(result, IF_THEN, (match) =>
+    result = replaceMatches(result, IF_THEN, rendering, (match) =>
       isJavaBlank(match.groups?.IF ?? '') ? '' : (match.groups?.THEN ?? ''),
     );
   }
   if (result.includes('{nvl:')) {
-    result = replaceMatches(result, NVL, (match) =>
+    result = replaceMatches(result, NVL, rendering, (match) =>
       isJavaBlank(match.groups?.COND ?? '')
         ? (match.groups?.ALT ?? '')
         : (match.groups?.COND ?? ''),
@@ -502,8 +588,8 @@ export function wordWrap(value: string, lineLength: number): string {
     .join('');
 }
 
-const renderWordWrap: Renderer = (_object, given) =>
-  replaceMatches(given, WORD_WRAP, (match) => {
+const renderWordWrap: Renderer = (_object, given, _context, _options, rendering) =>
+  replaceMatches(given, WORD_WRAP, rendering, (match) => {
     // Java's Integer.parseInt fails above its range; Archi then wraps at 999999.
     const limit = Number(match[1]);
     return wordWrap(match[2] ?? '', limit > 2147483647 ? 999999 : limit);
@@ -543,7 +629,8 @@ export function renderLabelExpression(
   if (expression === undefined || expression === '') {
     return defaultText;
   }
-  let result = expression.replaceAll('\\n', '\n');
+  const rendering: Rendering = { cut: false, documentation: new Map() };
+  let result = bounded(expression.replaceAll('\\n', '\n'), rendering);
   const results = new Set<string>();
   try {
     do {
@@ -552,13 +639,17 @@ export function renderLabelExpression(
         return LABEL_RECURSION_ERROR;
       }
       for (const render of RENDERERS) {
-        result = render(object, result, context, options);
+        result = render(object, result, context, options, rendering);
       }
     } while (!results.has(result));
   } catch {
     return LABEL_ERROR;
   }
-  return result.replaceAll('\\:', ':').replaceAll('\\\\', '\\');
+  result = result.replaceAll('\\:', ':').replaceAll('\\\\', '\\');
+  // A label shows at most `LABEL_LENGTH` code units; one that was cut ends with the mark.
+  return rendering.cut || result.length > LABEL_LENGTH
+    ? startOf(result, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT
+    : result;
 }
 
 /** The text of an object with its own label expression, or `defaultText` without one (`render`). */
