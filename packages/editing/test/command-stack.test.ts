@@ -205,6 +205,30 @@ describe('the command stack', () => {
     expect(store.snapshot()).toEqual({ b: 'two' });
   });
 
+  it('drops a command only at two `once` refusals in a row, as a `keep` refusal between them starts over (#487)', async () => {
+    const store = new FakeStore();
+    class Slow extends Error {}
+    class Busy extends Error {}
+    const refusals: Error[] = [];
+    const stack = new CommandStack(
+      (operation: SetOperation) => {
+        const refusal = refusals.shift();
+        if (refusal !== undefined) {
+          return Promise.reject(refusal);
+        }
+        return store.apply(operation);
+      },
+      (error) => (error instanceof Slow ? 'once' : error instanceof Busy ? 'keep' : 'drop'),
+    );
+    await stack.run('Rename', set(store, 'a', 'one'));
+    refusals.push(new Slow('slow'), new Busy('busy'), new Slow('slow'));
+    await expect(stack.undo()).rejects.toMatchObject({ kept: true });
+    await expect(stack.undo()).rejects.toMatchObject({ kept: true });
+    await expect(stack.undo()).rejects.toMatchObject({ kept: true });
+    await stack.undo();
+    expect(store.snapshot()).toEqual({});
+  });
+
   it('runs edits one after another, so that an undo right after an edit undoes it', async () => {
     const store = new FakeStore();
     let release: () => void = () => undefined;

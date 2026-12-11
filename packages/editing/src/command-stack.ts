@@ -231,7 +231,8 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
       const keeps = this.keeps(error);
       const kept = keeps === 'keep' || (keeps === 'once' && entry.retried !== true);
       if (kept) {
-        from.push(keeps === 'once' ? { ...entry, retried: true } : entry);
+        // Only two `once` refusals in a row drop it: a `keep` refusal between them starts over.
+        from.push({ ...entry, retried: keeps === 'once' });
       }
       throw new HistoryStepFailed(step, entry.label, error, kept);
     }
