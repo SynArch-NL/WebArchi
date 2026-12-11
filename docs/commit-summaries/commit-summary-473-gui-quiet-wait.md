@@ -26,5 +26,5 @@ The callers of `quietOf` were checked: the three flows of `acceptance.spec.ts` (
 
 ## Known limitations
 
-- `quietOf` now expects a read of a view after every write of the page. A write that changes nothing (`changed: false` in its answer) is followed by no read, and `quietOf` would then fail after the assertion's limit, with the message "the reads of the view after the edits"; no flow that uses it makes such a write. `readsAfterEdits` has had the same expectation since #466.
+- `quietOf` now expects a read of a view after every write of the page. A write that no read of a view follows makes `quietOf` fail after the assertion's limit, with the message "the reads of the view after the edits": one that changes nothing (`changed: false` in its answer), one that changes only the model (`setArmSettings`, `setAppearanceDefaults`: `READS_OF` reads only the model then), one refused with a known outcome and a status other than 409, 404, or 403, and one made with no view open. No flow that uses it makes such a write; the own review found the three after the first. `readsAfterEdits` has had the same expectation since #466.
 - After the reads, `quietOf` still asks for 300 ms without a request; a read that something other than an edit starts later than that (none is known) is not covered.

@@ -368,6 +368,9 @@ export function readsAfterEdits(page: Page): () => Promise<void> {
  * stream (ADR-0019) is under way as long as the model is open, and is no read. Its pauses of
  * 100 ms are how often it looks, not a limit: it waits for three looks in a row without a request,
  * within the test's timeout.
+ * It expects a read of a view after every write, so use it only in a flow whose writes change a
+ * view that is open; a write that changes nothing or only the model, or one refused with a status
+ * other than 409, 404, or 403, has none, and the wait then fails at its limit.
  */
 export function quietOf(page: Page): () => Promise<void> {
   const edits = editsOf(page);
