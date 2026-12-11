@@ -116,6 +116,13 @@ function estimatedMetrics(font: Font): LineMetrics {
  * Breaks text into lines of at most `maxWidth`, at spaces where possible and at line breaks. A
  * word wider than the line is broken by characters wherever it stands (Archi's default soft word
  * wrap); its last piece starts the next line.
+ *
+ * Each piece of a broken word is the longest one that fits, at least a character, as trying ever
+ * shorter pieces of the whole rest found it, which cost work cubic in the word's length. It is now
+ * found by doubling and halving its length (#474), then checked a little further
+ * (`longestFittingPiece`) by at most a fixed number of measurements, so a word costs measurements
+ * in proportion to its length and the logarithm of a line's length, also when it holds no letters
+ * but marks or format characters.
  */
 export function wrapText(
   text: string,
@@ -126,16 +133,20 @@ export function wrapText(
   const lines: string[] = [];
   const fits = (value: string) => measure.width(value, font) <= maxWidth;
   const breakWord = (word: string): string => {
-    let rest = word;
-    while (rest.length > 1 && !fits(rest)) {
-      let end = rest.length - 1;
-      while (end > 1 && !fits(rest.slice(0, end))) {
-        end -= 1;
+    let start = 0;
+    while (word.length - start > 1) {
+      const rest = word.length - start;
+      const length = longestFittingPiece(word, start, (count) =>
+        fits(word.slice(start, start + count)),
+      );
+      if (length === rest) {
+        break;
       }
-      lines.push(rest.slice(0, end));
-      rest = rest.slice(end);
+      const end = start + Math.max(1, length);
+      lines.push(word.slice(start, end));
+      start = end;
     }
-    return rest;
+    return word.slice(start);
   };
   for (const paragraph of text.split(/\r\n|\r|\n/)) {
     let line = '';
@@ -153,6 +164,111 @@ export function wrapText(
     lines.push(line);
   }
   return lines;
+}
+
+/**
+ * How many letters added to a text always make it wider: a text measures wider than each of its
+ * beginnings that is this many letters shorter, not counting marks and format characters, which
+ * may add nothing. Adding one letter may make a text narrower in a script whose letters join: in a
+ * canvas, Arabic `ل` measures wider than `لا`, a ligature, and `ث` wider than `ثع`, whose `ث` takes
+ * its narrower joining form; a Persian word with a zero-width non-joiner narrowed over two letters
+ * in bold.
+ */
+const WIDENING_LETTERS = 3;
+
+/** A combining mark or a format character, such as a zero-width joiner: no letter of its own. */
+const NOT_A_LETTER = /[\p{M}\p{Cf}]/u;
+
+/**
+ * The most code units by which a piece is tried longer than the first count that does not fit,
+ * however few letters they hold. It bounds the work for a run of marks or format characters, such
+ * as a word of zero-width non-joiners (#474's second review). Two letters with a few marks each,
+ * where a text of a joining script was seen to narrow, take less than half of it.
+ */
+const WIDENING_UNITS = 16;
+
+/**
+ * The length of the longest beginning of `word` from `start` that fits, from 2 to the whole rest,
+ * or 1 or 0 when only one character or none fits: the answer of trying ever shorter beginnings,
+ * from the whole rest down. The doubling and halving of `longestFitting` finds a beginning that
+ * fits whose next one does not. Where widths only grow as characters are added, that is the
+ * answer; where they can shrink (`WIDENING_LETTERS`), a longer beginning may still fit, but only
+ * one with fewer than that many letters beyond the one that did not fit, so those are tried too,
+ * longest first. Letters are counted by code point. The window also ends after `WIDENING_UNITS`
+ * code units, so a run of marks or format characters, which counts no letters, costs at most that
+ * many more measurements a piece, and a word's work stays linear in its length; a Latin word costs
+ * two more.
+ */
+function longestFittingPiece(
+  word: string,
+  start: number,
+  fitsCount: (count: number) => boolean,
+): number {
+  const limit = word.length - start;
+  const found = longestFitting(limit, fitsCount);
+  if (found === limit) {
+    return found;
+  }
+  // `found + 1` was measured and does not fit.
+  const end = Math.min(limit, found + 1 + WIDENING_UNITS);
+  let reach = found + 1;
+  let letters = 0;
+  while (reach < end) {
+    const code = word.charCodeAt(start + reach);
+    if (code >= 0xdc00 && code <= 0xdfff) {
+      // The second half of a character that the count before began.
+      reach += 1;
+      continue;
+    }
+    const character = String.fromCodePoint(word.codePointAt(start + reach) ?? code);
+    if (!NOT_A_LETTER.test(character)) {
+      letters += 1;
+      if (letters === WIDENING_LETTERS) {
+        break;
+      }
+    }
+    reach += character.length;
+  }
+  reach = Math.min(reach, end);
+  for (let count = reach; count > found + 1; count -= 1) {
+    if (fitsCount(count)) {
+      return count;
+    }
+  }
+  return found;
+}
+
+/**
+ * The largest count from 1 to `limit` for which `fitsCount` holds, or 0 when it holds for none,
+ * for a test that holds up to some count and not beyond: the count doubles until the test fails,
+ * then the gap is halved. It asks the test about twice the logarithm of the answer times. For any
+ * other test it gives a count for which the test holds and not for the next one, or 0 when it
+ * does not hold for 1.
+ */
+function longestFitting(limit: number, fitsCount: (count: number) => boolean): number {
+  let low = 0;
+  let high = limit + 1;
+  let probe = 1;
+  while (probe <= limit) {
+    if (!fitsCount(probe)) {
+      high = probe;
+      break;
+    }
+    low = probe;
+    if (probe === limit) {
+      break;
+    }
+    probe = Math.min(probe * 2, limit);
+  }
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (fitsCount(middle)) {
+      low = middle;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
 }
 
 export const TEXT_ALIGNMENT_LEFT = 1;
@@ -303,8 +419,8 @@ export const KEPT_TEXT_WIDTHS = 20_000;
 
 /**
  * The longest text whose width a canvas measure keeps. A label's lines and the candidates of its
- * wrapping are shorter; a word wider than its line is broken by trying ever shorter pieces of it,
- * and a long one, such as a pasted address, would fill the cache with long keys.
+ * wrapping are shorter; a word wider than its line is broken by trying pieces of it, and a long
+ * one, such as a pasted address, would fill the cache with long keys.
  */
 export const KEPT_TEXT_LENGTH = 200;
 

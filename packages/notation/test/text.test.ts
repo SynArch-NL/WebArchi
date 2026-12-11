@@ -73,6 +73,251 @@ describe('word wrapping', () => {
   });
 });
 
+describe('wrapping a long word (#474)', () => {
+  /**
+   * A measure that counts its calls and the characters it measured, and fails at a budget, so that
+   * a wrapping that costs more stops at once instead of running for minutes (#460: work, not time).
+   */
+  function countingMeasure(inner: TextMeasure, budget: { calls: number; characters: number }) {
+    const counted = { calls: 0, characters: 0 };
+    const measure: TextMeasure = {
+      width(text, font) {
+        counted.calls += 1;
+        counted.characters += text.length;
+        if (counted.calls > budget.calls || counted.characters > budget.characters) {
+          throw new Error(`over budget: ${JSON.stringify(counted)}`);
+        }
+        return inner.width(text, font);
+      },
+      lineHeight: (font) => inner.lineHeight(font),
+    };
+    return { measure, counted };
+  }
+
+  /** The wrapping before #474: the longest piece found by trying ever shorter ones. */
+  function wrapByShorterPieces(text: string, maxWidth: number, measure: TextMeasure): string[] {
+    const lines: string[] = [];
+    const fits = (value: string) => measure.width(value, DEFAULT_FONT) <= maxWidth;
+    const breakWord = (word: string): string => {
+      let rest = word;
+      while (rest.length > 1 && !fits(rest)) {
+        let end = rest.length - 1;
+        while (end > 1 && !fits(rest.slice(0, end))) {
+          end -= 1;
+        }
+        lines.push(rest.slice(0, end));
+        rest = rest.slice(end);
+      }
+      return rest;
+    };
+    for (const paragraph of text.split(/\r\n|\r|\n/)) {
+      let line = '';
+      for (const word of paragraph.split(' ')) {
+        const candidate = line === '' ? word : `${line} ${word}`;
+        if (fits(candidate)) {
+          line = candidate;
+          continue;
+        }
+        if (line !== '') {
+          lines.push(line);
+        }
+        line = breakWord(word);
+      }
+      lines.push(line);
+    }
+    return lines;
+  }
+
+  for (const length of [10_000, 100_000]) {
+    it(`wraps a word of ${String(length)} characters with work linear in its length`, () => {
+      const word = 'Wil'.repeat(Math.ceil(length / 3)).slice(0, length);
+      // A line of some 15 characters: the word breaks into thousands of pieces.
+      const { measure, counted } = countingMeasure(ESTIMATED_MEASURE, {
+        calls: length,
+        characters: 20 * length,
+      });
+      const lines = wrapText(word, 100, DEFAULT_FONT, measure);
+      expect(lines.join('')).toBe(word);
+      expect(lines.length).toBeGreaterThan(length / 30);
+      for (const [index, line] of lines.entries()) {
+        expect(ESTIMATED_MEASURE.width(line, DEFAULT_FONT)).toBeLessThanOrEqual(100);
+        const next = lines[index + 1];
+        if (next !== undefined) {
+          // Each piece is the longest that fits.
+          expect(ESTIMATED_MEASURE.width(`${line}${next.charAt(0)}`, DEFAULT_FONT)).toBeGreaterThan(
+            100,
+          );
+        }
+      }
+      expect(counted.calls).toBeLessThan(length);
+    });
+  }
+
+  it('breaks a long word after other words, and in a box too narrow for a character', () => {
+    const word = 'x'.repeat(10_000);
+    const { measure } = countingMeasure(MONO, { calls: 20_000, characters: 200_000 });
+    expect(wrapText(`ab ${word} cd`, 7, DEFAULT_FONT, measure)).toEqual([
+      'ab',
+      ...Array.from({ length: 1428 }, () => 'xxxxxxx'),
+      'xxxx cd',
+    ]);
+    // Each character costs three measurements here: itself, and the two longer pieces that a
+    // joining script could still fit (#474's review).
+    const narrow = countingMeasure(MONO, { calls: 40_000, characters: 200_000 });
+    expect(wrapText(word, 0, DEFAULT_FONT, narrow.measure)).toEqual(
+      Array.from({ length: 10_000 }, () => 'x'),
+    );
+  });
+
+  it('gives the lines that trying ever shorter pieces gave', () => {
+    // A pseudo-random sample of texts and widths, the same on every run.
+    let seed = 474;
+    const next = (limit: number) => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed % limit;
+    };
+    const characters = 'iIlWMm w.-\n';
+    for (let sample = 0; sample < 500; sample += 1) {
+      const text = Array.from(
+        { length: 1 + next(60) },
+        () => characters[next(characters.length)],
+      ).join('');
+      const width = next(80);
+      for (const measure of [MONO, ESTIMATED_MEASURE]) {
+        expect(wrapText(text, width, DEFAULT_FONT, measure)).toEqual(
+          wrapByShorterPieces(text, width, measure),
+        );
+      }
+      // The same texts in the letters of a joining script, whose widths can shrink.
+      const joined = text.replace(
+        /[iIlWM]/g,
+        (character) => JOINING_LETTERS[character] ?? character,
+      );
+      expect(wrapText(joined, width / 3, DEFAULT_FONT, JOINING)).toEqual(
+        wrapByShorterPieces(joined, width / 3, JOINING),
+      );
+    }
+  });
+
+  /**
+   * A measure like a canvas's for a script whose letters join, where adding a letter can make a
+   * text narrower: `L` alone is 9 wide but `LA`, a ligature like Arabic lam-alef, 7; `T` alone 11
+   * but `TE` 9, as Arabic `ث` and `ثع` measure at 12 pixels; and `Y` alone 12 but `YE` 7 and `YEE`
+   * 11, narrower over two letters. A letter not last takes its narrower joining form.
+   */
+  const FINAL_WIDTHS: Record<string, number> = { L: 9, A: 5, T: 11, E: 4, Y: 12 };
+  const JOINING_WIDTHS: Record<string, number> = { L: 4, A: 5, T: 5, E: 4, Y: 3 };
+  const JOINING: TextMeasure = {
+    width(text) {
+      let width = 0;
+      for (let index = 0; index < text.length; index += 1) {
+        const character = text.charAt(index);
+        if (character === 'L' && text.charAt(index + 1) === 'A') {
+          width += 7;
+          index += 1;
+          continue;
+        }
+        const widths = index === text.length - 1 ? FINAL_WIDTHS : JOINING_WIDTHS;
+        width += widths[character] ?? 3;
+      }
+      return width;
+    },
+    lineHeight: () => 10,
+  };
+  /** The letters of the reference comparison mapped onto the joining ones. */
+  const JOINING_LETTERS: Record<string, string> = { i: 'L', I: 'A', l: 'T', W: 'E', M: 'Y' };
+
+  it('keeps the longest piece that fits where adding a letter narrows the text', () => {
+    // `L` does not fit in 8, but `LA` does, as trying ever shorter pieces found.
+    expect(wrapText('LALALA', 8, DEFAULT_FONT, JOINING)).toEqual(['LA', 'LA', 'LA']);
+    // `T` does not fit in 10, but `TE` does.
+    expect(wrapText('TETETE', 10, DEFAULT_FONT, JOINING)).toEqual(['TE', 'TE', 'TE']);
+    // `Y` does not fit in 11, but `YEE`, two letters longer, does.
+    expect(wrapText('YEEYEEYEE', 11, DEFAULT_FONT, JOINING)).toEqual(['YEE', 'YEE', 'YEE']);
+    for (const [text, width] of [
+      ['LALALA', 8],
+      ['TETETE', 10],
+      ['YEEYEEYEE', 11],
+    ] as const) {
+      expect(wrapText(text, width, DEFAULT_FONT, JOINING)).toEqual(
+        wrapByShorterPieces(text, width, JOINING),
+      );
+    }
+  });
+
+  it('wraps a long word of a joining script with work linear in its length', () => {
+    const word = 'LATEYEE'.repeat(1_500);
+    // Pieces of some five letters: about eight measurements each, two of them past the search.
+    const { measure } = countingMeasure(JOINING, {
+      calls: 2 * word.length,
+      characters: 20 * word.length,
+    });
+    const lines = wrapText(word, 30, DEFAULT_FONT, measure);
+    expect(lines.join('')).toBe(word);
+    expect(lines.slice(0, 50)).toEqual(
+      wrapByShorterPieces(word.slice(0, 700), 30, JOINING).slice(0, 50),
+    );
+  });
+
+  for (const [name, word] of [
+    ['combining marks', '\u0301'.repeat(10_000)],
+    ['zero-width non-joiners', '\u200c'.repeat(10_000)],
+    ['letters with 50 combining marks each', `a${'\u0301'.repeat(50)}`.repeat(200)],
+  ] as const) {
+    it(`wraps a word of 10,000 ${name} with work linear in its length`, () => {
+      // Marks and format characters count no letters, so only the bound in code units ends the
+      // pieces tried past the search (#474's second review): with the estimate, pieces of some 14
+      // characters cost about 24 measurements each. Without that bound, a piece tries every
+      // longer one up to the word's end, and the work is cubic.
+      for (const inner of [MONO, ESTIMATED_MEASURE]) {
+        const { measure } = countingMeasure(inner, {
+          calls: 2 * word.length,
+          characters: 40 * word.length,
+        });
+        const lines = wrapText(word, 100, DEFAULT_FONT, measure);
+        expect(lines.join('')).toBe(word);
+        expect(lines.length).toBeGreaterThan(word.length / 150);
+      }
+    });
+  }
+
+  it('does not count a format character as a letter of the pieces tried past the search', () => {
+    // A zero-width non-joiner that measures nothing: `Y` does not fit in 11, but `Y`, the
+    // non-joiner, and `EE`, two letters longer, does.
+    const nonJoiner = '\u200c';
+    const withNonJoiner: TextMeasure = {
+      width: (text, font) => JOINING.width(text.replaceAll(nonJoiner, ''), font),
+      lineHeight: () => 10,
+    };
+    const piece = `Y${nonJoiner}EE`;
+    expect(wrapText(piece.repeat(3), 11, DEFAULT_FONT, withNonJoiner)).toEqual([
+      piece,
+      piece,
+      piece,
+    ]);
+    expect(wrapText(piece.repeat(3), 11, DEFAULT_FONT, withNonJoiner)).toEqual(
+      wrapByShorterPieces(piece.repeat(3), 11, withNonJoiner),
+    );
+  });
+
+  it('counts the letters of a joining script outside the Basic Multilingual Plane by character', () => {
+    // `Y` and `E` of the joining measure as two letters of Adlam, each two code units long.
+    const adlamY = '\u{1E900}';
+    const adlamE = '\u{1E901}';
+    const adlam: TextMeasure = {
+      width: (text, font) =>
+        JOINING.width(text.replaceAll(adlamY, 'Y').replaceAll(adlamE, 'E'), font),
+      lineHeight: () => 10,
+    };
+    const piece = `${adlamY}${adlamE}${adlamE}`;
+    // `Y` does not fit in 11, but `YEE`, two letters and four code units longer, does.
+    expect(wrapText(piece.repeat(3), 11, DEFAULT_FONT, adlam)).toEqual([piece, piece, piece]);
+    expect(wrapText(piece.repeat(3), 11, DEFAULT_FONT, adlam)).toEqual(
+      wrapByShorterPieces(piece.repeat(3), 11, adlam),
+    );
+  });
+});
+
 describe('the place of a label', () => {
   const bounds = { x: 0, y: 0, width: 40, height: 60 };
 

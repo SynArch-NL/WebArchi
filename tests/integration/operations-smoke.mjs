@@ -2049,7 +2049,7 @@ export async function operationsSmoke({
   );
 
   await step(
-    "app-api imports Archi's importer test model into the model, with its status log, and undoes it",
+    "app-api imports Archi's importer test model into the model, with its status log, undoes, redoes, and undoes it",
     async () => {
       const before = load(
         new Uint8Array(
@@ -2095,47 +2095,70 @@ export async function operationsSmoke({
       const checked = loadFile(new Uint8Array(merged));
       assert(checked.modelCheck.length === 0, "the export has problems of Archi's checker");
       await importsAgain(merged, 'with the imported model');
-      const { response: undo } = await operate(json.inverse);
+      const exportedModel = async () =>
+        load(
+          new Uint8Array(
+            await (
+              await fetch(`${base}/export`, { signal: AbortSignal.timeout(writeBudgetMs) })
+            ).arrayBuffer(),
+          ),
+        );
+      // The undo, the redo, and the undo again are replaceModels, which the reading process
+      // checks within its budget (issue #470).
+      const { response: undo, json: undone } = await operate(json.inverse);
       assert(undo.status === 200, `the undo answered HTTP ${undo.status}`);
-      const after = load(
-        new Uint8Array(
-          await (
-            await fetch(`${base}/export`, { signal: AbortSignal.timeout(writeBudgetMs) })
-          ).arrayBuffer(),
-        ),
-      );
       assert(
-        JSON.stringify(after) === JSON.stringify(before),
+        JSON.stringify(await exportedModel()) === JSON.stringify(before),
         'the undo does not restore the model',
+      );
+      const { response: redo, json: redone } = await operate(undone.inverse);
+      assert(redo.status === 200, `the redo answered HTTP ${redo.status}`);
+      assert(
+        JSON.stringify(await exportedModel()) === JSON.stringify(load(new Uint8Array(merged))),
+        'the redo does not give the imported model again',
+      );
+      const { response: again } = await operate(redone.inverse);
+      assert(again.status === 200, `the undo of the redo answered HTTP ${again.status}`);
+      assert(
+        JSON.stringify(await exportedModel()) === JSON.stringify(before),
+        'the undo of the redo does not restore the model',
       );
       return `import ${Math.round(durationMs)} ms`;
     },
   );
 
-  await step("app-api imports Archi's CSV test files into the model, and undoes it", async () => {
-    const read = (name) =>
-      readFileSync(
-        new URL(
-          `../../archi-master/tests/com.archimatetool.csv.tests/testdata/${name}`,
-          import.meta.url,
-        ),
-        'utf8',
+  await step(
+    "app-api imports Archi's CSV test files into the model, undoes, redoes, and undoes it",
+    async () => {
+      const read = (name) =>
+        readFileSync(
+          new URL(
+            `../../archi-master/tests/com.archimatetool.csv.tests/testdata/${name}`,
+            import.meta.url,
+          ),
+          'utf8',
+        );
+      const { response, json, durationMs } = await operate({
+        type: 'importCsv',
+        elements: read('test1-elements.csv'),
+        relations: read('test1-relations.csv'),
+        properties: read('test1-properties.csv'),
+      });
+      assert(response.status === 200, `the CSV import answered HTTP ${response.status}`);
+      assert(
+        json.importLog?.some((line) => line.code === 'ElementAdded') === true,
+        'the CSV import logs no added element',
       );
-    const { response, json, durationMs } = await operate({
-      type: 'importCsv',
-      elements: read('test1-elements.csv'),
-      relations: read('test1-relations.csv'),
-      properties: read('test1-properties.csv'),
-    });
-    assert(response.status === 200, `the CSV import answered HTTP ${response.status}`);
-    assert(
-      json.importLog?.some((line) => line.code === 'ElementAdded') === true,
-      'the CSV import logs no added element',
-    );
-    const { response: undo } = await operate(json.inverse);
-    assert(undo.status === 200, `the undo answered HTTP ${undo.status}`);
-    return `import ${Math.round(durationMs)} ms`;
-  });
+      const { response: undo, json: undone } = await operate(json.inverse);
+      assert(undo.status === 200, `the undo answered HTTP ${undo.status}`);
+      const { response: redo, json: redone } = await operate(undone.inverse);
+      assert(redo.status === 200, `the redo answered HTTP ${redo.status}`);
+      assert(redone.changed === true, 'the redo changes nothing');
+      const { response: again } = await operate(redone.inverse);
+      assert(again.status === 200, `the undo of the redo answered HTTP ${again.status}`);
+      return `import ${Math.round(durationMs)} ms`;
+    },
+  );
 
   await step(
     'the other operations and their inverses, with a valid export of the model between them',

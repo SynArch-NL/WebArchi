@@ -10,6 +10,7 @@
 // a link, and a link names a web or mail address in full, holds text and no block or other link,
 // and opens in a new tab.
 
+import { MARKDOWN_EMPTY_END_CELLS } from '@webarchi/core';
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
 import insert from 'markdown-it-ins';
@@ -17,19 +18,13 @@ import insert from 'markdown-it-ins';
 const markdown = new MarkdownIt({ html: true, linkify: true }).use(insert);
 
 /**
- * The most empty cells that end the rows of a text's Markdown tables (ADR-0022, issue #354).
- * markdown-it fills each row of a table up to the columns of its head, so a row of two characters
- * under a head of hundreds of columns makes hundreds of cells: up to 65,536 per table, which
- * markdown-it bounds per table and not per text. A browser took seconds to lay out the tables of
- * ten kilobytes of such text. Beyond this bound a row ends with its last cell that holds text, so
- * nothing of the text is lost and no cell moves to another column; the cells left out are empty,
- * and only their borders are missing. A row whose cells are all empty keeps its first cell, so the
- * row still shows; that is one cell more per such row, which the length of the text bounds.
+ * Beyond the most empty cells that end the rows of a text's Markdown tables
+ * (`MARKDOWN_EMPTY_END_CELLS`, ADR-0022, issue #354), a row ends with its last cell that holds
+ * text. A browser took seconds to lay out the tables of ten kilobytes of text whose short rows
+ * markdown-it fills up to the columns of a wide head.
  */
-export const EMPTY_END_CELLS = 10_000;
-
 markdown.core.ruler.after('block', 'bounded_empty_cells', (state) => {
-  let left = EMPTY_END_CELLS;
+  let left = MARKDOWN_EMPTY_END_CELLS;
   const kept: typeof state.tokens = [];
   for (const token of state.tokens) {
     if (token.type === 'tr_close') {

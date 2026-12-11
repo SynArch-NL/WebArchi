@@ -19,7 +19,7 @@ import {
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { changedObjects } from '../src/models/model-import.ts';
+import { changedObjects } from '../src/models/model-replacement.ts';
 import type { TargetVersion, VersionedTarget } from '../src/models/operations-contract.ts';
 import { objectVersions } from '../src/models/versions.ts';
 

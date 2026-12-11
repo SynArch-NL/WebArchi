@@ -260,35 +260,6 @@ export async function dragTo(
 }
 
 /**
- * Waits until no request of a page has been under way for a while. (Playwright's
- * `waitForLoadState('networkidle')` would not do: it answers at once once the page has loaded.)
- * Made before the page opens anything, so that it sees every request start. The requests are kept
- * by identity, not counted: a request that started before would otherwise end below zero, and the
- * page would never be quiet. The model's event stream (ADR-0019) is under way as long as the model
- * is open, and is no read. Its pauses of 100 ms are how often it looks, not a limit: it waits for
- * three looks in a row without a request, within the test's timeout.
- */
-export function quietOf(page: Page): () => Promise<void> {
-  const underWay = new Set<Request>();
-  page.on('request', (started) => {
-    if (started.resourceType() !== 'eventsource') {
-      underWay.add(started);
-    }
-  });
-  const done = (ended: Request) => {
-    underWay.delete(ended);
-  };
-  page.on('requestfinished', done);
-  page.on('requestfailed', done);
-  return async () => {
-    for (let quiet = 0; quiet < 3;) {
-      await page.waitForTimeout(100);
-      quiet = underWay.size === 0 ? quiet + 1 : 0;
-    }
-  };
-}
-
-/**
  * How long a flow watches, after a read of the view has reached the page, before it looks at what
  * the read drew. The page draws an answer within a frame or two of its arrival. A guard of a check
  * that the screen kept or shows something: on a busy machine it can only be too short to see what
@@ -317,18 +288,15 @@ function editingRequest(request: Request): 'view read' | 'write' | undefined {
 }
 
 /**
- * Waits for the reads of the view after the edits (#466): the view is read again once the edits'
- * answers are in and a quiet time has passed (`CONFIRMING_READ_QUIET_MS` of the web's
- * `EditingContext`), and a refused edit, or one whose outcome is not known, reads it at once. The
- * wait ends once no read of a view and no write is under way, a held one included, and a read of a
- * view that started after the last write ended has been answered with success (a read that failed,
- * or was answered with an error, is followed by a retry, which the wait waits for); then it watches
- * `ANSWER_DRAWN_MS` for the page to draw that answer. A check after it therefore sees what the
- * reads put on the screen, where a check of the state that the edit drew would pass before the
- * reads arrive. Made before the edits, so that it sees their requests start; the requests are kept
- * by identity, as in `quietOf`.
+ * Follows the writes of a page and the reads of a view after them, as `readsAfterEdits` and
+ * `quietOf` wait for them (#466, #473): `readsDone` is true once no read of a view and no write is
+ * under way, a held one included, and a read of a view that started after the last write ended
+ * has been answered with success (a read that failed, or was answered with an error, is followed
+ * by a retry, which is waited for). True before the first write. Made before the edits, so that it
+ * sees their requests start; the requests are kept by identity, so that one that started before
+ * cannot end below zero.
  */
-export function readsAfterEdits(page: Page): () => Promise<void> {
+function editsOf(page: Page): { readonly readsDone: () => boolean } {
   /** The order in which requests started and writes ended. */
   let clock = 0;
   const underWay = new Map<Request, { kind: 'view read' | 'write'; startedAt: number }>();
@@ -367,12 +335,63 @@ export function readsAfterEdits(page: Page): () => Promise<void> {
   };
   page.on('requestfinished', done);
   page.on('requestfailed', done);
+  return { readsDone: () => underWay.size === 0 && readAfterLastWrite };
+}
+
+/**
+ * Waits for the reads of the view after the edits (#466): the view is read again once the edits'
+ * answers are in and a quiet time has passed (`CONFIRMING_READ_QUIET_MS` of the web's
+ * `EditingContext`), and a refused edit, or one whose outcome is not known, reads it at once. The
+ * wait ends once those reads are done (`editsOf`); then it watches `ANSWER_DRAWN_MS` for the page
+ * to draw the last answer. A check after it therefore sees what the reads put on the screen, where
+ * a check of the state that the edit drew would pass before the reads arrive. Made before the
+ * edits, so that it sees their requests start.
+ */
+export function readsAfterEdits(page: Page): () => Promise<void> {
+  const edits = editsOf(page);
   return async () => {
     await expect
-      .poll(() => underWay.size === 0 && readAfterLastWrite, {
-        message: 'the reads of the view after the edits',
-      })
+      .poll(edits.readsDone, { message: 'the reads of the view after the edits' })
       .toBe(true);
     await page.waitForTimeout(ANSWER_DRAWN_MS);
+  };
+}
+
+/**
+ * Waits until the page is quiet: the reads of the view after its edits are done (`editsOf`, as
+ * `readsAfterEdits` waits for them), and no request has been under way for a while. (Playwright's
+ * `waitForLoadState('networkidle')` would not do: it answers at once once the page has loaded.)
+ * The reads come first because a quiet time alone can end before the read that confirms an edit
+ * (#473): the web starts that read `CONFIRMING_READ_QUIET_MS` after the last answer, later on a
+ * busy machine, so the next gesture would meet it. Made before the page opens anything, so that
+ * it sees every request start; the requests are kept by identity, not counted. The model's event
+ * stream (ADR-0019) is under way as long as the model is open, and is no read. Its pauses of
+ * 100 ms are how often it looks, not a limit: it waits for three looks in a row without a request,
+ * within the test's timeout.
+ * It expects a read of a view after every write, so use it only in a flow whose writes change a
+ * view that is open; a write that changes nothing or only the model, or one refused with a status
+ * other than 409, 404, or 403, has none, and the wait then fails at its limit.
+ */
+export function quietOf(page: Page): () => Promise<void> {
+  const edits = editsOf(page);
+  const underWay = new Set<Request>();
+  page.on('request', (started) => {
+    if (started.resourceType() !== 'eventsource') {
+      underWay.add(started);
+    }
+  });
+  const done = (ended: Request) => {
+    underWay.delete(ended);
+  };
+  page.on('requestfinished', done);
+  page.on('requestfailed', done);
+  return async () => {
+    for (let quiet = 0; quiet < 3;) {
+      await expect
+        .poll(edits.readsDone, { message: 'the reads of the view after the edits' })
+        .toBe(true);
+      await page.waitForTimeout(100);
+      quiet = underWay.size === 0 && edits.readsDone() ? quiet + 1 : 0;
+    }
   };
 }

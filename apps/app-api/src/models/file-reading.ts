@@ -2,9 +2,10 @@
  * The reading of an uploaded file in a process of its own (issue #358), as the layout of Generate
  * View has one (issue #294, `work-process.ts`): the imports of a model, of a template, and into a
  * model read their file there (`uploads.ts`, `file-reading-worker.ts`), and the CSV import into a
- * model applies its texts there (issue #446), one at a time, within a budget of time and of
- * memory. On the thread of the requests the reading held every request and event stream for as
- * long as it took: 19 s for 32 MiB of XML at the nesting limit, from an archive of 32 kB. The
+ * model applies its texts there (issue #446), and `replaceModel` checks, maps, and compares the
+ * content of its body there (issue #470), one at a time, within a budget of time and of memory.
+ * On the thread of the requests the reading held every request and event stream for as long as it
+ * took: 19 s for 32 MiB of XML at the nesting limit, from an archive of 32 kB. The
  * upload travels to the process and the model back, by the engine's structured clone; what the
  * import does with the model afterwards, its mapping to triples and its storing, stays on the
  * thread of the requests (ADR-0010 has what that costs).
@@ -16,6 +17,25 @@ import type { ArchimateModel } from '@webarchi/core';
 import type { CsvFiles } from '@webarchi/exchange';
 
 import { createWorkProcess, type WorkLimits } from '../work-process.ts';
+import {
+  ReplacementRefusal,
+  type ReplacedContent,
+  type ReplacementIssue,
+  type ReplacementRefusalCode,
+  type ReplaceTask,
+} from './model-replacement.ts';
+import {
+  READ_BUDGET_MS,
+  READ_LIMITS_TRIPLES,
+  READ_MAX_BUDGET_MS,
+  READ_MAX_MEMORY_MB,
+  READ_MAX_WAIT_MS,
+  READ_MEMORY_MB,
+  READ_MEMORY_TRIPLES,
+  READ_QUEUE_LENGTH,
+  READ_START_MS,
+  READ_WAIT_MS,
+} from './reading-limits.ts';
 import {
   UploadRefusal,
   type CsvRules,
@@ -29,94 +49,19 @@ import {
   type UploadRefusalCode,
 } from './uploads.ts';
 
-/**
- * The time that the reading of one file may take, from the moment the reading process begins it,
- * under the default capacity budget ({@link READ_LIMITS_TRIPLES}); under a larger budget it grows
- * with it, up to {@link READ_MAX_BUDGET_MS} (`readingLimitsOf`). A model that a dataset can hold
- * within the default budget is read in well under a second, and the generated large model, three
- * times the budget, in 0.7 s; the costliest files within the limits on a file and on its nesting
- * take far longer (ADR-0010 has the measurements). A reading beyond the budget is stopped and
- * refused (`FileReadTimeout`).
- */
-export const READ_BUDGET_MS = 5_000;
-
-/**
- * The time that a reading may wait for its turn, from the moment it is asked for until the reading
- * process begins it: the readings before it, and the start of a process. Twice the budget, so that
- * a reading behind one that runs out its budget is still made; it grows with the budget, up to
- * {@link READ_MAX_WAIT_MS}. A reading that waits longer is refused as busy (`FileReadBusy`): it
- * never ran, so its file is not what refused it.
- */
-export const READ_WAIT_MS = 10_000;
-
-/**
- * The memory that one reading may take, in MiB: the limit on the heap of the reading process
- * (`--max-old-space-size`), up to a capacity budget of {@link READ_MEMORY_TRIPLES}, and beyond it
- * growing with the budget, up to {@link READ_MAX_MEMORY_MB}. Every file that is read within the
- * budget of time is read within it (ADR-0010). A reading beyond the limit ends its process and is
- * refused (`FileReadOutOfMemory`).
- */
-export const READ_MEMORY_MB = 1_024;
-
-/**
- * The time that a reading process may take to start, until it says that it has loaded its readers.
- * As long as the budget, so that a reading whose process fails to start once is still made within
- * its wait, by the process that replaces it.
- */
-export const READ_START_MS = 5_000;
-
-/**
- * The capacity budget of a model (`WEBARCHI_DATASET_TRIPLE_BUDGET`) for which the budget of time
- * and the wait above are measured: its default. A larger budget lets a dataset hold larger models,
- * which take longer to read and to count, so under it they grow in proportion (`readingLimitsOf`).
- */
-export const READ_LIMITS_TRIPLES = 200_000;
-
-/**
- * The capacity budget up to which {@link READ_MEMORY_MB} reads every model within it: an exchange
- * file of 2.1 million triples was read within it, and an `.archimate` file of 9.6 million (ADR-0010).
- * Under a larger budget the memory grows in proportion.
- */
-export const READ_MEMORY_TRIPLES = 2_000_000;
-
-/**
- * The most time that a reading may take under any capacity budget: three times the budget of time
- * under the default one, which it reaches at a budget of 600,000 triples. With the most that it
- * may wait ({@link READ_MAX_WAIT_MS}), a reading takes at most 45 s of a request, so that the
- * write of the model, whose own timeout is 120 s (`HEALTHYDATA_WRITE_TIMEOUT_MS`), still ends
- * within the 180 s that the web's proxy gives a request (`apps/web/nginx.conf`); the proxy would
- * answer `504` beyond them while the app-api went on with the import. A model that the store takes
- * within its write's timeout is read well within it: a model of 197,051 triples took 47 s to
- * import (ADR-0010), and model files of up to 9.6 million triples were read in under 15 s.
- */
-export const READ_MAX_BUDGET_MS = 15_000;
-
-/** The most time that a reading may wait under any capacity budget: twice the most of its time. */
-export const READ_MAX_WAIT_MS = 30_000;
-
-/**
- * The most memory that a reading may take under any capacity budget, in MiB, which it reaches at
- * a budget of four million triples: an exchange file of 4.2 million triples was read within it,
- * which takes longer than {@link READ_MAX_BUDGET_MS}, and a model file of 9.6 million within half
- * of it (ADR-0010).
- */
-export const READ_MAX_MEMORY_MB = 2_048;
-
-/**
- * The most readings that may wait for their turn beside the one that runs; a reading asked for
- * beyond them is refused at once as busy (`FileReadBusy`). Each holds its upload while it waits,
- * of up to the limit on a file (`WEBARCHI_IMPORT_MAX_BYTES`, 32 MiB by default): an import of a
- * model or a template the file, so eight hold at most 256 MiB, and an import into a model three
- * copies of it, the body of the request, the operation's base64 text of it (four thirds of the
- * file, on the heap), and the bytes decoded from that, some 107 MiB for a file of 32 MiB, so
- * eight such imports hold some 850 MiB (ADR-0010). A CSV import into a model (issue #446) holds
- * its body and its texts, and beside them the read of its target, taken before its turn: the
- * stored triples and the model, within the capacity of the store, not measured. A reading of a
- * model within the default capacity budget takes less than half a second, so eight wait some
- * seconds at most; behind two readings that run out their budget, a reading is refused at the end
- * of its wait whatever the length of the queue.
- */
-export const READ_QUEUE_LENGTH = 8;
+/** The limits of a reading, for the modules and tests that use them with the reading. */
+export {
+  READ_BUDGET_MS,
+  READ_LIMITS_TRIPLES,
+  READ_MAX_BUDGET_MS,
+  READ_MAX_MEMORY_MB,
+  READ_MAX_WAIT_MS,
+  READ_MEMORY_MB,
+  READ_MEMORY_TRIPLES,
+  READ_QUEUE_LENGTH,
+  READ_START_MS,
+  READ_WAIT_MS,
+};
 
 /** The limits of one reading; those of its capacity budget unless a test sets others. */
 export type ReadingLimits = WorkLimits;
@@ -135,17 +80,26 @@ export type ReadTask =
       readonly target: ArchimateModel;
       readonly files: CsvFiles;
       readonly options: Pick<UploadOptions, 'tripleBudget'> & { readonly rules?: CsvRules };
-    };
+    }
+  | { readonly kind: 'replace'; readonly task: ReplaceTask };
 
 /** The reading process's answer to a file (file-reading-worker.ts). */
 export type ReadAnswer =
-  | { readonly value: ModelUpload | TemplateUpload | SourceUpload | CsvSource }
+  | { readonly value: ModelUpload | TemplateUpload | SourceUpload | CsvSource | ReplacedContent }
   | {
       readonly refusal: {
         readonly code: UploadRefusalCode;
         readonly message: string;
         readonly issues: readonly ImportIssue[];
         readonly model?: string;
+      };
+    }
+  /** The refusal of the content of a `replaceModel`, with the editor's code (issue #470). */
+  | {
+      readonly replacementRefusal: {
+        readonly code: ReplacementRefusalCode;
+        readonly message: string;
+        readonly issues: readonly ReplacementIssue[];
       };
     }
   | { readonly error: string };
@@ -164,6 +118,10 @@ const readings = createWorkProcess<ReadTask, ReadAnswer, unknown>({
     if ('refusal' in answer) {
       const { code, message, issues, model } = answer.refusal;
       return { error: new UploadRefusal(code, message, issues, model) };
+    }
+    if ('replacementRefusal' in answer) {
+      const { code, message, issues } = answer.replacementRefusal;
+      return { error: new ReplacementRefusal(code, message, issues) };
     }
     return { error: new Error(answer.error) };
   },
@@ -319,4 +277,23 @@ function withoutViews(model: ArchimateModel): ArchimateModel {
       folder.type === 'diagrams' ? { ...folder, folders: [], elements: [] } : folder,
     ),
   };
+}
+
+/**
+ * The work of a `replaceModel` (`replaceContent` of `model-replacement.ts`): the check of the
+ * content of its body, its mapping, and the comparison with the stored triples, made in the
+ * reading process within the limits of a reading under the capacity budget (issue #470). The
+ * capacity sizes the limits alone: the content is not refused above it, so that the undo or the
+ * redo of an import into a model that edits made larger than the budget is still written. Throws
+ * {@link ReplacementRefusal}, and {@link UploadRefusal} for the limits.
+ */
+export async function replaceModelContent(
+  task: ReplaceTask,
+  options: Pick<UploadOptions, 'tripleBudget'>,
+  limits: Partial<ReadingLimits> = {},
+): Promise<ReplacedContent> {
+  return (await readings.run(
+    { kind: 'replace', task },
+    limitsOf(options, limits),
+  )) as ReplacedContent;
 }

@@ -3,9 +3,10 @@
 // tests (DOMPurify sanitises wrongly in happy-dom). A performance file, run alone (docs/testing.md):
 // next to the parallel unit tests, timed work took up to five times as long.
 
+import { MARKDOWN_EMPTY_END_CELLS } from '@webarchi/core';
 import { describe, expect, it } from 'vitest';
 
-import { EMPTY_END_CELLS, renderMarkdown } from '../src/markdown.ts';
+import { renderMarkdown } from '../src/markdown.ts';
 import { PREVIEW_LENGTH, previewedText } from '../src/model/markdownPreview.ts';
 
 /**
@@ -74,7 +75,7 @@ describe('documentation longer than the preview renders (issue #354)', () => {
     output.innerHTML = renderMarkdown(previewedText(source));
     expect(output.textContent.replace(/\s/g, '').length).toBeLessThanOrEqual(PREVIEW_LENGTH);
     expect(output.querySelectorAll('*').length).toBeLessThanOrEqual(
-      PREVIEW_LENGTH + EMPTY_END_CELLS,
+      PREVIEW_LENGTH + MARKDOWN_EMPTY_END_CELLS,
     );
   });
 });

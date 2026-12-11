@@ -36,3 +36,4 @@ export * from './property-keys.ts';
 export * from './validator.ts';
 export * from './import-model.ts';
 export * from './new-ids.ts';
+export * from './markdown-tables.ts';

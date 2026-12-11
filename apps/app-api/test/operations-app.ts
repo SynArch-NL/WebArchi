@@ -138,6 +138,8 @@ export async function operationsApp(
      * and into a model; the app-api's by default (issue #358).
      */
     readonly readingLimits?: Parameters<typeof createModelEditor>[0]['readingLimits'];
+    /** The capacity budget of a dataset in triples (ADR-0010); 200,000 by default. */
+    readonly tripleBudget?: number;
     /** The log, for a test that reads its lines: the level and where they go; silent by default. */
     readonly log?: { readonly level: LogLevel; readonly stream: LogStream };
     /**
@@ -191,6 +193,7 @@ export async function operationsApp(
     trustProxy,
     layoutLimits,
     readingLimits,
+    tripleBudget = 200_000,
     log,
     ...memoryOptions
   } = options;
@@ -222,7 +225,7 @@ export async function operationsApp(
   const store = createModelStore(client, {
     writeTimeoutMs: 1000,
     maxBodyBytes: 64 * 1024 * 1024,
-    tripleBudget: 200_000,
+    tripleBudget,
   });
   const catalog = createModelCatalog({
     client,
