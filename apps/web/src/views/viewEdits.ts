@@ -926,13 +926,21 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         const guard = newGuard(of, performance.now());
         return new Promise((resolve) => {
           give(async () => {
-            if (guard.generation !== generation.current) {
-              endGuard(guard, 'dropped');
-              resolve(undefined);
-              return;
+            let result: OperationResult | undefined;
+            try {
+              if (guard.generation !== generation.current) {
+                return;
+              }
+              const onScene = options?.after === undefined ? undefined : show(options.after, guard);
+              result = await send(guard, label, operation, options?.hooks, onScene);
+            } finally {
+              // Outlived by a refusal, or a throw before the edit was handed over: the guard
+              // ends, as in `guardedInOrder`, so the edits after it go on.
+              if (!guard.handedOver) {
+                endGuard(guard, 'dropped');
+              }
+              resolve(result);
             }
-            const onScene = options?.after === undefined ? undefined : show(options.after, guard);
-            resolve(await send(guard, label, operation, options?.hooks, onScene));
           });
         });
       },

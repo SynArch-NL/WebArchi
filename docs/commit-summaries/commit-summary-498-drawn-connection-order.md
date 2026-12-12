@@ -37,4 +37,4 @@ No Archi code was ported.
 
 ## Known limitations and follow-up
 
-- ARM's read of relationships (`armFor`) and the read of the relationships of objects added from the model tree use the shared relations query without `uncancelled`; a gesture that cancels the read makes ARM offer nothing. That is other work than this issue and is not changed here.
+- ARM's read of relationships (`armFor`) and the read of the relationships of objects added from the model tree use the shared relations query without `uncancelled`; a gesture that cancels the read makes ARM offer nothing. That is other work than this issue and is not changed here (#511).

@@ -2718,6 +2718,11 @@ describe('a refusal while the question of a connection drawn is open (#457)', ()
     });
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(held.sent.map((each) => each.operation.type)).toEqual(['setBendpoints']);
+    // The gesture's place was dropped with the refusal: it holds back no later edit (#498).
+    dragFigure('Insurant', 40, 0);
+    await waitFor(() => {
+      expect(held.sent.map((each) => each.operation.type)).toEqual(['setBendpoints', 'setBounds']);
+    });
   }
 
   it("closes Archi's New Connection question, and writes nothing", async () => {
@@ -2920,6 +2925,24 @@ describe('a gesture while a connection drawn reads its relationships (#498)', ()
         expect(held.sent).toHaveLength(2);
       });
       expect(held.sent.map((each) => each.operation.type)).toEqual(['compound', 'setBounds']);
+    } finally {
+      held.releaseRelations();
+    }
+  });
+
+  it("sends a drag made while it reads when the Magic Connector's menu is closed by Escape", async () => {
+    await openLayeredView();
+    const held = heldRelations();
+    try {
+      await drawnThenDragged('Magic Connector', held);
+      const menu = await screen.findByRole('menu', { name: 'Magic Connector' });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(held.sent).toEqual([]);
+      fireEvent.keyDown(menu, { key: 'Escape' });
+      // The gesture gave its place up without an edit: the drag behind it goes on.
+      await waitFor(() => {
+        expect(held.sent.map((each) => each.operation.type)).toEqual(['setBounds']);
+      });
     } finally {
       held.releaseRelations();
     }

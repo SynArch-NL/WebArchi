@@ -18,6 +18,22 @@ import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import type * as ConnectTargetsModule from '../src/touch/connectTargets.ts';
+
+/** Whether working out the targets of `⊕`'s picker throws, for a gesture that fails after its read. */
+const targetsThrow = vi.hoisted(() => ({ on: false }));
+vi.mock('../src/touch/connectTargets.ts', async (load) => {
+  const actual = await load<typeof ConnectTargetsModule>();
+  return {
+    ...actual,
+    connectTargets: (...args: Parameters<typeof actual.connectTargets>) => {
+      if (targetsThrow.on) {
+        throw new Error('The targets cannot be worked out');
+      }
+      return actual.connectTargets(...args);
+    },
+  };
+});
 
 const LAYERED = '4056';
 const MODEL = fixtures.MODEL_ID;
@@ -35,6 +51,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   resetShell();
+  targetsThrow.on = false;
 });
 
 /** Shows the Layered View in the touch shell to an editor, and answers with its engine's SVG. */
@@ -363,8 +380,64 @@ describe("a refusal while `⊕`'s gesture is open in the touch shell (#457)", ()
   });
 });
 
+/** Drags Insurant with the mouse, the user's own edit of the view. */
+function dragInsurant(svg: SVGSVGElement) {
+  const from = onFigure(svg, 'Insurant');
+  const to = { clientX: from.clientX + 40, clientY: from.clientY + 20 };
+  const mouse = (type: string, at: { clientX: number; clientY: number }) => {
+    svg.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        pointerType: 'mouse',
+        ...at,
+      }),
+    );
+  };
+  act(() => {
+    mouse('pointerdown', from);
+    mouse('pointermove', to);
+    mouse('pointerup', to);
+  });
+}
+
+/** The engine's SVG of the Layered View that is shown. */
+function shownSvg() {
+  const svg = document.querySelector<SVGSVGElement>(`[data-view="${LAYERED}"] > div > svg`);
+  if (svg === null) {
+    throw new Error('No view shown');
+  }
+  return svg;
+}
+
+/** Says that an edit of the view made after the gesture is sent: its place does not block it. */
+async function laterEditSent(sent: readonly OperationRequest[]) {
+  const before = sent.length;
+  dragInsurant(shownSvg());
+  await waitFor(() => {
+    expect(sent.slice(before).map((each) => each.operation.type)).toEqual(['setBounds']);
+  });
+}
+
+describe("a refusal while `⊕`'s gesture is open, and an edit after it, in the touch shell (#457, #498)", () => {
+  it('sends a drag made after a refusal closed the picker', async () => {
+    const { held } = await pickerWhileHeld();
+    try {
+      await refuseAndDrop(held, () => {
+        expect(screen.queryByRole('dialog', { name: 'Connect from Client' })).toBeNull();
+      });
+      // The picker's place was dropped with the refusal: it holds back no later edit.
+      await laterEditSent(held.sent);
+    } finally {
+      held.done();
+    }
+  });
+});
+
 describe("a drag while `⊕`'s gesture reads the relationships in the touch shell (#498)", () => {
-  it('sends the connection before the drag', async () => {
+  /** The app-api whose relations are answered, with none, only after `release`; what is sent. */
+  function heldRelations() {
     let releaseRelations: () => void = () => undefined;
     const relationsHeld = new Promise<void>((resolve) => {
       releaseRelations = resolve;
@@ -394,36 +467,34 @@ describe("a drag while `⊕`'s gesture reads the relationships in the touch shel
         return HttpResponse.json({ items: [] });
       }),
     );
+    return {
+      sent,
+      relationsAsked,
+      releaseRelations: () => {
+        releaseRelations();
+      },
+    };
+  }
+  /** Opens `⊕`'s gesture from Client, and drags Insurant while it reads; nothing is sent yet. */
+  async function draggedWhileReading(held: ReturnType<typeof heldRelations>) {
+    const svg = await showLayered();
+    fireEvent.click(
+      within(await menuOf(svg, 'Client')).getByRole('menuitem', { name: 'Connect…' }),
+    );
+    await waitFor(() => {
+      expect(held.relationsAsked.count).toBeGreaterThan(0);
+    });
+    // While the relationships of Client are read: a drag of Insurant with the mouse.
+    dragInsurant(svg);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(held.sent).toEqual([]);
+    held.releaseRelations();
+  }
+
+  it('sends the connection before the drag', async () => {
+    const held = heldRelations();
     try {
-      const svg = await showLayered();
-      fireEvent.click(
-        within(await menuOf(svg, 'Client')).getByRole('menuitem', { name: 'Connect…' }),
-      );
-      await waitFor(() => {
-        expect(relationsAsked.count).toBeGreaterThan(0);
-      });
-      // While the relationships of Client are read: a drag of Insurant with the mouse.
-      const from = onFigure(svg, 'Insurant');
-      const to = { clientX: from.clientX + 40, clientY: from.clientY + 20 };
-      const mouse = (type: string, at: { clientX: number; clientY: number }) => {
-        svg.dispatchEvent(
-          new PointerEvent(type, {
-            bubbles: true,
-            button: 0,
-            pointerId: 1,
-            pointerType: 'mouse',
-            ...at,
-          }),
-        );
-      };
-      act(() => {
-        mouse('pointerdown', from);
-        mouse('pointermove', to);
-        mouse('pointerup', to);
-      });
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(sent).toEqual([]);
-      releaseRelations();
+      await draggedWhileReading(held);
       const picker = await screen.findByRole('dialog', { name: 'Connect from Client' });
       fireEvent.change(within(picker).getByRole('searchbox'), {
         target: { value: 'Archisurance' },
@@ -434,14 +505,50 @@ describe("a drag while `⊕`'s gesture reads the relationships in the touch shel
         }),
       );
       const choice = await screen.findByRole('dialog', { name: 'Connect Client to Archisurance' });
-      expect(sent).toEqual([]);
+      expect(held.sent).toEqual([]);
       fireEvent.click(within(choice).getByRole('button', { name: 'Associated to' }));
       await waitFor(() => {
-        expect(sent).toHaveLength(2);
+        expect(held.sent).toHaveLength(2);
       });
-      expect(sent.map((each) => each.operation.type)).toEqual(['compound', 'setBounds']);
+      expect(held.sent.map((each) => each.operation.type)).toEqual(['compound', 'setBounds']);
     } finally {
-      releaseRelations();
+      held.releaseRelations();
+    }
+  });
+
+  it('sends the drag when the picker is closed without a choice', async () => {
+    const held = heldRelations();
+    try {
+      await draggedWhileReading(held);
+      const picker = await screen.findByRole('dialog', { name: 'Connect from Client' });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(held.sent).toEqual([]);
+      fireEvent.click(within(picker).getByRole('button', { name: 'Close' }));
+      // The gesture gave its place up: the drag behind it goes on.
+      await waitFor(() => {
+        expect(held.sent.map((each) => each.operation.type)).toEqual(['setBounds']);
+      });
+    } finally {
+      held.releaseRelations();
+    }
+  });
+
+  it('sends the drag when the picker fails after the read, and says so', async () => {
+    const held = heldRelations();
+    targetsThrow.on = true;
+    try {
+      await draggedWhileReading(held);
+      await waitFor(() => {
+        expect(held.sent.map((each) => each.operation.type)).toEqual(['setBounds']);
+      });
+      expect(screen.queryByRole('dialog', { name: 'Connect from Client' })).toBeNull();
+      await waitFor(() => {
+        expect(notices()).toContainEqual(
+          expect.stringContaining('The targets cannot be worked out'),
+        );
+      });
+    } finally {
+      held.releaseRelations();
     }
   });
 });

@@ -352,13 +352,18 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       gesture.end();
       return;
     }
-    const targets = connectTargets(
-      graphWith(relations, scene, sourceId),
-      source,
-      allowedIn(),
-      matrix,
-    );
-    const { at, containerId } = place ?? besideOf(scene, sourceId);
+    let targets: ReturnType<typeof connectTargets>;
+    let at: Point;
+    let containerId: string | undefined;
+    try {
+      targets = connectTargets(graphWith(relations, scene, sourceId), source, allowedIn(), matrix);
+      ({ at, containerId } = place ?? besideOf(scene, sourceId));
+    } catch (error: unknown) {
+      // No picker opens: the place is given up, so the later edits of the view go on.
+      gesture.end();
+      editing.report(t('editing.labels.createConnection'), error);
+      return;
+    }
     whenDropped(gesture.dropped, () => {
       setPicking((open) => (open?.gesture === gesture ? undefined : open));
     });
