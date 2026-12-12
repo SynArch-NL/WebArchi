@@ -809,8 +809,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * known: the preparations not handed over yet, also one whose ARM question is open; the edits
    * in the command stack's queue left it with the failure (`takeDropped`); and the gestures
    * prepared outside the view's order, whose questions close (#457); and the gestures that wait for
-   * the view's new objects (#476). They were made on a scene that holds the refused edit (decision
-   * 10 of the performance plan). Answers how many.
+   * the view's new objects (#476). They were made on a scene that holds the refused edit, or would
+   * be made after it (decision 10 of the performance plan). Answers how many.
    */
   const dropWaiting = (): number => {
     generation.current += 1;
@@ -830,8 +830,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     for (const gesture of gestures) {
       gesture.abort();
     }
-    // And the gestures that wait for new objects: the scene they would be made on lacks the
-    // refused edit, which the user saw when asking for them (#476).
+    // And the gestures that wait for new objects (#476): one asked for after the refused edit was
+    // asked for on a scene that showed it; one asked for before it would be made only after it,
+    // which took its place in the view's order first (#510). Either way it comes after the refused
+    // edit, which the scene it would be made on lacks.
     const waitingNew = waitingForNew.current.length;
     waitingForNew.current = [];
     return editing.takeDropped(editGroup) + preparing.current + gestures.length + waitingNew;

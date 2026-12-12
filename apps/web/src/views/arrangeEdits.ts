@@ -26,7 +26,7 @@ import {
   type Alignment,
   type Match,
 } from '@webarchi/editing';
-import { objectDefaultSize, type Bounds, type SceneObject } from '@webarchi/notation';
+import { objectDefaultSize, type Bounds, type Scene, type SceneObject } from '@webarchi/notation';
 import type { TFunction } from 'i18next';
 import type { RefObject } from 'react';
 
@@ -35,6 +35,46 @@ import type { ViewEdits } from './viewEdits.ts';
 
 /** What Order ▸ does with the selected objects. */
 export type OrderKind = 'bringToFront' | 'bringForward' | 'sendToBack' | 'sendBackward';
+
+/**
+ * The new places of Order ▸ (`reordered`) on a scene that may hold objects that own edits asked for
+ * after it added (`later`, #476). Archi adds those after it, so they come at the end of their
+ * lists, in front of what it moves, in the order in which they are stored. They are not always
+ * stored after the objects that edits asked for before it added: a paste that waits for its copy,
+ * or a drop of the model tree that reads relations, is stored after a new object asked for later.
+ * So every changed list gets them at its end with their new places, and no place that another
+ * child keeps is claimed.
+ */
+function reorderedBefore(
+  scene: Scene,
+  selected: readonly string[],
+  kind: OrderKind,
+  later: ReadonlySet<string>,
+): { readonly id: string; readonly position: number }[] {
+  const changed = reordered(
+    { ...scene, objects: scene.objects.filter((object) => !later.has(object.id)) },
+    selected,
+    kind,
+  );
+  if (later.size === 0 || changed.length === 0) {
+    return changed;
+  }
+  const parentOf = new Map(scene.objects.map((object) => [object.id, object.parentId]));
+  const counts = new Map<string | undefined, number>();
+  for (const { id } of changed) {
+    const parentId = parentOf.get(id);
+    counts.set(parentId, (counts.get(parentId) ?? 0) + 1);
+  }
+  const atEnd = scene.objects.flatMap((object) => {
+    const count = counts.get(object.parentId);
+    if (!later.has(object.id) || count === undefined) {
+      return [];
+    }
+    counts.set(object.parentId, count + 1);
+    return [{ id: object.id, position: count }];
+  });
+  return [...changed, ...atEnd];
+}
 
 /** A new place and size of an object, absolute. */
 export interface BoundsChange {
@@ -251,13 +291,7 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
           return;
         }
         const scene = current.scene();
-        // The objects that own edits asked for after it added come after it, as in Archi: they
-        // keep their places at the end of their lists, in front of what it moves.
-        const changed = reordered(
-          { ...scene, objects: scene.objects.filter((object) => !later.has(object.id)) },
-          selected,
-          kind,
-        );
+        const changed = reorderedBefore(scene, selected, kind, later);
         if (changed.length === 0) {
           return;
         }

@@ -3805,10 +3805,13 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       holdDryRun = false,
       refuse,
       impact,
+      pasted,
     }: {
       readonly holdDryRun?: boolean;
       readonly refuse?: (body: OperationRequest) => boolean;
       readonly impact?: OperationResult['impact'];
+      /** The objects that a paste answers that it added. */
+      readonly pasted?: readonly string[];
     } = {},
   ) {
     const versions = new Map<string, string>([
@@ -3906,6 +3909,9 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
           inverse: body.operation,
           affectedViews: [],
           ...(body.dryRun === true && impact !== undefined ? { impact } : {}),
+          ...(body.operation.type === 'paste' && pasted !== undefined
+            ? { pasted: [...pasted] }
+            : {}),
           lastChange: {
             by: 'test',
             at: '2026-12-10T00:00:00.000Z',
@@ -5404,8 +5410,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       [third.id, 1],
       [before.id, 2],
       [first.id, 3],
+      [after.id, 4],
     ]);
-    expect(reorderedIds(sent[2]).map(([id]) => id)).not.toContain(after.id);
   });
 
   it('Order ▸ right after a paste that waits for its copy counts the pasted object (#476)', async () => {
@@ -5473,6 +5479,267 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
         .map(([id]) => id)
         .slice(-2),
     ).toEqual([pasted.id, '4096']);
+  });
+
+  /**
+   * The copy of Client, answered once `held` settles (at once without it), and the object that a
+   * paste of it adds, as the view reads it then.
+   */
+  const copyOfClient = (held?: Promise<void>) => {
+    const client = componentShowing('1337');
+    server.use(
+      http.post(`*/api/models/:modelId/views/${LAYERED}/snapshot`, async () => {
+        await held;
+        return HttpResponse.json({
+          model: fixtures.MODEL_ID,
+          viewClass: 'ArchimateDiagramModel',
+          objects: [
+            {
+              eClass: 'DiagramModelArchimateObject',
+              id: client.id,
+              archimateElement: '1337',
+              bounds: { eClass: 'Bounds', ...client.bounds },
+            },
+          ],
+          connections: [],
+          concepts: [],
+          profiles: [],
+        } satisfies CopySnapshot);
+      }),
+    );
+    return {
+      eClass: 'DiagramModelArchimateObject',
+      id: 'pasted-client',
+      archimateElement: '1337',
+      bounds: { eClass: 'Bounds', x: 400, y: 1300, width: 90, height: 40 },
+    };
+  };
+  /** Selects Client and copies it. */
+  const copyClient = async () => {
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'c', ctrlKey: true });
+  };
+  /** Order ▸ Bring to Front of the first group of the view, which is at the back. */
+  const groupToFront = async () => {
+    const at = clickOn('External Application Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Application Services');
+    });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Order/)).getByRole('menuitem', { name: 'Bring to Front' }),
+    );
+  };
+
+  it('Order ▸ keeps a new object asked for after it at the end, also when an earlier paste is stored after it (#476)', async () => {
+    await openLayeredView();
+    onTestFinished(clearCopy);
+    let copied: () => void = () => undefined;
+    const pasted = copyOfClient(
+      new Promise<void>((resolve) => {
+        copied = resolve;
+      }),
+    );
+    const route = versionedRoute({}, { pasted: [pasted.id] });
+    const { sent, release } = route;
+    await copyClient();
+    // The paste waits for the copy, which is still being read; the Order waits for the paste.
+    fireEvent.keyDown(canvasHost(), { key: 'v', ctrlKey: true });
+    await groupToFront();
+    // A note on the view, asked for after the Order and stored before the paste.
+    createNoteAt(800, 300);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const note = addedObject(sent[0]);
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'addComponents',
+      components: [{ container: { kind: 'view' } }],
+    });
+    copied();
+    readsWithNew(route, undefined, () => [note, pasted]);
+    release();
+    await allMade(route, 3);
+    expect(sent[1]?.operation.type).toBe('paste');
+    const changes = reorderedIds(sent[2]);
+    // Archi: the group in front of the pasted object, and the note in front of the group. Every
+    // child of the view gets its place, so none claims the place that the note is stored at.
+    expect(changes.map(([id]) => id).slice(-3)).toEqual([pasted.id, '4096', note.id]);
+    expect(changes.map(([, position]) => position)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it('Order ▸ does not count the objects of a paste asked for after it, by its answer (#476)', async () => {
+    await openLayeredView();
+    onTestFinished(clearCopy);
+    const pasted = copyOfClient();
+    const route = versionedRoute({}, { pasted: [pasted.id] });
+    const { sent, release } = route;
+    await copyClient();
+    await waitFor(() => {
+      expect(heldCopy()).toBeDefined();
+    });
+    createNoteAt(800, 300);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const note = addedObject(sent[0]);
+    await groupToFront();
+    // A paste asked for after the Order, before the note is shown.
+    fireEvent.keyDown(canvasHost(), { key: 'v', ctrlKey: true });
+    await nextTask();
+    expect(sent).toHaveLength(1);
+    readsWithNew(route, undefined, () => [note, pasted]);
+    release();
+    await allMade(route, 3);
+    expect(sent[1]?.operation.type).toBe('paste');
+    // Archi: the group in front of the note, and the pasted object in front of the group.
+    expect(
+      reorderedIds(sent[2])
+        .map(([id]) => id)
+        .slice(-3),
+    ).toEqual([note.id, '4096', pasted.id]);
+  });
+
+  /** Drops objects of the model tree on the view, outside every object, as the browser does. */
+  const dropFromTree = (items: { id: string; kind: string; type?: string }[]) => {
+    const host = document.querySelector(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    const event = new MouseEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      clientX: -50,
+      clientY: -50,
+    });
+    Object.defineProperty(event, 'dataTransfer', {
+      value: {
+        types: [TREE_DRAG_FORMAT],
+        dropEffect: 'move',
+        getData: () => JSON.stringify({ modelId: fixtures.MODEL_ID, items }),
+      },
+    });
+    host.dispatchEvent(event);
+  };
+  /** The operations sent that reorder components. */
+  const reorders = (sent: readonly OperationRequest[]) =>
+    sent.filter((body) => body.operation.type === 'reorderComponents');
+
+  it('Order ▸ right after a drop of a relationship alone is made at once: the drop adds no object (#476)', async () => {
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    release();
+    let relationRead: () => void = () => undefined;
+    const relationHeld = new Promise<void>((resolve) => {
+      relationRead = resolve;
+    });
+    server.use(
+      http.get('*/api/models/:modelId/concepts/1381', async () => {
+        await relationHeld;
+        return HttpResponse.json(fixtures.concepts['1381']);
+      }),
+    );
+    dropFromTree([{ id: '1381', kind: 'relationship', type: 'AssignmentRelationship' }]);
+    // Asked for while the drop reads its relationship: it waits for the drop.
+    await groupToFront();
+    await nextTask();
+    expect(reorders(sent)).toHaveLength(0);
+    relationRead();
+    await waitFor(() => {
+      expect(reorders(sent)).toHaveLength(1);
+    });
+    expect(
+      reorderedIds(reorders(sent)[0])
+        .map(([id]) => id)
+        .at(-1),
+    ).toBe('4096');
+  });
+
+  it('Order ▸ right after a drop asked for while the view takes no change is made, once it takes one (#476)', async () => {
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    release();
+    let lost = true;
+    let readDone = false;
+    let viewRead: () => void = () => undefined;
+    const readHeld = new Promise<void>((resolve) => {
+      viewRead = resolve;
+    });
+    server.use(
+      // The answer of the first edit is lost: its outcome is not known, and the view takes no
+      // change until the read after it is shown.
+      http.post('*/api/models/:modelId/operations', () => {
+        if (lost) {
+          lost = false;
+          return HttpResponse.error();
+        }
+        return undefined;
+      }),
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, async () => {
+        if (!lost) {
+          await readHeld;
+          readDone = true;
+        }
+        return undefined;
+      }),
+    );
+    dragComponent(componentShowing('1226').id, 12, 12);
+    expect(await screen.findByText(/^Whether Move\/Resize was done is not known/)).toBeTruthy();
+    // Customer is not in the view: the drop would add its object, but the view takes no change.
+    dropFromTree([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
+    expect(await screen.findByText(/^The view is being read again after an edit/)).toBeTruthy();
+    viewRead();
+    await waitFor(() => {
+      expect(readDone).toBe(true);
+    });
+    await nextTask();
+    // Once the view is shown again, the Order waits for nothing: the drop added nothing.
+    await groupToFront();
+    await waitFor(() => {
+      expect(reorders(sent)).toHaveLength(1);
+    });
+    expect(sent.map((body) => body.operation.type)).not.toContain('addComponents');
+  });
+
+  it('Order ▸ asked for while a drop reads the relations of its element counts the dropped object (#476)', async () => {
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    let relationsRead: () => void = () => undefined;
+    const relationsHeld = new Promise<void>((resolve) => {
+      relationsRead = resolve;
+    });
+    server.use(
+      http.get('*/api/models/:modelId/concepts/521/relations', async () => {
+        await relationsHeld;
+        return HttpResponse.json(fixtures.relations['521']);
+      }),
+    );
+    // Customer, which is not in the view, with its connections to the objects there.
+    dropFromTree([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
+    await groupToFront();
+    await nextTask();
+    expect(sent).toHaveLength(0);
+    relationsRead();
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation.type).toBe('addComponents');
+    const customer = addedObject(sent[0]);
+    readsWithNew(route, undefined, customer);
+    release();
+    await allMade(route, 2);
+    // Archi: the dropped object is the last child of the view when the group is brought to the
+    // front.
+    expect(
+      reorderedIds(sent[1])
+        .map(([id]) => id)
+        .slice(-2),
+    ).toEqual([customer.id, '4096']);
   });
 
   it('Order ▸ waiting for a new object is not made, with a notice, when the read after it fails (#476)', async () => {
