@@ -4,7 +4,8 @@
 // (#200), on the Layered View of Archisurance: Zoom, Show in Model of an element and of the view,
 // a failed Show in Model, Generate View For… and Ctrl+G, Delete from View (keep children),
 // Find/Replace from the canvas's menu, Shift+Delete, Alt+Enter, Shift+F10 and the menu key, and a
-// reader's edit keys, and a reader's folder view without handles to drag by (#357).
+// reader's edit keys, and a reader's folder view without handles to drag by (#357); Order ▸ right
+// after a paste (#476).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
@@ -14,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App.tsx';
 import { EditingProvider } from '../src/editing/EditingContext.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
-import { clearCopy } from '../src/views/clipboard.ts';
+import { clearCopy, holdCopy } from '../src/views/clipboard.ts';
 import { FolderView } from '../src/touch/FolderView.tsx';
 import touchStyles from '../src/touch/Touch.module.css';
 import { setPainterSource } from '../src/views/formatPainter.ts';
@@ -377,6 +378,88 @@ describe("the rest of the touch shell's menus", () => {
       type: 'compound',
       operations: [{ type: 'reparentComponents' }, { type: 'delete' }],
     });
+  });
+
+  it('waits with Order ▸ right after a paste until the view shows the pasted object, as Archi counts it (#476)', async () => {
+    withRole('editor');
+    // The paste's answer waits until the view as read holds the pasted object.
+    const sent: OperationRequest[] = [];
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        if (body.operation.type === 'paste') {
+          await held;
+        }
+        const answer: OperationResult = {
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [],
+          inverse: body.operation,
+          ...(body.operation.type === 'paste' ? { pasted: ['pasted-client'] } : {}),
+        };
+        return HttpResponse.json(answer);
+      }),
+    );
+    const svg = await showLayered();
+    holdCopy({
+      model: MODEL,
+      viewClass: 'ArchimateDiagramModel',
+      objects: [
+        {
+          eClass: 'DiagramModelArchimateObject',
+          id: CLIENT,
+          archimateElement: '1337',
+          bounds: { eClass: 'Bounds', x: 370, y: 43, width: 90, height: 40 },
+        },
+      ],
+      connections: [],
+      concepts: [],
+      profiles: [],
+    });
+    const canvas = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (canvas === null) {
+      throw new Error('The canvas is not there.');
+    }
+    fireEvent.keyDown(canvas, { key: 'v', ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // The first group of the view, at the back, to the front.
+    rightClick(svg, pointOf(svg, '4096'));
+    await choose('External Application Services', 'Order…');
+    await choose('Order…', 'Bring to Front');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).toHaveLength(1);
+    const content = JSON.parse(JSON.stringify(fixtures.views[LAYERED])) as {
+      view: { children: unknown[] };
+      versions: Record<string, string>;
+    };
+    content.view.children.push({
+      eClass: 'DiagramModelArchimateObject',
+      id: 'pasted-client',
+      archimateElement: '1337',
+      bounds: { eClass: 'Bounds', x: 380, y: 1300, width: 90, height: 40 },
+    });
+    content.versions['pasted-client'] = 'new-1';
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => HttpResponse.json(content)),
+    );
+    release();
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    const order = (
+      sent[1]?.operation as { changes: { target: { id: string }; position: number }[] }
+    ).changes.map(({ target }) => target.id);
+    // Archi: the group goes in front of the pasted object too.
+    expect(order.slice(-2)).toEqual(['pasted-client', '4096']);
   });
 
   it('asks before Delete from Model at Shift+Delete, with the dry run of the selected concept', async () => {

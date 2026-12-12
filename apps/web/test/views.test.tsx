@@ -5100,4 +5100,227 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     });
     expect(drawnAt(handleClaim.id)).toEqual({ x: (before?.x ?? 0) + 30, y: before?.y });
   });
+
+  /**
+   * From now on, the view as read holds `object` as the last child of `containerId` (or of the
+   * view), with its version, as the app-api stores it once the edit that added it is answered; the
+   * route expects that version too (#476).
+   */
+  const readsWithNew = (
+    route: { readonly versions: Map<string, string> },
+    containerId: string | undefined,
+    object: Record<string, unknown>,
+  ) => {
+    const content = JSON.parse(JSON.stringify(fixtures.views[LAYERED])) as {
+      view: Record<string, unknown>;
+      versions: Record<string, string>;
+    };
+    const find = (node: Record<string, unknown>): Record<string, unknown> | undefined => {
+      if (node.id === containerId) {
+        return node;
+      }
+      for (const child of (node.children as Record<string, unknown>[] | undefined) ?? []) {
+        const found = find(child);
+        if (found !== undefined) {
+          return found;
+        }
+      }
+      return undefined;
+    };
+    const container = containerId === undefined ? content.view : find(content.view);
+    if (container === undefined) {
+      throw new Error(`No container ${String(containerId)}`);
+    }
+    container.children = [...((container.children as unknown[] | undefined) ?? []), object];
+    const id = object.id as string;
+    content.versions = { ...content.versions, [id]: 'new-1' };
+    route.versions.set(`component:${id}`, 'new-1');
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => HttpResponse.json(content)),
+    );
+  };
+  /** A note of the palette at a point, where the view draws it, in the container there. */
+  const createNoteAt = (x: number, y: number) => {
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', {
+        name: 'Note',
+      }),
+    );
+    for (const type of ['pointerdown', 'pointerup']) {
+      canvas()?.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y }),
+      );
+    }
+  };
+  /** The object that an addComponents adds, as it sends it. */
+  const addedObject = (body: OperationRequest | undefined) =>
+    (body?.operation as { components: { object: Record<string, unknown> }[] }).components[0]
+      ?.object ?? {};
+
+  it('Order ▸ Bring to Front right after a new object in the container counts it, as Archi does (#476)', async () => {
+    await openLayeredView();
+    // The children of External Business Services, in the stored order.
+    const first = componentShowing('1226');
+    const second = componentShowing('1202');
+    const third = componentShowing('1214');
+    const route = versionedRoute();
+    const { sent, release } = route;
+    // A note in the group, where it has room, and its answer held.
+    createNoteAt(620, 230);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const note = addedObject(sent[0]);
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'addComponents',
+      components: [{ container: { kind: 'component', id: '4073' } }],
+    });
+    const at = clickComponent(first.id);
+    fireEvent.click(
+      within(await openSubmenu(at, /^Order/)).getByRole('menuitem', { name: 'Bring to Front' }),
+    );
+    // It waits for the read that shows the new object.
+    await nextTask();
+    expect(sent).toHaveLength(1);
+    readsWithNew(route, '4073', note);
+    release();
+    await allMade(route, 2);
+    const positions = (
+      sent[1]?.operation as { changes: { target: { id: string }; position: number }[] }
+    ).changes.map(({ target, position }) => [target.id, position]);
+    // Archi: the note is the last child when the first is brought to the front.
+    expect(positions).toEqual([
+      [second.id, 0],
+      [third.id, 1],
+      [note.id, 2],
+      [first.id, 3],
+    ]);
+  });
+
+  it('Order ▸ Bring to Front right after a paste counts the pasted object, as Archi does (#476)', async () => {
+    await openLayeredView();
+    onTestFinished(clearCopy);
+    const client = componentShowing('1337');
+    server.use(
+      http.post(`*/api/models/:modelId/views/${LAYERED}/snapshot`, () =>
+        HttpResponse.json({
+          model: fixtures.MODEL_ID,
+          viewClass: 'ArchimateDiagramModel',
+          objects: [
+            {
+              eClass: 'DiagramModelArchimateObject',
+              id: client.id,
+              archimateElement: '1337',
+              bounds: { eClass: 'Bounds', ...client.bounds },
+            },
+          ],
+          connections: [],
+          concepts: [],
+          profiles: [],
+        } satisfies CopySnapshot),
+      ),
+    );
+    const route = versionedRoute();
+    const { sent, release } = route;
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'c', ctrlKey: true });
+    await waitFor(() => {
+      expect(heldCopy()).toBeDefined();
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'v', ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation.type).toBe('paste');
+    // The first group of the view, at the back.
+    const at = clickOn('External Application Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Application Services');
+    });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Order/)).getByRole('menuitem', { name: 'Bring to Front' }),
+    );
+    await nextTask();
+    expect(sent).toHaveLength(1);
+    const pasted = {
+      eClass: 'DiagramModelArchimateObject',
+      id: 'pasted-client',
+      archimateElement: '1337',
+      bounds: { eClass: 'Bounds', x: 400, y: 1300, width: 90, height: 40 },
+    };
+    readsWithNew(route, undefined, pasted);
+    release();
+    await allMade(route, 2);
+    const positions = (
+      sent[1]?.operation as { changes: { target: { id: string }; position: number }[] }
+    ).changes.map(({ target }) => target.id);
+    // Archi: the group goes in front of the pasted object too.
+    expect(positions.slice(-2)).toEqual([pasted.id, '4096']);
+    expect(positions).toHaveLength(8);
+  });
+
+  it('Delete from View (keep children) right after a new child takes the new child along, as Archi does (#476)', async () => {
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    createNoteAt(620, 230);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const note = addedObject(sent[0]);
+    const at = clickOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    await choose(at, /^Delete from View \(keep/);
+    await nextTask();
+    expect(sent).toHaveLength(1);
+    readsWithNew(route, '4073', note);
+    release();
+    await allMade(route, 2);
+    const { operations } = sent[1]?.operation as { operations: readonly unknown[] };
+    const moves = operations[0] as {
+      moves: { target: { id: string }; container: { kind: string } }[];
+    };
+    const deleted = operations[1] as { targets: { target: { id: string } }[] };
+    // Every child goes to the view, the new note among them, and then the group leaves it.
+    expect(moves.moves.map((move) => move.target.id)).toEqual([
+      componentShowing('1226').id,
+      componentShowing('1202').id,
+      componentShowing('1214').id,
+      note.id,
+    ]);
+    expect(moves.moves.every((move) => move.container.kind === 'view')).toBe(true);
+    expect(deleted.targets.map((each) => each.target.id)).toEqual(['4073']);
+  });
+
+  it('Order ▸ right after a new object that was refused orders the children as read (#476)', async () => {
+    await openLayeredView();
+    const first = componentShowing('1226');
+    const route = versionedRoute({}, { refuse: (body) => body.operation.type === 'addComponents' });
+    const { sent, release } = route;
+    createNoteAt(620, 230);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const at = clickComponent(first.id);
+    fireEvent.click(
+      within(await openSubmenu(at, /^Order/)).getByRole('menuitem', { name: 'Bring to Front' }),
+    );
+    await nextTask();
+    expect(sent).toHaveLength(1);
+    release();
+    // The refusal reads the view again, which has no note: the Order waits no longer.
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(
+      (sent[1]?.operation as { changes: { target: { id: string } }[] }).changes.map(
+        ({ target }) => target.id,
+      ),
+    ).toEqual([componentShowing('1202').id, componentShowing('1214').id, first.id]);
+  });
 });
