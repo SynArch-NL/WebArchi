@@ -81,17 +81,58 @@ async function menuOf(svg: SVGSVGElement, text: string) {
   return screen.findByRole('menu', { name: text });
 }
 
+/** An association from Client to a business actor, as the relations of a concept answer it. */
+function associationOf(
+  id: string,
+  target: { readonly id: string; readonly name: string },
+  conceptId: string,
+) {
+  return {
+    relationship: {
+      id,
+      kind: 'relationship',
+      type: 'AssociationRelationship',
+      name: '',
+      label: 'Association relation',
+      text: `Association relation (Client - ${target.name})`,
+      usedInViews: false,
+    },
+    source: {
+      id: '1337',
+      kind: 'element',
+      type: 'BusinessActor',
+      name: 'Client',
+      label: 'Client',
+    },
+    target: {
+      id: target.id,
+      kind: 'element',
+      type: 'BusinessActor',
+      name: target.name,
+      label: target.name,
+    },
+    direction: conceptId === '1337' ? 'outgoing' : 'incoming',
+  };
+}
+
 /**
  * The app-api that holds the first edit until `refuse`, and then refuses it as a conflict; the
  * operations sent, and the reads of the view. An association exists already between Client and
- * Archisurance, and the picker's search finds the business actors.
+ * Archisurance, and with `board` also between Client and Board, which the Layered View does not
+ * show; the picker's search finds the business actors. With `holdRelations`, the relations of a
+ * concept are answered only after `releaseRelations`.
  */
-function heldEdit() {
+function heldEdit(options: { readonly board?: boolean; readonly holdRelations?: boolean } = {}) {
   let refuse: () => void = () => undefined;
   const held = new Promise<void>((resolve) => {
     refuse = resolve;
   });
   const sent: OperationRequest[] = [];
+  let releaseRelations: () => void = () => undefined;
+  const relationsHeld = new Promise<void>((resolve) => {
+    releaseRelations = resolve;
+  });
+  const relationsAsked = { count: 0 };
   server.use(
     http.post('*/api/models/:modelId/operations', async ({ request }) => {
       const body = (await request.json()) as OperationRequest;
@@ -116,41 +157,22 @@ function heldEdit() {
     http.get('*/api/models/:modelId/search', () =>
       HttpResponse.json(fixtures.searches['types=BusinessActor']),
     ),
-    http.get('*/api/models/:modelId/concepts/:conceptId/relations', ({ params }) =>
-      HttpResponse.json({
-        items:
-          params.conceptId === '1337' || params.conceptId === '275'
-            ? [
-                {
-                  relationship: {
-                    id: 'existing-association',
-                    kind: 'relationship',
-                    type: 'AssociationRelationship',
-                    name: '',
-                    label: 'Association relation',
-                    text: 'Association relation (Client - Archisurance)',
-                    usedInViews: false,
-                  },
-                  source: {
-                    id: '1337',
-                    kind: 'element',
-                    type: 'BusinessActor',
-                    name: 'Client',
-                    label: 'Client',
-                  },
-                  target: {
-                    id: '275',
-                    kind: 'element',
-                    type: 'BusinessActor',
-                    name: 'Archisurance',
-                    label: 'Archisurance',
-                  },
-                  direction: params.conceptId === '1337' ? 'outgoing' : 'incoming',
-                },
-              ]
-            : [],
-      }),
-    ),
+    http.get('*/api/models/:modelId/concepts/:conceptId/relations', async ({ params }) => {
+      relationsAsked.count += 1;
+      if (options.holdRelations === true) {
+        await relationsHeld;
+      }
+      const conceptId = String(params.conceptId);
+      const items = [
+        ...(conceptId === '1337' || conceptId === '275'
+          ? [associationOf('existing-association', { id: '275', name: 'Archisurance' }, conceptId)]
+          : []),
+        ...(options.board === true && (conceptId === '1337' || conceptId === '402')
+          ? [associationOf('existing-board-association', { id: '402', name: 'Board' }, conceptId)]
+          : []),
+      ];
+      return HttpResponse.json({ items });
+    }),
   );
   const reads = { count: 0 };
   const count = ({ request }: { request: Request }) => {
@@ -162,6 +184,10 @@ function heldEdit() {
   return {
     sent,
     reads,
+    relationsAsked,
+    releaseRelations: () => {
+      releaseRelations();
+    },
     refuse: () => {
       refuse();
     },
@@ -173,12 +199,9 @@ function heldEdit() {
 
 const notices = () => screen.queryAllByRole('alert').map((each) => each.textContent);
 
-/**
- * The view with Delete from View of Insurant held, the user's own edit, and `⊕`'s picker from
- * Client open.
- */
-async function pickerWhileHeld() {
-  const held = heldEdit();
+/** The view with Delete from View of Insurant held, the user's own edit. */
+async function deleteHeld(options: Parameters<typeof heldEdit>[0]) {
+  const held = heldEdit(options);
   const svg = await showLayered();
   fireEvent.click(
     within(await menuOf(svg, 'Insurant')).getByRole('menuitem', { name: 'Delete from View' }),
@@ -186,6 +209,15 @@ async function pickerWhileHeld() {
   await waitFor(() => {
     expect(held.sent.map((each) => each.operation.type)).toEqual(['delete']);
   });
+  return { held, svg };
+}
+
+/**
+ * The view with Delete from View of Insurant held, the user's own edit, and `⊕`'s picker from
+ * Client open.
+ */
+async function pickerWhileHeld(options: { readonly board?: boolean } = {}) {
+  const { held, svg } = await deleteHeld(options);
   fireEvent.click(within(await menuOf(svg, 'Client')).getByRole('menuitem', { name: 'Connect…' }));
   const picker = await screen.findByRole('dialog', { name: 'Connect from Client' });
   return { held, picker };
@@ -275,6 +307,49 @@ describe("a refusal while `⊕`'s gesture is open in the touch shell (#457)", ()
         }),
       );
       const choice = await screen.findByRole('dialog', { name: 'Connect Client to Archisurance' });
+      fireEvent.click(within(choice).getByRole('button', { name: 'Associated to' }));
+      expect(await screen.findByRole('dialog', { name: 'New Connection' })).toBeTruthy();
+      await refuseAndDrop(held, () => {
+        expect(screen.queryByRole('dialog', { name: 'New Connection' })).toBeNull();
+      });
+    } finally {
+      held.done();
+    }
+  });
+
+  it('opens no picker when the refusal comes while it reads the relationships of the source', async () => {
+    const { held, svg } = await deleteHeld({ holdRelations: true });
+    try {
+      fireEvent.click(
+        within(await menuOf(svg, 'Client')).getByRole('menuitem', { name: 'Connect…' }),
+      );
+      await waitFor(() => {
+        expect(held.relationsAsked.count).toBeGreaterThan(0);
+      });
+      held.refuse();
+      await waitFor(() => {
+        expect(notices()).toContainEqual(
+          expect.stringContaining('The edit of this view after it was not done either.'),
+        );
+      });
+      held.releaseRelations();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(screen.queryByRole('dialog', { name: 'Connect from Client' })).toBeNull();
+      expect(held.sent.map((each) => each.operation.type)).toEqual(['delete']);
+    } finally {
+      held.releaseRelations();
+      held.done();
+    }
+  });
+
+  it("closes Archi's New Connection question for an element the view does not show, and writes nothing", async () => {
+    const { held, picker } = await pickerWhileHeld({ board: true });
+    try {
+      fireEvent.change(within(picker).getByRole('searchbox'), {
+        target: { value: 'Board' },
+      });
+      fireEvent.click(await within(picker).findByRole('button', { name: 'Board, Business Actor' }));
+      const choice = await screen.findByRole('dialog', { name: 'Connect Client to Board' });
       fireEvent.click(within(choice).getByRole('button', { name: 'Associated to' }));
       expect(await screen.findByRole('dialog', { name: 'New Connection' })).toBeTruthy();
       await refuseAndDrop(held, () => {

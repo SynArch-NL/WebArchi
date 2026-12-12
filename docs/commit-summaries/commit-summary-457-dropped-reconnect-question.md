@@ -33,4 +33,4 @@ No Archi code was ported.
 
 ## Known limitations and follow-up
 
-- A connection drawn does not take its place in the view's order until its question is answered, so a gesture made meanwhile is sent before it; that is other work than this issue and is reported, not changed here.
+- A connection drawn does not take its place in the view's order until its question is answered, so a gesture made meanwhile is sent before it; that is other work than this issue and is not changed here (#498).
