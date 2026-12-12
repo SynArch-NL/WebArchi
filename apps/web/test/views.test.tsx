@@ -5125,16 +5125,19 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       ),
     );
   };
-  /** The view as read with `objects` as the last children of `containerId` (`readsWithNew`). */
+  /**
+   * The view as read with `objects` as the last children of `containerId` (`readsWithNew`), added to
+   * `content` when it is given (a view as read by an earlier call), else to the view's fixture.
+   */
   const withNew = (
     route: { readonly versions: Map<string, string> },
     containerId: string | undefined,
     objects: readonly Record<string, unknown>[],
-  ) => {
-    const content = JSON.parse(JSON.stringify(fixtures.views[LAYERED])) as {
+    content = JSON.parse(JSON.stringify(fixtures.views[LAYERED])) as {
       view: Record<string, unknown>;
       versions: Record<string, string>;
-    };
+    },
+  ) => {
     const find = (node: Record<string, unknown>): Record<string, unknown> | undefined => {
       if (node.id === containerId) {
         return node;
@@ -5343,7 +5346,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await nextTask();
     expect(sent).toHaveLength(1);
     release();
-    // Asked for after the refused edit, on a scene that showed it was coming: dropped with it.
+    // Asked for after the refused edit, waiting for its new object: it comes after the refused edit
+    // in the view's order, so it is dropped with it.
     await waitFor(() => {
       expect(notices()).toContainEqual(
         expect.stringContaining('The edit of this view after it was not done either.'),
@@ -5568,6 +5572,109 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     // child of the view gets its place, so none claims the place that the note is stored at.
     expect(changes.map(([id]) => id).slice(-3)).toEqual([pasted.id, '4096', note.id]);
     expect(changes.map(([, position]) => position)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  /** The addComponents sent, in their order. */
+  const adds = (sent: readonly OperationRequest[]) =>
+    sent.filter((body) => body.operation.type === 'addComponents');
+  /** The container that an addComponents adds to, as it sends it. */
+  const addedTo = (body: OperationRequest | undefined) =>
+    (body?.operation as { components: { container: { kind: string; id?: string } }[] })
+      .components[0]?.container.id;
+
+  // The children of External Business Services are stored as 1226, 1202, 1214; the menu offers
+  // Bring Forward of an object only while the scene shows one in front of it.
+  it.each([
+    ['Bring Forward', '1202', ['1226', '1214', '1202', 'note']],
+    ['Send Backward', '1214', ['1226', '1214', '1202', 'note']],
+    ['Send to Back', '1214', ['1214', '1226', '1202', 'note']],
+  ])(
+    'Order ▸ %s right after a new object keeps the objects asked for after it at the end, in their stored order (#476)',
+    async (entry, selected, expected) => {
+      await openLayeredView();
+      const route = versionedRoute();
+      const { sent, release } = route;
+      createNoteAt(620, 230);
+      await waitFor(() => {
+        expect(sent).toHaveLength(1);
+      });
+      const at = clickComponent(componentShowing(selected).id);
+      fireEvent.click(
+        within(await openSubmenu(at, /^Order/)).getByRole('menuitem', { name: entry }),
+      );
+      // Two more notes in the group, asked for after the Order and before the first is shown.
+      createNoteAt(620, 230);
+      await nextTask();
+      createNoteAt(620, 230);
+      await nextTask();
+      expect(sent).toHaveLength(1);
+      readsWithNew(route, '4073', () => adds(sent).map((body) => addedObject(body)));
+      release();
+      await allMade(route, 4);
+      const [note, later, last] = adds(sent).map((body) => addedObject(body).id as string);
+      expect(sent[3]?.operation.type).toBe('reorderComponents');
+      // Archi: the Order among the children that it counts, and the later notes in front of them,
+      // in the order in which they are stored.
+      expect(reorderedIds(sent[3])).toEqual([
+        ...expected.map((concept, position) => [
+          concept === 'note' ? note : componentShowing(concept).id,
+          position,
+        ]),
+        [later, 4],
+        [last, 5],
+      ]);
+    },
+  );
+
+  it('Order ▸ of objects in two groups keeps the objects asked for after it at the end of each group (#476)', async () => {
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    createNoteAt(620, 230);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // A child of External Business Services and one of External Application Services.
+    clickComponent(componentShowing('1226').id);
+    const at = clickComponent(componentShowing('1220').id, { ctrlKey: true });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Order/)).getByRole('menuitem', { name: 'Bring to Front' }),
+    );
+    // A note in each group, asked for after the Order and before the first note is shown.
+    createNoteAt(620, 230);
+    await nextTask();
+    createNoteAt(430, 560);
+    await nextTask();
+    expect(sent).toHaveLength(1);
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => {
+        let content: ReturnType<typeof withNew> | undefined;
+        for (const body of adds(sent)) {
+          content = withNew(route, addedTo(body), [addedObject(body)], content);
+        }
+        return HttpResponse.json(content);
+      }),
+    );
+    release();
+    await allMade(route, 4);
+    expect(adds(sent).map((body) => addedTo(body))).toEqual(['4073', '4073', '4096']);
+    const [note = '', laterInFirst = '', laterInSecond = ''] = adds(sent).map(
+      (body) => addedObject(body).id as string,
+    );
+    expect(sent[3]?.operation.type).toBe('reorderComponents');
+    // Archi: each selected object in front of the children of its group that it counts, and the
+    // later note of each group in front of it.
+    expect(Object.fromEntries(reorderedIds(sent[3]))).toEqual({
+      [componentShowing('1202').id]: 0,
+      [componentShowing('1214').id]: 1,
+      [note]: 2,
+      [componentShowing('1226').id]: 3,
+      [laterInFirst]: 4,
+      [componentShowing('1196').id]: 0,
+      [componentShowing('1208').id]: 1,
+      [componentShowing('1220').id]: 2,
+      [laterInSecond]: 3,
+    });
   });
 
   it('Order ▸ does not count the objects of a paste asked for after it, by its answer (#476)', async () => {
