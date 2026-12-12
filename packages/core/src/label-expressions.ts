@@ -366,6 +366,10 @@ function targetOf(
   if (rendering.targets.has(key)) {
     return rendering.targets.get(key);
   }
+  if (rendering.counted !== undefined) {
+    rendering.counted.prefixes = (rendering.counted.prefixes ?? 0) + 1;
+  }
+  spendRead(rendering, PREFIX_WORK);
   const target = objectFromPrefix(object, prefix, context, rendering);
   rendering.targets.set(key, target);
   return target;
@@ -430,18 +434,37 @@ export const PROPERTY_WORK = 128;
  */
 export const RELATIONSHIP_WORK = 128;
 /**
+ * The work of a pass of the renderers over a label, in characters, besides the characters that
+ * they scan (issue #501's review): each pass runs a dozen scans and the setup of a label, which
+ * take some microseconds whatever the text, so that a short label took 12 to 60 times the time of
+ * its characters. Counted against the read's budget only, as the properties are.
+ */
+export const PASS_WORK = 1_024;
+/**
+ * The work of finding the object that a prefix refers to, in characters, once per prefix and label
+ * (issue #501's review): the lookup of `$model`, `$view`, a folder, or a connection prefix takes
+ * about a microsecond besides the relationships that it looks at (`RELATIONSHIP_WORK`). Counted
+ * against the read's budget only.
+ */
+export const PREFIX_WORK = 512;
+/**
  * The work that the labels of one read may take together (issue #484's second and third reviews),
  * in the characters of `LABEL_WORK`. The labels of a view, each within its own bound, would
  * otherwise take that bound once per label, on the thread that answers every other request: 200
- * labels of the review's chain took 14 s, and within this budget take about 1.7 s; a read that
- * spends it takes one to three seconds, the most with `${wordwrap:…}` (2.7 s), whose characters
- * cost more than those of plain text (issue #484's fourth review). The relationships that the
- * connection prefixes look at count too (`RELATIONSHIP_WORK`, issue #501), each once per read, and
- * the patterns of the renderers match in time linear in the text that they scan
- * (`label-patterns.ts`, issue #500), so that the characters scanned count their time. A legitimate
- * large read stays below it: 10,000 labels of a name and a documentation of 2,000 characters take
- * some 430 million (0.4 s), and 20,000 labels of the model tree with a documentation of 300
- * characters some 140 million (0.35 s). The labels of a read meet it in the order in which they
+ * labels of the review's chain took 14 s, and within this budget take about 1.7 s. The
+ * relationships that the connection prefixes look at count too (`RELATIONSHIP_WORK`, issue #501),
+ * each once per read, and so do the passes of a label and the lookups of its prefixes
+ * (`PASS_WORK`, `PREFIX_WORK`, issue #501's review), and the patterns of the renderers match in
+ * time linear in the text that they scan (`label-patterns.ts`, issue #500), so that the count
+ * follows the time of every kind of label measured: plain text, `${wordwrap:…}`, many matches,
+ * properties, `$model` and `$view`, each connection prefix, and a concept without relationships
+ * take 0.5 to 1.7 ns per character counted, and a read that spends the budget takes 0.5 to 1.7 s
+ * (`${wordwrap:…}` took 2.7 s in issue #484's fourth review, on a slower measurement). Before
+ * that review, short labels took 3 to 90 ns per character counted, and 200,000 figures with every
+ * connection prefix spent the budget in 4.2 s. A legitimate large read stays below it: 10,000
+ * labels of a name and a documentation of 2,000 characters take some 450 million (0.3 s, a margin
+ * of two), and 20,000 labels of the model tree with a documentation of 300 characters some 190
+ * million (0.2 s, a margin of five). The labels of a read meet it in the order in which they
  * render; a label rendered after the read has spent it gives `LABEL_ERROR`.
  */
 export const LABEL_READ_WORK = 1_000_000_000;
@@ -468,6 +491,10 @@ export interface LabelWork {
    * and a figure's connections in the view at each lookup. Counted when it is given.
    */
   relationships?: number;
+  /** The passes of the renderers over the labels (`PASS_WORK`, issue #501's review). */
+  passes?: number;
+  /** The prefixes whose object the labels looked up, each once per label (`PREFIX_WORK`). */
+  prefixes?: number;
 }
 
 /** Splits text into the characters that a reader sees, its extended grapheme clusters. */
@@ -570,6 +597,10 @@ interface Rendering {
 /** Starts a pass of the renderers, which has not cut the text yet. */
 function startPass(rendering: Rendering): void {
   rendering.passCut = false;
+  if (rendering.counted !== undefined) {
+    rendering.counted.passes = (rendering.counted.passes ?? 0) + 1;
+  }
+  spendRead(rendering, PASS_WORK);
 }
 
 /** Counts work of a rendering, and ends a label that goes beyond `LABEL_WORK`. */
@@ -894,7 +925,14 @@ function replaceMatches(
   replacement: (match: RegExpExecArray) => string | undefined,
 ): string {
   spend(rendering, given.length);
-  const matches = [...given.matchAll(regex)];
+  // The renderer's own expression finds the matches, from the start: `matchAll` makes a copy of
+  // it for each scan, which took most of the time of a short label (issue #501's review). Nothing
+  // else scans with it until the matches are found, and a scan that ends leaves it at the start.
+  const matches: RegExpExecArray[] = [];
+  regex.lastIndex = 0;
+  for (let match = regex.exec(given); match !== null; match = regex.exec(given)) {
+    matches.push(match);
+  }
   spend(rendering, matches.length * MATCH_WORK);
   const valueIndex = new Map<string, number | undefined>();
   const values: string[] = [];
