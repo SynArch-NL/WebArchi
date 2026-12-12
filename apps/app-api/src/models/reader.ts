@@ -38,6 +38,7 @@ import {
   labelExpressionOf,
   normaliseLineBreaks,
   relationshipTreeText,
+  labelBudget,
   renderLabel,
   renderLabelExpression,
   supportsLabelExpression,
@@ -1192,7 +1193,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       relationships: () => [],
     };
     const texts = new Map<string, string>();
-    const options = { documentationText: documentationTexts() };
+    // The labels of one read share one budget of work (issue #484's second review).
+    const options = { documentationText: documentationTexts(), budget: labelBudget() };
     for (const { iri, object, expression } of pending) {
       const rendered = renderLabelExpression(
         objects.get(iri) ?? object,
@@ -1359,7 +1361,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         ordered.filter((relationship) => text(relationship, end) === text(concept, 'id')),
     };
     const labels: Record<string, string> = {};
-    const options = { documentationText: documentationTexts() };
+    // The labels of one read share one budget of work (issue #484's second review).
+    const options = { documentationText: documentationTexts(), budget: labelBudget() };
     for (const [id, component] of components) {
       const expression = labelExpressionOf(component);
       if (

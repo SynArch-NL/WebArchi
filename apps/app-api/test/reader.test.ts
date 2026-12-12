@@ -10,6 +10,7 @@ import { buildLargeModel } from '@webarchi/core/testing';
 import {
   ACCESS_TYPES,
   LABEL_CUT,
+  LABEL_ERROR,
   LABEL_LENGTH,
   RDF_FEATURES,
   RDF_TERMS,
@@ -1398,6 +1399,61 @@ describe('the labels of components with a label expression', () => {
     } finally {
       prototype.parse = parse;
     }
+  });
+
+  it('shares one bound of work among the labels of a read (#484)', async () => {
+    // Each label of 108 kB of documentation stays within its own bound; a view or a folder of
+    // many of them took that work once per label, on the thread that answers every request.
+    const documentation = 'A paragraph of documentation.\n\n'.repeat(3_500);
+    const text = markdownText(documentation);
+    const cut = text.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT;
+    let next = 0;
+    const base = createModel('Many', { newId: () => `id-${String(++next)}` });
+    const actors = Array.from({ length: 100 }, (_, at) =>
+      createObject('BusinessActor', { id: `a${at}`, name: `A${at}`, documentation }),
+    );
+    const view = createObject('ArchimateDiagramModel', {
+      id: 'view',
+      name: 'View',
+      children: actors.map((_, at) =>
+        createObject('DiagramModelArchimateObject', {
+          id: `v-${at}`,
+          archimateElement: `a${at}`,
+          features: [
+            createObject('Feature', { name: 'labelExpression', value: '${documentation}' }),
+          ],
+        }),
+      ),
+    });
+    const shown = createObject('Folder', {
+      id: 'shown',
+      name: 'Shown',
+      features: [createObject('Feature', { name: 'labelExpression', value: '${documentation}' })],
+      elements: actors,
+    });
+    const model: ArchimateModel = {
+      ...base,
+      folders: base.folders.map((folder) =>
+        folder.type === 'business'
+          ? { ...folder, folders: [shown] }
+          : folder.type === 'diagrams'
+            ? { ...folder, elements: [view] }
+            : folder,
+      ),
+    };
+    const { reader } = readerOver([['m1', model]]);
+    const { labels } = await reader.view('m1', 'view');
+    const texts = Object.values(labels);
+    expect(texts).toHaveLength(100);
+    const rendered = texts.filter((label) => label === cut).length;
+    expect(rendered).toBeGreaterThan(0);
+    expect(rendered + texts.filter((label) => label === LABEL_ERROR).length).toBe(100);
+    expect(rendered).toBeLessThan(100);
+    // The model tree shows the start of each text, within its own bound of 256 characters.
+    const { items } = await reader.folder('m1', 'shown');
+    const tree = items.map((item) => item.text);
+    expect(tree).toContain(normaliseLineBreaks(cut).slice(0, 256));
+    expect(tree).toContain(LABEL_ERROR);
   });
 });
 

@@ -10,6 +10,7 @@ import {
   LABEL_ERROR,
   LABEL_LENGTH,
   LABEL_RECURSION_ERROR,
+  LABEL_READ_WORK,
   LABEL_RENDER_LENGTH,
   LABEL_WORK,
   ancestorFolderExpression,
@@ -18,6 +19,7 @@ import {
   createObject,
   indexModel,
   labelContext,
+  labelBudget,
   labelExpressionOf,
   renderLabel,
   renderLabelExpression,
@@ -928,6 +930,25 @@ describe('the work and the length of a label (issue #484)', () => {
     expect(lookups).toBeLessThan(40);
   });
 
+  it('finds what one prefix refers to once per label, over many distinct matches', () => {
+    // 1,000 distinct matches with no prefix each asked for the concept again, in every pass.
+    const { context, dmo } = objectFixture({
+      conceptProperties: Array.from({ length: 1_000 }, (_, at) => property(`k${at}`, `v${at}`)),
+    });
+    let lookups = 0;
+    const counted: LabelContext = {
+      ...context,
+      byId: (id) => {
+        lookups += 1;
+        return context.byId(id);
+      },
+    };
+    const value = Array.from({ length: 1_000 }, (_, at) => `\${property:k${at}}`).join('|');
+    const label = render(counted, dmo, value);
+    expect(label).toBe(Array.from({ length: 1_000 }, (_, at) => `v${at}`).join('|'));
+    expect(lookups).toBeLessThan(40);
+  });
+
   it('bounds a label of long names, properties, content, and relationship texts', () => {
     const { context, dmo } = objectFixture({
       conceptName: long,
@@ -1037,6 +1058,20 @@ describe('the work and the length of a label (issue #484)', () => {
     expect(rendered.work.properties).toBe(1_800);
   });
 
+  it('resolves a long chain of matches in one pass without deep recursion', () => {
+    // Each value names the next match of the text: 5,000 expansions wait for one another.
+    const chained = Array.from({ length: 5_000 }, (_, at) =>
+      property(`p${at}`, `\${property:p${at + 1}}`),
+    );
+    const { context, dmo } = objectFixture({
+      conceptProperties: [...chained, property('p5000', 'end')],
+    });
+    const value = Array.from({ length: 5_000 }, (_, at) => `\${property:p${at}}`).join('');
+    expect(render(context, dmo, value)).toBe(
+      'end'.repeat(5_000).slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT,
+    );
+  });
+
   it('gives the recursion error for a value that holds its own expression twice, at little work', () => {
     // Replacing each repeat of the match over the whole text doubled the matches with each one:
     // 2,048 matches in the third pass, each over 100,000 characters (4 s).
@@ -1092,6 +1127,56 @@ describe('the work and the length of a label (issue #484)', () => {
     expect(work.characters).toBeLessThan(LABEL_WORK + 2 * LABEL_RENDER_LENGTH);
   });
 
+  it('shares the work of one read among its labels, and gives the error text beyond it', () => {
+    // Each label of 108 kB of documentation takes some millions of characters within its own
+    // bound; 200 labels of the review's chain took 14 s of one read.
+    const { context, dmo } = objectFixture({ documentation: long });
+    const cut = long.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT;
+    const alone = measured(context, dmo, '${documentation}');
+    expect(alone.label).toBe(cut);
+    const work: LabelWork = { characters: 0, properties: 0 };
+    const budget = labelBudget();
+    const labels = Array.from({ length: 100 }, () =>
+      renderLabelExpression(dmo, '${documentation}', context, '', { work, budget }),
+    );
+    const rendered = labels.filter((label) => label === cut).length;
+    expect(rendered).toBe(Math.floor(LABEL_READ_WORK / alone.work.characters));
+    expect(labels.slice(rendered)).toEqual(Array<string>(100 - rendered).fill(LABEL_ERROR));
+    // The read stops within one step of building beyond its work, not at 100 labels' work.
+    expect(work.characters).toBeGreaterThan(LABEL_READ_WORK);
+    expect(work.characters).toBeLessThan(LABEL_READ_WORK + 2 * LABEL_RENDER_LENGTH);
+    // Once the read has spent it, a short label gives the error text too.
+    expect(renderLabelExpression(dmo, '${name}', context, '', { budget })).toBe(LABEL_ERROR);
+    expect(renderLabelExpression(dmo, '${name}', context, '', { budget: labelBudget() })).toBe(
+      'Concept Name',
+    );
+  });
+
+  it('expands a long value only as far as the bound, so a label that ends shows its start', () => {
+    // A value with a `$` was expanded whole, for each distinct match, before the text was built
+    // and cut: 36 million characters for these 12 MB, and 33 million for 350 values of 95 kB.
+    const documentation = 'Costs $5. ' + 'z'.repeat(12_000_000);
+    const doc = objectFixture({ documentation });
+    const long = measured(doc.context, doc.dmo, '${doc} ${documentation}');
+    expect(long.label).toBe(documentation.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT);
+    expect(long.work.characters).toBeLessThan(30 * LABEL_RENDER_LENGTH);
+    // Without a `$`, the value goes in as far as the bound only.
+    const plain = objectFixture({ documentation: documentation.replace('$', 'E') });
+    const inserted = measured(plain.context, plain.dmo, '${doc} ${documentation}');
+    expect(inserted.label).toBe(long.label.replace('$', 'E'));
+    expect(inserted.work.characters).toBeLessThan(30 * LABEL_RENDER_LENGTH);
+    const value = 'Price $5. ' + 'z'.repeat(95_000);
+    const many = objectFixture({
+      conceptProperties: Array.from({ length: 350 }, (_, at) =>
+        property(`b${at}`, `${value}${at}`),
+      ),
+    });
+    const expression = Array.from({ length: 350 }, (_, at) => `\${property:b${at}}`).join('');
+    const values = measured(many.context, many.dmo, expression);
+    expect(values.label).toBe(value.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT);
+    expect(values.work.characters).toBeLessThan(30 * LABEL_RENDER_LENGTH);
+  });
+
   it('cuts between grapheme clusters, keeping a letter with its marks and an emoji sequence whole', () => {
     const accented = createObject('DiagramModelNote', {
       id: 'note',
@@ -1108,6 +1193,22 @@ describe('the work and the length of a label (issue #484)', () => {
     expect(render(detached(families), families, '${content}')).toBe(
       family.repeat(Math.floor((LABEL_LENGTH - LABEL_CUT.length) / family.length)) + LABEL_CUT,
     );
+  });
+
+  it('cuts a run of flags between two flags, wherever the run starts', () => {
+    // Regional indicators pair from the start of their run: looking for the clusters from the
+    // middle of a run paired them the other way, and cut a flag in two.
+    const flag = '\u{1F1F3}\u{1F1F1}';
+    for (const before of ['', 'a', 'ab', 'abc']) {
+      const note = createObject('DiagramModelNote', {
+        id: 'note',
+        content: before + flag.repeat(3_000),
+      });
+      const flags = Math.floor((LABEL_LENGTH - LABEL_CUT.length - before.length) / flag.length);
+      expect(render(detached(note), note, '${content}'), before).toBe(
+        before + flag.repeat(flags) + LABEL_CUT,
+      );
+    }
   });
 
   it('cuts without leaving half of a surrogate pair, and keeps a label of the bound whole', () => {
