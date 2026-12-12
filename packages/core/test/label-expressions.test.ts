@@ -16,6 +16,7 @@ import {
   LABEL_WORK_PER_CHARACTER,
   MATCH_WORK,
   PROPERTY_WORK,
+  RELATIONSHIP_WORK,
   ancestorFolderExpression,
   containedObjects,
   createModel,
@@ -1405,5 +1406,148 @@ describe('the work and the length of a label (issue #484)', () => {
       content: 'a'.repeat(LABEL_LENGTH),
     });
     expect(render(detached(exact), exact, '${content}')).toBe('a'.repeat(LABEL_LENGTH));
+  });
+});
+
+describe('the relationships that the connection prefixes look at (issue #501)', () => {
+  const KINDS = [
+    'connection',
+    'composition',
+    'aggregation',
+    'assignment',
+    'realization',
+    'serving',
+    'access',
+    'influence',
+    'triggering',
+    'flow',
+    'specialization',
+    'association',
+  ];
+  const EVERY_PREFIX = KINDS.flatMap((kind) => [
+    `$${kind}:source{name}`,
+    `$${kind}:target{name}`,
+  ]).join('|');
+
+  /**
+   * One concept with `count` relationships at each end, of three classes in turn and one
+   * association last, shown by `figures` figures of a view.
+   */
+  function oneConcept(count: number, figures: number) {
+    const types = ['FlowRelationship', 'ServingRelationship', 'TriggeringRelationship'] as const;
+    const others = Array.from({ length: count }, (_, at) =>
+      createObject('BusinessActor', { id: `o${at}`, name: `O${at}` }),
+    );
+    const relationships = Array.from({ length: count }, (_, at) => [
+      createObject(
+        at === count - 1 ? 'AssociationRelationship' : (types[at % 3] ?? 'FlowRelationship'),
+        {
+          id: `out${at}`,
+          source: 'c',
+          target: `o${at}`,
+        },
+      ),
+      createObject(
+        at === count - 1 ? 'AssociationRelationship' : (types[(at + 1) % 3] ?? 'FlowRelationship'),
+        {
+          id: `in${at}`,
+          source: `o${at}`,
+          target: 'c',
+        },
+      ),
+    ]).flat();
+    const view = createObject('ArchimateDiagramModel', {
+      id: 'v',
+      name: 'V',
+      children: Array.from({ length: figures }, (_, at) =>
+        createObject('DiagramModelArchimateObject', { id: `f${at}`, archimateElement: 'c' }),
+      ),
+    });
+    const model = modelWith(createModel('One concept'), {
+      business: {
+        elements: [createObject('BusinessActor', { id: 'c', name: 'C' }), ...others],
+      },
+      relations: { elements: relationships },
+      diagrams: { elements: [view] },
+    });
+    const inMemory = labelContext(indexModel(model));
+    // Counts the questions that the renderer asks of the context.
+    const asked: string[] = [];
+    const context: LabelContext = {
+      ...(inMemory.model === undefined ? {} : { model: inMemory.model }),
+      byId: (id) => inMemory.byId(id),
+      parentOf: (object) => inMemory.parentOf(object),
+      relationships: (concept, end) => {
+        asked.push(`${end} ${String(Reflect.get(concept, 'id'))}`);
+        return inMemory.relationships(concept, end);
+      },
+    };
+    return { context, asked };
+  }
+
+  it('finds the first relationship of each kind in model order', () => {
+    const { context } = oneConcept(10, 1);
+    const parts = renderLabelExpression(object(context, 'f0'), EVERY_PREFIX, context).split('|');
+    const found = Object.fromEntries(
+      KINDS.flatMap((kind) => [`${kind}:source`, `${kind}:target`]).map((prefix, at) => [
+        prefix,
+        parts[at],
+      ]),
+    );
+    // Out of the concept: flow, serving, triggering, … and the association last; into it:
+    // serving, triggering, flow, ….
+    expect(found).toMatchObject({
+      'flow:target': 'O0',
+      'serving:target': 'O1',
+      'triggering:target': 'O2',
+      'association:target': 'O9',
+      'serving:source': 'O0',
+      'triggering:source': 'O1',
+      'flow:source': 'O2',
+      'association:source': 'O9',
+      'connection:source': '',
+      'assignment:target': '',
+    });
+  });
+
+  it('looks at the relationships of a concept once per read, whatever its labels show', () => {
+    // A concept shown 300 times with 2,000 relationships at each end, and a label of every prefix:
+    // a search of its relationships for each prefix of each label looked at 24 × 300 × 2,000.
+    const count = 2_000;
+    const figures = 300;
+    const { context, asked } = oneConcept(count, figures);
+    const work: LabelWork = { characters: 0, properties: 0, relationships: 0 };
+    const budget = labelBudget();
+    const labels = Array.from({ length: figures }, (_, at) =>
+      renderLabelExpression(object(context, `f${at}`), EVERY_PREFIX, context, '', {
+        work,
+        budget,
+      }),
+    );
+    // Each end of the concept once, for the whole read.
+    expect(asked.toSorted()).toEqual(['source c', 'target c']);
+    // Its relationships once, and the four classes of them for each prefix of each label: linear
+    // in the relationships and the labels, not their product.
+    expect(work.relationships).toBe(2 * count + figures * 2 * KINDS.length * 4);
+    // They count against the read's budget, as the rest of the labels' work.
+    expect(LABEL_READ_WORK - budget.remaining).toBe(work.characters);
+    expect(work.characters).toBeGreaterThan((work.relationships ?? 0) * RELATIONSHIP_WORK);
+    // Every label renders, the same.
+    expect(new Set(labels)).toEqual(new Set([labels[0]]));
+    expect(labels[0]?.split('|')[19]).toBe('O0');
+  });
+
+  it("counts a figure's connections in the view that a prefix looks at", () => {
+    const { context } = oneConcept(2, 1);
+    const figure = object(context, 'f0');
+    const connections = Array.from({ length: 5 }, (_, at) =>
+      createObject('DiagramModelConnection', { id: `x${at}`, source: 'f0', target: 'f0' }),
+    );
+    const connected = { ...figure, sourceConnections: connections } as ModelObject;
+    const work: LabelWork = { characters: 0, properties: 0, relationships: 0 };
+    renderLabelExpression(connected, '$flow:target{name}', context, '', { work });
+    // The five connections in the view, then the concept's two relationships out of it and their
+    // two classes.
+    expect(work.relationships).toBe(5 + 2 + 2);
   });
 });
