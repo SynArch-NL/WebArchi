@@ -724,6 +724,31 @@ describe('PropertiesRenderer', () => {
       );
     }
   });
+
+  it('puts the separator of one key only after a non-empty text, as Archi does (#499)', () => {
+    const join = (values: readonly string[], expressionText = '${properties:, :k}') => {
+      const { context, dmo } = objectFixture({
+        conceptProperties: [property('other', 'x'), ...values.map((value) => property('k', value))],
+      });
+      return render(context, dmo, expressionText);
+    };
+    // An empty first value: no separator before the first non-empty one.
+    expect(join(['', 'b'])).toBe('b');
+    expect(join(['', '', 'b', 'c'])).toBe('b, c');
+    // An empty value in the middle, or at the end, after a non-empty text keeps its separator.
+    expect(join(['a', '', 'b'])).toBe('a, , b');
+    expect(join(['a', ''])).toBe('a, ');
+    expect(join(['', ''])).toBe('');
+    // The text before the expression does not count: only the joined values do.
+    expect(join(['', 'b'], 'x${properties:, :k}')).toBe('xb');
+    // All properties and all values keep a line between every two, empty ones included.
+    expect(join(['', 'b'], '${propertiesvalues}')).toBe('x\n\nb');
+    expect(join(['', 'b'], '${properties}')).toBe('other: x\nk: \nk: b');
+    const { context, dmo } = objectFixture({
+      conceptProperties: [property('k', ''), property('k', 'b')],
+    });
+    expect(render(context, dmo, '${propertiesvalues}')).toBe('\nb');
+  });
 });
 
 describe('TextContentRenderer', () => {
