@@ -53,6 +53,12 @@ export interface LabelOptions {
    * has spent it gives `LABEL_ERROR` (issue #484's second review).
    */
   readonly budget?: LabelBudget;
+  /**
+   * How long the text may grow while it renders, below `LABEL_RENDER_LENGTH` (issue #484's third
+   * review): for a label of which only its start is shown, such as one in the app-api's model
+   * tree. Its work is bounded in proportion (`LABEL_WORK_PER_CHARACTER`).
+   */
+  readonly renderLength?: number;
 }
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -310,25 +316,41 @@ export const LABEL_LENGTH = 10_000;
 /** The mark at the end of a label whose text was cut. */
 export const LABEL_CUT = '\u2026';
 /**
- * The work that one label may take, in characters that its renderers scan and build over all its
- * passes (issue #484): a label beyond it gives `LABEL_ERROR`. Each scan of a text, and each value
- * that a scan expands, reads at most `LABEL_RENDER_LENGTH` and a little more, and each build stops
- * there, so a text at that bound through every pass up to the recursion error stays within it; a
- * text whose values make it longer than the bound again and again, in every renderer and every
- * pass, can reach it. The time of a character depends on the matches in it: the review's chain of
- * 6,000 distinct matches through nine passes, 10 million characters, took 0.1 to 0.15 s, so a label
- * at the bound may take some tenths of a second.
+ * The work that one label may take, per character of its render length (issue #484): a label
+ * beyond it gives `LABEL_ERROR`. Work is counted in characters that the renderers scan and build
+ * over all the passes, and each match that a scan finds and each property that a label reads counts
+ * as more (`MATCH_WORK`, `PROPERTY_WORK`). Each scan of a text, and each value that a scan expands,
+ * reads at most the render length and a little more, and each build stops there, so a label that
+ * ends, in the few passes that it takes, stays well within it, also at the bound; a text whose
+ * values make it longer than the bound again and again, in every renderer and every pass, can reach
+ * it.
  */
-export const LABEL_WORK = 32_000_000;
+export const LABEL_WORK_PER_CHARACTER = 320;
 /**
- * The work that the labels of one read may take together (issue #484's second review), in the
- * characters of `LABEL_WORK`: four times the work of one label. The labels of a view, each within
- * its own bound, would otherwise take that bound once per label, on the thread that answers every
- * other request: 200 labels of the review's chain took 14 s, and now about a second. Ordinary
- * labels take far less: 10,000 labels of a name and a documentation of 400 characters take some
- * 100 million. A label rendered after the read has spent it gives `LABEL_ERROR`.
+ * The work of a label at `LABEL_RENDER_LENGTH`: 32 million characters. The review's chain of 6,000
+ * distinct matches through nine passes counts some 29 million and took about 50 ms.
  */
-export const LABEL_READ_WORK = 4 * LABEL_WORK;
+export const LABEL_WORK = LABEL_WORK_PER_CHARACTER * LABEL_RENDER_LENGTH;
+/**
+ * The work of a match that a scan finds, in characters (issue #484's third review): a match costs
+ * more than a character, as it is looked up, replaced, and expanded, so that a read of labels full
+ * of matches counts about the time that a read of plain text takes.
+ */
+export const MATCH_WORK = 128;
+/** The work of a property that a label reads, in characters (issue #484's third review). */
+export const PROPERTY_WORK = 128;
+/**
+ * The work that the labels of one read may take together (issue #484's second and third reviews),
+ * in the characters of `LABEL_WORK`. The labels of a view, each within its own bound, would
+ * otherwise take that bound once per label, on the thread that answers every other request: 200
+ * labels of the review's chain took 14 s, and within this budget take about 1.7 s; a read that
+ * spends it takes one to two seconds. A legitimate large read stays below it: 10,000 labels of a
+ * name and a documentation of 2,000 characters take some 430 million (0.4 s), and 20,000 labels of
+ * the model tree with a documentation of 300 characters some 140 million (0.35 s). The labels of a
+ * read meet it in the order in which they render; a label rendered after the read has spent it
+ * gives `LABEL_ERROR`.
+ */
+export const LABEL_READ_WORK = 1_000_000_000;
 
 /** The work that is left for the labels of one read. */
 export interface LabelBudget {
@@ -352,11 +374,14 @@ export interface LabelWork {
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 /** How far around a cut its grapheme clusters are looked for, in code units. */
 const CLUSTER_WINDOW = 64;
-/**
- * How long a text is built before the bound cuts it: the bound and the window after it, which the
- * cut looks at to end between two grapheme clusters (issue #484's second review).
- */
-const BUILD_LENGTH = LABEL_RENDER_LENGTH + CLUSTER_WINDOW;
+
+/** The render length of a label, within 1 and `LABEL_RENDER_LENGTH` (issue #484's third review). */
+function renderLengthOf(options: LabelOptions): number {
+  const length = options.renderLength;
+  return length === undefined || !(length < LABEL_RENDER_LENGTH)
+    ? LABEL_RENDER_LENGTH
+    : Math.max(1, Math.floor(length));
+}
 
 const isHighSurrogate = (unit: number) => unit >= 0xd800 && unit <= 0xdbff;
 const isLowSurrogate = (unit: number) => unit >= 0xdc00 && unit <= 0xdfff;
@@ -426,6 +451,12 @@ interface PropertyIndex {
  * to, so that each is found once.
  */
 interface Rendering {
+  /** How long the text may grow (`LabelOptions.renderLength`). */
+  readonly renderLength: number;
+  /** How long a text is built before the bound cuts it: the bound and the window after it. */
+  readonly buildLength: number;
+  /** The work that the label may take (`LABEL_WORK_PER_CHARACTER` times its render length). */
+  readonly labelWork: number;
   cut: boolean;
   passCut: boolean;
   work: number;
@@ -447,7 +478,7 @@ function spend(rendering: Rendering, characters: number): void {
   if (rendering.counted !== undefined) {
     rendering.counted.characters += characters;
   }
-  if (rendering.work > LABEL_WORK) {
+  if (rendering.work > rendering.labelWork) {
     throw new LabelWorkExceeded('The label expression takes more work than its bound');
   }
   if (rendering.budget !== undefined) {
@@ -465,11 +496,11 @@ function markCut(rendering: Rendering): void {
 }
 
 /**
- * A text built so far with a part added, but no further than `BUILD_LENGTH`, which the bound cuts
- * anyway: a long value costs what the label can show of it (issue #484's second review).
+ * A text built so far with a part added, but no further than its build length, which the bound
+ * cuts anyway: a long value costs what the label can show of it (issue #484's second review).
  */
 function append(result: string, head: string, value: string, rendering: Rendering): string {
-  const room = BUILD_LENGTH - result.length - head.length;
+  const room = rendering.buildLength - result.length - head.length;
   const part = head + (value.length > room ? value.slice(0, Math.max(0, room)) : value);
   spend(rendering, part.length);
   return result + part;
@@ -477,11 +508,11 @@ function append(result: string, head: string, value: string, rendering: Renderin
 
 /** The text within the bound of a rendering, which notes a cut. */
 function bounded(value: string, rendering: Rendering): string {
-  if (value.length <= LABEL_RENDER_LENGTH) {
+  if (value.length <= rendering.renderLength) {
     return value;
   }
   markCut(rendering);
-  return startOf(value, LABEL_RENDER_LENGTH);
+  return startOf(value, rendering.renderLength);
 }
 
 /**
@@ -504,7 +535,7 @@ function replaceAllBounded(
   while (at >= 0) {
     result = append(result, given.slice(from, at), value, rendering);
     from = at + search.length;
-    if (result.length > LABEL_RENDER_LENGTH) {
+    if (result.length > rendering.renderLength) {
       return bounded(result, rendering);
     }
     at = given.indexOf(search, from);
@@ -532,7 +563,7 @@ function buildReplaced(
     }
     result = append(result, given.slice(from, match.index), value, rendering);
     from = match.index + match[0].length;
-    if (result.length > LABEL_RENDER_LENGTH) {
+    if (result.length > rendering.renderLength) {
       return { text: result, replaced: true };
     }
   }
@@ -540,12 +571,6 @@ function buildReplaced(
     return { text: given, replaced: false };
   }
   return { text: append(result, '', given.slice(from), rendering), replaced: true };
-}
-
-/** The next match of a scan, or none at its end. */
-function nextMatch(matches: Iterator<RegExpExecArray>): RegExpExecArray | undefined {
-  const step = matches.next();
-  return step.done === true ? undefined : step.value;
 }
 
 /** The replacement of a match with the later matches that it holds replaced in it. */
@@ -559,7 +584,8 @@ interface Expansion {
 interface Building {
   readonly at: number;
   readonly source: string;
-  readonly matches: Iterator<RegExpExecArray>;
+  /** Where the scan for its next match starts. */
+  next: number;
   waiting: RegExpExecArray | undefined;
   result: string;
   from: number;
@@ -570,18 +596,18 @@ interface Building {
  * The expansions of the replacements of one renderer's matches, each made when a build first
  * reaches it and kept (issue #484's second review): a replacement that the build of the text never
  * reaches, as it stopped at the bound before it, costs nothing. A replacement is expanded from its
- * first `BUILD_LENGTH` code units only, as the bound cuts the text there anyway, and one that is
- * longer marks the text as cut when it goes in, also when its matches render short. An expansion
- * waits for the later ones that it holds on a stack of its own, not on the call stack, so that a
- * long chain of them cannot overflow it.
+ * start only, as far as its build length (the bound and the window that the cut looks at), as the
+ * bound cuts the text there anyway, and one that is longer marks the text as cut when it goes in,
+ * also when its matches render short. An expansion waits for the later ones that it holds on a
+ * stack of its own, not on the call stack, so that a long chain of them cannot overflow it.
  */
 class Expansions {
   private readonly made = new Map<number, Expansion>();
 
   private readonly values: readonly string[];
   private readonly order: ReadonlyMap<string, number>;
-  private readonly regex: RegExp;
   private readonly rendering: Rendering;
+  private readonly scanner: RegExp;
 
   constructor(
     values: readonly string[],
@@ -591,14 +617,32 @@ class Expansions {
   ) {
     this.values = values;
     this.order = order;
-    this.regex = regex;
     this.rendering = rendering;
+    this.scanner = new RegExp(regex.source, regex.flags);
+  }
+
+  /**
+   * The next match in the source of an expansion, or none at its end. One regular expression scans
+   * every source from where its expansion stopped, as a scan of its own for each (`matchAll`) costs
+   * a copy of the expression, which took most of the time of the review's chain (issue #484's third
+   * review).
+   */
+  private nextMatch(building: Building): RegExpExecArray | undefined {
+    this.scanner.lastIndex = building.next;
+    const match = this.scanner.exec(building.source);
+    if (match === null) {
+      building.next = building.source.length;
+      return undefined;
+    }
+    building.next = this.scanner.lastIndex;
+    spend(this.rendering, MATCH_WORK);
+    return match;
   }
 
   /** The expansion of the replacement at `first`, made with those that it waits for. */
   of(first: number): Expansion {
     const known = this.made.get(first) ?? this.start(first);
-    if (!('matches' in known)) {
+    if (!('source' in known)) {
       return known;
     }
     const stack: Building[] = [known];
@@ -609,7 +653,7 @@ class Expansions {
         continue;
       }
       const next = this.start(later);
-      if ('matches' in next) {
+      if ('source' in next) {
         stack.push(next);
       }
     }
@@ -619,7 +663,8 @@ class Expansions {
   /** Starts the expansion at `at`, or makes it at once when its start holds no match. */
   private start(at: number): Expansion | Building {
     const value = this.values[at] ?? '';
-    const source = value.length > BUILD_LENGTH ? value.slice(0, BUILD_LENGTH) : value;
+    const { buildLength } = this.rendering;
+    const source = value.length > buildLength ? value.slice(0, buildLength) : value;
     if (!source.includes('$')) {
       // Text beyond the start stays beyond the bound, as no match before it renders short.
       const made = { text: value, partial: false };
@@ -630,7 +675,7 @@ class Expansions {
     return {
       at,
       source,
-      matches: source.matchAll(this.regex),
+      next: 0,
       waiting: undefined,
       result: '',
       from: 0,
@@ -644,7 +689,7 @@ class Expansions {
    */
   private advance(building: Building): number | undefined {
     for (;;) {
-      const match = building.waiting ?? nextMatch(building.matches);
+      const match = building.waiting ?? this.nextMatch(building);
       building.waiting = undefined;
       if (match === undefined) {
         break;
@@ -662,7 +707,7 @@ class Expansions {
       const head = building.source.slice(building.from, match.index);
       building.result = append(building.result, head, inner.text, this.rendering);
       building.from = match.index + match[0].length;
-      if (building.result.length > LABEL_RENDER_LENGTH) {
+      if (building.result.length > this.rendering.renderLength) {
         this.made.set(building.at, { text: building.result, partial: building.partial });
         return undefined;
       }
@@ -697,6 +742,7 @@ function replaceMatches(
 ): string {
   spend(rendering, given.length);
   const matches = [...given.matchAll(regex)];
+  spend(rendering, matches.length * MATCH_WORK);
   const order = new Map<string, number>();
   const values: string[] = [];
   const seen = new Set<string>();
@@ -807,6 +853,7 @@ function propertyIndex(object: ModelObject, rendering: Rendering): PropertyIndex
   let index = rendering.properties.get(object);
   if (index === undefined) {
     const all = propertiesOf(object);
+    spend(rendering, all.length * PROPERTY_WORK);
     const byKey = new Map<string, string[]>();
     for (const { key, value } of all) {
       const values = byKey.get(key);
@@ -838,7 +885,7 @@ function joinBounded<T>(
   let result = '';
   for (const [at, item] of items.entries()) {
     result = append(result, at === 0 ? '' : separator, textOf(item), rendering);
-    if (result.length > LABEL_RENDER_LENGTH) {
+    if (result.length > rendering.renderLength) {
       break;
     }
   }
@@ -1029,7 +1076,11 @@ export function renderLabelExpression(
   if (expression === undefined || expression === '') {
     return defaultText;
   }
+  const renderLength = renderLengthOf(options);
   const rendering: Rendering = {
+    renderLength,
+    buildLength: renderLength + CLUSTER_WINDOW,
+    labelWork: LABEL_WORK_PER_CHARACTER * renderLength,
     cut: false,
     passCut: false,
     work: 0,

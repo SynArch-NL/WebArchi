@@ -284,6 +284,13 @@ export interface ModelReaderOptions {
 
 /** The longest text that the model tree shows from a label expression. */
 const MAX_RENDERED_TEXT = 256;
+/**
+ * How long a label of the model tree may grow while it renders (issue #484's third review): sixteen
+ * times what the tree shows, so that a value inside `${if:…}` or `${wordwrap:…}` still renders whole
+ * up to this length, while each label takes the work of a few thousand characters, not of the
+ * 100,000 that a view's label may hold.
+ */
+const TREE_RENDER_LENGTH = 4_096;
 
 /** Above this many subfolders, a folder's contents do not say whether each subfolder has any. */
 const MAX_CONTENT_PROBES = 100;
@@ -1193,8 +1200,13 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       relationships: () => [],
     };
     const texts = new Map<string, string>();
-    // The labels of one read share one budget of work (issue #484's second review).
-    const options = { documentationText: documentationTexts(), budget: labelBudget() };
+    // The labels of one read share one budget of work (issue #484's second review), and render
+    // only as long as the tree can use (its third review).
+    const options = {
+      documentationText: documentationTexts(),
+      budget: labelBudget(),
+      renderLength: TREE_RENDER_LENGTH,
+    };
     for (const { iri, object, expression } of pending) {
       const rendered = renderLabelExpression(
         objects.get(iri) ?? object,

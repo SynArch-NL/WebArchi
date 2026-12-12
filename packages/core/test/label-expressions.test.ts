@@ -13,6 +13,9 @@ import {
   LABEL_READ_WORK,
   LABEL_RENDER_LENGTH,
   LABEL_WORK,
+  LABEL_WORK_PER_CHARACTER,
+  MATCH_WORK,
+  PROPERTY_WORK,
   ancestorFolderExpression,
   containedObjects,
   createModel,
@@ -1029,9 +1032,10 @@ describe('the work and the length of a label (issue #484)', () => {
     expect(label).toBe(LABEL_RECURSION_ERROR);
     // Each property is read once, not once per match.
     expect(work.properties).toBe(54_000);
-    // About 1.1 million characters a pass: the scans of the text and one build of it.
-    expect(work.characters).toBeGreaterThan(0);
-    expect(work.characters).toBeLessThan(12 * LABEL_RENDER_LENGTH * 10);
+    // About 1.1 million characters a pass for the scans of the text and one build of it, 12,000
+    // matches a pass, and the properties once: some 28 million, within the label's bound.
+    expect(work.characters).toBeGreaterThan(54_000 * PROPERTY_WORK + 9 * 12_000 * MATCH_WORK);
+    expect(work.characters).toBeLessThan(LABEL_WORK);
   });
 
   it("replaces a match that an earlier replacement brings in within the pass, as Archi's sequence does", () => {
@@ -1080,7 +1084,7 @@ describe('the work and the length of a label (issue #484)', () => {
       const { label, work } = measured(context, dmo, '${doc}');
       expect(label, documentation).toBe(LABEL_RECURSION_ERROR);
       expect(work.characters, documentation).toBeGreaterThan(0);
-      expect(work.characters, documentation).toBeLessThan(2 * LABEL_RENDER_LENGTH);
+      expect(work.characters, documentation).toBeLessThan(3 * LABEL_RENDER_LENGTH);
     }
   });
 
@@ -1136,13 +1140,14 @@ describe('the work and the length of a label (issue #484)', () => {
     expect(alone.label).toBe(cut);
     const work: LabelWork = { characters: 0, properties: 0 };
     const budget = labelBudget();
-    const labels = Array.from({ length: 100 }, () =>
+    const count = Math.floor(LABEL_READ_WORK / alone.work.characters) + 3;
+    const labels = Array.from({ length: count }, () =>
       renderLabelExpression(dmo, '${documentation}', context, '', { work, budget }),
     );
     const rendered = labels.filter((label) => label === cut).length;
     expect(rendered).toBe(Math.floor(LABEL_READ_WORK / alone.work.characters));
-    expect(labels.slice(rendered)).toEqual(Array<string>(100 - rendered).fill(LABEL_ERROR));
-    // The read stops within one step of building beyond its work, not at 100 labels' work.
+    expect(labels.slice(rendered)).toEqual(Array<string>(count - rendered).fill(LABEL_ERROR));
+    // The read stops within one step of building beyond its work, not at all its labels' work.
     expect(work.characters).toBeGreaterThan(LABEL_READ_WORK);
     expect(work.characters).toBeLessThan(LABEL_READ_WORK + 2 * LABEL_RENDER_LENGTH);
     // Once the read has spent it, a short label gives the error text too.
@@ -1150,6 +1155,118 @@ describe('the work and the length of a label (issue #484)', () => {
     expect(renderLabelExpression(dmo, '${name}', context, '', { budget: labelBudget() })).toBe(
       'Concept Name',
     );
+  });
+
+  /**
+   * A model of `count` components, each with a name and a documentation of `length` characters, as
+   * the review measured large reads (issue #484's third review), and its figures in one view.
+   */
+  function manyConcepts(count: number, length: number) {
+    const words = 'The application component holds the claims of the customer. ';
+    const documentation = words.repeat(Math.ceil(length / words.length)).slice(0, length);
+    const concepts = Array.from({ length: count }, (_, at) =>
+      createObject('ApplicationComponent', {
+        id: `c${at}`,
+        name: `Component ${at}`,
+        documentation: `${documentation}${at}`,
+      }),
+    );
+    const figures = concepts.map((_, at) =>
+      createObject('DiagramModelArchimateObject', { id: `f${at}`, archimateElement: `c${at}` }),
+    );
+    const view = createObject('ArchimateDiagramModel', { id: 'v', name: 'V', children: figures });
+    const model = modelWith(createModel('Large'), {
+      application: { elements: concepts },
+      diagrams: { elements: [view] },
+    });
+    return labelContext(indexModel(model));
+  }
+
+  /** Renders the labels of a read with one budget, giving how many gave the error text. */
+  function readOf(
+    context: LabelContext,
+    ids: readonly string[],
+    value: string,
+    renderLength?: number,
+  ) {
+    const budget = labelBudget();
+    const work: LabelWork = { characters: 0, properties: 0 };
+    let errors = 0;
+    for (const id of ids) {
+      const label = renderLabelExpression(object(context, id), value, context, '', {
+        budget,
+        work,
+        ...(renderLength === undefined ? {} : { renderLength }),
+      });
+      if (label === LABEL_ERROR) {
+        errors += 1;
+      }
+    }
+    return { errors, work };
+  }
+
+  it('keeps a large legitimate read well within the work of one read', () => {
+    // 10,000 figures with a documentation of 600 characters gave 215 labels the error text; with
+    // 2,000 characters they take some 430 million characters, less than half the budget.
+    const ids = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, at) => `${prefix}${at}`);
+    const view = readOf(manyConcepts(10_000, 2_000), ids('f', 10_000), '${name}\n${documentation}');
+    expect(view.errors).toBe(0);
+    expect(view.work.characters).toBeLessThan(LABEL_READ_WORK / 2);
+    // 20,000 labels of the model tree with a documentation of 300 characters gave 994 error texts;
+    // they take some 140 million, a seventh of it.
+    const tree = readOf(
+      manyConcepts(20_000, 300),
+      ids('c', 20_000),
+      '${name}: ${documentation}',
+      4_096,
+    );
+    expect(tree.errors).toBe(0);
+    expect(tree.work.characters).toBeLessThan(LABEL_READ_WORK / 6);
+  });
+
+  it("bounds a read of the review's chain to the work of a few dozen of its labels", () => {
+    // 200 figures of the chain took 14 s in one read; within the budget about 1.8 s, the work of
+    // some 35 labels.
+    const { context, dmo } = objectFixture({ conceptProperties: chain(6_000, 9) });
+    const alone = measured(context, dmo, '${propertiesvalues}');
+    expect(alone.label).toBe(LABEL_RECURSION_ERROR);
+    expect(200 * alone.work.characters).toBeGreaterThan(LABEL_READ_WORK);
+    expect(LABEL_READ_WORK / alone.work.characters).toBeLessThan(40);
+  });
+
+  it('renders with a shorter render length, with work in proportion to it', () => {
+    // A label of which only the start is shown, as the model tree's, renders 4,096 characters of
+    // 108 kB, and takes the work of those.
+    const { context, dmo } = objectFixture({ documentation: long });
+    const work: LabelWork = { characters: 0, properties: 0 };
+    const short = renderLabelExpression(dmo, '${documentation}', context, '', {
+      work,
+      renderLength: 4_096,
+    });
+    expect(short).toBe(long.slice(0, 4_096) + LABEL_CUT);
+    expect(work.characters).toBeGreaterThan(0);
+    expect(work.characters).toBeLessThan(30 * 4_096);
+    // A short text renders as with the full length.
+    expect(
+      renderLabelExpression(dmo, '${name} (${type})', context, '', { renderLength: 4_096 }),
+    ).toBe('Concept Name (Business Actor)');
+    // The review's values that each bring in the next match, the last of 108 kB: 200 of them
+    // build a text at the bound for each, so the label's work follows its render length.
+    const chained = Array.from({ length: 200 }, (_, at) =>
+      property(`p${at}`, `\${property:p${at + 1}}x`),
+    );
+    const many = objectFixture({ conceptProperties: [...chained, property('p200', long)] });
+    const full = measured(many.context, many.dmo, '${propertiesvalues}');
+    expect(full.label).toBe(long.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT);
+    const spent: LabelWork = { characters: 0, properties: 0 };
+    const label = renderLabelExpression(many.dmo, '${propertiesvalues}', many.context, '', {
+      work: spent,
+      renderLength: 4_096,
+    });
+    expect(label).toBe(long.slice(0, 4_096) + LABEL_CUT);
+    expect(spent.characters).toBeLessThan(LABEL_WORK_PER_CHARACTER * 4_096);
+    expect(full.work.characters).toBeGreaterThan(20 * spent.characters);
   });
 
   it('expands a long value only as far as the bound, so a label that ends shows its start', () => {
