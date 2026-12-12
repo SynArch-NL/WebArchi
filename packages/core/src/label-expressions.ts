@@ -613,9 +613,44 @@ interface Building {
 }
 
 /**
- * The expansions of the replacements of one renderer's matches, each made when a build first
+ * The steps of Java's sequence of replacements in one renderer: each match of the text that has a
+ * replacement, in the order of the text, with the index of its value, and the steps of each match.
+ */
+interface Steps {
+  readonly values: readonly string[];
+  /** The index in `values` of the value of each step. */
+  readonly valueOf: readonly number[];
+  /** The steps of each match, in their order. */
+  readonly of: ReadonlyMap<string, readonly number[]>;
+}
+
+/** The first step of a match after `step`, which replaces it where step `step` brought it in. */
+function stepAfter(steps: Steps, match: string, step: number): number | undefined {
+  const list = steps.of.get(match);
+  if (list === undefined) {
+    return undefined;
+  }
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if ((list[middle] ?? Infinity) <= step) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return list[low];
+}
+
+/**
+ * The expansions of the replacements of one renderer's steps, each made when a build first
  * reaches it and kept (issue #484's second review): a replacement that the build of the text never
- * reaches, as it stopped at the bound before it, costs nothing. A replacement is expanded from its
+ * reaches, as it stopped at the bound before it, costs nothing. The expansion of a step holds the
+ * value of its match with each match in it replaced by the expansion of the first later step of
+ * that match, as Java's replacement at that step does, and a match without a later step stays; so
+ * a match that the text holds again expands, where an earlier replacement brings it in, with the
+ * steps after its next occurrence (issue #484's fifth review). A replacement is expanded from its
  * start only, as far as its build length (the bound and the window that the cut looks at), as the
  * bound cuts the text there anyway, and one that is longer marks the text as cut when it goes in,
  * also when its matches render short. An expansion waits for the later ones that it holds on a
@@ -624,19 +659,12 @@ interface Building {
 class Expansions {
   private readonly made = new Map<number, Expansion>();
 
-  private readonly values: readonly string[];
-  private readonly order: ReadonlyMap<string, number>;
+  private readonly steps: Steps;
   private readonly rendering: Rendering;
   private readonly scanner: RegExp;
 
-  constructor(
-    values: readonly string[],
-    order: ReadonlyMap<string, number>,
-    regex: RegExp,
-    rendering: Rendering,
-  ) {
-    this.values = values;
-    this.order = order;
+  constructor(steps: Steps, regex: RegExp, rendering: Rendering) {
+    this.steps = steps;
     this.rendering = rendering;
     this.scanner = new RegExp(regex.source, regex.flags);
   }
@@ -659,7 +687,7 @@ class Expansions {
     return match;
   }
 
-  /** The expansion of the replacement at `first`, made with those that it waits for. */
+  /** The expansion of the step `first`, made with those that it waits for. */
   of(first: number): Expansion {
     const known = this.made.get(first) ?? this.start(first);
     if (!('source' in known)) {
@@ -680,9 +708,9 @@ class Expansions {
     return this.made.get(first) ?? missing('expansion');
   }
 
-  /** Starts the expansion at `at`, or makes it at once when its start holds no match. */
+  /** Starts the expansion of the step `at`, or makes it at once when its start holds no match. */
   private start(at: number): Expansion | Building {
-    const value = this.values[at] ?? '';
+    const value = this.steps.values[this.steps.valueOf[at] ?? -1] ?? '';
     const { buildLength } = this.rendering;
     const source = value.length > buildLength ? value.slice(0, buildLength) : value;
     if (!source.includes('$')) {
@@ -714,8 +742,8 @@ class Expansions {
       if (match === undefined) {
         break;
       }
-      const later = this.order.get(match[0]) ?? -1;
-      if (later <= building.at) {
+      const later = stepAfter(this.steps, match[0], building.at);
+      if (later === undefined) {
         continue;
       }
       const inner = this.made.get(later);
@@ -746,13 +774,14 @@ class Expansions {
  * or a later replacement brings in. A match without a replacement (`undefined`) stays.
  *
  * The work is linear in the text (issue #484), where Java copies the whole text for each match:
- * the replacement of each match is found once, with the matches after it that it holds replaced
- * (`Expansions`, when a build first reaches it, so each is made once and only if it is used), and
- * the text is then built once from left to right. A match that the text holds again is replaced
- * once, with its first occurrence: its replacement depends on the match alone, and Java's second
- * replacement of it differs only when a replacement brings in the match again, which goes on to the
- * recursion error. An occurrence that a replacement makes together with the text beside it, such as
- * `n` + `am` + `e` inside `$model{…}`, is replaced in the next pass instead of this one.
+ * the value of each match is found once, as it depends on the match alone; the expansion of each
+ * step, its value with the later steps that it holds replaced (`Expansions`), is made when a build
+ * first reaches it, so once and only if it is used; and the text is then built once from left to
+ * right, each occurrence of a match with the expansion of its first step. A match that the text
+ * holds again is a step again, as in Java: an occurrence of it that an earlier step brings in is
+ * replaced at its next step, with the steps after that one (issue #484's fifth review). An
+ * occurrence that a replacement makes together with the text beside it, such as `n` + `am` + `e`
+ * inside `$model{…}`, is replaced in the next pass instead of this one.
  */
 function replaceMatches(
   given: string,
@@ -763,33 +792,41 @@ function replaceMatches(
   spend(rendering, given.length);
   const matches = [...given.matchAll(regex)];
   spend(rendering, matches.length * MATCH_WORK);
-  const order = new Map<string, number>();
+  const valueIndex = new Map<string, number | undefined>();
   const values: string[] = [];
-  const seen = new Set<string>();
+  const valueOf: number[] = [];
+  const stepsOf = new Map<string, number[]>();
   for (const match of matches) {
-    if (seen.has(match[0])) {
+    let at = valueIndex.get(match[0]);
+    if (!valueIndex.has(match[0])) {
+      const value = replacement(match);
+      at = value === undefined ? undefined : values.push(value) - 1;
+      valueIndex.set(match[0], at);
+    }
+    if (at === undefined) {
       continue;
     }
-    seen.add(match[0]);
-    const value = replacement(match);
-    if (value !== undefined) {
-      order.set(match[0], values.length);
-      values.push(value);
+    const step = valueOf.push(at) - 1;
+    const list = stepsOf.get(match[0]);
+    if (list === undefined) {
+      stepsOf.set(match[0], [step]);
+    } else {
+      list.push(step);
     }
   }
   if (values.length === 0) {
     return given;
   }
-  const expansions = new Expansions(values, order, regex, rendering);
+  const expansions = new Expansions({ values, valueOf, of: stepsOf }, regex, rendering);
   const built = buildReplaced(
     given,
     matches,
     (match) => {
-      const at = order.get(match);
-      if (at === undefined) {
+      const first = stepsOf.get(match)?.[0];
+      if (first === undefined) {
         return undefined;
       }
-      const { text, partial } = expansions.of(at);
+      const { text, partial } = expansions.of(first);
       if (partial) {
         markCut(rendering);
       }

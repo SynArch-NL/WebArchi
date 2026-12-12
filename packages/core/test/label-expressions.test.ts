@@ -1062,6 +1062,23 @@ describe('the work and the length of a label (issue #484)', () => {
     expect(rendered.work.properties).toBe(1_800);
   });
 
+  it('replaces a repeated match again where an earlier replacement brings it in, as Archi does', () => {
+    // The review's chain: p0 to p7 each name the next property, and p8 is `end`. The text holds
+    // each match twice, from p8 down to p0 and back up to p8, so Java's sequence replaces p0's
+    // second occurrence and then p1 to p8 again, each over what the replacements before it brought
+    // in, and the whole chain resolves in one pass. Replacing each match only at its first
+    // occurrence left one level to each pass, up to the recursion error.
+    const chained = Array.from({ length: 8 }, (_, at) =>
+      property(`p${at}`, `\${property:p${at + 1}}`),
+    );
+    const { context, dmo } = objectFixture({
+      conceptProperties: [...chained, property('p8', 'end')],
+    });
+    const down = Array.from({ length: 9 }, (_, at) => `\${property:p${8 - at}}`);
+    const value = [...down, ...down.toReversed()].join('|');
+    expect(render(context, dmo, value)).toBe(Array.from({ length: 18 }, () => 'end').join('|'));
+  });
+
   it('resolves a long chain of matches in one pass without deep recursion', () => {
     // Each value names the next match of the text: 5,000 expansions wait for one another.
     const chained = Array.from({ length: 5_000 }, (_, at) =>
@@ -1076,15 +1093,18 @@ describe('the work and the length of a label (issue #484)', () => {
     );
   });
 
-  it('gives the recursion error for a value that holds its own expression twice, at little work', () => {
+  it("gives the error text for a value that holds its own expression twice, within the label's work", () => {
     // Replacing each repeat of the match over the whole text doubled the matches with each one:
-    // 2,048 matches in the third pass, each over 100,000 characters (4 s).
+    // 2,048 matches in the third pass, each over 100,000 characters (4 s). Java's sequence expands
+    // each of those steps again in the next pass, each to the bound, so the label ends at its
+    // bound on work, in milliseconds (issue #484's fifth review), where Archi's text goes on
+    // doubling.
     for (const documentation of ['${doc}${doc}', '${doc}${doc}$model{', '${doc}${doc}${name}']) {
       const { context, dmo } = objectFixture({ documentation });
       const { label, work } = measured(context, dmo, '${doc}');
-      expect(label, documentation).toBe(LABEL_RECURSION_ERROR);
-      expect(work.characters, documentation).toBeGreaterThan(0);
-      expect(work.characters, documentation).toBeLessThan(3 * LABEL_RENDER_LENGTH);
+      expect(label, documentation).toBe(LABEL_ERROR);
+      expect(work.characters, documentation).toBeGreaterThan(LABEL_WORK);
+      expect(work.characters, documentation).toBeLessThan(LABEL_WORK + 2 * LABEL_RENDER_LENGTH);
     }
   });
 
@@ -1092,14 +1112,15 @@ describe('the work and the length of a label (issue #484)', () => {
     // On each pass the text grows beyond the bound again, and the cut makes it the text of the
     // pass before: Archi's text goes on growing, so the label is its recursion error, not the
     // expressions as text.
-    for (const options of [
-      { documentation: `\${documentation} ${long}` },
-      { conceptName: '${name}'.repeat(20) },
-    ]) {
-      const { context, dmo } = objectFixture(options);
-      const value = options.documentation === undefined ? '${name}' : '${documentation}';
-      expect(render(context, dmo, value), value).toBe(LABEL_RECURSION_ERROR);
-    }
+    const { context, dmo } = objectFixture({ documentation: `\${documentation} ${long}` });
+    expect(render(context, dmo, '${documentation}')).toBe(LABEL_RECURSION_ERROR);
+    // A name that holds its own expression twenty times: Java's sequence expands each of its steps
+    // to the bound, so the text passes the bound and the label then ends at its bound on work
+    // (issue #484's fifth review), before a pass comes back to an earlier text.
+    const named = objectFixture({ conceptName: '${name}'.repeat(20) });
+    const { label, work } = measured(named.context, named.dmo, '${name}');
+    expect(label).toBe(LABEL_ERROR);
+    expect(work.characters).toBeLessThan(LABEL_WORK + 2 * LABEL_RENDER_LENGTH);
   });
 
   it('stops building a text at the bound, and marks a cut text that renders short', () => {

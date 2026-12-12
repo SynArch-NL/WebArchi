@@ -24,7 +24,7 @@ Archi sources involved (no new port): `TextRenderer.renderWithExpression` and th
 
 Deviations from Archi, with their reasons:
 
-- A match that the text holds again is replaced once per pass. Archi replaces it again for each occurrence, which differs only when a value brings in the match again, and that goes on to the recursion error.
+- A match that the text holds again is replaced once per pass. Archi replaces it again for each occurrence, which differs when a value brings in the match again: not only where that goes on to the recursion error, but also where an earlier replacement brings in a match of a finite chain, which Archi resolves in the same pass (corrected by the fifth review's fixes, `commit-summary-484-review-fixes-5.md`, which replace such a match again as Archi does).
 - An occurrence that a replacement makes together with the text beside it, such as `n` + `am` + `e` inside `$model{…}`, is replaced in the next pass, not in the same one.
 - A label beyond its work gives the error text.
 - A pass that cut the text and came back to an earlier text gives the recursion error.
