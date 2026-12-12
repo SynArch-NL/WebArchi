@@ -1127,8 +1127,11 @@ describe('the work and the length of a label (issue #484)', () => {
     });
     const { label, work } = measured(context, dmo, '${propertiesvalues}');
     expect(label).toBe(LABEL_ERROR);
-    expect(work.characters).toBeGreaterThan(LABEL_WORK);
-    expect(work.characters).toBeLessThan(LABEL_WORK + 2 * LABEL_RENDER_LENGTH);
+    // The properties count against the read's budget only, so beside the label's own work.
+    expect(work.characters).toBeGreaterThan(LABEL_WORK + work.properties * PROPERTY_WORK);
+    expect(work.characters).toBeLessThan(
+      LABEL_WORK + work.properties * PROPERTY_WORK + 2 * LABEL_RENDER_LENGTH,
+    );
   });
 
   it('shares the work of one read among its labels, and gives the error text beyond it', () => {
@@ -1267,6 +1270,27 @@ describe('the work and the length of a label (issue #484)', () => {
     expect(label).toBe(long.slice(0, 4_096) + LABEL_CUT);
     expect(spent.characters).toBeLessThan(LABEL_WORK_PER_CHARACTER * 4_096);
     expect(full.work.characters).toBeGreaterThan(20 * spent.characters);
+  });
+
+  it("reads the properties of an object against the read's budget, not the label's own bound", () => {
+    // An object with more properties than a tree label's bound holds at `PROPERTY_WORK` each
+    // renders in the tree as in a view (issue #484's fourth review): the count is the model's.
+    const count = Math.ceil((LABEL_WORK_PER_CHARACTER * 4_096) / PROPERTY_WORK) + 100;
+    const { context, dmo } = objectFixture({
+      conceptName: 'A',
+      conceptProperties: Array.from({ length: count }, (_, at) => property(`k${at}`, `v${at}`)),
+    });
+    const expression = '${name} (${property:k0})';
+    expect(renderLabelExpression(dmo, expression, context, '', { renderLength: 4_096 })).toBe(
+      'A (v0)',
+    );
+    expect(renderLabelExpression(dmo, expression, context, '')).toBe('A (v0)');
+    // The read's budget still counts them.
+    const work: LabelWork = { characters: 0, properties: 0 };
+    const budget = labelBudget();
+    renderLabelExpression(dmo, expression, context, '', { work, budget, renderLength: 4_096 });
+    expect(work.properties).toBe(count);
+    expect(LABEL_READ_WORK - budget.remaining).toBeGreaterThanOrEqual(count * PROPERTY_WORK);
   });
 
   it('expands a long value only as far as the bound, so a label that ends shows its start', () => {

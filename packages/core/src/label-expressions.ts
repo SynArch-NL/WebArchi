@@ -316,14 +316,14 @@ export const LABEL_LENGTH = 10_000;
 /** The mark at the end of a label whose text was cut. */
 export const LABEL_CUT = '\u2026';
 /**
- * The work that one label may take, per character of its render length (issue #484): a label
- * beyond it gives `LABEL_ERROR`. Work is counted in characters that the renderers scan and build
- * over all the passes, and each match that a scan finds and each property that a label reads counts
- * as more (`MATCH_WORK`, `PROPERTY_WORK`). Each scan of a text, and each value that a scan expands,
- * reads at most the render length and a little more, and each build stops there, so a label that
- * ends, in the few passes that it takes, stays well within it, also at the bound; a text whose
- * values make it longer than the bound again and again, in every renderer and every pass, can reach
- * it.
+ * The work that one label may take, per character of its render length (issue #484): a label beyond
+ * it gives `LABEL_ERROR`. Work is counted in characters that the renderers scan and build over all
+ * the passes, and each match that a scan finds counts as more (`MATCH_WORK`); the properties that a
+ * label reads count against the read's budget only (`PROPERTY_WORK`). Each scan of a text, and each
+ * value that a scan expands, reads at most the render length and a little more, and each build
+ * stops there, so a label that ends, in the few passes that it takes, stays well within it, also at
+ * the bound; a text whose values make it longer than the bound again and again, in every renderer
+ * and every pass, can reach it.
  */
 export const LABEL_WORK_PER_CHARACTER = 320;
 /**
@@ -337,18 +337,24 @@ export const LABEL_WORK = LABEL_WORK_PER_CHARACTER * LABEL_RENDER_LENGTH;
  * of matches counts about the time that a read of plain text takes.
  */
 export const MATCH_WORK = 128;
-/** The work of a property that a label reads, in characters (issue #484's third review). */
+/**
+ * The work of a property that a label reads, in characters (issue #484's third review), counted
+ * against the read's budget only and not against the label's own bound (its fourth review).
+ */
 export const PROPERTY_WORK = 128;
 /**
  * The work that the labels of one read may take together (issue #484's second and third reviews),
  * in the characters of `LABEL_WORK`. The labels of a view, each within its own bound, would
  * otherwise take that bound once per label, on the thread that answers every other request: 200
  * labels of the review's chain took 14 s, and within this budget take about 1.7 s; a read that
- * spends it takes one to two seconds. A legitimate large read stays below it: 10,000 labels of a
- * name and a documentation of 2,000 characters take some 430 million (0.4 s), and 20,000 labels of
- * the model tree with a documentation of 300 characters some 140 million (0.35 s). The labels of a
- * read meet it in the order in which they render; a label rendered after the read has spent it
- * gives `LABEL_ERROR`.
+ * spends it takes one to three seconds, the most with `${wordwrap:…}` (2.7 s), whose characters
+ * cost more than those of plain text (issue #484's fourth review). The bound holds apart from two
+ * known gaps: the patterns of `${if:…}` and `${nvl:…}` backtrack on a run of `\:` (#500), and the
+ * connection prefixes filter the relationships of the read without counting it (#501). A legitimate
+ * large read stays below it: 10,000 labels of a name and a documentation of 2,000 characters take
+ * some 430 million (0.4 s), and 20,000 labels of the model tree with a documentation of 300
+ * characters some 140 million (0.35 s). The labels of a read meet it in the order in which they
+ * render; a label rendered after the read has spent it gives `LABEL_ERROR`.
  */
 export const LABEL_READ_WORK = 1_000_000_000;
 
@@ -475,11 +481,25 @@ function startPass(rendering: Rendering): void {
 /** Counts work of a rendering, and ends a label that goes beyond `LABEL_WORK`. */
 function spend(rendering: Rendering, characters: number): void {
   rendering.work += characters;
+  if (rendering.work > rendering.labelWork) {
+    if (rendering.counted !== undefined) {
+      rendering.counted.characters += characters;
+    }
+    throw new LabelWorkExceeded('The label expression takes more work than its bound');
+  }
+  spendRead(rendering, characters);
+}
+
+/**
+ * Counts work against the read's budget only, not against the label's own bound: the properties
+ * that a label reads (issue #484's fourth review). An object's properties are read once per label,
+ * whatever the label shows of them, so their count is the model's and not the label's: charged
+ * against the bound of a tree label, which follows its render length, an object with more than
+ * some 10,000 properties gave the error text in the tree where a view renders the label.
+ */
+function spendRead(rendering: Rendering, characters: number): void {
   if (rendering.counted !== undefined) {
     rendering.counted.characters += characters;
-  }
-  if (rendering.work > rendering.labelWork) {
-    throw new LabelWorkExceeded('The label expression takes more work than its bound');
   }
   if (rendering.budget !== undefined) {
     rendering.budget.remaining -= characters;
@@ -853,7 +873,7 @@ function propertyIndex(object: ModelObject, rendering: Rendering): PropertyIndex
   let index = rendering.properties.get(object);
   if (index === undefined) {
     const all = propertiesOf(object);
-    spend(rendering, all.length * PROPERTY_WORK);
+    spendRead(rendering, all.length * PROPERTY_WORK);
     const byKey = new Map<string, string[]>();
     for (const { key, value } of all) {
       const values = byKey.get(key);
