@@ -16,6 +16,21 @@
 // (`LabelOptions.documentationText`), so that this module needs no Markdown parser.
 
 import { javaTrim } from './java-strings.ts';
+import {
+  CONTENT,
+  DOCUMENTATION,
+  FILTERED_PROPERTIES,
+  IF_THEN,
+  IF_THEN_ELSE,
+  NAME,
+  NVL,
+  PROPERTIES,
+  PROPERTIES_VALUES,
+  PROPERTY_VALUE,
+  SPECIALIZATION,
+  TYPE,
+  WORD_WRAP,
+} from './label-patterns.ts';
 import { defaultName } from './tree.ts';
 import { isRelationshipType, isSubtypeOf } from './metamodel.ts';
 import type { ModelIndex } from './model.ts';
@@ -276,34 +291,6 @@ function classOf(object: ModelObject | undefined): string {
 
 const isConcept = (object: ModelObject) => isA(object, 'ArchimateConcept');
 
-// The prefixes (ITextRenderer): one optional group, of a core prefix or a connection prefix.
-const CORE_PREFIXES = 'mfolder|vfolder|model|view|source|target|parent';
-const CONNECTION_PREFIXES =
-  '(?:connection:|triggering:|access:|specialization:|composition:|assignment:|aggregation:|' +
-  'realization:|serving:|influence:|flow:|association:)(?:source|target)';
-const ALL_PREFIXES_GROUP = `(${CORE_PREFIXES}|${CONNECTION_PREFIXES})?`;
-const START = String.raw`\$` + ALL_PREFIXES_GROUP + String.raw`\{`;
-const NOT_START = `(?!${START})`;
-const KEY = `(${NOT_START}[^}])+`;
-
-const pattern = (source: string) => new RegExp(source, 'g');
-const NAME = pattern(String.raw`\$${ALL_PREFIXES_GROUP}\{name\}`);
-const DOCUMENTATION = pattern(String.raw`\$${ALL_PREFIXES_GROUP}\{(documentation|doc)\}`);
-const TYPE = pattern(String.raw`\$${ALL_PREFIXES_GROUP}\{type\}`);
-const SPECIALIZATION = pattern(String.raw`\$${ALL_PREFIXES_GROUP}\{specialization\}`);
-const PROPERTY_VALUE = pattern(String.raw`${START}property:(${KEY})\}`);
-const PROPERTIES = pattern(String.raw`${START}properties\}`);
-const PROPERTIES_VALUES = pattern(String.raw`${START}propertiesvalues\}`);
-const FILTERED_PROPERTIES = pattern(String.raw`${START}properties:([^:]*):(${KEY})\}`);
-const CONTENT = pattern(String.raw`\$(connection:(?:source|target))?\{content\}`);
-const ACCEPTED_CHAR = String.raw`(?:[^:}\\]|\\:|\\\\)`;
-const TEXT_WITHOUT_EXPRESSIONS = String.raw`(?:\\:|${NOT_START}${ACCEPTED_CHAR})*`;
-const T = TEXT_WITHOUT_EXPRESSIONS;
-const IF_THEN_ELSE = pattern(String.raw`\$\{if:(?<IF>${T}):(?<THEN>${T}):(?<ELSE>${T})\}`);
-const IF_THEN = pattern(String.raw`\$\{if:(?<IF>${T}):(?<THEN>${T})\}`);
-const NVL = pattern(String.raw`\$\{nvl:(?<COND>${T}):(?<ALT>${T})\}`);
-const WORD_WRAP = pattern(String.raw`\$\{wordwrap:([0-9]+):(${KEY})\}`);
-
 /**
  * How long the text of a label may grow while it renders, in UTF-16 code units (issue #484,
  * ADR-0022): beyond it the text is cut, so that an expression that repeats a long value, or a value
@@ -350,9 +337,10 @@ export const PROPERTY_WORK = 128;
  * otherwise take that bound once per label, on the thread that answers every other request: 200
  * labels of the review's chain took 14 s, and within this budget take about 1.7 s; a read that
  * spends it takes one to three seconds, the most with `${wordwrap:…}` (2.7 s), whose characters
- * cost more than those of plain text (issue #484's fourth review). The bound holds apart from two
- * known gaps: the patterns of `${if:…}` and `${nvl:…}` backtrack on a run of `\:` (#500), and the
- * connection prefixes filter the relationships of the read without counting it (#501). A legitimate
+ * cost more than those of plain text (issue #484's fourth review). The bound holds apart from one
+ * known gap: the connection prefixes filter the relationships of the read without counting it
+ * (#501). The patterns of the renderers match in time linear in the text that they scan
+ * (`label-patterns.ts`, issue #500), so that the characters scanned count their time. A legitimate
  * large read stays below it: 10,000 labels of a name and a documentation of 2,000 characters take
  * some 430 million (0.4 s), and 20,000 labels of the model tree with a documentation of 300
  * characters some 140 million (0.35 s). The labels of a read meet it in the order in which they
