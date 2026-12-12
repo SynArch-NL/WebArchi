@@ -2,7 +2,9 @@
 
 // A refusal of an edit of the view in the touch shell while `⊕`'s gesture has its picker or a
 // question open (#457): the gesture is dropped as the edits that wait are, its picker or question
-// closes, nothing is sent after the refusal, and the view is read again.
+// closes, nothing is sent after the refusal, and the view is read again. And `⊕`'s gesture holds
+// its place in the view's order from the moment it is made: a drag while it reads the
+// relationships is sent after its connection (#498).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
@@ -357,6 +359,89 @@ describe("a refusal while `⊕`'s gesture is open in the touch shell (#457)", ()
       });
     } finally {
       held.done();
+    }
+  });
+});
+
+describe("a drag while `⊕`'s gesture reads the relationships in the touch shell (#498)", () => {
+  it('sends the connection before the drag', async () => {
+    let releaseRelations: () => void = () => undefined;
+    const relationsHeld = new Promise<void>((resolve) => {
+      releaseRelations = resolve;
+    });
+    const relationsAsked = { count: 0 };
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        const result: OperationResult = {
+          dryRun: body.dryRun === true,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [],
+          inverse: body.operation,
+        };
+        return HttpResponse.json(result);
+      }),
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', async () => {
+        relationsAsked.count += 1;
+        await relationsHeld;
+        return HttpResponse.json({ items: [] });
+      }),
+    );
+    try {
+      const svg = await showLayered();
+      fireEvent.click(
+        within(await menuOf(svg, 'Client')).getByRole('menuitem', { name: 'Connect…' }),
+      );
+      await waitFor(() => {
+        expect(relationsAsked.count).toBeGreaterThan(0);
+      });
+      // While the relationships of Client are read: a drag of Insurant with the mouse.
+      const from = onFigure(svg, 'Insurant');
+      const to = { clientX: from.clientX + 40, clientY: from.clientY + 20 };
+      const mouse = (type: string, at: { clientX: number; clientY: number }) => {
+        svg.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            button: 0,
+            pointerId: 1,
+            pointerType: 'mouse',
+            ...at,
+          }),
+        );
+      };
+      act(() => {
+        mouse('pointerdown', from);
+        mouse('pointermove', to);
+        mouse('pointerup', to);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(sent).toEqual([]);
+      releaseRelations();
+      const picker = await screen.findByRole('dialog', { name: 'Connect from Client' });
+      fireEvent.change(within(picker).getByRole('searchbox'), {
+        target: { value: 'Archisurance' },
+      });
+      fireEvent.click(
+        await within(picker).findByRole('button', {
+          name: 'Archisurance, Business Actor, in this view',
+        }),
+      );
+      const choice = await screen.findByRole('dialog', { name: 'Connect Client to Archisurance' });
+      expect(sent).toEqual([]);
+      fireEvent.click(within(choice).getByRole('button', { name: 'Associated to' }));
+      await waitFor(() => {
+        expect(sent).toHaveLength(2);
+      });
+      expect(sent.map((each) => each.operation.type)).toEqual(['compound', 'setBounds']);
+    } finally {
+      releaseRelations();
     }
   });
 });

@@ -18,9 +18,10 @@
 // The rules, the connections, and the questions' data are the classic shell's
 // (`views/connectionEdits.ts`, `@webarchi/editing`'s Magic Connector); a new element named in the
 // picker is not edited in place, as with the picker of T3.
-// - A refusal of an edit of the view while `⊕`'s gesture reads, asks, or has its picker open drops
-//   the gesture, as it drops the edits that wait (`OutsideOrder`, #457): the picker or the question
-//   closes, and nothing is made.
+// - `⊕`'s gesture holds its place in the view's order from the moment it is made while it reads,
+//   asks, or has its picker open (`PlaceInOrder`, #498), so an edit after it is sent after it. A
+//   refusal of an edit of the view meanwhile drops the gesture, as it drops the edits that wait
+//   (#457): the picker or the question closes, and nothing is made.
 
 import type { Relation, TreeResponse } from '@webarchi/app-api-client';
 import {
@@ -49,7 +50,7 @@ import { useRef, useState, type RefObject } from 'react';
 import type { EditingActions } from '../editing/EditingContext.tsx';
 import { relationshipLabel, type ConnectionEdits } from '../views/connectionEdits.ts';
 import { magicContainerAt } from '../views/magicConnector.ts';
-import { wasDropped, whenDropped, type OutsideOrder, type ViewEdits } from '../views/viewEdits.ts';
+import { wasDropped, whenDropped, type PlaceInOrder, type ViewEdits } from '../views/viewEdits.ts';
 import type { ConnectMode } from './AddPicker.tsx';
 import type { ConnectQuestions } from './connectQuestions.tsx';
 import {
@@ -76,8 +77,8 @@ export interface ConnectPicking {
   readonly containerId: string | undefined;
   /** Where the picker opens, in the window, on a wide screen. */
   readonly client: { readonly x: number; readonly y: number } | undefined;
-  /** The gesture, prepared outside the view's order: a refusal closes the picker. */
-  readonly gesture: OutsideOrder;
+  /** The gesture's place in the view's order (`PlaceInOrder`): a refusal closes the picker. */
+  readonly gesture: PlaceInOrder;
 }
 
 export interface TouchConnectInput {
@@ -190,7 +191,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
   const { viewId, diagram, edits, connections, questions, matrix, tree, editing, t } = input;
   const [picking, setPicking] = useState<ConnectPicking | undefined>(undefined);
   /** The gesture of the picker that opened last, which a picker opened after it ends. */
-  const pickerGesture = useRef<OutsideOrder>(undefined);
+  const pickerGesture = useRef<PlaceInOrder>(undefined);
   // The engine's rules read the latest of these at each use.
   const latest = useRef(input);
   latest.current = input;
@@ -288,7 +289,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
 
   /** A connection between two components that the view shows: a relationship's, or a plain one. */
   const connectShown = async (sourceId: string, targetId: string) => {
-    const gesture = edits.outsideOrder();
+    const gesture = edits.placeInOrder();
     try {
       const scene = sceneNow();
       if (scene === undefined) {
@@ -338,7 +339,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       return;
     }
     // From here until a choice in the picker hands its edit over, or the picker closes.
-    const gesture = edits.outsideOrder();
+    const gesture = edits.placeInOrder();
     let relations: Relation[][];
     try {
       relations = await connections.readRelations([source.id]);
@@ -529,9 +530,11 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       return;
     }
     edits.selectWhenRead([ids.object]);
-    void edits.runEdit(t('editing.labels.createConnection'), operation, {
-      redone: () => {
-        edits.selectWhenRead([ids.object]);
+    void opened.gesture.send(t('editing.labels.createConnection'), operation, {
+      hooks: {
+        redone: () => {
+          edits.selectWhenRead([ids.object]);
+        },
       },
     });
   };
@@ -593,6 +596,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
         ...(entry.profile === undefined ? {} : { profile: entry.profile.id }),
       },
       name === '' && entry.elementType !== 'Junction',
+      opened.gesture,
     );
   };
 
