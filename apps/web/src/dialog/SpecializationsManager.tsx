@@ -158,7 +158,7 @@ export function SpecializationsManager({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const { run, report } = useEditingActions();
+  const { run, report, dryRun } = useEditingActions();
   const model = useModel(modelId);
   // The working copy starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...profilesQuery(modelId), refetchOnMount: 'always' });
@@ -494,7 +494,7 @@ export function SpecializationsManager({
           onChoose={(choice) => {
             setGallery(false);
             setChoosing((count) => count + 1);
-            void imageEdit(modelId, choice)
+            void imageEdit(dryRun, choice)
               .then(
                 ({ path, add }) => {
                   // The same bytes chosen again keep the path of the new image that has them.

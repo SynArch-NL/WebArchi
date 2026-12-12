@@ -10,9 +10,10 @@ import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, ProfilesResponse } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
 import { ManagerDialogs } from '../src/dialog/ManagerDialogs.tsx';
+import { Notices } from '../src/editing/EditingControls.tsx';
 import { closeManager, openSpecializationsManager } from '../src/model/managers.ts';
 import { managerOperations } from '../src/dialog/SpecializationsManager.tsx';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
@@ -306,6 +307,68 @@ describe('the Specializations Manager', () => {
       expect.objectContaining({ target: { kind: 'profile', id: 'p-customer' }, imagePath: path }),
       expect.objectContaining({ target: { kind: 'profile', id: 'p-partner' }, imagePath: path }),
     ]);
+  });
+
+  it('reads the specializations again when the dry run of an image meets a conflict, as its notice says (#455)', async () => {
+    const sent = routes();
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        // Another image took the path since the gallery was read.
+        return HttpResponse.json(
+          {
+            ...recorded.conflictError,
+            code: 'ObjectExists',
+            message: 'The model holds another image under that path',
+            conflicts: [],
+          },
+          { status: 409 },
+        );
+      }),
+    );
+    renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+        <ManagerDialogs modelId={fixtures.MODEL_ID} />
+        <Notices />
+      </WorkbenchProvider>,
+    );
+    act(() => {
+      openSpecializationsManager();
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Specializations Manager' });
+    await within(dialog).findByRole('table');
+    // The reads of the specializations from now on.
+    let reads = 0;
+    const started = ({ request }: { request: Request }) => {
+      if (request.method === 'GET' && new URL(request.url).pathname.endsWith('/profiles')) {
+        reads += 1;
+      }
+    };
+    server.events.on('request:start', started);
+    onTestFinished(() => {
+      server.events.removeListener('request:start', started);
+    });
+    fireEvent.click(row(dialog, 'Partner'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Image menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Choose Image...' }));
+    const gallery = await screen.findByRole('dialog', { name: 'My Images' });
+    const png = Uint8Array.from(
+      atob(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      ),
+      (character) => character.charCodeAt(0),
+    );
+    fireEvent.change(within(gallery).getByLabelText('Open from File...'), {
+      target: { files: [new File([png.slice().buffer], 'logo.png', { type: 'image/png' })] },
+    });
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      'was not done: The model holds another image under that path. The model has been read again.',
+    );
+    expect(sent.map((each) => [each.operation.type, each.dryRun])).toEqual([['addImage', true]]);
+    await waitFor(() => {
+      expect(reads).toBeGreaterThan(0);
+    });
   });
 
   it('waits with OK until the image chosen is read and its path known', async () => {

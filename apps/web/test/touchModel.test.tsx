@@ -6,7 +6,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
@@ -349,6 +349,58 @@ describe('the sheets of the search, after the review of #189', () => {
     });
     expect(screen.queryByRole('dialog', { name: 'Search the Model' })).toBeNull();
     expect(window.location.hash).toBe(`#/models/${MODEL}/views/${LAYERED}`);
+  });
+
+  it('reads the model and the view again when the dry run of a delete meets a conflict, as its notice says (#455)', async () => {
+    const sent = recordOperations();
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        return HttpResponse.json(
+          {
+            statusCode: 409,
+            message: 'concept 1337 has changed since it was read',
+            code: 'ConflictingChange',
+          },
+          { status: 409 },
+        );
+      }),
+    );
+    const sheet = await clientSheet();
+    // The reads of the model's details and of the open view from now on.
+    const reads = { model: 0, view: 0 };
+    const started = ({ request }: { request: Request }) => {
+      const path = new URL(request.url).pathname;
+      if (request.method !== 'GET') {
+        return;
+      }
+      if (path.endsWith(`/api/models/${MODEL}`)) {
+        reads.model += 1;
+      } else if (path.endsWith(`/views/${LAYERED}`)) {
+        reads.view += 1;
+      }
+    };
+    server.events.on('request:start', started);
+    onTestFinished(() => {
+      server.events.removeListener('request:start', started);
+    });
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Delete from Model' }));
+    await waitFor(() => {
+      expect(screen.queryAllByRole('alert').map((each) => each.textContent)).toContainEqual(
+        expect.stringContaining(
+          'was not done: what it changes was changed since it was read, perhaps by someone ' +
+            'else. The model has been read again.',
+        ),
+      );
+    });
+    expect(sent.map((each) => each.dryRun)).toEqual([true]);
+    expect(screen.queryByRole('dialog', { name: 'Delete' })).toBeNull();
+    await waitFor(() => {
+      expect(reads.model).toBeGreaterThan(0);
+    });
+    await waitFor(() => {
+      expect(reads.view).toBeGreaterThan(0);
+    });
   });
 
   it("asks no delete question for an object whose sheet closed before the dry run's answer", async () => {
