@@ -322,8 +322,10 @@ export const LABEL_CUT = '\u2026';
  * label reads count against the read's budget only (`PROPERTY_WORK`). Each scan of a text, and each
  * value that a scan expands, reads at most the render length and a little more, and each build
  * stops there, so a label that ends, in the few passes that it takes, stays well within it, also at
- * the bound; a text whose values make it longer than the bound again and again, in every renderer
- * and every pass, can reach it.
+ * the bound. A text whose values make it longer than the bound again and again can reach it, and so
+ * can a single pass whose steps each expand to the bound: in Java's sequence the steps of a value
+ * that holds itself twice double every pass, and at the fourth pass some 2,000 steps of about 12,000
+ * characters spend the whole of it in a few milliseconds (issue #484's fifth review).
  */
 export const LABEL_WORK_PER_CHARACTER = 320;
 /**
@@ -773,7 +775,9 @@ class Expansions {
  * far, so also one that the replacement of an earlier match brought in, but not one that its own
  * or a later replacement brings in. A match without a replacement (`undefined`) stays.
  *
- * The work is linear in the text (issue #484), where Java copies the whole text for each match:
+ * The work is linear in the steps and their expansions, each bounded by the build length (issue
+ * #484), where Java copies the whole text for each match; a pass with many steps can therefore take
+ * up to the number of steps times the build length, which the count stops at `LABEL_WORK`:
  * the value of each match is found once, as it depends on the match alone; the expansion of each
  * step, its value with the later steps that it holds replaced (`Expansions`), is made when a build
  * first reaches it, so once and only if it is used; and the text is then built once from left to
