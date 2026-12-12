@@ -57,12 +57,14 @@ const CLASS_BY_IRI: ReadonlyMap<string, ModelClassName> = new Map(
   Object.entries(RDF_CLASSES).map(([name, { iri }]) => [iri, name as ModelClassName]),
 );
 
-function sameObject(a: RdfObject, b: RdfObject): boolean {
-  return (
-    a.termType === b.termType &&
-    a.value === b.value &&
-    (a.termType === 'iri' || (b.termType === 'literal' && a.datatype === b.datatype))
-  );
+/**
+ * A key of an object of a triple: two objects are the same statement's when their keys are equal,
+ * an IRI by its value and a literal by its datatype and its value.
+ */
+function objectKey(object: RdfObject): string {
+  return object.termType === 'iri'
+    ? `<${object.value}>`
+    : `${JSON.stringify(object.datatype)}${object.value}`;
 }
 
 function describe(object: RdfObject): string {
@@ -107,6 +109,8 @@ class Reader {
   readonly #objects = new Map<string, MutableObject>();
   readonly #classes = new Map<string, ModelClassName>();
   readonly #connections: { target: string; position: number; id: string; subject: string }[] = [];
+  /** The keys ({@link objectKey}) of the values of a predicate that has more than one. */
+  readonly #valueKeys = new Map<RdfObject[], Set<string>>();
 
   constructor(triples: Iterable<RdfTriple>, root: string, partial = false) {
     this.#root = root;
@@ -120,10 +124,20 @@ class Reader {
       const objects = predicates.get(predicate);
       if (objects === undefined) {
         predicates.set(predicate, [object]);
-      } else if (objects.some((other) => sameObject(other, object))) {
-        // The same triple twice is one statement.
-        continue;
       } else {
+        // The same triple twice is one statement. A predicate with more than one value keeps the
+        // keys of its values in a set beside them, so that this costs no walk of the values
+        // (issue #450).
+        let keys = this.#valueKeys.get(objects);
+        if (keys === undefined) {
+          keys = new Set(objects.map(objectKey));
+          this.#valueKeys.set(objects, keys);
+        }
+        const key = objectKey(object);
+        if (keys.has(key)) {
+          continue;
+        }
+        keys.add(key);
         objects.push(object);
       }
       if (predicate === RDF_TERMS.container && object.termType === 'iri') {

@@ -132,7 +132,9 @@ function targetLists(roots: readonly ModelObject[]): TargetLists {
       }
     });
   }
-  const ordered = new Map<string, string[]>();
+  // Each list with the set of its entries beside it, so that the connections that a list misses
+  // are found in time linear in the connections (issue #450).
+  const ordered = new Map<string, { readonly list: string[]; readonly listed: Set<string> }>();
   let unstored = 0;
   for (const [targetId, connections] of lists) {
     const kept = [...new Set(connections)].filter(
@@ -141,17 +143,21 @@ function targetLists(roots: readonly ModelObject[]): TargetLists {
     // The mapping keeps one list per ID: of objects that share an ID, the lists after the first
     // count whole, also the connections that end there, which each such list may name again.
     unstored += ordered.has(targetId) ? connections.length : connections.length - kept.length;
-    ordered.set(targetId, kept);
+    ordered.set(targetId, { list: kept, listed: new Set(kept) });
   }
   for (const [connection, targetId] of targetOf) {
-    const list = ordered.get(targetId) ?? [];
-    if (!list.includes(connection)) {
-      list.push(connection);
+    let entry = ordered.get(targetId);
+    if (entry === undefined) {
+      entry = { list: [], listed: new Set() };
+      ordered.set(targetId, entry);
     }
-    ordered.set(targetId, list);
+    if (!entry.listed.has(connection)) {
+      entry.list.push(connection);
+      entry.listed.add(connection);
+    }
   }
   const positions = new Map<string, number>();
-  for (const list of ordered.values()) {
+  for (const { list } of ordered.values()) {
     list.forEach((connection, index) => positions.set(connection, index));
   }
   return { positions, unstored };

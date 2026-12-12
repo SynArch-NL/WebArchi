@@ -10,7 +10,7 @@ import {
   type DiagramModelArchimateObject,
   type Folder,
 } from '@webarchi/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   MAX_IMAGE_BYTES,
@@ -429,6 +429,100 @@ describe('the count of the triples (#358)', () => {
     expect(modelTripleCount(withCopies(3, ['line', 'line']))).toBe(unlisted + 6);
     // Without copies, the figure's own list counts as the mapping gives it.
     expect(modelTripleCount(withCopies(0, ['line']))).toBe(store(smallModel()).length);
+  });
+});
+
+describe('the work of the lists (#450)', () => {
+  /**
+   * The entries that the walks of lists (`includes`, `some`, `indexOf`, `find`) look at while a
+   * run maps: counted, not timed, so that a list walked per entry shows as work that grows with
+   * the square of the entries.
+   */
+  function scanned(run: () => unknown): number {
+    let entries = 0;
+    const spies = (['includes', 'some', 'indexOf', 'find'] as const).map((name) => {
+      const original = Reflect.get(Array.prototype, name) as (...args: unknown[]) => unknown;
+      return vi.spyOn(Array.prototype, name).mockImplementation(function (
+        this: unknown[],
+        ...args: unknown[]
+      ) {
+        entries += this.length;
+        return Reflect.apply(original, this, args);
+      } as never);
+    });
+    try {
+      run();
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
+    return entries;
+  }
+
+  /** The small model with `count` more connections from the actor's figure to the role's. */
+  function withConnections(count: number, listed: boolean): ArchimateModel {
+    const ids = Array.from({ length: count }, (_, index) => `extra${String(index)}`);
+    const added = ids.map((id) =>
+      createObject('DiagramModelConnection', { id, source: 'actorFigure', target: 'roleFigure' }),
+    );
+    return mapDiagramObjects(smallModel(), (object) =>
+      object.id === 'actorFigure'
+        ? { ...object, sourceConnections: [...object.sourceConnections, ...added] }
+        : // Listed at the figure in reverse, or not listed, so that the mapping adds them.
+          { ...object, targetConnections: listed ? ['line', ...ids].reverse() : ['line'] },
+    );
+  }
+
+  it('stores and counts the connections that end at one object in work linear in them', () => {
+    for (const listed of [true, false]) {
+      const small = scanned(() => store(withConnections(2_000, listed)));
+      const large = scanned(() => store(withConnections(4_000, listed)));
+      // With `list.includes` per connection, twice the connections cost four times the work.
+      expect(large, `listed: ${String(listed)}`).toBeLessThan(small * 2.5);
+      expect(
+        scanned(() => modelTripleCount(withConnections(4_000, listed))),
+        `listed: ${String(listed)}`,
+      ).toBeLessThan(scanned(() => modelTripleCount(withConnections(2_000, listed))) * 2.5);
+    }
+    // The same triples in the same order: the listed ones in their list's order.
+    const read = triplesToModel(store(withConnections(3, true)), M).model;
+    const role = viewObjects(read).find((object) => object.id === 'roleFigure');
+    expect(role?.targetConnections).toEqual(['extra2', 'extra1', 'extra0', 'line']);
+    const unlisted = triplesToModel(store(withConnections(3, false)), M).model;
+    expect(
+      viewObjects(unlisted).find((object) => object.id === 'roleFigure')?.targetConnections,
+    ).toEqual(['line', 'extra0', 'extra1', 'extra2']);
+  });
+
+  it('reads the values of one predicate of a resource in work linear in them', () => {
+    // A concept with many profiles: the reading drops a value that the triples give twice, which
+    // was a walk of the values read before it, per value.
+    const withProfiles = (count: number) => {
+      const profiles = Array.from({ length: count }, (_, index) =>
+        createObject('Profile', { id: `profile${String(index)}`, name: `P${String(index)}` }),
+      );
+      const model = mapModel(smallModel(), (object) =>
+        object.eClass === 'BusinessActor'
+          ? { ...object, profiles: profiles.map((profile) => profile.id) }
+          : object,
+      ) as ArchimateModel;
+      return store({ ...model, profiles });
+    };
+    const small = withProfiles(2_000);
+    const large = withProfiles(4_000);
+    expect(scanned(() => triplesToModel(large, M))).toBeLessThan(
+      scanned(() => triplesToModel(small, M)) * 2.5,
+    );
+    // A value given twice is one statement, and the values keep their order.
+    const twice = withProfiles(3);
+    const actor = twice.filter((triple) => triple.object.value.endsWith('/profile1'));
+    expect(actor).toHaveLength(1);
+    const read = triplesToModel([...twice, ...actor, ...actor], M).model;
+    const concepts = topFolder(read, 'business')?.elements ?? [];
+    expect(concepts.find((concept) => concept.id === 'actor')).toMatchObject({
+      profiles: ['profile0', 'profile1', 'profile2'],
+    });
   });
 });
 
