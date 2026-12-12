@@ -5104,12 +5104,26 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
   /**
    * From now on, the view as read holds `object` as the last child of `containerId` (or of the
    * view), with its version, as the app-api stores it once the edit that added it is answered; the
-   * route expects that version too (#476).
+   * route expects that version too (#476). `object` may name the objects at each read, in order.
    */
   const readsWithNew = (
     route: { readonly versions: Map<string, string> },
     containerId: string | undefined,
-    object: Record<string, unknown>,
+    object: Record<string, unknown> | (() => readonly Record<string, unknown>[]),
+  ) => {
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () =>
+        HttpResponse.json(
+          withNew(route, containerId, typeof object === 'function' ? object() : [object]),
+        ),
+      ),
+    );
+  };
+  /** The view as read with `objects` as the last children of `containerId` (`readsWithNew`). */
+  const withNew = (
+    route: { readonly versions: Map<string, string> },
+    containerId: string | undefined,
+    objects: readonly Record<string, unknown>[],
   ) => {
     const content = JSON.parse(JSON.stringify(fixtures.views[LAYERED])) as {
       view: Record<string, unknown>;
@@ -5131,13 +5145,13 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     if (container === undefined) {
       throw new Error(`No container ${String(containerId)}`);
     }
-    container.children = [...((container.children as unknown[] | undefined) ?? []), object];
-    const id = object.id as string;
-    content.versions = { ...content.versions, [id]: 'new-1' };
-    route.versions.set(`component:${id}`, 'new-1');
-    server.use(
-      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => HttpResponse.json(content)),
-    );
+    container.children = [...((container.children as unknown[] | undefined) ?? []), ...objects];
+    for (const object of objects) {
+      const id = object.id as string;
+      content.versions = { ...content.versions, [id]: 'new-1' };
+      route.versions.set(`component:${id}`, 'new-1');
+    }
+    return content;
   };
   /** A note of the palette at a point, where the view draws it, in the container there. */
   const createNoteAt = (x: number, y: number) => {
@@ -5297,7 +5311,20 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     expect(deleted.targets.map((each) => each.target.id)).toEqual(['4073']);
   });
 
-  it('Order ▸ right after a new object that was refused orders the children as read (#476)', async () => {
+  /** Order ▸ Bring to Front of a component, as the view's menu asks for it. */
+  const bringToFront = async (id: string) => {
+    const at = clickComponent(id);
+    fireEvent.click(
+      within(await openSubmenu(at, /^Order/)).getByRole('menuitem', { name: 'Bring to Front' }),
+    );
+  };
+  /** The targets of a reorderComponents as sent, in its order. */
+  const reorderedIds = (body: OperationRequest | undefined) =>
+    (body?.operation as { changes: { target: { id: string }; position: number }[] }).changes.map(
+      ({ target, position }) => [target.id, position],
+    );
+
+  it('Order ▸ right after a new object that is refused is not made, and the notice counts it (#476)', async () => {
     await openLayeredView();
     const first = componentShowing('1226');
     const route = versionedRoute({}, { refuse: (body) => body.operation.type === 'addComponents' });
@@ -5306,21 +5333,172 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await waitFor(() => {
       expect(sent).toHaveLength(1);
     });
-    const at = clickComponent(first.id);
+    await bringToFront(first.id);
+    await nextTask();
+    expect(sent).toHaveLength(1);
+    release();
+    // Asked for after the refused edit, on a scene that showed it was coming: dropped with it.
+    await waitFor(() => {
+      expect(notices()).toContainEqual(
+        expect.stringContaining('The edit of this view after it was not done either.'),
+      );
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(sent).toHaveLength(1);
+  });
+
+  it('Order ▸ waiting for a new object is dropped with it when an edit before both is refused (#476)', async () => {
+    await openLayeredView();
+    const first = componentShowing('1226');
+    // The drag is held and refused; nothing else is.
+    const route = versionedRoute({}, { refuse: (body) => body.operation.type !== 'addComponents' });
+    const { sent, release } = route;
+    dragComponent(first.id, 12, 12);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    createNoteAt(620, 230);
+    await nextTask();
+    await bringToFront(componentShowing('1202').id);
+    await nextTask();
+    release();
+    // The note and the Order were asked for on the dragged scene: neither is made.
+    await waitFor(() => {
+      expect(notices()).toContainEqual(
+        expect.stringContaining('The 2 edits of this view after it were not done either.'),
+      );
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(sent).toHaveLength(1);
+  });
+
+  it('Order ▸ does not count a new object asked for after it, as Archi does (#476)', async () => {
+    await openLayeredView();
+    const first = componentShowing('1226');
+    const second = componentShowing('1202');
+    const third = componentShowing('1214');
+    const route = versionedRoute();
+    const { sent, release } = route;
+    createNoteAt(620, 230);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    await bringToFront(first.id);
+    // A second note in the group, asked for after the Order and before the first note is shown.
+    createNoteAt(620, 230);
+    await nextTask();
+    expect(sent).toHaveLength(1);
+    readsWithNew(route, '4073', () =>
+      sent
+        .filter((body) => body.operation.type === 'addComponents')
+        .map((body) => addedObject(body)),
+    );
+    release();
+    await allMade(route, 3);
+    const [before, after] = [addedObject(sent[0]), addedObject(sent[1])];
+    expect(sent[1]?.operation.type).toBe('addComponents');
+    // Archi: the first is brought in front of the first note, and the second note comes in front
+    // of it; the second note keeps its place at the end.
+    expect(reorderedIds(sent[2])).toEqual([
+      [second.id, 0],
+      [third.id, 1],
+      [before.id, 2],
+      [first.id, 3],
+    ]);
+    expect(reorderedIds(sent[2]).map(([id]) => id)).not.toContain(after.id);
+  });
+
+  it('Order ▸ right after a paste that waits for its copy counts the pasted object (#476)', async () => {
+    await openLayeredView();
+    onTestFinished(clearCopy);
+    const client = componentShowing('1337');
+    let copied: () => void = () => undefined;
+    const copyHeld = new Promise<void>((resolve) => {
+      copied = resolve;
+    });
+    server.use(
+      http.post(`*/api/models/:modelId/views/${LAYERED}/snapshot`, async () => {
+        await copyHeld;
+        return HttpResponse.json({
+          model: fixtures.MODEL_ID,
+          viewClass: 'ArchimateDiagramModel',
+          objects: [
+            {
+              eClass: 'DiagramModelArchimateObject',
+              id: client.id,
+              archimateElement: '1337',
+              bounds: { eClass: 'Bounds', ...client.bounds },
+            },
+          ],
+          connections: [],
+          concepts: [],
+          profiles: [],
+        } satisfies CopySnapshot);
+      }),
+    );
+    const route = versionedRoute();
+    const { sent, release } = route;
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'c', ctrlKey: true });
+    // The paste waits for the copy, which is still being read.
+    fireEvent.keyDown(canvasHost(), { key: 'v', ctrlKey: true });
+    const at = clickOn('External Application Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Application Services');
+    });
     fireEvent.click(
       within(await openSubmenu(at, /^Order/)).getByRole('menuitem', { name: 'Bring to Front' }),
     );
     await nextTask();
-    expect(sent).toHaveLength(1);
-    release();
-    // The refusal reads the view again, which has no note: the Order waits no longer.
+    expect(sent).toHaveLength(0);
+    copied();
     await waitFor(() => {
-      expect(sent).toHaveLength(2);
+      expect(sent).toHaveLength(1);
     });
+    expect(sent[0]?.operation.type).toBe('paste');
+    const pasted = {
+      eClass: 'DiagramModelArchimateObject',
+      id: 'pasted-client',
+      archimateElement: '1337',
+      bounds: { eClass: 'Bounds', x: 400, y: 1300, width: 90, height: 40 },
+    };
+    readsWithNew(route, undefined, pasted);
+    release();
+    await allMade(route, 2);
     expect(
-      (sent[1]?.operation as { changes: { target: { id: string } }[] }).changes.map(
-        ({ target }) => target.id,
+      reorderedIds(sent[1])
+        .map(([id]) => id)
+        .slice(-2),
+    ).toEqual([pasted.id, '4096']);
+  });
+
+  it('Order ▸ waiting for a new object is not made, with a notice, when the read after it fails (#476)', async () => {
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    createNoteAt(620, 230);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    await bringToFront(componentShowing('1226').id);
+    await nextTask();
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () =>
+        HttpResponse.json({ code: 'StorageUnavailable', message: 'down' }, { status: 503 }),
       ),
-    ).toEqual([componentShowing('1202').id, componentShowing('1214').id, first.id]);
+    );
+    release();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(
+        expect.stringContaining(
+          'Bring to Front was not done: the view could not be read again to show the new objects that it waited for.',
+        ),
+      );
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(sent).toHaveLength(1);
   });
 });

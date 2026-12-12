@@ -65,8 +65,8 @@ describe('Reset Image Aspect Ratio (#448)', () => {
         versionOf: () => 'read',
         storedSizeOf: () => ({ width: 120, height: 120 }),
         storedRouter: () => 0,
-        whenNewShown: (run) => {
-          run();
+        whenNewShown: (_label, run) => {
+          run(new Set());
         },
       },
       diagram: { current: engine as Diagram },

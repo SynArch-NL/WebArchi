@@ -244,18 +244,25 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
       if (selected === undefined) {
         return;
       }
-      whenNewShown(() => {
+      const label = t(`views.menu.${kind}`);
+      whenNewShown(label, (later) => {
         const current = diagram.current;
         if (current === undefined) {
           return;
         }
         const scene = current.scene();
-        const changed = reordered(scene, selected, kind);
+        // The objects that own edits asked for after it added come after it, as in Archi: they
+        // keep their places at the end of their lists, in front of what it moves.
+        const changed = reordered(
+          { ...scene, objects: scene.objects.filter((object) => !later.has(object.id)) },
+          selected,
+          kind,
+        );
         if (changed.length === 0) {
           return;
         }
         void runShown(
-          t(`views.menu.${kind}`),
+          label,
           {
             type: 'reorderComponents',
             changes: changed.map(({ id, position }) => ({
@@ -317,7 +324,9 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
     deleteKeepChildren: () => {
       const selected = diagram.current?.selection().ids;
       if (selected !== undefined) {
-        whenNewShown(() => {
+        // A child that an own edit asked for after it added moves out too: the container was still
+        // shown when it was asked for, and its delete would otherwise take that child along.
+        whenNewShown(t('editing.labels.deleteKeepChildren'), () => {
           deleteKeeping(selected);
         });
       }

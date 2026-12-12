@@ -30,7 +30,7 @@ export interface ClipboardInput {
   readonly viewId: string;
   readonly edits: Pick<
     ViewEdits,
-    'runEdit' | 'runShown' | 'versionOf' | 'settled' | 'selectWhenShown'
+    'runShown' | 'versionOf' | 'settled' | 'selectWhenShown' | 'addingEdit'
   >;
   /** The engine that shows the view, with its scene and selection. */
   readonly diagram: RefObject<Diagram | undefined>;
@@ -58,7 +58,7 @@ export interface ClipboardEdits {
 /** The clipboard's edits of the view's selection (see the header). */
 export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
   const { modelId, viewId, edits, diagram, view, pressed, onCopyFailure, t } = input;
-  const { runEdit, runShown, versionOf, settled, selectWhenShown } = edits;
+  const { runShown, versionOf, settled, selectWhenShown, addingEdit } = edits;
 
   /**
    * Copy (CopyAction): the app-api reads the snapshot of the selection, which the clipboard keeps.
@@ -125,22 +125,31 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
     paste: async (special) => {
       const at = pressed.current;
       pressed.current = undefined;
-      await whenCopied();
-      const held = heldCopy();
-      if (held === undefined || !canPasteInto(held, view(), modelId)) {
-        return;
+      // Counted as an edit that adds objects from now on, also while it waits for the copy: a
+      // gesture asked for after it waits for the pasted objects (#476).
+      const adding = addingEdit();
+      try {
+        await whenCopied();
+        const held = heldCopy();
+        if (held === undefined || !canPasteInto(held, view(), modelId)) {
+          return;
+        }
+        const { operation, offset } = pasteOf(held, viewId, at, special);
+        setPasteOffset(offset);
+        let pasted: readonly string[] = [];
+        void adding
+          .run(t('editing.labels.paste'), operation, {
+            redone: () => {
+              selectWhenShown(pasted);
+            },
+          })
+          .then((result) => {
+            pasted = result?.pasted ?? [];
+            selectWhenShown(pasted);
+          });
+      } finally {
+        adding.cancel();
       }
-      const { operation, offset } = pasteOf(held, viewId, at, special);
-      setPasteOffset(offset);
-      let pasted: readonly string[] = [];
-      void runEdit(t('editing.labels.paste'), operation, {
-        redone: () => {
-          selectWhenShown(pasted);
-        },
-      }).then((result) => {
-        pasted = result?.pasted ?? [];
-        selectWhenShown(pasted);
-      });
     },
   };
 }
