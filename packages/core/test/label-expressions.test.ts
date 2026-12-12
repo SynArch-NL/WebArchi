@@ -844,6 +844,26 @@ describe('IfRenderer', () => {
     expect(render(context, dmo, '${if: \t:yes:no}')).toBe('no');
     expect(render(context, dmo, '${if:' + String.fromCharCode(0xa0) + ':yes:no}')).toBe('yes');
   });
+
+  it('renders a long run of escaped colons in each pattern without backtracking (issue #500)', () => {
+    // Each escaped colon doubled the time of a pattern that did not close: 26 of them took 1.2 s
+    // and 30 under `${if:${documentation}:a}` 15 s. Thousands now render within the test's time.
+    const run = '\\:'.repeat(5_000);
+    const colons = ':'.repeat(5_000);
+    expect(render(context, dmo, `\${if:x:${run}`)).toBe(`\${if:x:${colons}`);
+    expect(render(context, dmo, `\${if:${run}:${run}:${run}`)).toBe(
+      `\${if:${colons}:${colons}:${colons}`.slice(0, LABEL_LENGTH - 1) + LABEL_CUT,
+    );
+    expect(render(context, dmo, `\${nvl:${run}`)).toBe(`\${nvl:${colons}`);
+    expect(render(context, dmo, `\${nvl:x:${run}`)).toBe(`\${nvl:x:${colons}`);
+    // Closed, after the run: the condition is not blank.
+    expect(render(context, dmo, `\${if:${run}:yes:no}`)).toBe('yes');
+    expect(render(context, dmo, `\${if:${run}:yes}`)).toBe('yes');
+    expect(render(context, dmo, `\${nvl:${run}:no}`)).toBe(colons);
+    // The review's documentation, which `${if:…:…:…}` tries before `${if:…:…}` matches.
+    const documented = objectFixture({ documentation: run });
+    expect(render(documented.context, documented.dmo, '${if:${documentation}:a}')).toBe('a');
+  });
 });
 
 describe('WordWrapRenderer', () => {
