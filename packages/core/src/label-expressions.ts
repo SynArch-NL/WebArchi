@@ -938,7 +938,13 @@ function joinBounded<T>(
   let result = '';
   for (const [at, item] of items.entries()) {
     const head = (afterText ? result === '' : at === 0) ? '' : separator;
+    const before = result.length;
     result = append(result, head, textOf(item), rendering);
+    if (result.length === before) {
+      // An item that adds nothing still costs its step, so that many empty values under many
+      // distinct separators stay within the label's work (#499's review).
+      spend(rendering, 1);
+    }
     if (result.length > rendering.renderLength) {
       break;
     }

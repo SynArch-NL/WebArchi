@@ -1068,6 +1068,17 @@ describe('the work and the length of a label (issue #484)', () => {
     return chained;
   }
 
+  it('counts every value of a key, also an empty one that adds no separator', () => {
+    // 5,000 empty values under 200 distinct separators add nothing to the text, but each is a step
+    // of the join, as each separator was before #499 put it only after a text (#499's review).
+    const empty = Array.from({ length: 5_000 }, () => property('k', ''));
+    const { context, dmo } = objectFixture({ conceptProperties: empty });
+    const value = Array.from({ length: 200 }, (_, at) => `\${properties:s${at}:k}`).join('');
+    const { label, work } = measured(context, dmo, value);
+    expect(label).toBe('');
+    expect(work.characters).toBeGreaterThanOrEqual(200 * 5_000);
+  });
+
   it('renders a chain of distinct matches with work linear in the text', () => {
     // 6,000 distinct matches in a text at the bound, in each of nine passes: a copy of the text
     // for each match took some 5 billion characters (44 s); the cut keeps only the first level of
