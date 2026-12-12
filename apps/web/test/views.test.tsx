@@ -6,7 +6,7 @@ import type { CopySnapshot, OperationRequest, OperationResult } from '@webarchi/
 import type * as ConnectionEditsModule from '../src/views/connectionEdits.ts';
 import { TREE_DRAG_FORMAT } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
   IMAGE_LOAD_LIMIT_MS,
@@ -109,6 +109,30 @@ async function renderLayeredView() {
     expect(layer(0).length).toBeGreaterThan(0);
   });
   return rendered;
+}
+
+/**
+ * Counts the reads from now on, until the test ends: of the Layered View, and of the model's details,
+ * which only a read of the whole model reads again (`invalidateModel`).
+ */
+function countReads() {
+  const count = { view: 0, model: 0 };
+  const started = ({ request }: { request: Request }) => {
+    const path = new URL(request.url).pathname;
+    if (request.method !== 'GET') {
+      return;
+    }
+    if (path.endsWith(`/views/${LAYERED}`)) {
+      count.view += 1;
+    } else if (path.endsWith(`/api/models/${fixtures.MODEL_ID}`)) {
+      count.model += 1;
+    }
+  };
+  server.events.on('request:start', started);
+  onTestFinished(() => {
+    server.events.removeListener('request:start', started);
+  });
+  return count;
 }
 
 /**
@@ -2321,6 +2345,36 @@ describe('reconnecting in a view', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('reads the model and the view again when its dry run meets a conflict, as its notice says (#455)', async () => {
+    await openLayeredView();
+    const { sent, stored } = versionedRoute(read);
+    stored.version = 'someone-else';
+    const reads = countReads();
+    const [source, target] = pointsOf(CONNECTION);
+    const middle = {
+      x: ((source?.x ?? 0) + (target?.x ?? 0)) / 2,
+      y: ((source?.y ?? 0) + (target?.y ?? 0)) / 2,
+    };
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    reconnectToClient();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(
+        expect.stringContaining(
+          'Change Target Connection was not done: what it changes was changed since it was read, ' +
+            'perhaps by someone else. The model has been read again.',
+        ),
+      );
+    });
+    expect(sent.map((each) => each.dryRun)).toEqual([true]);
+    await waitFor(() => {
+      expect(reads.model).toBeGreaterThan(0);
+    });
+    await waitFor(() => {
+      expect(reads.view).toBeGreaterThan(0);
+    });
+  });
+
   it('runs the dry run and the edit right after an own format change of the connection, before the read', async () => {
     await openLayeredView();
     let answer: () => void = () => undefined;
@@ -2959,6 +3013,46 @@ describe('direct editing in a view', () => {
     });
   });
 
+  it('reads the model and the view again when the dry run of Delete from Model meets a conflict, as its notice says (#455)', async () => {
+    await openLayeredView();
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+          missing: [],
+        });
+      }),
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        return HttpResponse.json(recorded.conflictError, { status: 409 });
+      }),
+    );
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    const reads = countReads();
+    fireEvent.keyDown(canvasHost(), { key: 'Delete', shiftKey: true });
+    await waitFor(() => {
+      expect(screen.queryAllByRole('alert').map((each) => each.textContent)).toContainEqual(
+        expect.stringContaining(
+          'Delete was not done: what it changes was changed since it was read, ' +
+            'perhaps by someone else. The model has been read again.',
+        ),
+      );
+    });
+    expect(sent.map((each) => each.dryRun)).toEqual([true]);
+    expect(screen.queryByRole('dialog', { name: 'Delete' })).toBeNull();
+    await waitFor(() => {
+      expect(reads.model).toBeGreaterThan(0);
+    });
+    await waitFor(() => {
+      expect(reads.view).toBeGreaterThan(0);
+    });
+  });
+
   it('does not overwrite a name that someone changed since the view was read: the commit meets the conflict', async () => {
     await openLayeredView();
     const sent = operationsRoute(done);
@@ -2994,6 +3088,41 @@ describe('direct editing in a view', () => {
       ),
     ).toBeTruthy();
     expect(sent).toHaveLength(0);
+  });
+
+  it('reads the model again when the concept to rename was deleted since the view was read, as its notice says (#455)', async () => {
+    await openLayeredView();
+    const sent = operationsRoute(done);
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).not.toBeUndefined();
+    });
+    // Someone else deleted Client; the view still shows it. The editor reads the concept when it
+    // opens.
+    server.use(
+      http.get('*/api/models/:modelId/concepts/1337', () =>
+        HttpResponse.json(
+          { statusCode: 404, message: 'No concept 1337', code: 'ConceptNotFound' },
+          { status: 404 },
+        ),
+      ),
+    );
+    clickLabel('Client');
+    await waitFor(() => {
+      expect(noEditor()).not.toBeNull();
+    });
+    const reads = countReads();
+    fireEvent.change(editor(), { target: { value: 'Client Desk' } });
+    fireEvent.keyDown(editor(), { key: 'Enter' });
+    expect(
+      await screen.findByText(
+        'Rename was not done: what it changes no longer exists. The model has been read again.',
+      ),
+    ).toBeTruthy();
+    expect(sent).toHaveLength(0);
+    await waitFor(() => {
+      expect(reads.model).toBeGreaterThan(0);
+    });
   });
 
   it("edits a group's own name with F2, cancels with Escape, and commits with the version of the view", async () => {

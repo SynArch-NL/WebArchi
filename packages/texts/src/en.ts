@@ -679,6 +679,8 @@ export const en = {
     reread: '{{label}} was not done: {{reason}}. The model has been read again.',
     unknown:
       'Whether {{label}} was done is not known: {{reason}}. The model has been read again, and the view takes no change until it shows what is stored.',
+    checkUnknown:
+      '{{label}} was not done: {{reason}}. Nothing was changed, and the model has been read again.',
     dropped: '{{label}} was not done: an edit before it was not done.',
     laterDroppedOne: 'The edit of this view after it was not done either.',
     laterDropped: 'The {{count}} edits of this view after it were not done either.',

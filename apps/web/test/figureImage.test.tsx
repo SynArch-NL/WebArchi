@@ -12,7 +12,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { MAX_IMAGE_BYTES } from '@webarchi/core';
 import { http, HttpResponse } from 'msw';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
 import { Notices } from '../src/editing/EditingControls.tsx';
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
@@ -356,6 +356,58 @@ describe('a new image (iteration 15)', () => {
     });
   });
 
+  it('reads the model again when the dry run of addImage meets a conflict, as its notice says (#455)', async () => {
+    uploads();
+    withOwnImage();
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        // Another image took the path since the gallery was read.
+        return HttpResponse.json(
+          {
+            ...recorded.conflictError,
+            code: 'ObjectExists',
+            message: 'The model holds another image under that path',
+            conflicts: [],
+          },
+          { status: 409 },
+        );
+      }),
+    );
+    await openTab([client], 'Image');
+    const preview = await screen.findByTestId('image-preview');
+    // The reads of the open model from now on, but its images' bytes.
+    let reads = 0;
+    const started = ({ request }: { request: Request }) => {
+      const path = new URL(request.url).pathname;
+      if (
+        request.method === 'GET' &&
+        path.includes(`/api/models/${fixtures.MODEL_ID}`) &&
+        !path.endsWith('/image')
+      ) {
+        reads += 1;
+      }
+    };
+    server.events.on('request:start', started);
+    onTestFinished(() => {
+      server.events.removeListener('request:start', started);
+    });
+    fireEvent.drop(preview, {
+      dataTransfer: { files: [imageFile(PNG, 'copy.png')], types: ['Files'] },
+    });
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      'Set Image was not done: The model holds another image under that path. The model has ' +
+        'been read again.',
+    );
+    expect(sent.map((each) => [each.operation.type, each.dryRun])).toEqual([['addImage', true]]);
+    await waitFor(() => {
+      expect(reads).toBeGreaterThan(0);
+    });
+  });
+
   it('shows the image that the model holds already, without adding it again', async () => {
     const sent = uploads('images/small.png');
     withOwnImage();
@@ -442,7 +494,11 @@ describe('a new image (iteration 15)', () => {
         types: ['Files'],
       },
     });
-    expect(await screen.findByText(/Not a supported image file/)).toBeTruthy();
+    // Nothing was sent and nothing is read again, so the notice says neither (#455).
+    const notice = await screen.findByText(/Not a supported image file/);
+    expect(notice.textContent).toContain('Set Image was not done: Not a supported image file');
+    expect(notice.textContent).not.toContain('not known');
+    expect(notice.textContent).not.toContain('read again');
     expect(sent).toHaveLength(0);
   });
 });

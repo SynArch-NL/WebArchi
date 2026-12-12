@@ -38,6 +38,7 @@ import {
   labelExpressionOf,
   normaliseLineBreaks,
   relationshipTreeText,
+  labelBudget,
   renderLabel,
   renderLabelExpression,
   supportsLabelExpression,
@@ -283,6 +284,13 @@ export interface ModelReaderOptions {
 
 /** The longest text that the model tree shows from a label expression. */
 const MAX_RENDERED_TEXT = 256;
+/**
+ * How long a label of the model tree may grow while it renders (issue #484's third review): sixteen
+ * times what the tree shows, so that a value inside `${if:…}` or `${wordwrap:…}` still renders whole
+ * up to this length, while each label takes the work of a few thousand characters, not of the
+ * 100,000 that a view's label may hold.
+ */
+const TREE_RENDER_LENGTH = 4_096;
 
 /** Above this many subfolders, a folder's contents do not say whether each subfolder has any. */
 const MAX_CONTENT_PROBES = 100;
@@ -322,6 +330,23 @@ function chunks<T>(items: readonly T[]): T[][] {
   }
   return result;
 }
+
+/**
+ * The text of documentation for the labels of one read: each documentation is converted once,
+ * however many labels show it (issue #484).
+ */
+function documentationTexts(): (source: string) => string {
+  const texts = new Map<string, string>();
+  return (source) => {
+    let converted = texts.get(source);
+    if (converted === undefined) {
+      converted = markdownText(source);
+      texts.set(source, converted);
+    }
+    return converted;
+  };
+}
+
 // Canvas views belong to a plug-in of Archi outside archimate.ecore, which WebArchi does not store.
 const VIEW_CLASSES = ['ArchimateDiagramModel', 'SketchModel'];
 /**
@@ -1175,10 +1200,21 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       relationships: () => [],
     };
     const texts = new Map<string, string>();
+    // The labels of one read share one budget of work (issue #484's second review), and render
+    // only as long as the tree can use (its third review).
+    const options = {
+      documentationText: documentationTexts(),
+      budget: labelBudget(),
+      renderLength: TREE_RENDER_LENGTH,
+    };
     for (const { iri, object, expression } of pending) {
-      const rendered = renderLabelExpression(objects.get(iri) ?? object, expression, context, '', {
-        documentationText: markdownText,
-      });
+      const rendered = renderLabelExpression(
+        objects.get(iri) ?? object,
+        expression,
+        context,
+        '',
+        options,
+      );
       texts.set(iri, normaliseLineBreaks(rendered));
     }
     return texts;
@@ -1337,6 +1373,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         ordered.filter((relationship) => text(relationship, end) === text(concept, 'id')),
     };
     const labels: Record<string, string> = {};
+    // The labels of one read share one budget of work (issue #484's second review).
+    const options = { documentationText: documentationTexts(), budget: labelBudget() };
     for (const [id, component] of components) {
       const expression = labelExpressionOf(component);
       if (
@@ -1344,7 +1382,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         expression !== '' &&
         supportsLabelExpression(component, context)
       ) {
-        labels[id] = renderLabel(component, context, '', { documentationText: markdownText });
+        labels[id] = renderLabel(component, context, '', options);
       }
     }
     return labels;

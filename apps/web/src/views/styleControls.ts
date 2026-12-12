@@ -692,12 +692,9 @@ export function useFigureStyle(selection: FormatSelection): FigureStyle | undefi
  * The edit of the image of the selected objects: an image of the model, or a new one added in the
  * same edit (imageChoice.ts); a file that cannot be an image is reported, as a refused edit is.
  */
-export function useImageEdit(
-  selection: FormatSelection,
-  modelId: string,
-): (choice: ImageChoice | null) => void {
+export function useImageEdit(selection: FormatSelection): (choice: ImageChoice | null) => void {
   const { t } = useTranslation();
-  const { report } = useEditingActions();
+  const { report, dryRun } = useEditingActions();
   const edit = useFormatEdit(selection);
   return (choice) => {
     if (choice === null) {
@@ -705,7 +702,7 @@ export function useImageEdit(
       return;
     }
     const label = t('editing.labels.setImage');
-    imageEdit(modelId, choice).then(
+    imageEdit(dryRun, choice).then(
       ({ path, add }) => {
         edit(label, { imagePath: path }, undefined, add === undefined ? [] : [add]);
       },
@@ -717,12 +714,9 @@ export function useImageEdit(
 }
 
 /** The image of an image object (DiagramModelImageSection), chosen from the model's images. */
-export function useImageObjectStyle(
-  selection: FormatSelection,
-  modelId: string,
-): ImageStyle | undefined {
+export function useImageObjectStyle(selection: FormatSelection): ImageStyle | undefined {
   const { t } = useTranslation();
-  const editImage = useImageEdit(selection, modelId);
+  const editImage = useImageEdit(selection);
   const [first] = selection.components;
   if (first === undefined) {
     return undefined;
@@ -745,13 +739,12 @@ export function useImageObjectStyle(
  */
 export function useImageStyle(
   selection: FormatSelection,
-  modelId: string,
   /** The image of the primary specialization of a concept, by the concept's ID. */
   specializationImage: (conceptId: string) => string | undefined,
 ): readonly StyleControl[] {
   const { t } = useTranslation();
   const edit = useFormatEdit(selection);
-  const editImage = useImageEdit(selection, modelId);
+  const editImage = useImageEdit(selection);
   const [first] = selection.components;
   if (first === undefined) {
     return [];

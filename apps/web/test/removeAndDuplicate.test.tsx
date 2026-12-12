@@ -10,9 +10,9 @@ import { QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult, TreeNode } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { UndoRedo } from '../src/editing/EditingControls.tsx';
+import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
 import { useEditingActions } from '../src/editing/EditingContext.tsx';
 import { prepareDelete } from '../src/editing/deletes.ts';
 import { applyOperation } from '../src/editing/operations.ts';
@@ -251,6 +251,91 @@ describe('deleting in the model tree', () => {
       },
       dryRun: true,
     });
+  });
+
+  it('reads the model and the tree again when its dry run meets a conflict, as its notice says (#455)', async () => {
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        return HttpResponse.json(recorded.conflictError, { status: 409 });
+      }),
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+          missing: [],
+        });
+      }),
+    );
+    renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+        <Notices />
+        <ModelTree />
+      </WorkbenchProvider>,
+    );
+    await openActors();
+    // The reads of the model's details and of the open folder from now on.
+    const reads = { model: 0, folder: 0 };
+    const started = ({ request }: { request: Request }) => {
+      const path = new URL(request.url).pathname;
+      if (request.method !== 'GET') {
+        return;
+      }
+      if (path.endsWith(`/api/models/${fixtures.MODEL_ID}`)) {
+        reads.model += 1;
+      } else if (path.endsWith(`/tree/${actors.folder.id}`)) {
+        reads.folder += 1;
+      }
+    };
+    server.events.on('request:start', started);
+    onTestFinished(() => {
+      server.events.removeListener('request:start', started);
+    });
+    fireEvent.click(row('Client'));
+    fireEvent.keyDown(row('Client'), { key: 'Delete', code: 'Delete' });
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      'Delete was not done: what it changes was changed since it was read, perhaps by someone ' +
+        'else. The model has been read again.',
+    );
+    expect(sent.map((each) => each.dryRun)).toEqual([true]);
+    expect(screen.queryByRole('dialog', { name: 'Delete' })).toBeNull();
+    await waitFor(() => {
+      expect(reads.model).toBeGreaterThan(0);
+    });
+    await waitFor(() => {
+      expect(reads.folder).toBeGreaterThan(0);
+    });
+  });
+
+  it('says only that it was not done when the read of its versions fails, before any dry run (#455)', async () => {
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        return HttpResponse.json(recorded.deleteDryRun);
+      }),
+      http.get('*/api/models/:modelId/versions', () =>
+        HttpResponse.json({ message: 'The versions are not available' }, { status: 500 }),
+      ),
+    );
+    renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+        <Notices />
+        <ModelTree />
+      </WorkbenchProvider>,
+    );
+    await openActors();
+    fireEvent.click(row('Client'));
+    fireEvent.keyDown(row('Client'), { key: 'Delete', code: 'Delete' });
+    const notice = await screen.findByRole('alert');
+    // Nothing was sent and nothing is read again, so the notice says neither.
+    expect(notice.textContent).toContain('Delete was not done: The versions are not available');
+    expect(notice.textContent).not.toContain('not known');
+    expect(notice.textContent).not.toContain('read again');
+    expect(sent).toEqual([]);
+    expect(screen.queryByRole('dialog', { name: 'Delete' })).toBeNull();
   });
 
   it('offers no Delete for a top-level folder, and Duplicate only for elements and views', async () => {

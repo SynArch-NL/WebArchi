@@ -5,9 +5,13 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
+import MarkdownIt from 'markdown-it';
 import { buildLargeModel } from '@webarchi/core/testing';
 import {
   ACCESS_TYPES,
+  LABEL_CUT,
+  LABEL_ERROR,
+  LABEL_LENGTH,
   RDF_FEATURES,
   RDF_TERMS,
   createModel,
@@ -1333,8 +1337,130 @@ describe('the labels of components with a label expression', () => {
     expect(short.result.labels['v-a']).toBe('a| b\nx| ');
     const long = await counted(() => reader.view('long', 'view'));
     expect(long.calls).toBe(short.calls);
-    expect(long.result.labels['v-a']).toBe(markdownText(documentation));
-    expect(long.result.labels['v-a']?.length).toBeLessThan(documentation.length + 20_000);
+    // The label shows the start of the text, within the bound of a label (#484).
+    expect(long.result.labels['v-a']).toBe(
+      markdownText(documentation).slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT,
+    );
+  });
+
+  it('converts each documentation once per read, and bounds every label of it (#484)', async () => {
+    // 108 kB of paragraphs: a view whose labels show it 100 times each made 200 conversions of it
+    // and labels of 10.8 MB.
+    const documentation = 'A paragraph of documentation.\n\n'.repeat(3_500);
+    let next = 0;
+    const base = createModel('Repeats', { newId: () => `id-${String(++next)}` });
+    const actor = createObject('BusinessActor', { id: 'a', name: 'A', documentation });
+    const component = (id: string, expression: string) =>
+      createObject('DiagramModelArchimateObject', {
+        id,
+        archimateElement: 'a',
+        features: [createObject('Feature', { name: 'labelExpression', value: expression })],
+      });
+    const view = createObject('ArchimateDiagramModel', {
+      id: 'view',
+      name: 'View',
+      children: [
+        component('v-1', '${documentation}'.repeat(100)),
+        component('v-2', '${doc}|$model{documentation}'.repeat(100)),
+      ],
+    });
+    const model: ArchimateModel = {
+      ...base,
+      purpose: '**Purpose**',
+      folders: base.folders.map((folder) =>
+        folder.type === 'business'
+          ? { ...folder, elements: [actor] }
+          : folder.type === 'diagrams'
+            ? { ...folder, elements: [view] }
+            : folder,
+      ),
+    };
+    const { reader } = readerOver([['m1', model]]);
+    // Counted, not spied on: a spy would keep the arguments of every call.
+    const prototype = MarkdownIt.prototype;
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- called with its own instance below
+    const parse = prototype.parse;
+    const parsed: number[] = [];
+    prototype.parse = function (...args) {
+      parsed.push(args[0].length);
+      return parse.apply(this, args);
+    };
+    try {
+      const { labels } = await reader.view('m1', 'view');
+      // The concept's documentation and the model's purpose, once each for the whole read.
+      expect(parsed.toSorted((a, b) => a - b)).toEqual([
+        '**Purpose**'.length,
+        documentation.length,
+      ]);
+      const text = markdownText(documentation);
+      expect(labels['v-1']).toBe(text.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT);
+      // The text of the documentation alone is longer than the bound.
+      expect(labels['v-2']).toBe(labels['v-1']);
+    } finally {
+      prototype.parse = parse;
+    }
+  });
+
+  it('shares one bound of work among the labels of a read, and renders the tree short (#484)', async () => {
+    // Each label of 108 kB of documentation stays within its own bound; a view or a folder of
+    // many of them took that work once per label, on the thread that answers every request.
+    const documentation = 'A paragraph of documentation.\n\n'.repeat(3_500);
+    const text = markdownText(documentation);
+    const cut = text.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT;
+    // 600 labels of it take more than the work of one read, as each renders 100,000 characters.
+    const count = 600;
+    let next = 0;
+    const base = createModel('Many', { newId: () => `id-${String(++next)}` });
+    const actors = Array.from({ length: count }, (_, at) =>
+      createObject('BusinessActor', { id: `a${at}`, name: `A${at}`, documentation }),
+    );
+    const view = createObject('ArchimateDiagramModel', {
+      id: 'view',
+      name: 'View',
+      children: actors.map((_, at) =>
+        createObject('DiagramModelArchimateObject', {
+          id: `v-${at}`,
+          archimateElement: `a${at}`,
+          features: [
+            createObject('Feature', { name: 'labelExpression', value: '${documentation}' }),
+          ],
+        }),
+      ),
+    });
+    const shown = createObject('Folder', {
+      id: 'shown',
+      name: 'Shown',
+      features: [createObject('Feature', { name: 'labelExpression', value: '${documentation}' })],
+      elements: actors,
+    });
+    const model: ArchimateModel = {
+      ...base,
+      folders: base.folders.map((folder) =>
+        folder.type === 'business'
+          ? { ...folder, folders: [shown] }
+          : folder.type === 'diagrams'
+            ? { ...folder, elements: [view] }
+            : folder,
+      ),
+    };
+    const { reader } = readerOver([['m1', model]]);
+    const { labels } = await reader.view('m1', 'view');
+    const texts = Object.values(labels);
+    expect(texts).toHaveLength(count);
+    const rendered = texts.filter((label) => label === cut).length;
+    expect(rendered).toBeGreaterThan(0);
+    expect(rendered + texts.filter((label) => label === LABEL_ERROR).length).toBe(count);
+    expect(rendered).toBeLessThan(count);
+    // The model tree shows 256 characters of each text and renders 4,096 of them, so the labels
+    // of a folder, and of a search over the model, stay well within the work of one read.
+    const start = normaliseLineBreaks(text).slice(0, 256);
+    const { items } = await reader.folder('m1', 'shown');
+    const tree = items.map((item) => item.text);
+    expect(tree).toHaveLength(count);
+    expect(tree).toEqual(Array<string>(count).fill(start));
+    const { matches } = await reader.search('m1', { text: 'A' });
+    const found = matches.filter((match) => match.kind !== 'folder').map((match) => match.text);
+    expect(found).toEqual(Array<string>(count).fill(start));
   });
 });
 

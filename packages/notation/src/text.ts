@@ -115,11 +115,14 @@ function estimatedMetrics(font: Font): LineMetrics {
 /**
  * Breaks text into lines of at most `maxWidth`, at spaces where possible and at line breaks. A
  * word wider than the line is broken by characters wherever it stands (Archi's default soft word
- * wrap); its last piece starts the next line.
+ * wrap); its last piece starts the next line. A character here is what a reader sees as one, a
+ * grapheme cluster (#481): a break never splits a surrogate pair, such as an emoji, nor a letter
+ * from its combining marks. A character wider than the line takes a line of its own, however many
+ * marks it holds, and is clipped there as a wider letter is.
  *
  * Each piece of a broken word is the longest one that fits, at least a character, as trying ever
  * shorter pieces of the whole rest found it, which cost work cubic in the word's length. It is now
- * found by doubling and halving its length (#474), then checked a little further
+ * found by doubling and halving its length in characters (#474), then checked a little further
  * (`longestFittingPiece`) by at most a fixed number of measurements, so a word costs measurements
  * in proportion to its length and the logarithm of a line's length, also when it holds no letters
  * but marks or format characters.
@@ -133,16 +136,21 @@ export function wrapText(
   const lines: string[] = [];
   const fits = (value: string) => measure.width(value, font) <= maxWidth;
   const breakWord = (word: string): string => {
+    const ends = characterEnds(word);
+    // The rest of the word starts at its character `first`, at code unit `start`.
+    let first = 0;
     let start = 0;
-    while (word.length - start > 1) {
-      const rest = word.length - start;
-      const length = longestFittingPiece(word, start, (count) =>
-        fits(word.slice(start, start + count)),
+    while (ends.length - first > 1) {
+      const rest = ends.length - first;
+      const from = start;
+      const count = longestFittingPiece(word, ends, first, (characters) =>
+        fits(word.slice(from, ends[first + characters - 1])),
       );
-      if (length === rest) {
+      if (count === rest) {
         break;
       }
-      const end = start + Math.max(1, length);
+      first += Math.max(1, count);
+      const end = ends[first - 1] ?? word.length;
       lines.push(word.slice(start, end));
       start = end;
     }
@@ -166,6 +174,21 @@ export function wrapText(
   return lines;
 }
 
+/** Splits text into the characters that a reader sees, its extended grapheme clusters. */
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/**
+ * Where each character of `word` ends, in code units: the end of its first grapheme cluster, of
+ * its second, and so on to the word's length.
+ */
+function characterEnds(word: string): number[] {
+  const ends: number[] = [];
+  for (const { index, segment } of GRAPHEMES.segment(word)) {
+    ends.push(index + segment.length);
+  }
+  return ends;
+}
+
 /**
  * How many letters added to a text always make it wider: a text measures wider than each of its
  * beginnings that is this many letters shorter, not counting marks and format characters, which
@@ -181,55 +204,56 @@ const NOT_A_LETTER = /[\p{M}\p{Cf}]/u;
 
 /**
  * The most code units by which a piece is tried longer than the first count that does not fit,
- * however few letters they hold. It bounds the work for a run of marks or format characters, such
- * as a word of zero-width non-joiners (#474's second review). Two letters with a few marks each,
- * where a text of a joining script was seen to narrow, take less than half of it.
+ * however few letters they hold. It bounds the work for a run of marks or format characters that
+ * are characters of their own, such as a word of word joiners (#474's second review). Two letters
+ * with a few marks each, where a text of a joining script was seen to narrow, take less than half
+ * of it.
  */
 const WIDENING_UNITS = 16;
 
 /**
- * The length of the longest beginning of `word` from `start` that fits, from 2 to the whole rest,
- * or 1 or 0 when only one character or none fits: the answer of trying ever shorter beginnings,
- * from the whole rest down. The doubling and halving of `longestFitting` finds a beginning that
- * fits whose next one does not. Where widths only grow as characters are added, that is the
- * answer; where they can shrink (`WIDENING_LETTERS`), a longer beginning may still fit, but only
- * one with fewer than that many letters beyond the one that did not fit, so those are tried too,
- * longest first. Letters are counted by code point. The window also ends after `WIDENING_UNITS`
- * code units, so a run of marks or format characters, which counts no letters, costs at most that
- * many more measurements a piece, and a word's work stays linear in its length; a Latin word costs
- * two more.
+ * The number of characters (`ends`, from `characterEnds`) of the longest beginning of `word` from
+ * its character `first` that fits, from 2 to the whole rest, or 1 or 0 when only one character or
+ * none fits: the answer of trying ever shorter beginnings, from the whole rest down. The doubling
+ * and halving of `longestFitting` finds a beginning that fits whose next one does not. Where
+ * widths only grow as characters are added, that is the answer; where they can shrink
+ * (`WIDENING_LETTERS`), a longer beginning may still fit, but only one with fewer than that many
+ * letters beyond the one that did not fit, so those are tried too, longest first. Letters are
+ * counted by code point. The window also ends after `WIDENING_UNITS` code units, so a run of marks
+ * or format characters, which counts no letters, costs at most that many more measurements a
+ * piece, and a word's work stays linear in its length; a Latin word costs two more.
  */
 function longestFittingPiece(
   word: string,
-  start: number,
+  ends: readonly number[],
+  first: number,
   fitsCount: (count: number) => boolean,
 ): number {
-  const limit = word.length - start;
+  const limit = ends.length - first;
   const found = longestFitting(limit, fitsCount);
   if (found === limit) {
     return found;
   }
-  // `found + 1` was measured and does not fit.
-  const end = Math.min(limit, found + 1 + WIDENING_UNITS);
+  // `found + 1` characters were measured and do not fit; the window ends this far past them.
+  const windowEnd = (ends[first + found] ?? word.length) + WIDENING_UNITS;
   let reach = found + 1;
   let letters = 0;
-  while (reach < end) {
-    const code = word.charCodeAt(start + reach);
-    if (code >= 0xdc00 && code <= 0xdfff) {
-      // The second half of a character that the count before began.
-      reach += 1;
-      continue;
+  while (reach < limit) {
+    const from = ends[first + reach - 1] ?? word.length;
+    const to = ends[first + reach] ?? word.length;
+    if (to > windowEnd) {
+      break;
     }
-    const character = String.fromCodePoint(word.codePointAt(start + reach) ?? code);
-    if (!NOT_A_LETTER.test(character)) {
-      letters += 1;
-      if (letters === WIDENING_LETTERS) {
-        break;
+    for (const character of word.slice(from, to)) {
+      if (!NOT_A_LETTER.test(character)) {
+        letters += 1;
       }
     }
-    reach += character.length;
+    if (letters >= WIDENING_LETTERS) {
+      break;
+    }
+    reach += 1;
   }
-  reach = Math.min(reach, end);
   for (let count = reach; count > found + 1; count -= 1) {
     if (fitsCount(count)) {
       return count;

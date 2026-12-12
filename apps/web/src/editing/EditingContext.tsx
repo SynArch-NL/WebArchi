@@ -126,7 +126,9 @@ export interface EditingActions {
    * (the views that a reconnect changes, what a delete takes along): once the edits handed over so
    * far are done, it sends the operation moved on over this client's own edits as `run` moves the
    * edit on at its turn (ADR-0014), so that the dry run meets a conflict only where the edit would
-   * (#449). It changes nothing, keeps nothing for Undo, and rejects with the app-api's error.
+   * (#449). It changes nothing, keeps nothing for Undo, and rejects with the app-api's error;
+   * refused, it reads the model again as a refused edit does, and `report` shows it with the notice
+   * of a dry run, which says that nothing was done (#455).
    */
   readonly dryRun: (operation: Operation) => Promise<OperationResult>;
   /**
@@ -158,7 +160,12 @@ export interface EditingActions {
   /** Shows a message, as a refused edit shows its reason. */
   readonly notice: (text: string) => void;
   readonly dismiss: (id: number) => void;
-  /** Shows why an edit under its label could not start, as a refused edit shows it. */
+  /**
+   * Shows why an edit under its label could not start: its dry run failed (`dryRun`), or a step
+   * before it, such as a read of the versions it expects. Nothing was done; a step before it that
+   * found the model not as read, or the user without access, reads the model again first, as the
+   * edit would (#455).
+   */
   readonly report: (label: string, error: unknown) => void;
 }
 
@@ -305,9 +312,39 @@ export function invalidateModel(
   );
 }
 
-/** Whether a refusal says that the model is not as it was read, so that it is read again. */
+/**
+ * The codes with which the app-api answers 404 for a model, or an object of it, that it does not
+ * have: a read of what an edit changes answers them as an operation does (#455).
+ */
+const MISSING_CODES: ReadonlySet<string> = new Set([
+  'ModelNotFound',
+  'FolderNotFound',
+  'ConceptNotFound',
+  'ViewNotFound',
+  'ImageNotFound',
+  'ObjectNotFound',
+]);
+
+/**
+ * Whether a refusal says that what an edit changes no longer exists: an operation's 404, or a 404
+ * of the app-api with one of its codes for a missing object, such as a read of a concept before
+ * its rename (#455). A 404 without such a code, such as a route that does not exist, is not one.
+ */
+function isMissing(error: unknown): boolean {
+  return (
+    error instanceof AppApiError &&
+    error.status === 404 &&
+    (error instanceof OperationFailure ||
+      (error.code !== undefined && MISSING_CODES.has(error.code)))
+  );
+}
+
+/**
+ * Whether a refusal says that the model is not as it was read, so that it is read again: a
+ * conflict (409) or a missing object, whether an operation or a read before it answered it.
+ */
 function needsRereading(error: unknown): boolean {
-  return error instanceof OperationFailure && (error.status === 409 || error.status === 404);
+  return (error instanceof AppApiError && error.status === 409) || isMissing(error);
 }
 
 /**
@@ -318,15 +355,27 @@ function outcomeUnknown(error: unknown): boolean {
   return outcomeOf(error) === 'unknown';
 }
 
+/**
+ * Whether a failed edit or dry run reads the whole model again: a refusal that says the model is
+ * not as read, or that the user may no longer change it (ADR-0016), and an outcome that is not
+ * known, which for an edit may have been stored. A dry run reads again as its edit would (#455),
+ * so that its notice (`failureText`) says what happened. A dropped edit never reached the app-api.
+ */
+function rereadsAfter(error: unknown): boolean {
+  return (
+    needsRereading(error) ||
+    (error instanceof AppApiError && error.status === 403) ||
+    outcomeUnknown(error)
+  );
+}
+
 /** Why an edit was not made, in the words of the catalogue where they are known. */
 function reasonOf(error: unknown, t: TFunction): string {
-  if (error instanceof OperationFailure) {
-    if (error.code === 'ConflictingChange') {
-      return t('editing.reasons.conflict');
-    }
-    if (error.status === 404) {
-      return t('editing.reasons.missing');
-    }
+  if (error instanceof AppApiError && error.code === 'ConflictingChange') {
+    return t('editing.reasons.conflict');
+  }
+  if (isMissing(error)) {
+    return t('editing.reasons.missing');
   }
   return error instanceof Error ? error.message : String(error);
 }
@@ -346,8 +395,41 @@ function keptKey(step: 'undo' | 'redo', cause: unknown) {
   return step === 'undo' ? 'editing.undoKept' : 'editing.redoKept';
 }
 
-/** The notice of an edit, undo, or redo that was not made. */
-export function failureText(label: string, error: unknown, t: TFunction): string {
+/**
+ * Where a failure came from, for its notice (#455): a sent edit, undo, or redo (`edit`), whose
+ * outcome may not be known and which reads the model again as `rereadsAfter` says; a dry run
+ * (`check`), which writes nothing, so that it was certainly not done, and which reads again as
+ * its edit would; or a step before anything was sent (`before`), such as a read of the versions
+ * that an edit expects or a file that cannot be an image, which `report` reads again for only
+ * when the step found the model not as read or the user without access.
+ */
+type FailureOrigin = 'edit' | 'check' | 'before';
+
+/** The errors of dry runs, which `report` shows with the notices of a dry run. */
+const checkFailures = new WeakSet<object>();
+
+function originOfReported(error: unknown): FailureOrigin {
+  return typeof error === 'object' && error !== null && checkFailures.has(error)
+    ? 'check'
+    : 'before';
+}
+
+/**
+ * Whether a failure before anything was sent reads the model again: when it found the model not
+ * as read, or the user without access, as the edit would have; a failure that changed nothing
+ * otherwise reads nothing.
+ */
+function rereadsBefore(error: unknown): boolean {
+  return needsRereading(error) || (error instanceof AppApiError && error.status === 403);
+}
+
+/** The notice of an edit, undo, or redo that was not made, or of a dry run or step before it. */
+export function failureText(
+  label: string,
+  error: unknown,
+  t: TFunction,
+  origin: FailureOrigin = 'edit',
+): string {
   if (error instanceof HistoryStepFailed) {
     if (error.kept) {
       return t(keptKey(error.step, error.cause), {
@@ -363,8 +445,11 @@ export function failureText(label: string, error: unknown, t: TFunction): string
   if (error instanceof DroppedEdit) {
     return t('editing.dropped', { label });
   }
-  if (outcomeUnknown(error)) {
-    return t('editing.unknown', { label, reason: reasonOf(error, t) });
+  if (origin !== 'before' && outcomeUnknown(error)) {
+    return t(origin === 'check' ? 'editing.checkUnknown' : 'editing.unknown', {
+      label,
+      reason: reasonOf(error, t),
+    });
   }
   return t(needsRereading(error) ? 'editing.reread' : 'editing.refused', {
     label,
@@ -650,13 +735,8 @@ export function EditingProvider({
         }
         // A refused edit that says the model is not as read, or that the user may no longer
         // change it (ADR-0016), reads the model and its `access` again; so does an edit whose
-        // outcome is not known, which may have been stored. A dropped edit never reached the
-        // app-api.
-        if (
-          needsRereading(error) ||
-          (error instanceof AppApiError && error.status === 403) ||
-          outcomeUnknown(error)
-        ) {
+        // outcome is not known, which may have been stored (`rereadsAfter`).
+        if (rereadsAfter(error)) {
           reread();
         }
         throw error;
@@ -664,10 +744,21 @@ export function EditingProvider({
       // An undo or redo refused for a reason that passes stays in the history (#487).
     }, historyKeeps);
     // A dry run expects what the edit will expect at its turn: the versions after the own edits
-    // before it, once they are answered.
+    // before it, once they are answered. Refused, it reads again what the edit would (#455), and
+    // its error is marked so that `report` shows the notice of a dry run (`failureText`).
     const check = async (operation: Operation) => {
       await stack.settled();
-      return applyOperation(modelId, own.rebase(operation), { dryRun: true });
+      try {
+        return await applyOperation(modelId, own.rebase(operation), { dryRun: true });
+      } catch (error: unknown) {
+        if (rereadsAfter(error)) {
+          reread();
+        }
+        if (typeof error === 'object' && error !== null) {
+          checkFailures.add(error);
+        }
+        throw error;
+      }
     };
     return { stack, hold, tryFlush, remote, reread, takeLastChange, life, check };
   });
@@ -788,9 +879,13 @@ export function EditingProvider({
   );
   const report = useCallback(
     (label: string, error: unknown) => {
-      notify(failureText(label, error, translate.current));
+      const origin = originOfReported(error);
+      if (origin === 'before' && rereadsBefore(error)) {
+        reread();
+      }
+      notify(failureText(label, error, translate.current, origin));
     },
-    [notify],
+    [notify, reread],
   );
   const settled = useCallback(() => stack.settled(), [stack]);
   const takeDropped = useCallback((group: string) => {
