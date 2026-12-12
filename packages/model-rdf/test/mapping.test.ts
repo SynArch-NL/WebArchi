@@ -514,11 +514,15 @@ describe('the work of the lists (#450)', () => {
     expect(scanned(() => triplesToModel(large, M))).toBeLessThan(
       scanned(() => triplesToModel(small, M)) * 2.5,
     );
-    // A value given twice is one statement, and the values keep their order.
+    // A value given twice is one statement, and the values keep their order: also the first
+    // value, which was read before the predicate had a second one ([a, b, c, b, a]).
     const twice = withProfiles(3);
-    const actor = twice.filter((triple) => triple.object.value.endsWith('/profile1'));
-    expect(actor).toHaveLength(1);
-    const read = triplesToModel([...twice, ...actor, ...actor], M).model;
+    const repeated = ['/profile1', '/profile0'].map((end) => {
+      const found = twice.filter((triple) => triple.object.value.endsWith(end));
+      expect(found).toHaveLength(1);
+      return found;
+    });
+    const read = triplesToModel([...twice, ...repeated.flat(), ...repeated.flat()], M).model;
     const concepts = topFolder(read, 'business')?.elements ?? [];
     expect(concepts.find((concept) => concept.id === 'actor')).toMatchObject({
       profiles: ['profile0', 'profile1', 'profile2'],
@@ -578,6 +582,35 @@ describe('errors on reading', () => {
       triple.predicate === `${MDL}x` ? { ...triple, object: literal('ten', 'int') } : triple,
     );
     expect(errorCode(() => triplesToModel(wrongType, M))).toBe('InvalidValue');
+  });
+
+  it('read a value given twice as one, and values that differ in datatype or term type as two', () => {
+    // The duplicate check of the reading (#450) keeps the equivalence of RDF terms: an IRI by its
+    // value, a literal by its datatype and its value, and an IRI never equal to a literal.
+    const role = `${M}/concept/role`;
+    const label = triples.find(
+      (triple) => triple.subject === role && triple.predicate === RDFS_LABEL,
+    );
+    expect(label?.object.termType).toBe('literal');
+    if (label === undefined) {
+      return;
+    }
+    const name = label.object.value;
+    const nameOf = (read: RdfTriple[]) =>
+      topFolder(triplesToModel(read, M).model, 'business')?.elements.find(
+        (concept) => concept.id === 'role',
+      )?.name;
+    // The first value of a single-valued predicate given again: one value, read as before.
+    expect(nameOf([...triples, label, label])).toBe(name);
+    // The same value under another datatype, or as an IRI: two values, too many for a name.
+    const withName = (object: RdfTriple['object']) => [
+      ...triples,
+      { subject: role, predicate: RDFS_LABEL, object },
+    ];
+    expect(errorCode(() => triplesToModel(withName(literal(name, 'token')), M))).toBe(
+      'TooManyValues',
+    );
+    expect(errorCode(() => triplesToModel(withName(iri(name)), M))).toBe('TooManyValues');
   });
 
   it('refuse a resource of the model that it does not reach or that is in no list', () => {
