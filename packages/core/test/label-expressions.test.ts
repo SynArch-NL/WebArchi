@@ -1254,14 +1254,15 @@ describe('the work and the length of a label (issue #484)', () => {
 
   it('keeps a large legitimate read well within the work of one read', () => {
     // 10,000 figures with a documentation of 600 characters gave 215 labels the error text; with
-    // 2,000 characters they take some 450 million characters, less than half the budget.
+    // 2,000 characters they take some 450 million characters, less than a third of the budget.
     const ids = (prefix: string, count: number) =>
       Array.from({ length: count }, (_, at) => `${prefix}${at}`);
-    const view = readOf(manyConcepts(10_000, 2_000), ids('f', 10_000), '${name}\n${documentation}');
+    const large = manyConcepts(10_000, 2_000);
+    const view = readOf(large, ids('f', 10_000), '${name}\n${documentation}');
     expect(view.errors).toBe(0);
-    expect(view.work.characters).toBeLessThan(LABEL_READ_WORK / 2);
+    expect(view.work.characters).toBeLessThan(LABEL_READ_WORK / 3);
     // 20,000 labels of the model tree with a documentation of 300 characters gave 994 error texts;
-    // they take some 190 million, a fifth of it, with the work of their passes and prefixes.
+    // they take some 190 million, a seventh of it, with the work of their passes and prefixes.
     const tree = readOf(
       manyConcepts(20_000, 300),
       ids('c', 20_000),
@@ -1269,17 +1270,28 @@ describe('the work and the length of a label (issue #484)', () => {
       4_096,
     );
     expect(tree.errors).toBe(0);
-    expect(tree.work.characters).toBeLessThan(LABEL_READ_WORK / 5);
+    expect(tree.work.characters).toBeLessThan(LABEL_READ_WORK / 7);
+    // The same 10,000 labels in the model tree, showing their documentation three times at the
+    // tree's bound of 4,096 characters, take some 940 million, less than two thirds of it, where
+    // they took nearly all of a budget of a billion (issue #501's second review).
+    const three = readOf(
+      large,
+      ids('c', 10_000),
+      '${name} (${type})\n${documentation}\n${documentation}\n${documentation}',
+      4_096,
+    );
+    expect(three.errors).toBe(0);
+    expect(three.work.characters).toBeLessThan(LABEL_READ_WORK * 0.7);
   });
 
   it("bounds a read of the review's chain to the work of a few dozen of its labels", () => {
-    // 200 figures of the chain took 14 s in one read; within the budget about 1.8 s, the work of
-    // some 35 labels.
+    // 200 figures of the chain took 14 s in one read; within the budget about 2.5 s, the work of
+    // some 53 labels.
     const { context, dmo } = objectFixture({ conceptProperties: chain(6_000, 9) });
     const alone = measured(context, dmo, '${propertiesvalues}');
     expect(alone.label).toBe(LABEL_RECURSION_ERROR);
     expect(200 * alone.work.characters).toBeGreaterThan(LABEL_READ_WORK);
-    expect(LABEL_READ_WORK / alone.work.characters).toBeLessThan(40);
+    expect(LABEL_READ_WORK / alone.work.characters).toBeLessThan(60);
   });
 
   it('renders with a shorter render length, with work in proportion to it', () => {

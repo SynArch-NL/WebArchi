@@ -451,23 +451,25 @@ export const PREFIX_WORK = 512;
  * The work that the labels of one read may take together (issue #484's second and third reviews),
  * in the characters of `LABEL_WORK`. The labels of a view, each within its own bound, would
  * otherwise take that bound once per label, on the thread that answers every other request: 200
- * labels of the review's chain took 14 s, and within this budget take about 1.7 s. The
+ * labels of the review's chain took 14 s, and within this budget take about 2.5 s. The
  * relationships that the connection prefixes look at count too (`RELATIONSHIP_WORK`, issue #501),
  * each once per read, and so do the passes of a label and the lookups of its prefixes
  * (`PASS_WORK`, `PREFIX_WORK`, issue #501's review), and the patterns of the renderers match in
  * time linear in the text that they scan (`label-patterns.ts`, issue #500), so that the count
  * follows the time of every kind of label measured: plain text, `${wordwrap:…}`, many matches,
  * properties, `$model` and `$view`, each connection prefix, and a concept without relationships
- * take 0.5 to 1.7 ns per character counted, and a read that spends the budget takes 0.5 to 1.7 s
- * (`${wordwrap:…}` took 2.7 s in issue #484's fourth review, on a slower measurement). Before
- * that review, short labels took 3 to 90 ns per character counted, and 200,000 figures with every
- * connection prefix spent the budget in 4.2 s. A legitimate large read stays below it: 10,000
- * labels of a name and a documentation of 2,000 characters take some 450 million (0.3 s, a margin
- * of two), and 20,000 labels of the model tree with a documentation of 300 characters some 190
- * million (0.2 s, a margin of five). The labels of a read meet it in the order in which they
- * render; a label rendered after the read has spent it gives `LABEL_ERROR`.
+ * take 0.5 to 1.8 ns per character counted. Before that review, short labels took 3 to 90 ns per
+ * character counted, and 200,000 figures with every connection prefix spent a billion in 4.2 s.
+ * So the budget is 1.5 billion (issue #501's second review), where it was a billion: a read that
+ * spends it takes 1.5 to 2.6 s, and a legitimate large read keeps a margin. 10,000 labels of a
+ * name and a documentation of 2,000 characters take some 450 million (0.3 s, a margin of three),
+ * 20,000 labels of the model tree with a documentation of 300 characters some 190 million (0.2 s,
+ * a margin of seven), and 10,000 labels of the model tree that show a documentation of 2,000
+ * characters three times some 980 million (0.6 s, a margin of 1.5), which took all but 2% of a
+ * billion. The labels of a read meet it in the order in which they render; a label rendered after
+ * the read has spent it gives `LABEL_ERROR`.
  */
-export const LABEL_READ_WORK = 1_000_000_000;
+export const LABEL_READ_WORK = 1_500_000_000;
 
 /** The work that is left for the labels of one read. */
 export interface LabelBudget {

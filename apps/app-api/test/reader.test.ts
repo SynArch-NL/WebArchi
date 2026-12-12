@@ -1407,8 +1407,9 @@ describe('the labels of components with a label expression', () => {
     const documentation = 'A paragraph of documentation.\n\n'.repeat(3_500);
     const text = markdownText(documentation);
     const cut = text.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT;
-    // 600 labels of it take more than the work of one read, as each renders 100,000 characters.
-    const count = 600;
+    // 800 labels of it take more than the work of one read, as each renders 100,000 characters:
+    // some 710 of them render within the budget of 1.5 billion (issue #501's second review).
+    const count = 800;
     let next = 0;
     const base = createModel('Many', { newId: () => `id-${String(++next)}` });
     const actors = Array.from({ length: count }, (_, at) =>
@@ -1461,7 +1462,9 @@ describe('the labels of components with a label expression', () => {
     const { matches } = await reader.search('m1', { text: 'A' });
     const found = matches.filter((match) => match.kind !== 'folder').map((match) => match.text);
     expect(found).toEqual(Array<string>(count).fill(start));
-  });
+    // The view spends the read's budget, some 2 s, and the tree and the search convert each
+    // documentation again: more than the default timeout on a loaded machine.
+  }, 20_000);
 });
 
 describe('the label expressions of folders in the model tree', () => {
