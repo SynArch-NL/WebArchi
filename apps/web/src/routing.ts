@@ -3,6 +3,7 @@
 // view to share, and the administration of users (`#/admin/users`, ADR-0016). A hash keeps the
 // static nginx configuration as it is.
 
+import { isDotSegment } from '@webarchi/app-api-client';
 import { useEffect, useState } from 'react';
 
 import { openWithinPage } from './shells/backLayers.tsx';
@@ -23,8 +24,14 @@ export function routeOf(hash: string): Route {
   const modelId = decoded(match[1]);
   const viewId = match[2] === undefined ? undefined : decoded(match[2]);
   // A link with a broken escape, such as `#/models/%`, names no model or view: it shows the
-  // library, as every other hash that is no route does (#328).
-  if (modelId === undefined || (match[2] !== undefined && viewId === undefined)) {
+  // library, as every other hash that is no route does (#328). Nor does a model ID `.` or `..`,
+  // which the app-api never gives (ADR-0007) and no address of the app-api can name (#489); a
+  // view with such an ID is the view's to say that it cannot be read.
+  if (
+    modelId === undefined ||
+    isDotSegment(modelId) ||
+    (match[2] !== undefined && viewId === undefined)
+  ) {
     return { screen: 'library' };
   }
   return viewId === undefined

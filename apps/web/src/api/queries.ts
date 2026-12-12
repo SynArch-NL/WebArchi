@@ -30,6 +30,7 @@ import {
   getApiModels,
   postApiModels,
   deleteApiModelsByModelId,
+  pathSegment,
 } from '@webarchi/app-api-client';
 import {
   CancelledError,
@@ -44,8 +45,13 @@ import {
 } from '@tanstack/react-query';
 import type { ReadKind } from '@webarchi/editing';
 import type { SceneImage } from '@webarchi/notation';
+import i18next from 'i18next';
 
-export const api = createAppApi();
+// The refusal of an ID that no address can name (#489) says it in a text of the catalogue
+// (ADR-0013), as the views do, wherever a reader shows the message of its failure.
+export const api = createAppApi({
+  describeUnaddressable: (id) => i18next.t('app.unaddressableId', { id }),
+});
 
 /** The message of a refusal or a failure, for the screens that show it as it is. */
 export function messageOf(error: unknown): string {
@@ -525,7 +531,7 @@ export function readView(modelId: string, viewId: string) {
 
 /** Where the browser finds an image of a model. */
 export function imageUrl(modelId: string, path: string): string {
-  return `/api/models/${encodeURIComponent(modelId)}/image?path=${encodeURIComponent(path)}`;
+  return `/api/models/${pathSegment(modelId, 'modelId')}/image?path=${encodeURIComponent(path)}`;
 }
 
 /** How long an image may take to load before the view is drawn without it: a read's hard limit. */
@@ -654,7 +660,7 @@ export function useModel(modelId: string) {
 
 /** The URL that downloads a model as Archi saves it. */
 export function exportUrl(modelId: string): string {
-  return `/api/models/${encodeURIComponent(modelId)}/export`;
+  return `/api/models/${pathSegment(modelId, 'modelId')}/export`;
 }
 
 /** A refused import: the app-api's reason, and the problems of the file when there are any. */

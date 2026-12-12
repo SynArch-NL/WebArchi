@@ -5,7 +5,7 @@
 // every write of the tab to its model (`x-webarchi-stream`), so that the app-api does not tell the
 // tab of its own edits.
 
-import type { LastChange, ModelEventMessage } from '@webarchi/app-api-client';
+import { pathSegment, type LastChange, type ModelEventMessage } from '@webarchi/app-api-client';
 
 import { api } from './queries.ts';
 
@@ -110,7 +110,7 @@ export function followModel(
     return () => undefined; // no EventSource, as in a test's DOM: the tab reads as before
   }
   const firstRetry = options.retryMs ?? FIRST_RETRY_MS;
-  const url = `/api/models/${encodeURIComponent(modelId)}/events`;
+  const url = `/api/models/${pathSegment(modelId, 'modelId')}/events`;
   let source: EventSourceLike | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;

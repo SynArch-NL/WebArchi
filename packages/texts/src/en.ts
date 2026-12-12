@@ -19,6 +19,10 @@ export const en = {
       reload: 'Reload the page',
       library: 'All models',
     },
+    // A read of an object whose ID no address can name, which the client refuses (#489): what the
+    // readers show after their own "could not be read", as the views say it (ADR-0007, choice 11).
+    unaddressableId:
+      'No address can name the ID {{id}}. New ID in the Validator gives the object an ID that one can.',
   },
   library: {
     heading: 'Models',
@@ -179,6 +183,9 @@ export const en = {
     fit: 'Fit',
     loading: 'Reading the view…',
     failed: 'The view could not be read: {{message}}',
+    // A view whose ID no address names, such as `..` (issue #489; ADR-0007).
+    unaddressable:
+      'The view cannot be read: no address can name its ID. New ID in the Validator gives the view an ID that one can.',
     outline: 'Outline of the active view',
     export: 'Export',
     exportTitle: 'Export View As Image',
@@ -1517,6 +1524,8 @@ export const en = {
       label: 'View {{name}}',
       loading: 'Reading the view…',
       failed: 'The view could not be read: {{message}}',
+      unaddressable:
+        'The view cannot be read: no address can name its ID. New ID in the Validator gives the view an ID that one can.',
       gone: 'The view no longer exists.',
       fit: 'Fit',
       opening: 'Opening the model…',
