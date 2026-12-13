@@ -24,6 +24,7 @@ import type { TreeNode } from '@webarchi/app-api-client';
 import { getViewpoint } from '@webarchi/core';
 import { LONG_PRESS_MS, TAP_TOLERANCE } from '@webarchi/diagram';
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -315,19 +316,25 @@ export function Browse({
   };
   // A press under way ends with the folder view, before its long press would swallow a later tap.
   useEffect(() => clearPress, []);
-  // A drag whose handle went ends without a move, its label and marker with it (#413): the item
-  // left the list, as a read after someone else's edit makes it go, or the user may no longer
-  // move it, as when the role became reader during the drag. A browser sends the loss of the
-  // capture of a removed handle to the document, so the handle's own events never end the drag.
+  /** The items whose rows the folder view shows: none while its read failed, which it shows. */
+  const shown = read.isError ? undefined : items;
+  /** Whether an item's row shows its drag handle. */
+  const hasHandle = useCallback((item: TreeNode) => canEdit && canMove(item), [canEdit]);
+  // A drag whose handle went ends without a move, its label and marker with it (#413), however
+  // the handle went: the item left the list, as a read after someone else's edit makes it go;
+  // the folder's read failed, as after someone else deleted the folder, so the list gave way to
+  // the error; or the user may no longer move it, as when the role became reader during the
+  // drag. A browser sends the loss of the capture of a removed handle to the document, so the
+  // handle's own events never end the drag; the condition is the one that renders the handle.
   useEffect(() => {
     if (dragging === undefined) {
       return;
     }
-    const row = items?.find((each) => each.id === dragging.item.id);
-    if (!canEdit || row === undefined || !canMove(row)) {
+    const row = shown?.find((each) => each.id === dragging.item.id);
+    if (row === undefined || !hasHandle(row)) {
       setDragging(undefined);
     }
-  }, [canEdit, dragging, items]);
+  }, [dragging, hasHandle, shown]);
   /** The menu of an item at a point, or at its row when the keys asked for it (no point). */
   const openMenu = (event: ReactMouseEvent, item: TreeNode) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -430,20 +437,20 @@ export function Browse({
         <p role="alert" className={cls('error', 'pickerNote')}>
           {t('touch.browse.failed', { message: read.error.message })}
         </p>
-      ) : items === undefined ? (
+      ) : shown === undefined ? (
         <p role="status" className={cls('muted', 'pickerNote')}>
           {t('touch.browse.loading')}
         </p>
-      ) : items.length === 0 ? (
+      ) : shown.length === 0 ? (
         <p className={cls('muted', 'pickerNote')}>{t('touch.browse.empty')}</p>
       ) : (
         <ul
           className={cls('rows')}
           aria-label={folder === undefined ? t('touch.browse.model') : folder.label}
         >
-          {items.map((item) => (
+          {shown.map((item) => (
             <li key={item.id} className={cls('pickRow')}>
-              {canEdit && canMove(item) ? (
+              {hasHandle(item) ? (
                 <button
                   type="button"
                   className={cls('dragHandle')}

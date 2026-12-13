@@ -2,8 +2,8 @@
 
 // The model without a view in the touch shell (#173): the search over the model with the classic
 // shell's filters, the sheet of a match with its fields and actions, Browse with New, and Move To;
-// the folder view's drop beside it (#194), and its handle drag that ends when the user becomes a
-// reader (#413).
+// the folder view's drop beside it (#194), and its handle drag that ends when its handle goes, as
+// when the user becomes a reader or the folder's read fails (#413).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
@@ -980,6 +980,64 @@ describe("the folder view's handle drag (#413)", () => {
     await waitFor(() => {
       expect(within(folders).queryAllByRole('button', { name: /^Drag / })).toEqual([]);
     });
+    await waitFor(() => {
+      expect(label()).toBeNull();
+    });
+    expect(crumb.getAttribute('data-over')).toBeNull();
+    // The finger's release, which reaches the document only, moves nothing.
+    pointer(document, 'pointerup');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(sent).toEqual([]);
+    expect(label()).toBeNull();
+  });
+
+  it("ends when the folder's read fails during it: no label, no marker, and nothing moved", async () => {
+    const sent = recordOperations();
+    const folders = await openFolders();
+    fireEvent.click(await within(folders).findByRole('button', { name: 'Business' }));
+    fireEvent.click(await within(folders).findByRole('button', { name: 'Actors' }));
+    const handle = await within(folders).findByRole('button', { name: 'Drag Client' });
+    // happy-dom lays nothing out: the finger is over the crumb of Business, which takes Client.
+    const crumb = within(folders).getByRole('button', { name: 'Business' });
+    vi.spyOn(document, 'elementFromPoint').mockImplementation(() => crumb);
+    const pointer = (target: Document | Element, type: string) => {
+      fireEvent(
+        target,
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 7,
+          clientX: 40,
+          clientY: 20,
+        }),
+      );
+    };
+    pointer(handle, 'pointerdown');
+    pointer(handle, 'pointermove');
+    const label = () => document.querySelector('[class*="dragGhost"]');
+    expect(label()?.textContent).toBe('Client');
+    expect(crumb.getAttribute('data-over')).toBe('true');
+
+    // Someone else deletes the folder during the drag: the live update reads it again, the read
+    // fails, and the error takes the list's place, the handle with it. The query keeps its last
+    // items, which still hold Client with its handle.
+    server.use(
+      http.get('*/api/models/:modelId/tree/:folderId', () =>
+        HttpResponse.json({ message: 'Not found' }, { status: 404 }),
+      ),
+    );
+    FakeEventSource.opened.at(-1)?.emit('change', {
+      lastChange: {
+        by: 'https://synarch.nl/id/user/someone-else',
+        at: '2026-12-13T10:00:00.000Z',
+        operation: 'delete',
+      },
+      operations: ['delete'],
+    });
+    await within(folders).findByRole('alert');
+    expect(within(folders).queryAllByRole('button', { name: /^Drag / })).toEqual([]);
     await waitFor(() => {
       expect(label()).toBeNull();
     });
