@@ -315,13 +315,19 @@ export function Browse({
   };
   // A press under way ends with the folder view, before its long press would swallow a later tap.
   useEffect(() => clearPress, []);
-  // A drag whose item left the list, as a read after someone else's edit makes it go, ends: its
-  // handle and its release went with it.
+  // A drag whose handle went ends without a move, its label and marker with it (#413): the item
+  // left the list, as a read after someone else's edit makes it go, or the user may no longer
+  // move it, as when the role became reader during the drag. A browser sends the loss of the
+  // capture of a removed handle to the document, so the handle's own events never end the drag.
   useEffect(() => {
-    if (dragging !== undefined && items?.some((each) => each.id === dragging.item.id) !== true) {
+    if (dragging === undefined) {
+      return;
+    }
+    const row = items?.find((each) => each.id === dragging.item.id);
+    if (!canEdit || row === undefined || !canMove(row)) {
       setDragging(undefined);
     }
-  }, [dragging, items]);
+  }, [canEdit, dragging, items]);
   /** The menu of an item at a point, or at its row when the keys asked for it (no point). */
   const openMenu = (event: ReactMouseEvent, item: TreeNode) => {
     const box = event.currentTarget.getBoundingClientRect();
