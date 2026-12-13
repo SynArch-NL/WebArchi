@@ -727,6 +727,31 @@ describe('PropertiesRenderer', () => {
       );
     }
   });
+
+  it('puts the separator of one key only after a non-empty text, as Archi does (#499)', () => {
+    const join = (values: readonly string[], expressionText = '${properties:, :k}') => {
+      const { context, dmo } = objectFixture({
+        conceptProperties: [property('other', 'x'), ...values.map((value) => property('k', value))],
+      });
+      return render(context, dmo, expressionText);
+    };
+    // An empty first value: no separator before the first non-empty one.
+    expect(join(['', 'b'])).toBe('b');
+    expect(join(['', '', 'b', 'c'])).toBe('b, c');
+    // An empty value in the middle, or at the end, after a non-empty text keeps its separator.
+    expect(join(['a', '', 'b'])).toBe('a, , b');
+    expect(join(['a', ''])).toBe('a, ');
+    expect(join(['', ''])).toBe('');
+    // The text before the expression does not count: only the joined values do.
+    expect(join(['', 'b'], 'x${properties:, :k}')).toBe('xb');
+    // All properties and all values keep a line between every two, empty ones included.
+    expect(join(['', 'b'], '${propertiesvalues}')).toBe('x\n\nb');
+    expect(join(['', 'b'], '${properties}')).toBe('other: x\nk: \nk: b');
+    const { context, dmo } = objectFixture({
+      conceptProperties: [property('k', ''), property('k', 'b')],
+    });
+    expect(render(context, dmo, '${propertiesvalues}')).toBe('\nb');
+  });
 });
 
 describe('TextContentRenderer', () => {
@@ -1045,6 +1070,17 @@ describe('the work and the length of a label (issue #484)', () => {
     }
     return chained;
   }
+
+  it('counts every value of a key, also an empty one that adds no separator', () => {
+    // 5,000 empty values under 200 distinct separators add nothing to the text, but each is a step
+    // of the join, as each separator was before #499 put it only after a text (#499's review).
+    const empty = Array.from({ length: 5_000 }, () => property('k', ''));
+    const { context, dmo } = objectFixture({ conceptProperties: empty });
+    const value = Array.from({ length: 200 }, (_, at) => `\${properties:s${at}:k}`).join('');
+    const { label, work } = measured(context, dmo, value);
+    expect(label).toBe('');
+    expect(work.characters).toBeGreaterThanOrEqual(200 * 5_000);
+  });
 
   it('renders a chain of distinct matches with work linear in the text', () => {
     // 6,000 distinct matches in a text at the bound, in each of nine passes: a copy of the text

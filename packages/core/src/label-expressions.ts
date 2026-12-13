@@ -1076,16 +1076,27 @@ function propertyIndex(object: ModelObject, rendering: Rendering): PropertyIndex
 /**
  * The texts of items joined with a separator, as `map` and `join` do, but stopping once the result
  * passes the bound while rendering: the text that it goes into is cut there anyway (issue #484).
+ * With `afterText`, the separator comes only after a text that is not empty, as Archi joins the
+ * values of one key (`PropertiesRenderer.renderPropertiesValuesCustomList`, issue #499); without,
+ * it comes between every two items, as Archi joins all properties (`getAllProperties`).
  */
 function joinBounded<T>(
   items: readonly T[],
   textOf: (item: T) => string,
   separator: string,
   rendering: Rendering,
+  afterText = false,
 ): string {
   let result = '';
   for (const [at, item] of items.entries()) {
-    result = append(result, at === 0 ? '' : separator, textOf(item), rendering);
+    const head = (afterText ? result === '' : at === 0) ? '' : separator;
+    const before = result.length;
+    result = append(result, head, textOf(item), rendering);
+    if (result.length === before) {
+      // An item that adds nothing still costs its step, so that many empty values under many
+      // distinct separators stay within the label's work (#499's review).
+      spend(rendering, 1);
+    }
     if (result.length > rendering.renderLength) {
       break;
     }
@@ -1116,14 +1127,14 @@ const renderProperties: Renderer = (object, given, context, _options, rendering)
       ? undefined
       : joinBounded(found.all, (property) => property.value, '\n', rendering);
   });
-  // The values of every property with the key, with a separator between them.
+  // The values of every property with the key, with a separator after each non-empty text.
   return replaceMatches(result, FILTERED_PROPERTIES, rendering, (match) => {
     const found = target(match);
     const separator = match[2] ?? '';
     const key = match[3] ?? '';
     return found === undefined
       ? undefined
-      : joinBounded(found.byKey.get(key) ?? [], (value) => value, separator, rendering);
+      : joinBounded(found.byKey.get(key) ?? [], (value) => value, separator, rendering, true);
   });
 };
 
