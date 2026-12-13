@@ -9,7 +9,8 @@
 // - New inserts after the selected row, or at the end, and edits its name at once; a double click
 //   below the rows does the same; New Multiple... adds keys of the model with empty values;
 //   Remove removes the selected rows;
-// - rows are moved by dragging them, and sorted by the Name header, for one object;
+// - rows are moved by dragging them, and sorted by the Name header, for one object; a user who
+//   may only read the model, by the app-api's `access` answer, drags no row (#412);
 // - several selected objects show the keys that all have (`property-rows.ts` of
 //   `@webarchi/editing`).
 // The table, its tools, and its context menu are one with Archi's; Manage... opens the Properties
@@ -86,7 +87,7 @@ export function PropertiesTab() {
 
 function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   const { t } = useTranslation();
-  const { modelId } = useWorkbench();
+  const { modelId, canEdit } = useWorkbench();
   const { run } = useEditingActions();
   const rows = propertyRows(owners);
   const [only] = owners;
@@ -237,7 +238,25 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     }
   };
 
+  // A reader drags no row (#412): the row is not draggable, a drag that starts all the same is
+  // cancelled, and the table takes no drag of rows, so nothing is tried and no message says that
+  // it was refused. The drop checks again, for a role that became `reader` during the drag.
+  const takesRows = (event: DragEvent) => {
+    if (!event.dataTransfer.types.includes('application/x-webarchi-properties')) {
+      return false;
+    }
+    if (!canEdit) {
+      // `none` shows that nothing drops here, as a view shows it to a reader's drag (#357).
+      event.dataTransfer.dropEffect = 'none';
+      return false;
+    }
+    return true;
+  };
   const onDragStart = (event: DragEvent, index: number) => {
+    if (!canEdit) {
+      event.preventDefault();
+      return;
+    }
     if (!selected.has(index)) {
       setSelected(new Set([index]));
     }
@@ -245,7 +264,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     event.dataTransfer.setData('application/x-webarchi-properties', String(index));
   };
   const onDragOver = (event: DragEvent, index: number) => {
-    if (!event.dataTransfer.types.includes('application/x-webarchi-properties')) {
+    if (!takesRows(event)) {
       return;
     }
     event.preventDefault();
@@ -256,6 +275,9 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     event.preventDefault();
     const at = dropAt ?? rows.length;
     setDropAt(undefined);
+    if (!canEdit) {
+      return;
+    }
     const dragged = Number(event.dataTransfer.getData('application/x-webarchi-properties'));
     const moving = selected.has(dragged) ? chosen : rows.filter((_row, index) => index === dragged);
     if (single === undefined || moving.length === 0) {
@@ -321,7 +343,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
           }
         }}
         onDragOver={(event) => {
-          if (event.dataTransfer.types.includes('application/x-webarchi-properties')) {
+          if (takesRows(event)) {
             event.preventDefault();
           }
         }}
@@ -375,7 +397,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
                       dropAt === rows.length && index === rows.length - 1 ? true : undefined
                     }
                     tabIndex={selected.has(index) || (selected.size === 0 && index === 0) ? 0 : -1}
-                    draggable={single !== undefined && editing === undefined}
+                    draggable={canEdit && single !== undefined && editing === undefined}
                     onClick={(event) => {
                       clickRow(event, index);
                     }}
