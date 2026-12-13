@@ -13,6 +13,9 @@
 // the error shape with the request's method and path (#443): a request of HTTP 1.1 without `Host`
 // (400 InvalidRequest), an `Expect` that Node does not know (417 ExpectationFailed), and a request
 // on an open connection while the app-api closes (503 ShuttingDown), each over a real connection.
+// With origins of another shell, such a refusal carries the CORS headers, the CORS hook answers
+// every OPTIONS itself, and the router's refusal comes first; every answer to a request without
+// `Host` closes its connection.
 
 import { connect, type AddressInfo, type Socket } from 'node:net';
 
@@ -82,6 +85,15 @@ beforeEach(() => {
 /** The error shape of an answer, with the timestamp of any time. */
 function shape(statusCode: number, code: string, message: string, method: string, path: string) {
   return { statusCode, code, message, method, path, timestamp: expect.any(String) as string };
+}
+
+/** The refusal of `refusal`, in the error shape, for a request of `method` to `path`. */
+function refused(
+  refusal: (typeof EARLY_REFUSALS)[keyof typeof EARLY_REFUSALS],
+  method: string,
+  path: string,
+) {
+  return shape(refusal.statusCode, refusal.code, refusal.message, method, path);
 }
 
 /** What a connection received, and whether the app closed it, from the bytes that it sent. */
@@ -406,15 +418,6 @@ describe("the HTTP parser's answer to a request that it cannot read", () => {
 });
 
 describe("the refusals that Node's server and Fastify gave before the hooks", () => {
-  /** The refusal of `refusal`, in the error shape, for a request of `method` to `path`. */
-  function refused(
-    refusal: (typeof EARLY_REFUSALS)[keyof typeof EARLY_REFUSALS],
-    method: string,
-    path: string,
-  ) {
-    return shape(refusal.statusCode, refusal.code, refusal.message, method, path);
-  }
-
   it('answers a request of HTTP 1.1 without Host with 400 InvalidRequest in the error shape, and closes the connection', async () => {
     for (const text of [
       'GET /api/models HTTP/1.1\r\n\r\n',
@@ -546,5 +549,76 @@ describe("the refusals that Node's server and Fastify gave before the hooks", ()
     ).toEqual([
       expect.objectContaining({ msg: 'request failed', code: 'ShuttingDown', statusCode: 503 }),
     ]);
+  });
+});
+
+describe('the answers before the refusals of the first hook, with origins of another shell', () => {
+  const SHELL = 'https://shell.example';
+  let withShell: OperationsApp;
+  let shellPort = 0;
+
+  beforeAll(async () => {
+    withShell = await operationsApp([], { access: {}, corsOrigins: [SHELL] });
+    await withShell.app.listen({ host: '127.0.0.1', port: 0 });
+    shellPort = (withShell.app.server.address() as AddressInfo).port;
+  }, 60_000);
+
+  afterAll(async () => {
+    const closing = withShell.app.close();
+    withShell.app.server.closeAllConnections();
+    await closing;
+  });
+
+  it('gives a refusal of the first hook the CORS headers of an allowed origin, as it runs after the CORS hook', async () => {
+    for (const [text, refusal] of [
+      [`GET /api/models HTTP/1.1\r\norigin: ${SHELL}\r\n\r\n`, EARLY_REFUSALS.noHost],
+      [
+        `GET /api/models HTTP/1.1\r\nhost: 127.0.0.1\r\norigin: ${SHELL}\r\nexpect: something\r\nconnection: close\r\n\r\n`,
+        EARLY_REFUSALS.expectation,
+      ],
+    ] as const) {
+      const answer = answerOf(await exchange(shellPort, text));
+      expect(answer.body, text).toEqual(refused(refusal, 'GET', '/api/models'));
+      expect(answer.head.toLowerCase(), text).toContain(`access-control-allow-origin: ${SHELL}`);
+    }
+  });
+
+  it('leaves every OPTIONS to the CORS hook, outside the error shape, and closes the connection of one without Host', async () => {
+    // A preflight without Host: the CORS hook's 204, on a connection that closes.
+    const preflight = await exchange(
+      shellPort,
+      `OPTIONS /api/models HTTP/1.1\r\norigin: ${SHELL}\r\naccess-control-request-method: POST\r\n\r\n`,
+    );
+    expect(preflight.received).toMatch(/^HTTP\/1\.1 204 /);
+    expect(preflight.received.toLowerCase()).toContain(`access-control-allow-origin: ${SHELL}`);
+    expect(preflight.received.toLowerCase()).toContain('connection: close');
+    expect(preflight.closed).toBe(true);
+    // Another OPTIONS, with an Expect that Node does not know: the CORS hook's 400 in plain text.
+    const other = await exchange(
+      shellPort,
+      'OPTIONS /api/models HTTP/1.1\r\nhost: 127.0.0.1\r\nexpect: something\r\nconnection: close\r\n\r\n',
+    );
+    expect(other.received).toMatch(/^HTTP\/1\.1 400 /);
+    expect(other.received.toLowerCase()).toContain('content-type: text/plain');
+    expect(other.received.endsWith('Invalid Preflight Request')).toBe(true);
+  });
+
+  it("lets the router's refusal of a path come first for a request without Host, and closes its connection", async () => {
+    const sent = await exchange(
+      shellPort,
+      `GET /api/models/${ABOVE_LIMIT} HTTP/1.1\r\norigin: ${SHELL}\r\n\r\n`,
+    );
+    expect(sent.closed).toBe(true);
+    const answer = answerOf(sent);
+    expect(answer.head.toLowerCase()).toContain('connection: close');
+    expect(answer.body).toEqual(
+      shape(
+        414,
+        'PathParameterTooLong',
+        'A parameter in the path is too long',
+        'GET',
+        `/api/models/${ABOVE_LIMIT}`,
+      ),
+    );
   });
 });

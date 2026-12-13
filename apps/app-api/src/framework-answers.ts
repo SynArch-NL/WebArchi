@@ -46,6 +46,15 @@ const ROUTER_REFUSALS: Readonly<Record<string, Refusal>> = {
 };
 
 /**
+ * Whether a request of HTTP 1.1 names no host (RFC 9112 §3.2). Every answer to one closes its
+ * connection, as Node's server closed it (#443): the refusal of `refuseBeforeHooks`, the router's
+ * refusals, which come before any hook, and the CORS hook's answers to `OPTIONS`.
+ */
+function namesNoHost(request: FastifyRequest): boolean {
+  return request.raw.httpVersion === '1.1' && request.headers.host === undefined;
+}
+
+/**
  * Answers a request that the router refuses before any hook runs (Fastify's `frameworkErrors`):
  * in the error shape, to every caller whatever its session, as the answer to an unknown route is
  * (#295). Fastify has logged the request as it came in, by its path and with the client that the
@@ -53,7 +62,8 @@ const ROUTER_REFUSALS: Readonly<Record<string, Refusal>> = {
  * listeners are set for it, with the time from the refusal to the answer's end, as Fastify's
  * `reply.elapsedTime` is 0 for such a request. The body that the request announced is not read:
  * the connection closes after the answer, as after the authentication's refusals (#298), so that
- * Node does not read and discard the rest of it. Another error of the router (an asynchronous
+ * Node does not read and discard the rest of it; so it does after the answer to a request of
+ * HTTP 1.1 without `Host` (#443). Another error of the router (an asynchronous
  * constraint, which no route of the app-api has) is a 500, logged.
  */
 export function answerRouterRefusal(
@@ -65,7 +75,7 @@ export function answerRouterRefusal(
   reply.raw.once('finish', () => {
     reply.log.info({ res: reply, responseTime: performance.now() - start }, 'request completed');
   });
-  if (announcesBody(request)) {
+  if (announcesBody(request) || namesNoHost(request)) {
     void reply.header('connection', 'close');
   }
   const refusal = ROUTER_REFUSALS[error.code];
@@ -197,8 +207,14 @@ export const EARLY_REFUSALS = {
  *   close, with `process.nextTick` and microtasks alone, so before Node reads further input.
  *
  * The hook runs before every other of the app-api, the authentication's included, also for a
- * request of no route, so that none of these requests reaches a route or the storage; only the
- * CORS hook runs before it, which gives the refusal its headers for a shell on another origin.
+ * request of no route, so that none of these requests reaches a route or the storage. Two answers
+ * come before it (development agreements §7). The CORS hook, registered before it when origins are
+ * configured, gives a refusal its headers for a shell on another origin, and answers every
+ * `OPTIONS` itself, outside the error shape: a preflight with `204`, any other with `400` and
+ * `text/plain` (ADR-0016), also without `Host`, with an `Expect` that Node does not know, or
+ * while the app-api closes. The router's refusals of a path (`answerRouterRefusal`) come before
+ * every hook, in the shape with their own status. Every answer to a request without `Host`, these
+ * included, closes its connection.
  */
 export function refuseBeforeHooks(app: AppInstance): void {
   let closing = false;
@@ -215,9 +231,8 @@ export function refuseBeforeHooks(app: AppInstance): void {
   app.addHook('onRequest', (request, reply, done) => {
     const { raw } = request;
     let refusal: Refusal | undefined;
-    if (raw.httpVersion === '1.1' && request.headers.host === undefined) {
+    if (namesNoHost(request)) {
       refusal = EARLY_REFUSALS.noHost;
-      void reply.header('connection', 'close');
     } else if (unmet.has(raw)) {
       refusal = EARLY_REFUSALS.expectation;
     } else if (closing) {
@@ -231,5 +246,13 @@ export function refuseBeforeHooks(app: AppInstance): void {
       void reply.header('connection', 'close');
     }
     void sendFailure(request, reply, refusal);
+  });
+  // Every answer to a request without `Host` closes its connection, also one that a hook before
+  // this one gave, as the CORS hook's answer to an `OPTIONS`.
+  app.addHook('onSend', (request, reply, payload, done) => {
+    if (namesNoHost(request)) {
+      void reply.header('connection', 'close');
+    }
+    done(null, payload);
   });
 }
