@@ -3,12 +3,16 @@
 // these handlers, the router answered a parameter of a path above its limit (414) and a malformed
 // percent-encoding (400) with Fastify's own body, which names the whole path in its message, and
 // the parser answered a request that it cannot read (400, 408, 431) with `{error, message,
-// statusCode}`. The message of every answer here is the app-api's own and names no part of the
-// request; the field `path` of a router's refusal is the request's, as in every answer of the
-// shape.
+// statusCode}`. Three refusals that Node's server and Fastify gave themselves are the app-api's
+// first hook now (#443): Node's 400 to a request of HTTP 1.1 without `Host` and its 417 to an
+// `Expect` that it does not know, both with an empty body, and Fastify's 503 while the app-api
+// closes, with `{error, message, statusCode}`. The message of every answer here is the app-api's
+// own and names no part of the request; the field `path` of a refusal is the request's, as in
+// every answer of the shape.
 
 import { STATUS_CODES, ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
+import type { IncomingMessage } from 'node:http';
 
 import type {
   ConnectionError,
@@ -19,6 +23,7 @@ import type {
 } from 'fastify';
 
 import { announcesBody } from './access/authentication.ts';
+import type { AppInstance } from './app-instance.ts';
 import { sendFailure, type ErrorResponse, type Failure } from './errors.ts';
 
 /** What a refusal answers: its status, its reason code, and its message. */
@@ -152,4 +157,79 @@ export function answerUnreadableRequest(
     socket.write(parserAnswer(error.code));
   }
   socket.destroy(error);
+}
+
+/** The refusals of the app-api's first hook, which Node's server and Fastify gave before (#443). */
+export const EARLY_REFUSALS = {
+  // A request of HTTP 1.1 must name its host (RFC 9112 §3.2); one of HTTP 1.0 need not.
+  noHost: { statusCode: 400, code: 'InvalidRequest', message: 'The request names no host' },
+  // An `Expect` other than `100-continue`, which Node's server answers itself.
+  expectation: {
+    statusCode: 417,
+    code: 'ExpectationFailed',
+    message: 'The request expects something that the service does not do',
+  },
+  // A request on a connection that was open when the app-api began to close.
+  closing: {
+    statusCode: 503,
+    code: 'ShuttingDown',
+    message: 'The service is shutting down; try again in a moment',
+  },
+} as const satisfies Readonly<Record<string, Refusal>>;
+
+/**
+ * Takes over three refusals that Node's server and Fastify give before any hook of the app-api
+ * runs, and gives them in the error shape from the app's first hook, with the request's `method`
+ * and `path` (#443). The options that hand them over are set in `app.ts`: Node's
+ * `requireHostHeader` and Fastify's `return503OnClosing`, both off.
+ *
+ * - A request of HTTP 1.1 without `Host`, which Node's server answered with 400 and an empty body:
+ *   `400` `InvalidRequest`, and the connection closes, as Node closed it. One of HTTP 1.0 passes.
+ * - An `Expect` that Node's server does not know (all but `100-continue`, which it answers with
+ *   `100 Continue` itself), on a request of HTTP 1.1, which it answered with 417 and an empty body:
+ *   its event `checkExpectation` hands the request to the app, which answers `417`
+ *   `ExpectationFailed` and closes the connection when the request announced a body, which is
+ *   not read (#298).
+ * - A request that arrives on an open connection once the app-api closes, which Fastify answered
+ *   with 503 and `{error, message, statusCode}`: `503` `ShuttingDown`, logged at `warn` as every
+ *   answer from 500 up is (`errors.ts`), on the connection that Fastify closes after it. The app
+ *   knows that it closes from its first `preClose` hook, which Fastify calls after it has begun to
+ *   close, with `process.nextTick` and microtasks alone, so before Node reads further input.
+ *
+ * The hook runs before every other of the app-api, the authentication's included, also for a
+ * request of no route, so that none of these requests reaches a route or the storage; only the
+ * CORS hook runs before it, which gives the refusal its headers for a shell on another origin.
+ */
+export function refuseBeforeHooks(app: AppInstance): void {
+  let closing = false;
+  app.addHook('preClose', (done) => {
+    closing = true;
+    done();
+  });
+  /** The requests whose `Expect` Node's server does not know. */
+  const unmet = new WeakSet<IncomingMessage>();
+  app.server.on('checkExpectation', (request: IncomingMessage, response) => {
+    unmet.add(request);
+    app.server.emit('request', request, response);
+  });
+  app.addHook('onRequest', (request, reply, done) => {
+    const { raw } = request;
+    let refusal: Refusal | undefined;
+    if (raw.httpVersion === '1.1' && request.headers.host === undefined) {
+      refusal = EARLY_REFUSALS.noHost;
+      void reply.header('connection', 'close');
+    } else if (unmet.has(raw)) {
+      refusal = EARLY_REFUSALS.expectation;
+    } else if (closing) {
+      refusal = EARLY_REFUSALS.closing;
+    }
+    if (refusal === undefined) {
+      done();
+      return;
+    }
+    if (announcesBody(request)) {
+      void reply.header('connection', 'close');
+    }
+    void sendFailure(request, reply, refusal);
+  });
 }

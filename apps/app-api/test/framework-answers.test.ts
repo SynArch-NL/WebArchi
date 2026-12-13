@@ -8,12 +8,17 @@
 // users behind a trusted proxy, as an installation runs it, whose log takes the client and the host
 // from what that proxy forwards and not from what another peer does; the stream of events, which an
 // answer of the parser must not cut into, in the app without them.
+//
+// Three refusals that Node's server and Fastify gave themselves are the app-api's first hook, in
+// the error shape with the request's method and path (#443): a request of HTTP 1.1 without `Host`
+// (400 InvalidRequest), an `Expect` that Node does not know (417 ExpectationFailed), and a request
+// on an open connection while the app-api closes (503 ShuttingDown), each over a real connection.
 
 import { connect, type AddressInfo, type Socket } from 'node:net';
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { parserAnswer } from '../src/framework-answers.ts';
+import { EARLY_REFUSALS, parserAnswer } from '../src/framework-answers.ts';
 import { operationsApp, type OperationsApp } from './operations-app.ts';
 import { rulesModel } from './rules-model.ts';
 
@@ -397,5 +402,149 @@ describe("the HTTP parser's answer to a request that it cannot read", () => {
       path: '',
       timestamp: '2026-12-08T00:00:00.000Z',
     });
+  });
+});
+
+describe("the refusals that Node's server and Fastify gave before the hooks", () => {
+  /** The refusal of `refusal`, in the error shape, for a request of `method` to `path`. */
+  function refused(
+    refusal: (typeof EARLY_REFUSALS)[keyof typeof EARLY_REFUSALS],
+    method: string,
+    path: string,
+  ) {
+    return shape(refusal.statusCode, refusal.code, refusal.message, method, path);
+  }
+
+  it('answers a request of HTTP 1.1 without Host with 400 InvalidRequest in the error shape, and closes the connection', async () => {
+    for (const text of [
+      'GET /api/models HTTP/1.1\r\n\r\n',
+      // Also before the not-found answer, and with an `Expect` that Node does not know.
+      'GET /nothing HTTP/1.1\r\nexpect: something\r\n\r\n',
+    ]) {
+      const sent = await exchange(port, text);
+      expect(sent.closed, text).toBe(true);
+      const answer = answerOf(sent);
+      expect(answer.status, text).toBe(400);
+      expect(answer.head.toLowerCase(), text).toContain(
+        'content-type: application/json; charset=utf-8',
+      );
+      expect(answer.head.toLowerCase(), text).toContain('connection: close');
+      expect(answer.body, text).toEqual(
+        refused(EARLY_REFUSALS.noHost, 'GET', text.split(' ')[1] ?? ''),
+      );
+    }
+    expect(lines.every((line) => line.level < WARN)).toBe(true);
+  });
+
+  it('passes a request of HTTP 1.0 without Host, and one with an empty Host, on to the hooks', async () => {
+    for (const text of [
+      'GET /api/models HTTP/1.0\r\n\r\n',
+      'GET /api/models HTTP/1.1\r\nhost:\r\nconnection: close\r\n\r\n',
+    ]) {
+      const answer = answerOf(await exchange(port, text));
+      expect(answer.body, text).toMatchObject({ statusCode: 401, code: 'Unauthenticated' });
+    }
+  });
+
+  it('answers an Expect that Node does not know with 417 ExpectationFailed in the error shape, before the session is asked for', async () => {
+    const sent = await exchange(
+      port,
+      'GET /api/models HTTP/1.1\r\nhost: 127.0.0.1\r\nexpect: something\r\nconnection: close\r\n\r\n',
+    );
+    const answer = answerOf(sent);
+    expect(answer.status).toBe(417);
+    expect(answer.body).toEqual(refused(EARLY_REFUSALS.expectation, 'GET', '/api/models'));
+    expect(answer.head.toLowerCase()).not.toContain('www-authenticate');
+  });
+
+  it('closes the connection after the 417 to a request that announced a body, which is not read, with end users and without', async () => {
+    for (const to of [port, streamPort]) {
+      const sent = await exchange(
+        to,
+        [
+          'POST /api/models/m1/operations HTTP/1.1',
+          'host: 127.0.0.1',
+          'expect: something',
+          'content-type: application/json',
+          `content-length: ${String(64 * 1024 * 1024)}`,
+          '',
+          '{"type":',
+        ].join('\r\n'),
+      );
+      expect(sent.closed, String(to)).toBe(true);
+      const answer = answerOf(sent);
+      expect(answer.status, String(to)).toBe(417);
+      expect(answer.head.toLowerCase(), String(to)).toContain('connection: close');
+      expect(answer.body, String(to)).toEqual(
+        refused(EARLY_REFUSALS.expectation, 'POST', '/api/models/m1/operations'),
+      );
+    }
+  });
+
+  it('passes an Expect of 100-continue on to the hooks, after Node has sent 100 Continue', async () => {
+    const sent = await exchange(
+      port,
+      'GET /api/models HTTP/1.1\r\nhost: 127.0.0.1\r\nexpect: 100-continue\r\nconnection: close\r\n\r\n',
+    );
+    expect(sent.received).toMatch(/^HTTP\/1\.1 100 Continue\r\n\r\nHTTP\/1\.1 401 /);
+  });
+
+  it('answers a request on an open connection while the app-api closes with 503 ShuttingDown in the error shape, logged, and closes the connection', async () => {
+    const closingLines: LogLine[] = [];
+    const closing = await operationsApp([['m1', rulesModel()]], {
+      log: {
+        level: 'info',
+        stream: {
+          write: (raw: string) => {
+            closingLines.push({ ...(JSON.parse(raw) as LogLine), raw });
+          },
+        },
+      },
+    });
+    await closing.app.listen({ host: '127.0.0.1', port: 0 });
+    const closingPort = (closing.app.server.address() as AddressInfo).port;
+    const socket = connect(closingPort, '127.0.0.1');
+    let received = '';
+    socket.on('data', (data: Buffer) => {
+      received += data.toString('utf8');
+    });
+    socket.on('error', () => undefined);
+    const ended = new Promise<void>((resolve) => {
+      socket.on('close', () => {
+        resolve();
+      });
+    });
+    // A request whose body has not all come keeps its connection open while the app-api closes.
+    socket.write(
+      [
+        'POST /api/models/m1/operations HTTP/1.1',
+        'host: 127.0.0.1',
+        'content-type: application/json',
+        'content-length: 2',
+        '',
+        '{',
+      ].join('\r\n'),
+    );
+    await vi.waitFor(() => {
+      expect(closingLines.map((line) => line.msg)).toContain('incoming request');
+    });
+    const closed = closing.app.close();
+    // The rest of the body, and a second request on the same connection.
+    socket.write('}GET /api/models HTTP/1.1\r\nhost: 127.0.0.1\r\n\r\n');
+    await ended;
+    await closed;
+    const second = received.slice(received.indexOf('HTTP/1.1', 1));
+    const answer = answerOf({ received: second, closed: true });
+    expect(answer.status).toBe(503);
+    expect(answer.head.toLowerCase()).toContain('content-type: application/json; charset=utf-8');
+    expect(answer.head.toLowerCase()).toContain('connection: close');
+    expect(answer.body).toEqual(refused(EARLY_REFUSALS.closing, 'GET', '/api/models'));
+    expect(
+      closingLines
+        .filter((line) => line.level >= WARN)
+        .map((line) => JSON.parse(line.raw) as unknown),
+    ).toEqual([
+      expect.objectContaining({ msg: 'request failed', code: 'ShuttingDown', statusCode: 503 }),
+    ]);
   });
 });
