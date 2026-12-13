@@ -56,7 +56,16 @@ fi
 exit 0
 `;
 
-function waitFor(predicate, timeoutMs = 10_000) {
+/** How long `waitFor` waits for the sidecar to reach a state. */
+const WAIT_MS = 10_000;
+/**
+ * The timeout of a test of the sidecar: a test waits for it at most twice, and has as long again
+ * for its stop. Below that, a slow start on a loaded machine fails the test
+ * before its own wait gives up (#512).
+ */
+const SIDECAR_TEST_MS = 3 * WAIT_MS;
+
+function waitFor(predicate, timeoutMs = WAIT_MS) {
   return new Promise((resolve, reject) => {
     const started = Date.now();
     const tick = () => {
@@ -72,7 +81,7 @@ function waitFor(predicate, timeoutMs = 10_000) {
   });
 }
 
-describe('the ACME sidecar', () => {
+describe('the ACME sidecar', { timeout: SIDECAR_TEST_MS }, () => {
   let dir;
   let env;
   beforeEach(() => {
