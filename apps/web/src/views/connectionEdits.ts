@@ -67,7 +67,7 @@ import {
   type MagicLabels,
 } from './magicConnector.ts';
 import { bendpointsScene, invertedScene, reconnectedScene } from './ownScene.ts';
-import { wasDropped, type OutsideOrder, type ViewEdits } from './viewEdits.ts';
+import { wasDropped, type PlaceInOrder, type ViewEdits } from './viewEdits.ts';
 
 /**
  * What a connection gesture draws: a connection of a type, a relationship's or a plain one, or the
@@ -168,7 +168,7 @@ export interface ConnectionEditsInput {
   /**
    * Asks Archi's question when a relationship of the type exists already between the concepts;
    * answers the relationship to show, or nothing to create another. The question closes, with
-   * nothing, when `dropped` aborts: a refusal dropped the gesture (`OutsideOrder`).
+   * nothing, when `dropped` aborts: a refusal dropped the gesture (`PlaceInOrder`).
    */
   readonly askExisting: (
     question: ExistingQuestion,
@@ -201,16 +201,17 @@ export interface ConnectionEdits {
   /**
    * Writes a connection of a type between two components, with the specialization of a new
    * relationship, after `askExisting` when a relationship of the type exists already between the
-   * concepts; the new connection is selected once the view is read again. It is prepared outside
-   * the view's order: a refusal before its edit is handed over drops it, its question closes, and
-   * it writes nothing (#457). `gesture` is the shell's, when the gesture asked its own question
-   * first; it ends when the edit is handed over.
+   * concepts; the new connection is selected once the view is read again. It holds its place in
+   * the view's order from the moment it is drawn while it reads and asks (#498): a gesture after
+   * it is sent after it. A refusal before its edit is handed over drops it, its question closes,
+   * and it writes nothing (#457). `gesture` is the shell's place, when the gesture asked its own
+   * question first; the connection's edit is handed over in it.
    */
   readonly writeConnection: (
     connectionType: ConnectionType,
     profile: string | undefined,
     drawn: { readonly sourceId: string; readonly targetId: string },
-    gesture?: OutsideOrder,
+    gesture?: PlaceInOrder,
   ) => Promise<void>;
   /**
    * A new element connected from a component, as the Magic Connector makes one ("Create
@@ -218,12 +219,14 @@ export interface ConnectionEdits {
    * at `at` in the container, and a relationship of the type from the source with its connection,
    * as one edit, built on `scene`. The new object is selected once the view is read again, its name
    * then edited in place with `editName`. Answers whether the edit was asked for: nothing is made
-   * without the class's top-level folder.
+   * without the class's top-level folder. With `place`, the edit is handed over in the place of the
+   * gesture that chose it (`PlaceInOrder`).
    */
   readonly createConnectedElement: (
     scene: Scene,
     created: ConnectedElement,
     editName: boolean,
+    place?: PlaceInOrder,
   ) => boolean;
   /**
    * What the Magic Connector does where it ended: its menu (`askChoice`) at the pointer, and what
@@ -334,17 +337,18 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
    * CreateDiagramArchimateConnectionWithDialogCommand): a plain one, or a relationship's, after
    * Archi's question when one of the type exists already between the concepts; a connection from
    * an object to itself gets three bendpoints. The new connection is selected once the view is
-   * read again. Built on the scene as it is now, it writes nothing when a refusal drops the
-   * gesture before its edit is handed over (`OutsideOrder`).
+   * read again. Built on the scene as it is now, it holds its place in the view's order while it
+   * reads and asks (#498), and writes nothing when a refusal drops the gesture before its edit is
+   * handed over (`PlaceInOrder`).
    */
   const writeConnection = async (
     connectionType: ConnectionType,
     profile: string | undefined,
     drawn: { readonly sourceId: string; readonly targetId: string },
-    gesture: OutsideOrder = edits.outsideOrder(),
+    gesture: PlaceInOrder = edits.placeInOrder(),
   ) => {
     try {
-      await writeConnectionIn(connectionType, profile, drawn, gesture.dropped);
+      await writeConnectionIn(connectionType, profile, drawn, gesture);
     } finally {
       gesture.end();
     }
@@ -353,8 +357,9 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     connectionType: ConnectionType,
     profile: string | undefined,
     drawn: { readonly sourceId: string; readonly targetId: string },
-    dropped: AbortSignal,
+    place: PlaceInOrder,
   ) => {
+    const { dropped } = place;
     const current = diagram.current;
     if (current === undefined || wasDropped(dropped)) {
       return;
@@ -375,7 +380,11 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       }
       let existing: readonly { readonly id: string; readonly label: string }[];
       try {
-        const relations = await queries.query(relationsQuery(modelId, source.id));
+        // A read that a gesture made meanwhile cancelled, as a selection that another figure's
+        // drag changes, is read again (#498).
+        const relations = await uncancelled(() =>
+          queries.query(relationsQuery(modelId, source.id)),
+        );
         const labels = new Map(
           relations.items.map((item) => [item.relationship.id, item.relationship]),
         );
@@ -441,20 +450,29 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       appearance,
     );
     selectWhenRead([id]);
-    void runEdit(label, operation, {
-      redone: () => {
-        selectWhenRead([id]);
+    void place.send(label, operation, {
+      hooks: {
+        redone: () => {
+          selectWhenRead([id]);
+        },
       },
     });
   };
 
-  /** Reads the relationships of concepts, those already read at once. */
+  /**
+   * Reads the relationships of concepts, those already read at once; a read that a gesture made
+   * meanwhile cancelled is read again (#498).
+   */
   const readRelations = (conceptIds: readonly (string | undefined)[]) =>
     Promise.all(
       [...new Set(conceptIds)].flatMap((conceptId) =>
         conceptId === undefined
           ? []
-          : [queries.query(relationsQuery(modelId, conceptId)).then((answer) => answer.items)],
+          : [
+              uncancelled(() => queries.query(relationsQuery(modelId, conceptId))).then(
+                (answer) => answer.items,
+              ),
+            ],
       ),
     );
 
@@ -499,6 +517,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     scene,
     created,
     editName,
+    place,
   ) => {
     const folderType = defaultFolderType(created.elementType);
     const folder = tree?.items.find(
@@ -538,11 +557,15 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       return false;
     }
     selectWhenRead([ids.object], editName);
-    void runEdit(t('editing.labels.createDiagramObject'), operation, {
+    const label = t('editing.labels.createDiagramObject');
+    const hooks = {
       redone: () => {
         selectWhenRead([ids.object]);
       },
-    });
+    };
+    void (place === undefined
+      ? runEdit(label, operation, hooks)
+      : place.send(label, operation, { hooks }));
     return true;
   };
 
@@ -554,7 +577,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     scene: Scene,
     drawn: Pick<ConnectionDrawn, 'sourceId' | 'targetId' | 'at'>,
     choice: MagicChoice,
-    gesture: OutsideOrder,
+    gesture: PlaceInOrder,
   ) => {
     if (choice.kind === 'relationship' && drawn.targetId !== undefined) {
       // A reverse type goes from the target to the source (swapSourceAndTargetConcepts).
@@ -582,6 +605,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
         relationshipType: choice.relationshipType,
       },
       choice.elementType !== 'Junction',
+      gesture,
     );
   };
 
@@ -590,18 +614,19 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
    * `handleCreateConnection`): on a concept it takes, the menu of the valid types forward and in
    * reverse; elsewhere the menus of a new element, relationships first or, with Ctrl, elements
    * first. A choice writes the connection, or the element with its relationship and connection,
-   * whose name is then edited in place. Built on the scene as it is now, outside the view's order:
-   * a refusal before its edit is handed over closes the menu, and nothing is made (#457).
+   * whose name is then edited in place. Built on the scene as it is now, it holds its place in the
+   * view's order while it reads and its menu is open (#498): a refusal before its edit is handed
+   * over closes the menu, and nothing is made (#457).
    */
   const magicAt = async (drawn: ConnectionDrawn) => {
-    const gesture = edits.outsideOrder();
+    const gesture = edits.placeInOrder();
     try {
       await magicWith(drawn, gesture);
     } finally {
       gesture.end();
     }
   };
-  const magicWith = async (drawn: ConnectionDrawn, gesture: OutsideOrder) => {
+  const magicWith = async (drawn: ConnectionDrawn, gesture: PlaceInOrder) => {
     const current = diagram.current;
     if (current === undefined || matrix === undefined) {
       return;

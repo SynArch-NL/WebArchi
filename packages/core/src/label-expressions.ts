@@ -51,7 +51,12 @@ export interface LabelContext {
   byId(id: string): ModelObject | undefined;
   /** The object that contains an object (its `eContainer`), if it is known. */
   parentOf(object: ModelObject): ModelObject | undefined;
-  /** The relationships with the concept as their source or target, in model order. */
+  /**
+   * The relationships with the concept as their source or target, in model order. A read asks for
+   * each concept and end at most once, and its renderers keep what they found through the context
+   * (issue #501), so a context stands for one state of the model and should answer from an index
+   * (`relationshipEnds`), not by a search of every relationship.
+   */
   relationships(concept: ModelObject, end: 'source' | 'target'): readonly ModelObject[];
 }
 
@@ -190,6 +195,7 @@ function objectFromPrefix(
   object: ModelObject,
   prefix: string | undefined,
   context: LabelContext,
+  rendering: Rendering,
 ): ModelObject | undefined {
   const actual = actualObject(object, context);
   if (prefix === undefined) {
@@ -227,6 +233,7 @@ function objectFromPrefix(
     const kind = prefix.replaceAll(':source', '');
     // A connection in the view first, then a relationship in the model.
     for (const id of ids(object, 'targetConnections')) {
+      lookedAt(rendering, 1);
       const connection = byIdOf(context, id);
       if (connection === undefined) {
         continue;
@@ -236,28 +243,113 @@ function objectFromPrefix(
       }
     }
     if (actual !== undefined && isConcept(actual)) {
-      for (const relationship of context.relationships(actual, 'target')) {
-        if (relationship.eClass.toLowerCase().includes(kind)) {
-          return byIdOf(context, text(relationship, 'source'));
-        }
-      }
+      const relationship = relationshipOfKind(actual, 'target', kind, context, rendering);
+      return relationship === undefined ? undefined : byIdOf(context, text(relationship, 'source'));
     }
   } else if (prefix.endsWith(':target') && isA(object, 'Connectable')) {
     const kind = prefix.replaceAll(':target', '');
     for (const connection of connectionsFrom(object)) {
+      lookedAt(rendering, 1);
       if (classOf(actualObject(connection, context)).includes(kind)) {
         return actualObject(byIdOf(context, text(connection, 'target')), context);
       }
     }
     if (actual !== undefined && isConcept(actual)) {
-      for (const relationship of context.relationships(actual, 'source')) {
-        if (relationship.eClass.toLowerCase().includes(kind)) {
-          return byIdOf(context, text(relationship, 'target'));
-        }
-      }
+      const relationship = relationshipOfKind(actual, 'source', kind, context, rendering);
+      return relationship === undefined ? undefined : byIdOf(context, text(relationship, 'target'));
     }
   }
   return undefined;
+}
+
+/**
+ * The relationships of a concept at one end, by their lower-case class: the first of each class,
+ * in model order (issue #501). Map order is the order in which each class first comes, so the
+ * first class that holds a kind gives the first relationship of that kind.
+ */
+type RelationshipClasses = ReadonlyMap<string, ModelObject>;
+
+/**
+ * The classes of the relationships of each concept and end that the renderers looked at, per
+ * context: a read renders its labels with one context, so each concept's relationships are looked
+ * at once per read and end, whatever its labels and their prefixes (issue #501).
+ */
+const relationshipClasses = new WeakMap<
+  LabelContext,
+  Record<'source' | 'target', Map<string, RelationshipClasses>>
+>();
+
+/**
+ * The first relationship in model order with the concept at the end, whose class holds the kind of
+ * a connection prefix (`getObjectFromPrefix`), found through the classes of the concept's
+ * relationships, which are made once per context and counted as work (issue #501).
+ */
+function relationshipOfKind(
+  concept: ModelObject,
+  end: 'source' | 'target',
+  kind: string,
+  context: LabelContext,
+  rendering: Rendering,
+): ModelObject | undefined {
+  let byEnd = relationshipClasses.get(context);
+  if (byEnd === undefined) {
+    byEnd = { source: new Map(), target: new Map() };
+    relationshipClasses.set(context, byEnd);
+  }
+  const id = text(concept, 'id');
+  let classes = byEnd[end].get(id);
+  if (classes === undefined) {
+    const relationships = context.relationships(concept, end);
+    lookedAt(rendering, relationships.length);
+    const made = new Map<string, ModelObject>();
+    for (const relationship of relationships) {
+      const name = relationship.eClass.toLowerCase();
+      if (!made.has(name)) {
+        made.set(name, relationship);
+      }
+    }
+    classes = made;
+    byEnd[end].set(id, classes);
+  }
+  lookedAt(rendering, classes.size);
+  for (const [name, relationship] of classes) {
+    if (name.includes(kind)) {
+      return relationship;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The relationships of a model or a read by the ID of the concept at each end, in the order given,
+ * for `LabelContext.relationships` (issue #501): made once, on the first question, so that each
+ * question takes the time of its answer, not of every relationship.
+ */
+export function relationshipEnds(
+  relationships: Iterable<ModelObject>,
+): (concept: ModelObject, end: 'source' | 'target') => readonly ModelObject[] {
+  let ends: Record<'source' | 'target', Map<string, ModelObject[]>> | undefined;
+  return (concept, end) => {
+    if (ends === undefined) {
+      const made = {
+        source: new Map<string, ModelObject[]>(),
+        target: new Map<string, ModelObject[]>(),
+      };
+      for (const relationship of relationships) {
+        for (const at of ['source', 'target'] as const) {
+          const id = text(relationship, at);
+          const list = made[at].get(id);
+          if (list === undefined) {
+            made[at].set(id, [relationship]);
+          } else {
+            list.push(relationship);
+          }
+        }
+      }
+      ends = made;
+    }
+    return ends[end].get(text(concept, 'id')) ?? [];
+  };
 }
 
 /**
@@ -274,7 +366,11 @@ function targetOf(
   if (rendering.targets.has(key)) {
     return rendering.targets.get(key);
   }
-  const target = objectFromPrefix(object, prefix, context);
+  if (rendering.counted !== undefined) {
+    rendering.counted.prefixes = (rendering.counted.prefixes ?? 0) + 1;
+  }
+  spendRead(rendering, PREFIX_WORK);
+  const target = objectFromPrefix(object, prefix, context, rendering);
   rendering.targets.set(key, target);
   return target;
 }
@@ -332,21 +428,48 @@ export const MATCH_WORK = 128;
  */
 export const PROPERTY_WORK = 128;
 /**
+ * The work of a relationship or a connection that a connection prefix looks at, in characters
+ * (issue #501), counted against the read's budget only, as the properties are: a concept's
+ * relationships are looked at once per read, whichever label asks first.
+ */
+export const RELATIONSHIP_WORK = 128;
+/**
+ * The work of a pass of the renderers over a label, in characters, besides the characters that
+ * they scan (issue #501's review): each pass runs a dozen scans and the setup of a label, which
+ * take some microseconds whatever the text, so that a short label took 12 to 60 times the time of
+ * its characters. Counted against the read's budget only, as the properties are.
+ */
+export const PASS_WORK = 1_024;
+/**
+ * The work of finding the object that a prefix refers to, in characters, once per prefix and label
+ * (issue #501's review): the lookup of `$model`, `$view`, a folder, or a connection prefix takes
+ * about a microsecond besides the relationships that it looks at (`RELATIONSHIP_WORK`). Counted
+ * against the read's budget only.
+ */
+export const PREFIX_WORK = 512;
+/**
  * The work that the labels of one read may take together (issue #484's second and third reviews),
  * in the characters of `LABEL_WORK`. The labels of a view, each within its own bound, would
  * otherwise take that bound once per label, on the thread that answers every other request: 200
- * labels of the review's chain took 14 s, and within this budget take about 1.7 s; a read that
- * spends it takes one to three seconds, the most with `${wordwrap:…}` (2.7 s), whose characters
- * cost more than those of plain text (issue #484's fourth review). The bound holds apart from one
- * known gap: the connection prefixes filter the relationships of the read without counting it
- * (#501). The patterns of the renderers match in time linear in the text that they scan
- * (`label-patterns.ts`, issue #500), so that the characters scanned count their time. A legitimate
- * large read stays below it: 10,000 labels of a name and a documentation of 2,000 characters take
- * some 430 million (0.4 s), and 20,000 labels of the model tree with a documentation of 300
- * characters some 140 million (0.35 s). The labels of a read meet it in the order in which they
- * render; a label rendered after the read has spent it gives `LABEL_ERROR`.
+ * labels of the review's chain took 14 s, and within this budget take about 2.5 s. The
+ * relationships that the connection prefixes look at count too (`RELATIONSHIP_WORK`, issue #501),
+ * each once per read, and so do the passes of a label and the lookups of its prefixes
+ * (`PASS_WORK`, `PREFIX_WORK`, issue #501's review), and the patterns of the renderers match in
+ * time linear in the text that they scan (`label-patterns.ts`, issue #500), so that the count
+ * follows the time of every kind of label measured: plain text, `${wordwrap:…}`, many matches,
+ * properties, `$model` and `$view`, each connection prefix, and a concept without relationships
+ * take 0.5 to 1.8 ns per character counted. Before that review, short labels took 3 to 90 ns per
+ * character counted, and 200,000 figures with every connection prefix spent a billion in 4.2 s.
+ * So the budget is 1.5 billion (issue #501's second review), where it was a billion: a read that
+ * spends it takes 1.5 to 2.6 s, and a legitimate large read keeps a margin. 10,000 labels of a
+ * name and a documentation of 2,000 characters take some 450 million (0.3 s, a margin of three),
+ * 20,000 labels of the model tree with a documentation of 300 characters some 190 million (0.2 s,
+ * a margin of seven), and 10,000 labels of the model tree that show a documentation of 2,000
+ * characters three times some 980 million (0.6 s, a margin of 1.5), which took all but 2% of a
+ * billion. The labels of a read meet it in the order in which they render; a label rendered after
+ * the read has spent it gives `LABEL_ERROR`.
  */
-export const LABEL_READ_WORK = 1_000_000_000;
+export const LABEL_READ_WORK = 1_500_000_000;
 
 /** The work that is left for the labels of one read. */
 export interface LabelBudget {
@@ -364,6 +487,16 @@ export interface LabelWork {
   characters: number;
   /** The properties that the renderers read, each once per object and label. */
   properties: number;
+  /**
+   * The relationships and connections that the connection prefixes looked at (issue #501): each
+   * relationship of a concept once per read and end, and the classes of a concept's relationships
+   * and a figure's connections in the view at each lookup. Counted when it is given.
+   */
+  relationships?: number;
+  /** The passes of the renderers over the labels (`PASS_WORK`, issue #501's review). */
+  passes?: number;
+  /** The prefixes whose object the labels looked up, each once per label (`PREFIX_WORK`). */
+  prefixes?: number;
 }
 
 /** Splits text into the characters that a reader sees, its extended grapheme clusters. */
@@ -466,6 +599,10 @@ interface Rendering {
 /** Starts a pass of the renderers, which has not cut the text yet. */
 function startPass(rendering: Rendering): void {
   rendering.passCut = false;
+  if (rendering.counted !== undefined) {
+    rendering.counted.passes = (rendering.counted.passes ?? 0) + 1;
+  }
+  spendRead(rendering, PASS_WORK);
 }
 
 /** Counts work of a rendering, and ends a label that goes beyond `LABEL_WORK`. */
@@ -497,6 +634,14 @@ function spendRead(rendering: Rendering, characters: number): void {
       throw new LabelWorkExceeded('The labels of the read take more work than their bound');
     }
   }
+}
+
+/** Counts the relationships or connections that a connection prefix looked at (issue #501). */
+function lookedAt(rendering: Rendering, count: number): void {
+  if (rendering.counted !== undefined) {
+    rendering.counted.relationships = (rendering.counted.relationships ?? 0) + count;
+  }
+  spendRead(rendering, count * RELATIONSHIP_WORK);
 }
 
 /** A cut text that renders shorter than the bound still ends with the mark. */
@@ -782,7 +927,14 @@ function replaceMatches(
   replacement: (match: RegExpExecArray) => string | undefined,
 ): string {
   spend(rendering, given.length);
-  const matches = [...given.matchAll(regex)];
+  // The renderer's own expression finds the matches, from the start: `matchAll` makes a copy of
+  // it for each scan, which took most of the time of a short label (issue #501's review). Nothing
+  // else scans with it until the matches are found, and a scan that ends leaves it at the start.
+  const matches: RegExpExecArray[] = [];
+  regex.lastIndex = 0;
+  for (let match = regex.exec(given); match !== null; match = regex.exec(given)) {
+    matches.push(match);
+  }
   spend(rendering, matches.length * MATCH_WORK);
   const valueIndex = new Map<string, number | undefined>();
   const values: string[] = [];
@@ -1180,32 +1332,15 @@ export function renderLabel(
 
 /** The context of the objects of a whole model in memory. */
 export function labelContext(index: ModelIndex): LabelContext {
-  let ends: Map<string, Map<'source' | 'target', ModelObject[]>> | undefined;
-  const endsOf = () => {
-    if (ends === undefined) {
-      ends = new Map();
+  const relationships = relationshipEnds(
+    (function* () {
       for (const object of index.byId.values()) {
-        if (!isRelationshipType(object.eClass)) {
-          continue;
-        }
-        for (const end of ['source', 'target'] as const) {
-          const id = text(object, end);
-          let byEnd = ends.get(id);
-          if (byEnd === undefined) {
-            byEnd = new Map();
-            ends.set(id, byEnd);
-          }
-          let list = byEnd.get(end);
-          if (list === undefined) {
-            list = [];
-            byEnd.set(end, list);
-          }
-          list.push(object);
+        if (isRelationshipType(object.eClass)) {
+          yield object;
         }
       }
-    }
-    return ends;
-  };
+    })(),
+  );
   return {
     model: index.model,
     byId: (id) => index.byId.get(id),
@@ -1214,6 +1349,6 @@ export function labelContext(index: ModelIndex): LabelContext {
       const parent = id === '' ? undefined : index.parentId.get(id);
       return parent === undefined ? undefined : index.byId.get(parent);
     },
-    relationships: (concept, end) => endsOf().get(text(concept, 'id'))?.get(end) ?? [],
+    relationships,
   };
 }

@@ -9,6 +9,9 @@
 //   them, as one "Cut";
 // - Paste and Paste Special: the copy held, at the point pressed or another 10 on, as one
 //   "Paste"; the pasted objects are selected.
+// A cut, and a paste right after a copy, hold their place in the view's order while they wait for
+// the copy's read (`PlaceInOrder`, #498): an edit made meanwhile is sent after them. A paste counts
+// as an edit that adds objects from when it is asked for (#476).
 // Each shell brings the point pressed, the question of Paste Special, and where a failed copy is
 // told.
 
@@ -28,10 +31,7 @@ type Fields = Readonly<Record<string, unknown>>;
 export interface ClipboardInput {
   readonly modelId: string;
   readonly viewId: string;
-  readonly edits: Pick<
-    ViewEdits,
-    'runShown' | 'versionOf' | 'settled' | 'selectWhenShown' | 'addingEdit'
-  >;
+  readonly edits: Pick<ViewEdits, 'placeInOrder' | 'versionOf' | 'settled' | 'selectWhenShown'>;
   /** The engine that shows the view, with its scene and selection. */
   readonly diagram: RefObject<Diagram | undefined>;
   /** The view as read, which decides what can be copied and pasted. */
@@ -58,7 +58,7 @@ export interface ClipboardEdits {
 /** The clipboard's edits of the view's selection (see the header). */
 export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
   const { modelId, viewId, edits, diagram, view, pressed, onCopyFailure, t } = input;
-  const { runShown, versionOf, settled, selectWhenShown, addingEdit } = edits;
+  const { placeInOrder, versionOf, settled, selectWhenShown } = edits;
 
   /**
    * Copy (CopyAction): the app-api reads the snapshot of the selection, which the clipboard keeps.
@@ -102,21 +102,30 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
       const ids = cutTargets(current.selection().ids, (id) =>
         figure.objects.some((object) => object.id === id),
       );
-      if (!(await copy())) {
-        return;
+      // The copy waits for the edits asked for before the cut, which then takes its place after
+      // them: the copy does not wait for the cut itself.
+      const copied = copy();
+      const place = placeInOrder();
+      try {
+        if (!(await copied)) {
+          return;
+        }
+        // The view shows it at once when its turn comes (#448), on the scene as it is then.
+        void place.send(
+          t('editing.labels.cut'),
+          {
+            type: 'delete',
+            targets: ids.map((id) => ({
+              target: { kind: 'component' as const, id },
+              expected: versionOf(id),
+            })),
+          },
+          { after: (scene) => ({ scene: deletedScene(scene, ids) }) },
+        );
+      } finally {
+        // Without a copy, the place is given up; after `send`, this does nothing.
+        place.end();
       }
-      // The view shows it at once (#448), on the scene as it is after the copy.
-      void runShown(
-        t('editing.labels.cut'),
-        {
-          type: 'delete',
-          targets: ids.map((id) => ({
-            target: { kind: 'component' as const, id },
-            expected: versionOf(id),
-          })),
-        },
-        { scene: deletedScene((diagram.current ?? current).scene(), ids) },
-      );
     },
     /**
      * Paste and Paste Special (PasteAction, PasteSpecialAction): the copy held, at the point
@@ -127,7 +136,7 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
       pressed.current = undefined;
       // Counted as an edit that adds objects from now on, also while it waits for the copy: a
       // gesture asked for after it waits for the pasted objects (#476).
-      const adding = addingEdit();
+      const place = placeInOrder({ adding: true });
       try {
         await whenCopied();
         const held = heldCopy();
@@ -137,10 +146,12 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
         const { operation, offset } = pasteOf(held, viewId, at, special);
         setPasteOffset(offset);
         let pasted: readonly string[] = [];
-        void adding
-          .run(t('editing.labels.paste'), operation, {
-            redone: () => {
-              selectWhenShown(pasted);
+        void place
+          .send(t('editing.labels.paste'), operation, {
+            hooks: {
+              redone: () => {
+                selectWhenShown(pasted);
+              },
             },
           })
           .then((result) => {
@@ -148,7 +159,8 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
             selectWhenShown(pasted);
           });
       } finally {
-        adding.cancel();
+        // Without a paste, the place is given up, and adds nothing; after `send`, this does nothing.
+        place.end();
       }
     },
   };

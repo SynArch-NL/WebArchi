@@ -37,6 +37,7 @@ import {
   LABEL_EXPRESSION,
   labelExpressionOf,
   normaliseLineBreaks,
+  relationshipEnds,
   relationshipTreeText,
   labelBudget,
   renderLabel,
@@ -1369,8 +1370,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         const id = text(object, 'id');
         return parents.get(id) ?? folderOf.get(id);
       },
-      relationships: (concept, end) =>
-        ordered.filter((relationship) => text(relationship, end) === text(concept, 'id')),
+      // By the concept at each end, once per read, not a search of every relationship of the
+      // read for each prefix of each label (issue #501).
+      relationships: relationshipEnds(ordered),
     };
     const labels: Record<string, string> = {};
     // The labels of one read share one budget of work (issue #484's second review).

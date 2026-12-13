@@ -1989,6 +1989,82 @@ describe('copying and pasting in a view', () => {
     expect(log).toEqual(['setBounds', 'snapshot']);
   });
 
+  /** The snapshot route, which answers a copy of Client only after `release`. */
+  const heldSnapshotRoute = () => {
+    const { snapshot } = snapshotRoute();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const asked = { count: 0 };
+    server.use(
+      http.post(`*/api/models/:modelId/views/${LAYERED}/snapshot`, async () => {
+        asked.count += 1;
+        await held;
+        return HttpResponse.json(snapshot);
+      }),
+    );
+    return {
+      asked,
+      release: () => {
+        release();
+      },
+    };
+  };
+
+  it('sends a cut before a drag made while its copy is read (#498)', async () => {
+    await openLayeredView();
+    const snapshot = heldSnapshotRoute();
+    const sent = operationsRoute(done);
+    try {
+      clickOn('Client');
+      await waitFor(() => {
+        expect(heading()).toBe('Client (Business Actor)');
+      });
+      fireEvent.keyDown(canvasHost(), { key: 'x', ctrlKey: true });
+      await waitFor(() => {
+        expect(snapshot.asked.count).toBe(1);
+      });
+      dragFigure('Insurant', 40, 0);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(sent).toEqual([]);
+      snapshot.release();
+      await waitFor(() => {
+        expect(sent).toHaveLength(2);
+      });
+      expect(sent.map((each) => each.operation.type)).toEqual(['delete', 'setBounds']);
+    } finally {
+      snapshot.release();
+    }
+  });
+
+  it('sends a paste right after a copy before a drag made while the copy is read (#498)', async () => {
+    await openLayeredView();
+    const snapshot = heldSnapshotRoute();
+    const sent = operationsRoute((body) => ({ ...done(body), pasted: [] }));
+    try {
+      clickOn('Client');
+      await waitFor(() => {
+        expect(heading()).toBe('Client (Business Actor)');
+      });
+      fireEvent.keyDown(canvasHost(), { key: 'c', ctrlKey: true });
+      await waitFor(() => {
+        expect(snapshot.asked.count).toBe(1);
+      });
+      fireEvent.keyDown(canvasHost(), { key: 'v', ctrlKey: true });
+      dragFigure('Insurant', 40, 0);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(sent).toEqual([]);
+      snapshot.release();
+      await waitFor(() => {
+        expect(sent).toHaveLength(2);
+      });
+      expect(sent.map((each) => each.operation.type)).toEqual(['paste', 'setBounds']);
+    } finally {
+      snapshot.release();
+    }
+  });
+
   it('asks Paste Special for a reference or a duplicate, and keeps the answer', async () => {
     await openLayeredView();
     snapshotRoute();
@@ -2642,6 +2718,11 @@ describe('a refusal while the question of a connection drawn is open (#457)', ()
     });
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(held.sent.map((each) => each.operation.type)).toEqual(['setBendpoints']);
+    // The gesture's place was dropped with the refusal: it holds back no later edit (#498).
+    dragFigure('Insurant', 40, 0);
+    await waitFor(() => {
+      expect(held.sent.map((each) => each.operation.type)).toEqual(['setBendpoints', 'setBounds']);
+    });
   }
 
   it("closes Archi's New Connection question, and writes nothing", async () => {
@@ -2732,6 +2813,155 @@ describe('a refusal while the question of a connection drawn is open (#457)', ()
       await droppedAfterRefusal(held, readsBefore);
     } finally {
       held.done();
+    }
+  });
+});
+
+// A connection drawn, or the Magic Connector's, reads relationships and may ask before its edit is
+// known; it holds its place in the view's order from the moment it is drawn, so a gesture made
+// while it reads is sent after it (#498). So do a cut and a paste, which wait for a copy's read.
+describe('a gesture while a connection drawn reads its relationships (#498)', () => {
+  const palette = () => screen.getByRole('complementary', { name: 'Palette' });
+  const pointer = (type: string, x: number, y: number) => {
+    canvas()?.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y }),
+    );
+  };
+  const click = (x: number, y: number) => {
+    pointer('pointerdown', x, y);
+    pointer('pointerup', x, y);
+  };
+  const notices = () => screen.queryAllByRole('alert').map((each) => each.textContent);
+  /**
+   * The app-api whose relations of a concept are answered, with none, only after
+   * `releaseRelations`, and that answers each operation, or refuses those that `refuse` names as a
+   * conflict; the operations sent.
+   */
+  function heldRelations(refuse: (body: OperationRequest) => boolean = () => false) {
+    let releaseRelations: () => void = () => undefined;
+    const relationsHeld = new Promise<void>((resolve) => {
+      releaseRelations = resolve;
+    });
+    const relationsAsked = { count: 0 };
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', async () => {
+        relationsAsked.count += 1;
+        await relationsHeld;
+        return HttpResponse.json({ items: [] });
+      }),
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        if (refuse(body)) {
+          return HttpResponse.json(
+            { ...recorded.conflictError, message: 'the view has changed since it was read' },
+            { status: 409 },
+          );
+        }
+        const result: OperationResult = {
+          dryRun: body.dryRun === true,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [],
+          inverse: body.operation,
+        };
+        return HttpResponse.json(result);
+      }),
+    );
+    return {
+      sent,
+      relationsAsked,
+      releaseRelations: () => {
+        releaseRelations();
+      },
+    };
+  }
+  /** Draws a connection of the palette's tool from Client to Archisurance, and drags Insurant. */
+  async function drawnThenDragged(tool: string, held: ReturnType<typeof heldRelations>) {
+    fireEvent.click(within(palette()).getByRole('button', { name: tool }));
+    click(435, 83);
+    click(659, 413);
+    await waitFor(() => {
+      expect(held.relationsAsked.count).toBeGreaterThan(0);
+    });
+    // While the relationships are read: a drag of another figure.
+    dragFigure('Insurant', 40, 0);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The drag waits behind the connection, which has not handed its edit over yet.
+    expect(held.sent).toEqual([]);
+    held.releaseRelations();
+  }
+
+  it('sends the connection before a drag made while it reads', async () => {
+    await openLayeredView();
+    const held = heldRelations();
+    try {
+      await drawnThenDragged('Association relation', held);
+      await waitFor(() => {
+        expect(held.sent).toHaveLength(2);
+      });
+      expect(held.sent.map((each) => each.operation.type)).toEqual(['compound', 'setBounds']);
+    } finally {
+      held.releaseRelations();
+    }
+  });
+
+  it("sends the Magic Connector's choice before a drag made while it reads", async () => {
+    await openLayeredView();
+    const held = heldRelations();
+    try {
+      await drawnThenDragged('Magic Connector', held);
+      const menu = await screen.findByRole('menu', { name: 'Magic Connector' });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(held.sent).toEqual([]);
+      const [first] = within(menu).getAllByRole('menuitem');
+      if (first === undefined) {
+        throw new Error('No choice in the menu');
+      }
+      fireEvent.click(first);
+      await waitFor(() => {
+        expect(held.sent).toHaveLength(2);
+      });
+      expect(held.sent.map((each) => each.operation.type)).toEqual(['compound', 'setBounds']);
+    } finally {
+      held.releaseRelations();
+    }
+  });
+
+  it("sends a drag made while it reads when the Magic Connector's menu is closed by Escape", async () => {
+    await openLayeredView();
+    const held = heldRelations();
+    try {
+      await drawnThenDragged('Magic Connector', held);
+      const menu = await screen.findByRole('menu', { name: 'Magic Connector' });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(held.sent).toEqual([]);
+      fireEvent.keyDown(menu, { key: 'Escape' });
+      // The gesture gave its place up without an edit: the drag behind it goes on.
+      await waitFor(() => {
+        expect(held.sent.map((each) => each.operation.type)).toEqual(['setBounds']);
+      });
+    } finally {
+      held.releaseRelations();
+    }
+  });
+
+  it('drops a drag made while it reads when the connection is refused', async () => {
+    await openLayeredView();
+    const held = heldRelations((body) => body.operation.type === 'compound');
+    try {
+      await drawnThenDragged('Association relation', held);
+      await waitFor(() => {
+        expect(notices()).toContainEqual(
+          expect.stringContaining('The edit of this view after it was not done either.'),
+        );
+      });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(held.sent.map((each) => each.operation.type)).toEqual(['compound']);
+    } finally {
+      held.releaseRelations();
     }
   });
 });
@@ -5537,7 +5767,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     );
   };
 
-  it('Order ▸ keeps a new object asked for after it at the end, also when an earlier paste is stored after it (#476)', async () => {
+  it('Order ▸ keeps a new object asked for after it at the end, also when it waits behind an earlier paste (#476, #498)', async () => {
     await openLayeredView();
     onTestFinished(clearCopy);
     let copied: () => void = () => undefined;
@@ -5549,29 +5779,84 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     const route = versionedRoute({}, { pasted: [pasted.id] });
     const { sent, release } = route;
     await copyClient();
-    // The paste waits for the copy, which is still being read; the Order waits for the paste.
+    // The paste waits for the copy, which is still being read, in its place in the view's order;
+    // the Order waits for the paste's objects.
     fireEvent.keyDown(canvasHost(), { key: 'v', ctrlKey: true });
     await groupToFront();
-    // A note on the view, asked for after the Order and stored before the paste.
+    // A note on the view, asked for after the Order: it waits behind the paste (#498).
     createNoteAt(800, 300);
+    expect(sent).toHaveLength(0);
+    copied();
     await waitFor(() => {
       expect(sent).toHaveLength(1);
     });
-    const note = addedObject(sent[0]);
-    expect(sent[0]?.operation).toMatchObject({
+    expect(sent[0]?.operation.type).toBe('paste');
+    /** The note's addComponents, once it is sent. */
+    const noteAdded = () => sent.find((body) => body.operation.type === 'addComponents');
+    // The view reads the note too once the app-api has stored it, after the paste.
+    readsWithNew(route, undefined, () => {
+      const added = noteAdded();
+      return added !== undefined && route.answers.some((each) => each.type === 'addComponents')
+        ? [pasted, addedObject(added)]
+        : [pasted];
+    });
+    release();
+    await allMade(route, 3);
+    const added = noteAdded();
+    // Sent after the paste, behind which it waited.
+    expect(sent.findIndex((body) => body.operation.type === 'addComponents')).toBeGreaterThan(0);
+    expect(added?.operation).toMatchObject({
       type: 'addComponents',
       components: [{ container: { kind: 'view' } }],
     });
-    copied();
-    readsWithNew(route, undefined, () => [note, pasted]);
-    release();
-    await allMade(route, 3);
-    expect(sent[1]?.operation.type).toBe('paste');
-    const changes = reorderedIds(sent[2]);
+    const note = addedObject(added);
+    const order = sent.find((body) => body !== sent[0] && body !== added);
+    const changes = reorderedIds(order);
     // Archi: the group in front of the pasted object, and the note in front of the group. Every
     // child of the view gets its place, so none claims the place that the note is stored at.
     expect(changes.map(([id]) => id).slice(-3)).toEqual([pasted.id, '4096', note.id]);
     expect(changes.map(([, position]) => position)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it('a refusal drops a paste that waits for its copy and an Order that waits for the paste, each counted once (#476, #498)', async () => {
+    await openLayeredView();
+    onTestFinished(clearCopy);
+    let copied: () => void = () => undefined;
+    copyOfClient(
+      new Promise<void>((resolve) => {
+        copied = resolve;
+      }),
+    );
+    // The drag is held and refused; nothing else is.
+    const route = versionedRoute(
+      {},
+      { refuse: (body) => body.operation.type !== 'reorderComponents' },
+    );
+    const { sent, release } = route;
+    dragComponent(componentShowing('1226').id, 12, 12);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    await copyClient();
+    // The paste holds its place behind the drag while the copy is read; the Order waits for it.
+    fireEvent.keyDown(canvasHost(), { key: 'v', ctrlKey: true });
+    await groupToFront();
+    await nextTask();
+    release();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(
+        expect.stringContaining('The 2 edits of this view after it were not done either.'),
+      );
+    });
+    copied();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(sent).toHaveLength(1);
+    // The dropped paste adds nothing that a read has to show: an Order asked for now is made.
+    await groupToFront();
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.operation.type).toBe('reorderComponents');
   });
 
   /** The addComponents sent, in their order. */
