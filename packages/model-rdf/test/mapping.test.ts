@@ -10,7 +10,7 @@ import {
   type DiagramModelArchimateObject,
   type Folder,
 } from '@webarchi/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   MAX_IMAGE_BYTES,
@@ -432,6 +432,104 @@ describe('the count of the triples (#358)', () => {
   });
 });
 
+describe('the work of the lists (#450)', () => {
+  /**
+   * The entries that the walks of lists (`includes`, `some`, `indexOf`, `find`) look at while a
+   * run maps: counted, not timed, so that a list walked per entry shows as work that grows with
+   * the square of the entries.
+   */
+  function scanned(run: () => unknown): number {
+    let entries = 0;
+    const spies = (['includes', 'some', 'indexOf', 'find'] as const).map((name) => {
+      const original = Reflect.get(Array.prototype, name) as (...args: unknown[]) => unknown;
+      return vi.spyOn(Array.prototype, name).mockImplementation(function (
+        this: unknown[],
+        ...args: unknown[]
+      ) {
+        entries += this.length;
+        return Reflect.apply(original, this, args);
+      } as never);
+    });
+    try {
+      run();
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
+    return entries;
+  }
+
+  /** The small model with `count` more connections from the actor's figure to the role's. */
+  function withConnections(count: number, listed: boolean): ArchimateModel {
+    const ids = Array.from({ length: count }, (_, index) => `extra${String(index)}`);
+    const added = ids.map((id) =>
+      createObject('DiagramModelConnection', { id, source: 'actorFigure', target: 'roleFigure' }),
+    );
+    return mapDiagramObjects(smallModel(), (object) =>
+      object.id === 'actorFigure'
+        ? { ...object, sourceConnections: [...object.sourceConnections, ...added] }
+        : // Listed at the figure in reverse, or not listed, so that the mapping adds them.
+          { ...object, targetConnections: listed ? ['line', ...ids].reverse() : ['line'] },
+    );
+  }
+
+  it('stores and counts the connections that end at one object in work linear in them', () => {
+    for (const listed of [true, false]) {
+      const small = scanned(() => store(withConnections(2_000, listed)));
+      const large = scanned(() => store(withConnections(4_000, listed)));
+      // With `list.includes` per connection, twice the connections cost four times the work.
+      expect(large, `listed: ${String(listed)}`).toBeLessThan(small * 2.5);
+      expect(
+        scanned(() => modelTripleCount(withConnections(4_000, listed))),
+        `listed: ${String(listed)}`,
+      ).toBeLessThan(scanned(() => modelTripleCount(withConnections(2_000, listed))) * 2.5);
+    }
+    // The same triples in the same order: the listed ones in their list's order.
+    const read = triplesToModel(store(withConnections(3, true)), M).model;
+    const role = viewObjects(read).find((object) => object.id === 'roleFigure');
+    expect(role?.targetConnections).toEqual(['extra2', 'extra1', 'extra0', 'line']);
+    const unlisted = triplesToModel(store(withConnections(3, false)), M).model;
+    expect(
+      viewObjects(unlisted).find((object) => object.id === 'roleFigure')?.targetConnections,
+    ).toEqual(['line', 'extra0', 'extra1', 'extra2']);
+  });
+
+  it('reads the values of one predicate of a resource in work linear in them', () => {
+    // A concept with many profiles: the reading drops a value that the triples give twice, which
+    // was a walk of the values read before it, per value.
+    const withProfiles = (count: number) => {
+      const profiles = Array.from({ length: count }, (_, index) =>
+        createObject('Profile', { id: `profile${String(index)}`, name: `P${String(index)}` }),
+      );
+      const model = mapModel(smallModel(), (object) =>
+        object.eClass === 'BusinessActor'
+          ? { ...object, profiles: profiles.map((profile) => profile.id) }
+          : object,
+      ) as ArchimateModel;
+      return store({ ...model, profiles });
+    };
+    const small = withProfiles(2_000);
+    const large = withProfiles(4_000);
+    expect(scanned(() => triplesToModel(large, M))).toBeLessThan(
+      scanned(() => triplesToModel(small, M)) * 2.5,
+    );
+    // A value given twice is one statement, and the values keep their order: also the first
+    // value, which was read before the predicate had a second one ([a, b, c, b, a]).
+    const twice = withProfiles(3);
+    const repeated = ['/profile1', '/profile0'].map((end) => {
+      const found = twice.filter((triple) => triple.object.value.endsWith(end));
+      expect(found).toHaveLength(1);
+      return found;
+    });
+    const read = triplesToModel([...twice, ...repeated.flat(), ...repeated.flat()], M).model;
+    const concepts = topFolder(read, 'business')?.elements ?? [];
+    expect(concepts.find((concept) => concept.id === 'actor')).toMatchObject({
+      profiles: ['profile0', 'profile1', 'profile2'],
+    });
+  });
+});
+
 describe('errors on reading', () => {
   const triples = store(smallModel());
   const without = (subject: string, predicate: string) =>
@@ -484,6 +582,35 @@ describe('errors on reading', () => {
       triple.predicate === `${MDL}x` ? { ...triple, object: literal('ten', 'int') } : triple,
     );
     expect(errorCode(() => triplesToModel(wrongType, M))).toBe('InvalidValue');
+  });
+
+  it('read a value given twice as one, and values that differ in datatype or term type as two', () => {
+    // The duplicate check of the reading (#450) keeps the equivalence of RDF terms: an IRI by its
+    // value, a literal by its datatype and its value, and an IRI never equal to a literal.
+    const role = `${M}/concept/role`;
+    const label = triples.find(
+      (triple) => triple.subject === role && triple.predicate === RDFS_LABEL,
+    );
+    expect(label?.object.termType).toBe('literal');
+    if (label === undefined) {
+      return;
+    }
+    const name = label.object.value;
+    const nameOf = (read: RdfTriple[]) =>
+      topFolder(triplesToModel(read, M).model, 'business')?.elements.find(
+        (concept) => concept.id === 'role',
+      )?.name;
+    // The first value of a single-valued predicate given again: one value, read as before.
+    expect(nameOf([...triples, label, label])).toBe(name);
+    // The same value under another datatype, or as an IRI: two values, too many for a name.
+    const withName = (object: RdfTriple['object']) => [
+      ...triples,
+      { subject: role, predicate: RDFS_LABEL, object },
+    ];
+    expect(errorCode(() => triplesToModel(withName(literal(name, 'token')), M))).toBe(
+      'TooManyValues',
+    );
+    expect(errorCode(() => triplesToModel(withName(iri(name)), M))).toBe('TooManyValues');
   });
 
   it('refuse a resource of the model that it does not reach or that is in no list', () => {
