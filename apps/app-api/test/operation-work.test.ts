@@ -4,11 +4,13 @@
 // the reads of the targets while a view edit finds the versions of its inverse, and the triples
 // that the overlay of a compound walks when its later operations read through the changes of the
 // earlier ones (issue #425), and the places that a move, a reparent, and a change of connection
-// ends visit while they put many objects at the end of one list (issue #426). Four times the objects may cost at most six times the work: linear
-// growth makes it about 4, a walk per object about 16.
+// ends visit while they put many objects at the end of one list (issue #426). Four times the
+// objects may cost at most six times the work: linear growth makes it about 4, a walk per object
+// about 16.
 
 import { createModel, createObject, type ModelObject } from '@webarchi/core';
 import { modelIri, modelToTriples, resourceIri } from '@webarchi/model-rdf';
+import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { HealthyDataClient, StoredTriple } from '../src/healthydata/client.ts';
@@ -69,6 +71,13 @@ import { ListPlaces } from '../src/models/operations.ts';
 import { storedVersion } from '../src/models/versions.ts';
 import { BASE_IRI, operate, operationsApp, type OperationsApp } from './operations-app.ts';
 
+/** A claim of a place in a list, wanted or at its end, or a release of a place. */
+interface Step {
+  key: 'a' | 'b';
+  wanted?: number;
+  release?: number;
+}
+
 /** The objects of the smaller operation; the larger names four times as many. */
 const SMALL = 250;
 const LARGE = 4 * SMALL;
@@ -103,14 +112,66 @@ describe('the places of a list (ListPlaces)', () => {
     expect(visits(LARGE)).toBeLessThan(MAX_GROWTH * visits(SMALL));
   });
 
-  it('frees a place for a later claim, and keeps the end after the places that remain', () => {
+  it('frees a place for a later claim, and puts the end after the highest place that remains', () => {
     const places = new ListPlaces(new Map([['list', new Set([0, 1, 2])]]));
     expect(places.claim('list')).toBe(3);
     places.release('list', 1);
     places.release('list', 3);
     expect(places.claim('list', 1)).toBe(1);
-    // A later claim comes after the places that remain, at the end that the list reached.
-    expect(places.claim('list')).toBe(4);
+    // The end that the list reached was freed: a later claim goes after the place 2.
+    expect(places.claim('list')).toBe(3);
+    places.release('list', 3);
+    places.release('list', 2);
+    expect(places.claim('list')).toBe(2);
+  });
+
+  it('gives the places that a walk over the list gave, through any claims and releases', () => {
+    // The places as they were found before issue #426: the highest place taken, plus one, by a
+    // walk over the list at every claim.
+    const oracle = (start: number[], steps: Step[]) => {
+      const lists = new Map([
+        ['a', new Set(start)],
+        ['b', new Set<number>()],
+      ]);
+      return steps.map((step) => {
+        const used = lists.get(step.key) ?? new Set<number>();
+        if (step.release !== undefined) {
+          used.delete(step.release);
+          return undefined;
+        }
+        const place =
+          step.wanted !== undefined && !used.has(step.wanted)
+            ? step.wanted
+            : Math.max(-1, ...used) + 1;
+        used.add(place);
+        return place;
+      });
+    };
+    const actual = (start: number[], steps: Step[]) => {
+      const places = new ListPlaces(new Map([['a', new Set(start)]]));
+      return steps.map((step) => {
+        if (step.release !== undefined) {
+          places.release(step.key, step.release);
+          return undefined;
+        }
+        return places.claim(step.key, step.wanted);
+      });
+    };
+    const place = fc.integer({ min: 0, max: 12 });
+    const step: fc.Arbitrary<Step> = fc.oneof(
+      fc.record({ key: fc.constantFrom('a', 'b'), release: place }),
+      fc.record({ key: fc.constantFrom('a', 'b'), wanted: place }, { requiredKeys: ['key'] }),
+    );
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(place, { maxLength: 8 }),
+        fc.array(step, { maxLength: 30 }),
+        (start, steps) => {
+          expect(actual(start, steps)).toEqual(oracle(start, steps));
+        },
+      ),
+      { numRuns: 2000 },
+    );
   });
 });
 

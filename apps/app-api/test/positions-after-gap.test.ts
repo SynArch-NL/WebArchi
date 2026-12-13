@@ -354,3 +354,95 @@ describe('the place of a new object in a list with a gap', { timeout: 30_000 }, 
     await expectReadable(app);
   });
 });
+
+// A reparent within its own container frees the object's place first, as before issue #426: an
+// object that held the highest place and goes to the end of its container comes after the places
+// that remain, not after the end that the list reached before its release.
+describe(
+  'the places of a reparent that keeps objects in their container',
+  { timeout: 120_000 },
+  () => {
+    const CHILDREN = ['in-group-0', 'in-group-1', 'in-group-2'];
+    const BOUNDS = { x: 10, y: 60, width: 120, height: 55 };
+
+    interface Move {
+      id: string;
+      position?: number;
+    }
+
+    /** The places as they were found before issue #426, by a walk over the group's places per move. */
+    const oracle = (moves: Move[]): Map<string, number> => {
+      const places = new Map(CHILDREN.map((id, index) => [id, index]));
+      const used = new Set(places.values());
+      for (const move of moves) {
+        const own = places.get(move.id);
+        if (own !== undefined) {
+          used.delete(own);
+        }
+        const place =
+          move.position !== undefined && !used.has(move.position)
+            ? move.position
+            : Math.max(-1, ...used) + 1;
+        used.add(place);
+        places.set(move.id, place);
+      }
+      return places;
+    };
+
+    const reparent = async (app: AppInstance, moves: Move[]) =>
+      apply(app, {
+        type: 'reparentComponents',
+        moves: await Promise.all(
+          moves.map(async (move) => ({
+            target: component(move.id),
+            expected: await versionOf(app, component(move.id)),
+            container: component('group'),
+            bounds: BOUNDS,
+            ...(move.position === undefined ? {} : { position: move.position }),
+          })),
+        ),
+      });
+
+    const expectPlaces = async (moves: Move[]) => {
+      const { app, healthyData } = await setUp();
+      await reparent(app, moves);
+      const expected = oracle(moves);
+      const ids = [...expected.keys()];
+      expect(ids.map((id) => [id, placeOf(healthyData, id)])).toEqual(
+        ids.map((id) => [id, expected.get(id)]),
+      );
+      await expectReadable(app);
+    };
+
+    it('puts an object that held the highest place after the places that remain', async () => {
+      const moves = [
+        { id: 'in-group-0', position: 0 },
+        { id: 'in-group-2' },
+        { id: 'note', position: 2 },
+      ];
+      expect([...oracle(moves)]).toEqual([
+        ['in-group-0', 0],
+        ['in-group-1', 1],
+        ['in-group-2', 2],
+        ['note', 3],
+      ]);
+      await expectPlaces(moves);
+    });
+
+    it('gives the places of a walk per move for several releases, the release of the end, and given places', async () => {
+      for (const moves of [
+        // The end that the first move reached is the place that the second frees.
+        [{ id: 'in-group-1', position: 1 }, { id: 'in-group-2' }],
+        // Two releases, each of the highest place at the time.
+        [{ id: 'in-group-0', position: 0 }, { id: 'in-group-2' }, { id: 'in-group-1' }],
+        // A given place that is taken after the release of the highest place, and an object from
+        // outside the container after it.
+        [{ id: 'in-group-0', position: 0 }, { id: 'in-group-2', position: 1 }, { id: 'hub' }],
+        // A given place beyond the end, then releases below it.
+        [{ id: 'note', position: 5 }, { id: 'in-group-2', position: 4 }, { id: 'in-group-1' }],
+      ]) {
+        await expectPlaces(moves);
+      }
+    });
+  },
+);

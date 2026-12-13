@@ -148,8 +148,19 @@ export const MUTANTS = [
       'object or connection whose place is taken, a duplicate, a move, a reparent, and a ' +
       'connection that takes new ends (ListPlaces, issues #359 and #426)',
     file: OPERATIONS,
-    find: 'end = Math.max(end, place + 1);',
-    replace: 'end += 1;',
+    find: 'return (heap[0] ?? -1) + 1;',
+    replace: 'return used.size;',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'position-list-end-after-release',
+    rule:
+      'An object placed at the end of a list after a release of its highest place goes after the ' +
+      'highest place that remains: a reparent within its own container (ListPlaces, issue #426)',
+    file: OPERATIONS,
+    find: 'while (heap.length > 0 && !used.has(heap[0] ?? 0)) {',
+    replace: 'while (heap.length > 0 && heap.length < 0) {',
     tests: ['apps/app-api/test/positions-after-gap.test.ts'],
     packages: APP_API_TESTS,
   },
