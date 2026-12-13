@@ -24,7 +24,9 @@
 //   (the edit parts' direct edit), Delete from View (GEF's DeleteAction), and Delete from Model
 //   (DeleteFromModelAction), whose question the shell asks;
 // - new objects are selected once the read that holds them is shown, and the name of a new one
-//   edited then (EDIT_NAME_ON_NEW_OBJECT).
+//   edited then (EDIT_NAME_ON_NEW_OBJECT); a gesture that depends on every child of a container
+//   (Order ▸, Delete from View (keep children)) waits until then, so that it counts them as Archi
+//   does (ADR-0014, #476).
 // Each shell brings its presentation: the engine's mount with its own options, what a selection
 // does, the dialogs of the questions, and the palette, menus, and keys that ask for the edits.
 
@@ -229,6 +231,79 @@ export interface Guard {
   ended: boolean;
   /** Releases the hold on the reads after the edits that the guard keeps (phase C). */
   readonly release: () => void;
+  /**
+   * The own edit that adds objects to the view, by the order in which they were asked for, when the
+   * edit is one (`addsObjects`): the view shows them only after its read (#476).
+   */
+  readonly adding?: number;
+}
+
+/** A gesture that waits until the view shows the objects of its own edits (`whenNewShown`). */
+interface WaitingForNew {
+  /** The label of its edit, for the notice when it is not made. */
+  readonly label: string;
+  /** The last own edit that adds objects asked for before it: it waits for that one and earlier. */
+  readonly upTo: number;
+  /** The objects that the own edits asked for after it added, which it does not count (#476). */
+  readonly later: Set<string>;
+  readonly run: (later: ReadonlySet<string>) => void;
+}
+
+/** A relationship as read, with its ends, as the rules know it; nothing without its ends. */
+function knownOf(item: {
+  readonly id: string;
+  readonly type: string;
+  readonly source?: {
+    readonly id: string;
+    readonly kind: 'element' | 'relationship';
+    readonly type: string;
+  };
+  readonly target?: {
+    readonly id: string;
+    readonly kind: 'element' | 'relationship';
+    readonly type: string;
+  };
+}): KnownRelationship[] {
+  return item.source === undefined || item.target === undefined
+    ? []
+    : [{ id: item.id, type: item.type, source: item.source, target: item.target }];
+}
+
+/** The objects (and connections) that an edit that adds objects added, by its operation and answer. */
+function addedIds(operation: Operation, result: OperationResult): string[] {
+  switch (operation.type) {
+    case 'paste':
+      return [...(result.pasted ?? [])];
+    case 'addComponents':
+      return operation.components.flatMap(({ object }) =>
+        typeof object.id === 'string' ? [object.id] : [],
+      );
+    case 'compound':
+      return operation.operations.flatMap((each) => addedIds(each, result));
+    default:
+      return [];
+  }
+}
+
+/**
+ * Whether an edit adds objects to the view (not only connections): a new object, a paste, or a
+ * drop of the model tree, which the view shows only after it reads the view again (#476).
+ */
+export function addsObjects(operation: Operation): boolean {
+  switch (operation.type) {
+    case 'paste':
+      return true;
+    case 'addComponents':
+      return operation.components.some(
+        ({ object }) =>
+          object.eClass !== 'DiagramModelArchimateConnection' &&
+          object.eClass !== 'DiagramModelConnection',
+      );
+    case 'compound':
+      return operation.operations.some((each) => addsObjects(each));
+    default:
+      return false;
+  }
 }
 
 /**
@@ -409,11 +484,25 @@ export interface ViewEdits {
   /**
    * Takes the place in the view's order of a gesture that reads or asks before its edit is known
    * (`PlaceInOrder`): the edits after it wait for it, and a refusal before it hands its edit over
-   * drops it and closes its open question.
+   * drops it and closes its open question. With `adding`, its edit adds objects, such as a paste,
+   * and counts as one from now on, also while it waits (#476): a gesture that `whenNewShown` runs,
+   * asked for after it, waits for its objects. Without it, an edit that it sends and that adds
+   * objects counts as one from when it is sent.
    */
-  readonly placeInOrder: () => PlaceInOrder;
+  readonly placeInOrder: (options?: { readonly adding?: boolean }) => PlaceInOrder;
   /** The version of a component, or of the view, as the read that the engine shows has it. */
   readonly versionOf: (id: string) => string;
+  /**
+   * Runs a gesture that depends on every child of a container (Order ▸, Delete from View (keep
+   * children)) once the view shows the objects that the own edits asked for before it added: at
+   * once when it shows them, or else right after the read that holds them is shown (ADR-0014,
+   * #476). Archi shows a new object at once and counts it among the children; this view shows it
+   * only after its read. `later` names the objects that own edits asked for after the gesture
+   * added, which that read may hold too. A refusal of an edit of the view, or one whose outcome is
+   * not known, drops a gesture that waits, as it drops the edits that wait, and so does a read of
+   * the view that fails after an answer that the gesture waits for, each with a notice.
+   */
+  readonly whenNewShown: (label: string, run: (later: ReadonlySet<string>) => void) => void;
   /** The relationships of the concepts whose relations are read: what the rules know of the model. */
   readonly knownRelations: (conceptIds: readonly (string | undefined)[]) => RelationshipGraph;
   /** The model's appearance defaults, which new components get; Archi's until the model is read. */
@@ -540,6 +629,102 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const wentBack = useRef(true);
   /** What the own edits that the scene shows stored, until a read shows them (`OwnStored`). */
   const ownStored = useRef<OwnStored>({ sizes: new Map() });
+  /** How many own edits that add objects to the view were asked for (#476). */
+  const addingAsked = useRef(0);
+  /**
+   * The own edits that add objects to the view, which it shows only after its read (#476), by the
+   * order in which they were asked for: not answered yet (undefined), or when the answer of one
+   * that may have changed the model came, until a read that began after that answer is shown.
+   */
+  const unshownAdds = useRef(new Map<number, number | undefined>());
+  /** The gestures that wait until the view shows the new objects (`whenNewShown`), in order. */
+  const waitingForNew = useRef<WaitingForNew[]>([]);
+  /** Whether the view shows the objects of every own edit up to `upTo` that adds them. */
+  const shownUpTo = (upTo: number) => [...unshownAdds.current.keys()].every((id) => id > upTo);
+  /** Whether the gestures that wait are looked at once the current task's work is done. */
+  const newShownAsked = useRef(false);
+  /**
+   * Runs the gestures that waited and whose new objects the view shows now, in the order asked
+   * for, once the current work is done: after the engine has taken the read, so that a gesture may
+   * show its own scene in turn, and after a refusal handled in the same turn has dropped them.
+   */
+  const newShown = () => {
+    if (waitingForNew.current.length === 0 || newShownAsked.current) {
+      return;
+    }
+    newShownAsked.current = true;
+    queueMicrotask(() => {
+      newShownAsked.current = false;
+      // A gesture asked for later waits for at least the edits that an earlier one waits for.
+      const ready = waitingForNew.current.filter((each) => shownUpTo(each.upTo));
+      waitingForNew.current = waitingForNew.current.slice(ready.length);
+      for (const each of ready) {
+        each.run(each.later);
+      }
+    });
+  };
+  const whenNewShown = (label: string, run: (later: ReadonlySet<string>) => void) => {
+    const upTo = addingAsked.current;
+    if (waitingForNew.current.length === 0 && shownUpTo(upTo)) {
+      run(new Set());
+      return;
+    }
+    waitingForNew.current = [...waitingForNew.current, { label, upTo, later: new Set(), run }];
+    newShown();
+  };
+  /** An own edit that adds objects is asked for: it is counted from now on (#476). */
+  const beginAdding = (): number => {
+    addingAsked.current += 1;
+    unshownAdds.current.set(addingAsked.current, undefined);
+    return addingAsked.current;
+  };
+  /**
+   * An own edit that adds objects ended: one dropped, or one that changed nothing, adds nothing
+   * that a read has to show; the others wait for a read that began after their answer.
+   */
+  const endAdding = (id: number, outcome: EditOutcome, answeredAt?: number) => {
+    if (outcome === 'dropped' || outcome === 'unchanged') {
+      unshownAdds.current.delete(id);
+    } else {
+      unshownAdds.current.set(id, answeredAt ?? nextEventSequence());
+    }
+    newShown();
+  };
+  /** The objects that an own edit that adds objects added: the gestures asked before it skip them. */
+  const addedBy = (id: number, objects: readonly string[]) => {
+    for (const waiting of waitingForNew.current) {
+      if (waiting.upTo < id) {
+        for (const object of objects) {
+          waiting.later.add(object);
+        }
+      }
+    }
+  };
+  /**
+   * A read of the view failed: the answered own edits that add objects are not waited for any
+   * longer, as no read may follow by itself, and the gestures that waited for one of them are not
+   * made, each with a notice, rather than at a later read with the selection as asked for (#476).
+   */
+  const newNotShown = () => {
+    const answered = [...unshownAdds.current].flatMap(([id, answeredAt]) =>
+      answeredAt === undefined ? [] : [id],
+    );
+    if (answered.length === 0) {
+      return;
+    }
+    for (const id of answered) {
+      unshownAdds.current.delete(id);
+    }
+    const first = Math.min(...answered);
+    const notMade = waitingForNew.current.filter((each) => each.upTo >= first);
+    waitingForNew.current = waitingForNew.current.filter((each) => each.upTo < first);
+    for (const each of notMade) {
+      editing.notice(t('editing.newObjectsNotRead', { label: each.label }));
+    }
+    newShown();
+  };
+  const latestNewNotShown = useRef(newNotShown);
+  latestNewNotShown.current = newNotShown;
   /** The size of a component as stored after the own edits that the scene shows (`OwnStored`). */
   const storedSizeOf = (id: string) =>
     ownStored.current.sizes.get(id) ?? readBoundsOf(latest.current.view, id);
@@ -577,10 +762,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     guard.release();
     handOver(guard);
     // The answer came before the reads it set off began; a dropped edit has no answer.
-    reads.current.editEnded(
-      outcome,
-      outcome === 'dropped' ? undefined : editing.lastAnswerAt(editGroup),
-    );
+    const answeredAt = outcome === 'dropped' ? undefined : editing.lastAnswerAt(editGroup);
+    reads.current.editEnded(outcome, answeredAt);
+    if (guard.adding !== undefined) {
+      endAdding(guard.adding, outcome, answeredAt);
+    }
     // A read was dropped while the edits were under way, and none follows by itself.
     if (reads.current.needsRead()) {
       void readAgain(queries, { queryKey: queryKeys.view(modelId, viewId) });
@@ -597,10 +783,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   /**
    * Drops the edits of the view that wait behind a refused one, or one whose outcome is not
    * known: the preparations not handed over yet, also one whose ARM question is open; the edits
-   * in the command stack's queue left it with the failure (`takeDropped`); and the gestures that
-   * hold a place in the order before their edit is known, whose questions close (#457, #498). They
-   * were made on a scene that holds the refused edit (decision 10 of the performance plan).
-   * Answers how many.
+   * in the command stack's queue left it with the failure (`takeDropped`); the gestures that hold
+   * a place in the order before their edit is known, whose questions close (#457, #498); and the
+   * gestures that wait for the view's new objects (#476). Each comes after the refused edit in the
+   * view's order: made on a scene that holds it, or to be made after it (decision 10 of the
+   * performance plan). Each counts once. Answers how many.
    */
   const dropWaiting = (): number => {
     generation.current += 1;
@@ -620,7 +807,14 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     for (const gesture of gestures) {
       gesture.abort();
     }
-    return editing.takeDropped(editGroup) + preparing.current + gestures.length;
+    // And the gestures that wait for new objects (#476): each comes after the refused edit in the
+    // view's order. It was asked for after that edit (on a scene that showed it, or waiting for its
+    // new objects, which the view shows only after its read), or before it and would be made only
+    // after it, which took its place in the view's order first (#510). Either way the scene it
+    // would be made on lacks the refused edit.
+    const waitingNew = waitingForNew.current.length;
+    waitingForNew.current = [];
+    return editing.takeDropped(editGroup) + preparing.current + gestures.length + waitingNew;
   };
   /**
    * Hands an edit of the view over to the command stack, under its guard. A refused edit takes
@@ -689,6 +883,9 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         onScene?.connections,
       )
       .then((result) => {
+        if (guard.adding !== undefined && result?.changed === true) {
+          addedBy(guard.adding, addedIds(operation, result));
+        }
         endGuard(guard, result === undefined ? 'dropped' : result.changed ? 'stored' : 'unchanged');
         if (result?.changed === true) {
           measuredSince(EDIT_ANSWER_MEASURE, guard.startedAt);
@@ -706,9 +903,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   };
   /**
    * A guard from now on, of the generation given, that holds the view's reads and counts among the
-   * preparations until its edit is handed over or dropped.
+   * preparations until its edit is handed over or dropped; `adding` counts it as an own edit that
+   * adds objects (#476).
    */
-  const newGuard = (of: number, startedAt: number): Guard => {
+  const newGuard = (of: number, startedAt: number, adding?: number): Guard => {
     const held = editing.hold();
     const release = () => {
       guardHolds.current.delete(release);
@@ -717,7 +915,14 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     guardHolds.current.add(release);
     reads.current.editStarted();
     preparing.current += 1;
-    return { generation: of, startedAt, handedOver: false, ended: false, release };
+    return {
+      generation: of,
+      startedAt,
+      handedOver: false,
+      ended: false,
+      release,
+      ...(adding === undefined ? {} : { adding }),
+    };
   };
   /**
    * Prepares an edit in turn, under its guard from now on: the edits after it wait until it has
@@ -728,9 +933,13 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     prepare: (guard: Guard) => Promise<void>,
     skipped?: () => void,
     endedAt?: number,
+    adding?: number,
   ): void => {
     if (reads.current.isBlocked()) {
       editing.notice(t('editing.viewFrozen'));
+      if (adding !== undefined) {
+        endAdding(adding, 'dropped');
+      }
       skipped?.();
       return;
     }
@@ -738,6 +947,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const guard = newGuard(
       generation.current,
       Math.min(endedAt ?? Number.POSITIVE_INFINITY, performance.now()),
+      adding,
     );
     order.current = order.current
       .then(async () => {
@@ -757,7 +967,17 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       })
       .catch(() => undefined);
   };
-  /** Runs an edit of the view in turn, under its guard; nothing when it was dropped or not started. */
+  /**
+   * Prepares an edit that adds objects to the view in turn (`guardedInOrder`), counted from when it
+   * was asked for (#476).
+   */
+  const guardedNew = (prepare: (guard: Guard) => Promise<void>, adding: number | undefined) => {
+    guardedInOrder(prepare, undefined, undefined, adding);
+  };
+  /**
+   * Runs an edit of the view in turn, under its guard; nothing when it was dropped or not started.
+   * An edit that adds objects is counted as one from now on (#476).
+   */
   const runEdit = (
     label: string,
     operation: Operation,
@@ -772,6 +992,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         () => {
           resolve(undefined);
         },
+        undefined,
+        addsObjects(operation) ? beginAdding() : undefined,
       );
     });
   /**
@@ -878,11 +1100,21 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * (`PlaceInOrder`, #498): the edits after it wait until it hands its edit over or gives its place
    * up. Its guard begins when it hands its edit over, the moment the edit was asked for (D6): the
    * view's reads are not held while it reads or asks. A refusal before then aborts `dropped`
-   * (`dropWaiting`), which gives the place up.
+   * (`dropWaiting`), which gives the place up. With `adding`, it counts as an own edit that adds
+   * objects from now on (#476), until it gives its place up or its edit ends; without it, an edit
+   * that it sends and that adds objects (`addsObjects`), such as the Magic Connector's new element,
+   * counts as one from when it is sent, as `runEdit` counts it.
    */
-  const placeInOrder = (): PlaceInOrder => {
+  const placeInOrder = (options?: { readonly adding?: boolean }): PlaceInOrder => {
     const controller = new AbortController();
     const of = generation.current;
+    const adding = options?.adding === true ? beginAdding() : undefined;
+    /** Without an edit, it adds nothing that a read has to show. */
+    const addsNothing = () => {
+      if (adding !== undefined) {
+        endAdding(adding, 'dropped');
+      }
+    };
     let give: (turn: (() => Promise<void>) | undefined) => void = () => undefined;
     const given = new Promise<(() => Promise<void>) | undefined>((resolve) => {
       give = resolve;
@@ -901,7 +1133,9 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     controller.signal.addEventListener(
       'abort',
       () => {
-        leave();
+        if (leave()) {
+          addsNothing();
+        }
         give(undefined);
       },
       { once: true },
@@ -920,10 +1154,15 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         }
         if (reads.current.isBlocked()) {
           editing.notice(t('editing.viewFrozen'));
+          addsNothing();
           give(undefined);
           return Promise.resolve(undefined);
         }
-        const guard = newGuard(of, performance.now());
+        const guard = newGuard(
+          of,
+          performance.now(),
+          adding ?? (addsObjects(operation) ? beginAdding() : undefined),
+        );
         return new Promise((resolve) => {
           give(async () => {
             let result: OperationResult | undefined;
@@ -946,6 +1185,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       },
       end: () => {
         if (leave()) {
+          addsNothing();
           give(undefined);
         }
       },
@@ -1376,7 +1616,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         ],
       };
     }
-    guardedInOrder(async (guard) => {
+    guardedNew(async (guard) => {
       // ARM for a new element in an element's object (CreateDiagramArchimateObjectCommand), in
       // the same edit.
       const created = operation.type === 'compound' ? operation.operations[0] : undefined;
@@ -1422,7 +1662,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           pendingSelect.current = [id];
         },
       });
-    });
+    }, beginAdding());
     return 'asked';
   };
 
@@ -1452,25 +1692,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     if (current === undefined || dragged.modelId !== modelId) {
       return;
     }
-    const known = (item: {
-      readonly id: string;
-      readonly type: string;
-      readonly source?: {
-        readonly id: string;
-        readonly kind: 'element' | 'relationship';
-        readonly type: string;
-      };
-      readonly target?: {
-        readonly id: string;
-        readonly kind: 'element' | 'relationship';
-        readonly type: string;
-      };
-    }): KnownRelationship[] =>
-      item.source === undefined || item.target === undefined
-        ? []
-        : [{ id: item.id, type: item.type, source: item.source, target: item.target }];
     const relationships = new Map<string, readonly KnownRelationship[]>();
     const label = t('editing.labels.addElements');
+    // Counted from the drop, before the relations are read (#476).
+    const adding = beginAdding();
     try {
       await Promise.all(
         dragged.items.map(async (item) => {
@@ -1486,11 +1711,15 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
               })),
             );
           } else if (item.kind === 'relationship') {
-            relationships.set(item.id, known(await queries.query(conceptQuery(modelId, item.id))));
+            relationships.set(
+              item.id,
+              knownOf(await queries.query(conceptQuery(modelId, item.id))),
+            );
           }
         }),
       );
     } catch (error: unknown) {
+      endAdding(adding, 'dropped');
       editing.report(label, error);
       return;
     }
@@ -1504,6 +1733,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       copy,
       defaults: appearance,
     });
+    // A drop of relationships alone adds no object.
+    const addsAny = plan !== undefined && addsObjects(plan.operation);
+    if (!addsAny) {
+      endAdding(adding, 'dropped');
+    }
     if (plan === undefined) {
       return;
     }
@@ -1572,25 +1806,28 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         return [];
       }
     };
-    guardedInOrder(async (guard) => {
-      const nested = await nestedOf();
-      const operation: Operation =
-        nested.length === 0
-          ? plan.operation
-          : {
-              type: 'compound',
-              operations: [plan.operation, ...nested] as Extract<
-                Operation,
-                { type: 'compound' }
-              >['operations'],
-            };
-      pendingSelect.current = plan.objectIds;
-      void send(guard, label, operation, {
-        redone: () => {
-          pendingSelect.current = plan.objectIds;
-        },
-      });
-    });
+    guardedNew(
+      async (guard) => {
+        const nested = await nestedOf();
+        const operation: Operation =
+          nested.length === 0
+            ? plan.operation
+            : {
+                type: 'compound',
+                operations: [plan.operation, ...nested] as Extract<
+                  Operation,
+                  { type: 'compound' }
+                >['operations'],
+              };
+        pendingSelect.current = plan.objectIds;
+        void send(guard, label, operation, {
+          redone: () => {
+            pendingSelect.current = plan.objectIds;
+          },
+        });
+      },
+      addsAny ? adding : undefined,
+    );
   };
 
   /**
@@ -1808,6 +2045,15 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         measuredSince(EDIT_SHOWN_MEASURE, answered.startedAt);
         answeredEdit.current = undefined;
       }
+      // So does it hold the objects that the own edits answered before it began added (#476).
+      if (began !== undefined) {
+        for (const [id, answeredAt] of unshownAdds.current) {
+          if (answeredAt !== undefined && began > answeredAt) {
+            unshownAdds.current.delete(id);
+          }
+        }
+        newShown();
+      }
     }
     selectCreated(taken);
   };
@@ -1936,13 +2182,14 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   );
   // After an edit whose outcome is not known, the view waits for a fresh read: one that fails is
   // asked for again; a view that the edit itself deleted ends the recovery (performance plan,
-  // phase B).
+  // phase B). A failed read also ends the wait for the view's new objects (#476).
   const contentError = content.isError ? content.error : undefined;
   const refetchContent = content.refetch;
   useEffect(() => {
     if (contentError === undefined) {
       return undefined;
     }
+    latestNewNotShown.current();
     const status = contentError instanceof AppApiError ? contentError.status : undefined;
     const decision = reads.current.readFailed(status);
     if (decision === 'gone') {
@@ -1966,6 +2213,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   return {
     runEdit,
     runShown,
+    whenNewShown,
     show,
     storedSizeOf,
     storedRouter: () => ownStored.current.router ?? latest.current.view?.connectionRouterType,

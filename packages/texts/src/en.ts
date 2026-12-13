@@ -691,6 +691,8 @@ export const en = {
     dropped: '{{label}} was not done: an edit before it was not done.',
     laterDroppedOne: 'The edit of this view after it was not done either.',
     laterDropped: 'The {{count}} edits of this view after it were not done either.',
+    newObjectsNotRead:
+      '{{label}} was not done: the view could not be read again to show the new objects that it waited for.',
     viewFrozen:
       'The view is being read again after an edit whose outcome is not known; it takes no change until then.',
     viewGone: 'The view no longer exists; its tab is closed.',

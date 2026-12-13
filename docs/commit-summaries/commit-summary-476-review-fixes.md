@@ -1,0 +1,36 @@
+# Commit summary: the review fixes of the gesture after a new object (#476)
+
+Refs #476.
+
+## Scope
+
+The fixes of the agent's own review of the pull request of #476 (a gesture right after a new object counts the new object, as Archi does). The review left six findings after its refutation: two P2 and four P3. Five are fixed here; one stays as a known limitation with an issue of its own. The first commit summary, `commit-summary-476-gesture-after-new-object.md`, said that a refusal does not drop a waiting gesture, which this round changes, and named two known limitations without an issue: those statements are corrected there.
+
+## Findings and changes
+
+- **A waiting gesture survived a refusal** (P2). Order ▸ or Delete from View (keep children) that waited for new objects was made after a refusal of an earlier edit of the view, of the edit that adds objects itself, or of one whose outcome is not known, on the scene that the refusal restored and not counted in the message of the dropped edits. Fixed: `dropWaiting` (`apps/web/src/views/viewEdits.ts`) drops the waiting gestures too and counts them, as it does the gestures prepared outside the view's order (#457).
+- **An adding edit asked for after the gesture counted for it** (P2). Create A, Order ▸ Bring to Front of a sibling S, then create B before A is shown: S ended in front of B, where Archi puts B in front of S. Fixed: every own edit that adds objects gets its place in the order of asking, and a gesture waits only for those asked for before it. As the view shows no read while an edit of it is under way, the read that shows A shows B too, so the edits record which objects each added (the operation's objects, or the paste's answer), and Order ▸ leaves out the objects of the edits asked for after it: they keep their places at the end of their lists, in front of what it moves. Delete from View (keep children) takes such a child along all the same: its container was still shown when the child was asked for, and the delete would otherwise take the child out of the view.
+- **Edits asked for after a waiting gesture are stored before it** (P3). Stays, as a known limitation with its own issue, [#510](https://github.com/SynArch-NL/WebArchi/issues/510). **Chosen:** recording it in ADR-0014 with that issue. **Not chosen:** holding the later edits of the view behind the waiting gesture in the view's order: the view shows no read while one of its edits is under way, so the read that the gesture waits for would never be shown, and changing that touches what the reads guard against (ADR-0008) beyond this issue.
+- **Windows before an adding edit was counted** (P3). A paste that waits for its copy and a drop of the model tree that reads relations first were counted only once they entered the view's order, so a gesture in between ran at once without the new objects. Fixed: `addingEdit` of the view's edits counts an edit that adds objects from when it is asked for; the paste (`apps/web/src/views/clipboardEdits.ts`) takes one before it waits for the copy and ends it when nothing is pasted, and the drop counts from the drop, ending the count when its relations cannot be read, when it makes nothing, or when it adds only connections. The palette's create was counted when asked for already. A magic connector's new element is counted when its edit is asked for, after its menu, while which no gesture can be asked for.
+- **A failed read left the gesture waiting** (P3). When the view's read after an adding edit failed, the gesture stayed and was made at some later read, with a selection taken long before. Fixed: a failed read of the view ends the wait for the answered adding edits, and each gesture that waited for one is not made, with the notice "… was not done: the view could not be read again to show the new objects that it waited for." (`editing.newObjectsNotRead`).
+- **Known limitations without an issue** (P3). Fixed: the first commit summary and ADR-0014 link [#506](https://github.com/SynArch-NL/WebArchi/issues/506) (an Undo or Redo that brings objects back) and [#507](https://github.com/SynArch-NL/WebArchi/issues/507) (menu entries before the read), and ADR-0014 links #510.
+- **ADR-0014**: the bullet of #476 says which adding edits a gesture waits for (those asked for before it, also while they wait for a copy or relations), what Order ▸ and Delete from View (keep children) do with objects asked for after it, that a refusal drops a waiting gesture and counts it, that a failed read ends the wait with a notice, and the three known limitations with their issues.
+- A small move without a change of behaviour: the function that reads a relationship with its ends for a drop of the model tree moved out of `addFromModel` to the module, so that the function stays within the lines that the lint rule allows.
+
+## Tests
+
+- `apps/web/test/views.test.tsx`, in the group of #448: the test of a refused note now expects the Order not to be made and the message "The edit of this view after it was not done either."; new: a drag refused, then a note, then Order ▸: neither is made and the message counts two edits; a note, Order ▸, then a second note: the Order places the sibling in front of the first note and does not name the second; Ctrl+C, Ctrl+V while the copy is read, then Order ▸: nothing is sent before the paste, and the group goes in front of the pasted object; a note, Order ▸, and a read of the view that fails: the Order is not made, with its notice.
+- `apps/web/test/arrangeShown.test.ts`: the edits given to `arrangeEdits` follow the new `whenNewShown`.
+- Mutations: with `dropWaiting` not dropping the waiting gestures, the two refusal tests fail; with Order ▸ counting the objects asked for after it, the test of the second note fails; with the paste counted only after its copy, the paste test fails; without the end of the wait at a failed read, the read test fails.
+
+## Validation
+
+- `pnpm exec vitest run` in `apps/web` of `views.test.tsx`, `touchMenus.test.tsx`, `arrangeShown.test.ts`, `ownScene.test.ts`, `clipboard.test.ts`, and `touchViews.test.tsx`: 155 tests passed. `tsc -b` of `apps/web`, ESLint and Prettier of the changed files, and `pnpm docs:check`: clean.
+- `pnpm check`: green. Unit suites: 386 files, 5743 tests passed and 2 skipped; performance suite: 7 files, 32 tests.
+- Smoke on a fresh smoke stack with HealthyData `main` at `7befee5`: `pnpm smoke:integration`, 169 of 169 steps passed; GUI specs `diagram-editing.spec.ts`, `clipboard.spec.ts`, and `touch-shell-menus.spec.ts`: 18 passed and 1 passed in the project of the tests that run alone. The rest of the GUI suite runs in the pull request's CI.
+- Not run: the comparison with Archi's images (`pnpm compare:archi`); this changes no drawing.
+
+## Known limitations and follow-up
+
+- An edit of the view asked for after a waiting gesture is stored before it, so Undo undoes the gesture first ([#510](https://github.com/SynArch-NL/WebArchi/issues/510)).
+- An Undo or Redo that brings objects back into the view is not waited for ([#506](https://github.com/SynArch-NL/WebArchi/issues/506)); the menus' entries follow the scene shown until the read ([#507](https://github.com/SynArch-NL/WebArchi/issues/507)).

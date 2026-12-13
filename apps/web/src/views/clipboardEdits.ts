@@ -10,7 +10,8 @@
 // - Paste and Paste Special: the copy held, at the point pressed or another 10 on, as one
 //   "Paste"; the pasted objects are selected.
 // A cut, and a paste right after a copy, hold their place in the view's order while they wait for
-// the copy's read (`PlaceInOrder`, #498): an edit made meanwhile is sent after them.
+// the copy's read (`PlaceInOrder`, #498): an edit made meanwhile is sent after them. A paste counts
+// as an edit that adds objects from when it is asked for (#476).
 // Each shell brings the point pressed, the question of Paste Special, and where a failed copy is
 // told.
 
@@ -133,7 +134,9 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
     paste: async (special) => {
       const at = pressed.current;
       pressed.current = undefined;
-      const place = placeInOrder();
+      // Counted as an edit that adds objects from now on, also while it waits for the copy: a
+      // gesture asked for after it waits for the pasted objects (#476).
+      const place = placeInOrder({ adding: true });
       try {
         await whenCopied();
         const held = heldCopy();
@@ -156,7 +159,7 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
             selectWhenShown(pasted);
           });
       } finally {
-        // Without a paste, the place is given up; after `send`, this does nothing.
+        // Without a paste, the place is given up, and adds nothing; after `send`, this does nothing.
         place.end();
       }
     },
