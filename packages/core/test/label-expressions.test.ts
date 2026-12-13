@@ -15,7 +15,10 @@ import {
   LABEL_WORK,
   LABEL_WORK_PER_CHARACTER,
   MATCH_WORK,
+  PASS_WORK,
+  PREFIX_WORK,
   PROPERTY_WORK,
+  RELATIONSHIP_WORK,
   ancestorFolderExpression,
   containedObjects,
   createModel,
@@ -1287,14 +1290,15 @@ describe('the work and the length of a label (issue #484)', () => {
 
   it('keeps a large legitimate read well within the work of one read', () => {
     // 10,000 figures with a documentation of 600 characters gave 215 labels the error text; with
-    // 2,000 characters they take some 430 million characters, less than half the budget.
+    // 2,000 characters they take some 450 million characters, less than a third of the budget.
     const ids = (prefix: string, count: number) =>
       Array.from({ length: count }, (_, at) => `${prefix}${at}`);
-    const view = readOf(manyConcepts(10_000, 2_000), ids('f', 10_000), '${name}\n${documentation}');
+    const large = manyConcepts(10_000, 2_000);
+    const view = readOf(large, ids('f', 10_000), '${name}\n${documentation}');
     expect(view.errors).toBe(0);
-    expect(view.work.characters).toBeLessThan(LABEL_READ_WORK / 2);
+    expect(view.work.characters).toBeLessThan(LABEL_READ_WORK / 3);
     // 20,000 labels of the model tree with a documentation of 300 characters gave 994 error texts;
-    // they take some 140 million, a seventh of it.
+    // they take some 190 million, a seventh of it, with the work of their passes and prefixes.
     const tree = readOf(
       manyConcepts(20_000, 300),
       ids('c', 20_000),
@@ -1302,17 +1306,28 @@ describe('the work and the length of a label (issue #484)', () => {
       4_096,
     );
     expect(tree.errors).toBe(0);
-    expect(tree.work.characters).toBeLessThan(LABEL_READ_WORK / 6);
+    expect(tree.work.characters).toBeLessThan(LABEL_READ_WORK / 7);
+    // The same 10,000 labels in the model tree, showing their documentation three times at the
+    // tree's bound of 4,096 characters, take some 940 million, less than two thirds of it, where
+    // they took nearly all of a budget of a billion (issue #501's second review).
+    const three = readOf(
+      large,
+      ids('c', 10_000),
+      '${name} (${type})\n${documentation}\n${documentation}\n${documentation}',
+      4_096,
+    );
+    expect(three.errors).toBe(0);
+    expect(three.work.characters).toBeLessThan(LABEL_READ_WORK * 0.7);
   });
 
   it("bounds a read of the review's chain to the work of a few dozen of its labels", () => {
-    // 200 figures of the chain took 14 s in one read; within the budget about 1.8 s, the work of
-    // some 35 labels.
+    // 200 figures of the chain took 14 s in one read; within the budget about 2.5 s, the work of
+    // some 53 labels.
     const { context, dmo } = objectFixture({ conceptProperties: chain(6_000, 9) });
     const alone = measured(context, dmo, '${propertiesvalues}');
     expect(alone.label).toBe(LABEL_RECURSION_ERROR);
     expect(200 * alone.work.characters).toBeGreaterThan(LABEL_READ_WORK);
-    expect(LABEL_READ_WORK / alone.work.characters).toBeLessThan(40);
+    expect(LABEL_READ_WORK / alone.work.characters).toBeLessThan(60);
   });
 
   it('renders with a shorter render length, with work in proportion to it', () => {
@@ -1441,5 +1456,211 @@ describe('the work and the length of a label (issue #484)', () => {
       content: 'a'.repeat(LABEL_LENGTH),
     });
     expect(render(detached(exact), exact, '${content}')).toBe('a'.repeat(LABEL_LENGTH));
+  });
+});
+
+describe('the relationships that the connection prefixes look at (issue #501)', () => {
+  const KINDS = [
+    'connection',
+    'composition',
+    'aggregation',
+    'assignment',
+    'realization',
+    'serving',
+    'access',
+    'influence',
+    'triggering',
+    'flow',
+    'specialization',
+    'association',
+  ];
+  const EVERY_PREFIX = KINDS.flatMap((kind) => [
+    `$${kind}:source{name}`,
+    `$${kind}:target{name}`,
+  ]).join('|');
+
+  /**
+   * One concept with `count` relationships at each end, of three classes in turn and one
+   * association last, shown by `figures` figures of a view.
+   */
+  function oneConcept(count: number, figures: number) {
+    const types = ['FlowRelationship', 'ServingRelationship', 'TriggeringRelationship'] as const;
+    const others = Array.from({ length: count }, (_, at) =>
+      createObject('BusinessActor', { id: `o${at}`, name: `O${at}` }),
+    );
+    const relationships = Array.from({ length: count }, (_, at) => [
+      createObject(
+        at === count - 1 ? 'AssociationRelationship' : (types[at % 3] ?? 'FlowRelationship'),
+        {
+          id: `out${at}`,
+          source: 'c',
+          target: `o${at}`,
+        },
+      ),
+      createObject(
+        at === count - 1 ? 'AssociationRelationship' : (types[(at + 1) % 3] ?? 'FlowRelationship'),
+        {
+          id: `in${at}`,
+          source: `o${at}`,
+          target: 'c',
+        },
+      ),
+    ]).flat();
+    const view = createObject('ArchimateDiagramModel', {
+      id: 'v',
+      name: 'V',
+      children: Array.from({ length: figures }, (_, at) =>
+        createObject('DiagramModelArchimateObject', { id: `f${at}`, archimateElement: 'c' }),
+      ),
+    });
+    const model = modelWith(createModel('One concept'), {
+      business: {
+        elements: [createObject('BusinessActor', { id: 'c', name: 'C' }), ...others],
+      },
+      relations: { elements: relationships },
+      diagrams: { elements: [view] },
+    });
+    const inMemory = labelContext(indexModel(model));
+    // Counts the questions that the renderer asks of the context.
+    const asked: string[] = [];
+    const context: LabelContext = {
+      ...(inMemory.model === undefined ? {} : { model: inMemory.model }),
+      byId: (id) => inMemory.byId(id),
+      parentOf: (object) => inMemory.parentOf(object),
+      relationships: (concept, end) => {
+        asked.push(`${end} ${String(Reflect.get(concept, 'id'))}`);
+        return inMemory.relationships(concept, end);
+      },
+    };
+    return { context, asked };
+  }
+
+  it('finds the first relationship of each kind in model order', () => {
+    const { context } = oneConcept(10, 1);
+    const parts = renderLabelExpression(object(context, 'f0'), EVERY_PREFIX, context).split('|');
+    const found = Object.fromEntries(
+      KINDS.flatMap((kind) => [`${kind}:source`, `${kind}:target`]).map((prefix, at) => [
+        prefix,
+        parts[at],
+      ]),
+    );
+    // Out of the concept: flow, serving, triggering, … and the association last; into it:
+    // serving, triggering, flow, ….
+    expect(found).toMatchObject({
+      'flow:target': 'O0',
+      'serving:target': 'O1',
+      'triggering:target': 'O2',
+      'association:target': 'O9',
+      'serving:source': 'O0',
+      'triggering:source': 'O1',
+      'flow:source': 'O2',
+      'association:source': 'O9',
+      'connection:source': '',
+      'assignment:target': '',
+    });
+  });
+
+  it('looks at the relationships of a concept once per read, whatever its labels show', () => {
+    // A concept shown 300 times with 2,000 relationships at each end, and a label of every prefix:
+    // a search of its relationships for each prefix of each label looked at 24 × 300 × 2,000.
+    const count = 2_000;
+    const figures = 300;
+    const { context, asked } = oneConcept(count, figures);
+    const work: LabelWork = { characters: 0, properties: 0, relationships: 0 };
+    const budget = labelBudget();
+    const labels = Array.from({ length: figures }, (_, at) =>
+      renderLabelExpression(object(context, `f${at}`), EVERY_PREFIX, context, '', {
+        work,
+        budget,
+      }),
+    );
+    // Each end of the concept once, for the whole read.
+    expect(asked.toSorted()).toEqual(['source c', 'target c']);
+    // Its relationships once, and the four classes of them for each prefix of each label: linear
+    // in the relationships and the labels, not their product.
+    expect(work.relationships).toBe(2 * count + figures * 2 * KINDS.length * 4);
+    // They count against the read's budget, as the rest of the labels' work.
+    expect(LABEL_READ_WORK - budget.remaining).toBe(work.characters);
+    expect(work.characters).toBeGreaterThan((work.relationships ?? 0) * RELATIONSHIP_WORK);
+    // Every label renders, the same.
+    expect(new Set(labels)).toEqual(new Set([labels[0]]));
+    expect(labels[0]?.split('|')[19]).toBe('O0');
+  });
+
+  it("counts a figure's connections in the view that a prefix looks at", () => {
+    const { context } = oneConcept(2, 1);
+    const figure = object(context, 'f0');
+    const connections = Array.from({ length: 5 }, (_, at) =>
+      createObject('DiagramModelConnection', { id: `x${at}`, source: 'f0', target: 'f0' }),
+    );
+    const connected = { ...figure, sourceConnections: connections } as ModelObject;
+    const work: LabelWork = { characters: 0, properties: 0, relationships: 0 };
+    renderLabelExpression(connected, '$flow:target{name}', context, '', { work });
+    // The five connections in the view, then the concept's two relationships out of it and their
+    // two classes.
+    expect(work.relationships).toBe(5 + 2 + 2);
+  });
+});
+
+describe("the work of the passes and the prefixes of a label (issue #501's review)", () => {
+  /** Renders a label with a budget of its own, giving its text, its counts, and what it spent. */
+  function spent(context: LabelContext, target: ModelObject, value: string, renderLength?: number) {
+    const work: LabelWork = { characters: 0, properties: 0, passes: 0, prefixes: 0 };
+    const budget = labelBudget();
+    const label = renderLabelExpression(target, value, context, '', {
+      work,
+      budget,
+      ...(renderLength === undefined ? {} : { renderLength }),
+    });
+    return { label, work, spent: LABEL_READ_WORK - budget.remaining };
+  }
+
+  it('counts each pass of the renderers against the read', () => {
+    const { context, dmo } = objectFixture();
+    // A text without a match ends after one pass; one with a match takes a second to see it stay.
+    const plain = spent(context, dmo, 'Plain text');
+    expect(plain.label).toBe('Plain text');
+    expect(plain.work.passes).toBe(1);
+    expect(plain.work.prefixes).toBe(0);
+    expect(plain.spent).toBe(plain.work.characters);
+    expect(plain.spent).toBeGreaterThanOrEqual(PASS_WORK);
+    const name = spent(context, dmo, '${name}');
+    expect(name.label).toBe('Concept Name');
+    expect(name.work.passes).toBe(2);
+    expect(name.spent).toBeGreaterThanOrEqual(2 * PASS_WORK + PREFIX_WORK);
+  });
+
+  it('counts the lookup of each prefix once per label, against the read', () => {
+    const { context, dmo } = objectFixture();
+    const value = '${name} $model{name} $view{name} $model{type} ${type} $view{name}';
+    const many = spent(context, dmo, value);
+    expect(many.label).toBe('Concept Name Model Name View Name  Business Actor View Name');
+    // The object, the model, and the view: each found once, whichever renderer asks.
+    expect(many.work.prefixes).toBe(3);
+    expect(many.spent).toBe(many.work.characters);
+    expect(many.spent).toBeGreaterThanOrEqual(
+      (many.work.passes ?? 0) * PASS_WORK + 3 * PREFIX_WORK,
+    );
+    // A connection prefix's lookup counts too, also when the concept has no relationships.
+    const connection = spent(
+      context,
+      dmo,
+      '$flow:source{name}$serving:source{name}$flow:target{name}$serving:target{name}',
+    );
+    expect(connection.label).toBe('');
+    expect(connection.work.prefixes).toBe(4);
+    expect(connection.work.passes).toBe(2);
+    expect(connection.spent).toBeGreaterThanOrEqual(2 * PASS_WORK + 4 * PREFIX_WORK);
+  });
+
+  it("counts the passes and the prefixes against the read only, not the label's own bound", () => {
+    // A label's own bound follows its render length: at 7 characters, 2,240 characters of work,
+    // less than its two passes and its prefix count; it still renders.
+    const { context, dmo } = objectFixture();
+    const short = spent(context, dmo, '${name}', 7);
+    expect(LABEL_WORK_PER_CHARACTER * 7).toBeLessThan(2 * PASS_WORK + PREFIX_WORK);
+    expect(short.label).toBe(`Concept${LABEL_CUT}`);
+    expect(short.work.passes).toBe(2);
+    expect(short.spent).toBeGreaterThan(LABEL_WORK_PER_CHARACTER * 7);
   });
 });
