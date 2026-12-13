@@ -172,27 +172,43 @@ const textOf = (object: Record<string, unknown>, key: string): string => {
 type CommandHooksOf = NonNullable<Parameters<EditingActions['run']>[2]>;
 
 /**
- * A gesture of the view whose edit is prepared outside the view's order, on the scene as it was
- * when the gesture began: a connection drawn, or the Magic Connector's or `⊕`'s, which reads
- * relationships and may ask the user before its edit takes its place in the order (#457). A
- * refusal of an edit of the view, or an edit whose outcome is not known, drops it as it drops the
- * edits that wait in the order (decision 10 of the performance plan): `dropped` aborts, so that its
- * open question closes, and the gesture makes nothing; the message of the dropped edits counts it.
+ * The edit of a gesture of the view that reads or asks before its edit is known, and that holds its
+ * place in the view's order from the moment it was made (#498): a connection drawn, the Magic
+ * Connector's or `⊕`'s, which read relationships and may ask the user, and a cut or a paste, which
+ * wait for a copy's read. It reads and asks outside the order, on the scene as it was when the
+ * gesture was made, while the edits after it wait until it hands its edit over (`send`) or gives
+ * its place up (`end`). A refusal of an edit of the view, or an edit whose outcome is not known,
+ * drops it as it drops the edits that wait (decision 10 of the performance plan, #457): `dropped`
+ * aborts, so that its open question closes, and the gesture makes nothing; the message of the
+ * dropped edits counts it.
  */
-export interface OutsideOrder {
+export interface PlaceInOrder {
   /** Aborts when a refusal drops the gesture. */
   readonly dropped: AbortSignal;
-  /** The gesture handed its edit over to the view's order, or made none: no refusal counts it. */
+  /**
+   * Hands the gesture's edit over in its place, under its guard from now on, as `runEdit` does;
+   * with `after`, the view shows the scene that it leaves when its turn comes, as `show` does.
+   * Nothing is sent when the gesture was dropped or ended, or while the view takes no change.
+   */
+  readonly send: (
+    label: string,
+    operation: Operation,
+    options?: {
+      readonly hooks?: CommandHooksOf;
+      readonly after?: (scene: Scene) => OwnScene | undefined;
+    },
+  ) => Promise<OperationResult | undefined>;
+  /** Gives the place up without an edit; after `send`, nothing more. No refusal counts it then. */
   readonly end: () => void;
 }
 
 /**
- * Whether a gesture was dropped (`OutsideOrder.dropped`), read anew at each call: a refusal may
+ * Whether a gesture was dropped (`PlaceInOrder.dropped`), read anew at each call: a refusal may
  * drop it while the gesture waits for a read or an answer.
  */
 export const wasDropped = (dropped: AbortSignal): boolean => dropped.aborted;
 
-/** Calls `close` once when a gesture is dropped (`OutsideOrder.dropped`), at once if it was. */
+/** Calls `close` once when a gesture is dropped (`PlaceInOrder.dropped`), at once if it was. */
 export function whenDropped(dropped: AbortSignal, close: () => void): void {
   if (dropped.aborted) {
     close();
@@ -391,10 +407,11 @@ export interface ViewEdits {
    */
   readonly dropped: (guard: Guard) => boolean;
   /**
-   * Begins a gesture whose edit is prepared outside the view's order (`OutsideOrder`): a refusal
-   * before it ends drops it, and closes its open question.
+   * Takes the place in the view's order of a gesture that reads or asks before its edit is known
+   * (`PlaceInOrder`): the edits after it wait for it, and a refusal before it hands its edit over
+   * drops it and closes its open question.
    */
-  readonly outsideOrder: () => OutsideOrder;
+  readonly placeInOrder: () => PlaceInOrder;
   /** The version of a component, or of the view, as the read that the engine shows has it. */
   readonly versionOf: (id: string) => string;
   /** The relationships of the concepts whose relations are read: what the rules know of the model. */
@@ -505,18 +522,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const generation = useRef(0);
   /** The preparations of edits that wait their turn, not handed over yet. */
   const preparing = useRef(0);
-  /** The gestures prepared outside the view's order that have not ended (`OutsideOrder`). */
-  const outside = useRef(new Set<AbortController>());
-  const outsideOrder = (): OutsideOrder => {
-    const controller = new AbortController();
-    outside.current.add(controller);
-    return {
-      dropped: controller.signal,
-      end: () => {
-        outside.current.delete(controller);
-      },
-    };
-  };
+  /**
+   * The places in the view's order of the gestures that read or ask before their edit is known and
+   * have neither handed it over nor ended (`PlaceInOrder`).
+   */
+  const places = useRef(new Set<AbortController>());
   /** The answer of the last edit of the view handed over, its refusal handled, for `answered`. */
   const lastAnswer = useRef<Promise<unknown>>(Promise.resolve());
   /** The holds on the reads of the guards that have not ended, released when the view closes. */
@@ -587,9 +597,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   /**
    * Drops the edits of the view that wait behind a refused one, or one whose outcome is not
    * known: the preparations not handed over yet, also one whose ARM question is open; the edits
-   * in the command stack's queue left it with the failure (`takeDropped`); and the gestures
-   * prepared outside the view's order, whose questions close (#457). They were made on a scene
-   * that holds the refused edit (decision 10 of the performance plan). Answers how many.
+   * in the command stack's queue left it with the failure (`takeDropped`); and the gestures that
+   * hold a place in the order before their edit is known, whose questions close (#457, #498). They
+   * were made on a scene that holds the refused edit (decision 10 of the performance plan).
+   * Answers how many.
    */
   const dropWaiting = (): number => {
     generation.current += 1;
@@ -603,9 +614,9 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       setArmQuestion(undefined);
       open(new Map<string, NestedRelationshipOption>());
     }
-    // So do the questions of the gestures outside the order: they make nothing after this.
-    const gestures = [...outside.current];
-    outside.current.clear();
+    // So do the questions of the gestures that hold a place: they make nothing after this.
+    const gestures = [...places.current];
+    places.current.clear();
     for (const gesture of gestures) {
       gesture.abort();
     }
@@ -694,6 +705,21 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     return answer;
   };
   /**
+   * A guard from now on, of the generation given, that holds the view's reads and counts among the
+   * preparations until its edit is handed over or dropped.
+   */
+  const newGuard = (of: number, startedAt: number): Guard => {
+    const held = editing.hold();
+    const release = () => {
+      guardHolds.current.delete(release);
+      held();
+    };
+    guardHolds.current.add(release);
+    reads.current.editStarted();
+    preparing.current += 1;
+    return { generation: of, startedAt, handedOver: false, ended: false, release };
+  };
+  /**
    * Prepares an edit in turn, under its guard from now on: the edits after it wait until it has
    * handed its edit over (`send`). Nothing starts while the view takes no change; a preparation
    * that a refusal before it dropped, or that hands nothing over, ends its guard.
@@ -708,22 +734,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       skipped?.();
       return;
     }
-    const held = editing.hold();
-    const release = () => {
-      guardHolds.current.delete(release);
-      held();
-    };
-    guardHolds.current.add(release);
-    const guard: Guard = {
-      generation: generation.current,
-      // A release's time stamp where the gesture gave one; one from another clock is never later.
-      startedAt: Math.min(endedAt ?? Number.POSITIVE_INFINITY, performance.now()),
-      handedOver: false,
-      ended: false,
-      release,
-    };
-    reads.current.editStarted();
-    preparing.current += 1;
+    // A release's time stamp where the gesture gave one; one from another clock is never later.
+    const guard = newGuard(
+      generation.current,
+      Math.min(endedAt ?? Number.POSITIVE_INFINITY, performance.now()),
+    );
     order.current = order.current
       .then(async () => {
         if (guard.generation !== generation.current) {
@@ -816,13 +831,13 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const onScene: OnScene = {
       before: first?.before ?? current.scene(),
       stored: first?.stored ?? ownStored.current,
-      // A preparation behind it, or a gesture under way, is a gesture built on the scene before
-      // it: then the connections are not named, and such a gesture on them keeps meeting the
-      // conflict. The engine does not show a gesture under way this scene: it keeps the one that
-      // the gesture started on, and drops this one when the gesture reports a change.
+      // A preparation or a held place behind it, or a gesture under way, is a gesture built on
+      // the scene before it: then the connections are not named, and such a gesture on them keeps
+      // meeting the conflict. The engine does not show a gesture under way this scene: it keeps
+      // the one that the gesture started on, and drops this one when the gesture reports a change.
       ...(after.connections === undefined ||
       gestureUnderWay.current ||
-      preparing.current - (guard.handedOver ? 0 : 1) > 0
+      preparing.current + places.current.size - (guard.handedOver ? 0 : 1) > 0
         ? {}
         : { connections: after.connections }),
     };
@@ -857,6 +872,84 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         },
       );
     });
+  };
+  /**
+   * Takes the place in the view's order of a gesture that reads or asks before its edit is known
+   * (`PlaceInOrder`, #498): the edits after it wait until it hands its edit over or gives its place
+   * up. Its guard begins when it hands its edit over, the moment the edit was asked for (D6): the
+   * view's reads are not held while it reads or asks. A refusal before then aborts `dropped`
+   * (`dropWaiting`), which gives the place up.
+   */
+  const placeInOrder = (): PlaceInOrder => {
+    const controller = new AbortController();
+    const of = generation.current;
+    let give: (turn: (() => Promise<void>) | undefined) => void = () => undefined;
+    const given = new Promise<(() => Promise<void>) | undefined>((resolve) => {
+      give = resolve;
+    });
+    let done = false;
+    /** Leaves the places; false when it left them already, handed over, ended, or dropped. */
+    const leave = () => {
+      if (done) {
+        return false;
+      }
+      done = true;
+      places.current.delete(controller);
+      return true;
+    };
+    places.current.add(controller);
+    controller.signal.addEventListener(
+      'abort',
+      () => {
+        leave();
+        give(undefined);
+      },
+      { once: true },
+    );
+    order.current = order.current
+      .then(async () => {
+        const turn = await given;
+        await turn?.();
+      })
+      .catch(() => undefined);
+    return {
+      dropped: controller.signal,
+      send: (label, operation, options) => {
+        if (!leave()) {
+          return Promise.resolve(undefined);
+        }
+        if (reads.current.isBlocked()) {
+          editing.notice(t('editing.viewFrozen'));
+          give(undefined);
+          return Promise.resolve(undefined);
+        }
+        const guard = newGuard(of, performance.now());
+        return new Promise((resolve) => {
+          give(async () => {
+            let result: OperationResult | undefined;
+            try {
+              if (guard.generation !== generation.current) {
+                return;
+              }
+              const onScene = options?.after === undefined ? undefined : show(options.after, guard);
+              result = await send(guard, label, operation, options?.hooks, onScene);
+            } finally {
+              // Outlived by a refusal, or a throw before the edit was handed over: the guard
+              // ends, as in `guardedInOrder`, so the edits after it go on.
+              if (!guard.handedOver) {
+                endGuard(guard, 'dropped');
+              }
+              resolve(result);
+            }
+          });
+        });
+      },
+      end: () => {
+        if (leave()) {
+          give(undefined);
+        }
+      },
+    };
   };
   const latestRunShown = useRef(runShown);
   latestRunShown.current = runShown;
@@ -1881,7 +1974,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     settled: () => order.current.then(() => editing.settled()),
     answered: () => lastAnswer.current.then(() => undefined),
     dropped: (guard: Guard) => guard.generation !== generation.current,
-    outsideOrder,
+    placeInOrder,
     versionOf,
     knownRelations,
     appearance,

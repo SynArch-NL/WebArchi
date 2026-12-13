@@ -2,7 +2,9 @@
 
 // A refusal of an edit of the view in the touch shell while `⊕`'s gesture has its picker or a
 // question open (#457): the gesture is dropped as the edits that wait are, its picker or question
-// closes, nothing is sent after the refusal, and the view is read again.
+// closes, nothing is sent after the refusal, and the view is read again. And `⊕`'s gesture holds
+// its place in the view's order from the moment it is made: a drag while it reads the
+// relationships is sent after its connection (#498).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
@@ -16,6 +18,22 @@ import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import type * as ConnectTargetsModule from '../src/touch/connectTargets.ts';
+
+/** Whether working out the targets of `⊕`'s picker throws, for a gesture that fails after its read. */
+const targetsThrow = vi.hoisted(() => ({ on: false }));
+vi.mock('../src/touch/connectTargets.ts', async (load) => {
+  const actual = await load<typeof ConnectTargetsModule>();
+  return {
+    ...actual,
+    connectTargets: (...args: Parameters<typeof actual.connectTargets>) => {
+      if (targetsThrow.on) {
+        throw new Error('The targets cannot be worked out');
+      }
+      return actual.connectTargets(...args);
+    },
+  };
+});
 
 const LAYERED = '4056';
 const MODEL = fixtures.MODEL_ID;
@@ -33,6 +51,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   resetShell();
+  targetsThrow.on = false;
 });
 
 /** Shows the Layered View in the touch shell to an editor, and answers with its engine's SVG. */
@@ -357,6 +376,179 @@ describe("a refusal while `⊕`'s gesture is open in the touch shell (#457)", ()
       });
     } finally {
       held.done();
+    }
+  });
+});
+
+/** Drags Insurant with the mouse, the user's own edit of the view. */
+function dragInsurant(svg: SVGSVGElement) {
+  const from = onFigure(svg, 'Insurant');
+  const to = { clientX: from.clientX + 40, clientY: from.clientY + 20 };
+  const mouse = (type: string, at: { clientX: number; clientY: number }) => {
+    svg.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        pointerType: 'mouse',
+        ...at,
+      }),
+    );
+  };
+  act(() => {
+    mouse('pointerdown', from);
+    mouse('pointermove', to);
+    mouse('pointerup', to);
+  });
+}
+
+/** The engine's SVG of the Layered View that is shown. */
+function shownSvg() {
+  const svg = document.querySelector<SVGSVGElement>(`[data-view="${LAYERED}"] > div > svg`);
+  if (svg === null) {
+    throw new Error('No view shown');
+  }
+  return svg;
+}
+
+/** Says that an edit of the view made after the gesture is sent: its place does not block it. */
+async function laterEditSent(sent: readonly OperationRequest[]) {
+  const before = sent.length;
+  dragInsurant(shownSvg());
+  await waitFor(() => {
+    expect(sent.slice(before).map((each) => each.operation.type)).toEqual(['setBounds']);
+  });
+}
+
+describe("a refusal while `⊕`'s gesture is open, and an edit after it, in the touch shell (#457, #498)", () => {
+  it('sends a drag made after a refusal closed the picker', async () => {
+    const { held } = await pickerWhileHeld();
+    try {
+      await refuseAndDrop(held, () => {
+        expect(screen.queryByRole('dialog', { name: 'Connect from Client' })).toBeNull();
+      });
+      // The picker's place was dropped with the refusal: it holds back no later edit.
+      await laterEditSent(held.sent);
+    } finally {
+      held.done();
+    }
+  });
+});
+
+describe("a drag while `⊕`'s gesture reads the relationships in the touch shell (#498)", () => {
+  /** The app-api whose relations are answered, with none, only after `release`; what is sent. */
+  function heldRelations() {
+    let releaseRelations: () => void = () => undefined;
+    const relationsHeld = new Promise<void>((resolve) => {
+      releaseRelations = resolve;
+    });
+    const relationsAsked = { count: 0 };
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        const result: OperationResult = {
+          dryRun: body.dryRun === true,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [],
+          inverse: body.operation,
+        };
+        return HttpResponse.json(result);
+      }),
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', async () => {
+        relationsAsked.count += 1;
+        await relationsHeld;
+        return HttpResponse.json({ items: [] });
+      }),
+    );
+    return {
+      sent,
+      relationsAsked,
+      releaseRelations: () => {
+        releaseRelations();
+      },
+    };
+  }
+  /** Opens `⊕`'s gesture from Client, and drags Insurant while it reads; nothing is sent yet. */
+  async function draggedWhileReading(held: ReturnType<typeof heldRelations>) {
+    const svg = await showLayered();
+    fireEvent.click(
+      within(await menuOf(svg, 'Client')).getByRole('menuitem', { name: 'Connect…' }),
+    );
+    await waitFor(() => {
+      expect(held.relationsAsked.count).toBeGreaterThan(0);
+    });
+    // While the relationships of Client are read: a drag of Insurant with the mouse.
+    dragInsurant(svg);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(held.sent).toEqual([]);
+    held.releaseRelations();
+  }
+
+  it('sends the connection before the drag', async () => {
+    const held = heldRelations();
+    try {
+      await draggedWhileReading(held);
+      const picker = await screen.findByRole('dialog', { name: 'Connect from Client' });
+      fireEvent.change(within(picker).getByRole('searchbox'), {
+        target: { value: 'Archisurance' },
+      });
+      fireEvent.click(
+        await within(picker).findByRole('button', {
+          name: 'Archisurance, Business Actor, in this view',
+        }),
+      );
+      const choice = await screen.findByRole('dialog', { name: 'Connect Client to Archisurance' });
+      expect(held.sent).toEqual([]);
+      fireEvent.click(within(choice).getByRole('button', { name: 'Associated to' }));
+      await waitFor(() => {
+        expect(held.sent).toHaveLength(2);
+      });
+      expect(held.sent.map((each) => each.operation.type)).toEqual(['compound', 'setBounds']);
+    } finally {
+      held.releaseRelations();
+    }
+  });
+
+  it('sends the drag when the picker is closed without a choice', async () => {
+    const held = heldRelations();
+    try {
+      await draggedWhileReading(held);
+      const picker = await screen.findByRole('dialog', { name: 'Connect from Client' });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(held.sent).toEqual([]);
+      fireEvent.click(within(picker).getByRole('button', { name: 'Close' }));
+      // The gesture gave its place up: the drag behind it goes on.
+      await waitFor(() => {
+        expect(held.sent.map((each) => each.operation.type)).toEqual(['setBounds']);
+      });
+    } finally {
+      held.releaseRelations();
+    }
+  });
+
+  it('sends the drag when the picker fails after the read, and says so', async () => {
+    const held = heldRelations();
+    targetsThrow.on = true;
+    try {
+      await draggedWhileReading(held);
+      await waitFor(() => {
+        expect(held.sent.map((each) => each.operation.type)).toEqual(['setBounds']);
+      });
+      expect(screen.queryByRole('dialog', { name: 'Connect from Client' })).toBeNull();
+      await waitFor(() => {
+        expect(notices()).toContainEqual(
+          expect.stringContaining('The targets cannot be worked out'),
+        );
+      });
+    } finally {
+      held.releaseRelations();
     }
   });
 });
