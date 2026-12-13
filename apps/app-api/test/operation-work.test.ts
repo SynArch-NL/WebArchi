@@ -3,7 +3,8 @@
 // steps over the places of a list (`ListPlaces`), the triples that the versions of a delete visit,
 // the reads of the targets while a view edit finds the versions of its inverse, and the triples
 // that the overlay of a compound walks when its later operations read through the changes of the
-// earlier ones (issue #425). Four times the objects may cost at most six times the work: linear
+// earlier ones (issue #425), and the places that a move, a reparent, and a change of connection
+// ends visit while they put many objects at the end of one list (issue #426). Four times the objects may cost at most six times the work: linear
 // growth makes it about 4, a walk per object about 16.
 
 import { createModel, createObject, type ModelObject } from '@webarchi/core';
@@ -101,6 +102,16 @@ describe('the places of a list (ListPlaces)', () => {
     expect(visits(SMALL)).toBe(SMALL);
     expect(visits(LARGE)).toBeLessThan(MAX_GROWTH * visits(SMALL));
   });
+
+  it('frees a place for a later claim, and keeps the end after the places that remain', () => {
+    const places = new ListPlaces(new Map([['list', new Set([0, 1, 2])]]));
+    expect(places.claim('list')).toBe(3);
+    places.release('list', 1);
+    places.release('list', 3);
+    expect(places.claim('list', 1)).toBe(1);
+    // A later claim comes after the places that remain, at the end that the list reached.
+    expect(places.claim('list')).toBe(4);
+  });
 });
 
 /** The empty folders in the Business folder, one for each later restore of a compound. */
@@ -108,7 +119,9 @@ const STEP_FOLDERS = 20;
 
 /**
  * A model with `LARGE` actors shown in a view, and `LARGE` actors in no view, in the Business
- * folder, which also holds the empty folders `steps-0` to `steps-19`.
+ * folder, which also holds the empty folders `steps-0` to `steps-19` and `gathered`. Each shown
+ * actor has an association to the actor `hub`, whose connection in the view ends at the first of
+ * its two figures, `hub-1` and `hub-2`; the view also holds the empty group `g`.
  */
 function workModel() {
   let ids = 0;
@@ -122,21 +135,58 @@ function workModel() {
     Array.from({ length: LARGE }, (_, index) =>
       createObject('BusinessActor', { id: `${prefix}-${String(index)}`, name: 'Actor' }),
     );
-  folder('business').elements = [...actors('shown'), ...actors('alone')];
-  folder('business').folders = Array.from({ length: STEP_FOLDERS }, (_, index) =>
-    createObject('Folder', { id: `steps-${String(index)}`, name: 'Steps', type: 'user' }),
+  folder('business').elements = [
+    ...actors('shown'),
+    ...actors('alone'),
+    createObject('BusinessActor', { id: 'hub', name: 'Hub' }),
+  ];
+  folder('business').folders = [
+    ...Array.from({ length: STEP_FOLDERS }, (_, index) =>
+      createObject('Folder', { id: `steps-${String(index)}`, name: 'Steps', type: 'user' }),
+    ),
+    createObject('Folder', { id: 'gathered', name: 'Gathered', type: 'user' }),
+  ];
+  folder('relations').elements = Array.from({ length: LARGE }, (_, index) =>
+    createObject('AssociationRelationship', {
+      id: `r-${String(index)}`,
+      source: `shown-${String(index)}`,
+      target: 'hub',
+    }),
   );
+  const hubFigure = (id: string, x: number) =>
+    createObject('DiagramModelArchimateObject', {
+      id,
+      archimateElement: 'hub',
+      bounds: createObject('Bounds', { x, y: 400, width: 120, height: 55 }),
+    });
   folder('diagrams').elements = [
     createObject('ArchimateDiagramModel', {
       id: 'v',
       name: 'View',
-      children: Array.from({ length: LARGE }, (_, index) =>
-        createObject('DiagramModelArchimateObject', {
-          id: `d-${String(index)}`,
-          archimateElement: `shown-${String(index)}`,
-          bounds: createObject('Bounds', { x: 10 * index, y: 0, width: 120, height: 55 }),
+      children: [
+        ...Array.from({ length: LARGE }, (_, index) =>
+          createObject('DiagramModelArchimateObject', {
+            id: `d-${String(index)}`,
+            archimateElement: `shown-${String(index)}`,
+            bounds: createObject('Bounds', { x: 10 * index, y: 0, width: 120, height: 55 }),
+            sourceConnections: [
+              createObject('DiagramModelArchimateConnection', {
+                id: `c-${String(index)}`,
+                archimateRelationship: `r-${String(index)}`,
+                source: `d-${String(index)}`,
+                target: 'hub-1',
+              }),
+            ],
+          }),
+        ),
+        hubFigure('hub-1', 0),
+        hubFigure('hub-2', 200),
+        createObject('DiagramModelGroup', {
+          id: 'g',
+          name: 'Group',
+          bounds: createObject('Bounds', { x: 0, y: 600, width: 400, height: 400 }),
         }),
-      ),
+      ],
     }),
   ];
   return model;
@@ -322,5 +372,88 @@ describe('the reads of a compound through the changes of its earlier operations'
     // The objects of a generated view take new Archi IDs, so they are told by their kind: the
     // restore after it reads no component, of that view or of the view `v`.
     expect([...readsOf('view', 'generated'), ...readsOf('component', '')]).toEqual([]);
+  });
+});
+
+/**
+ * The places that walks over sets visit while `run` runs: a move that finds the end of its list by
+ * a walk over the places taken in it visits them once per object (issue #426).
+ */
+async function setVisits(run: () => Promise<void>): Promise<number> {
+  const prototype = Set.prototype as { [Symbol.iterator]: () => SetIterator<unknown> };
+  const original = prototype[Symbol.iterator];
+  let visits = 0;
+  prototype[Symbol.iterator] = function* counted(this: Set<unknown>): SetIterator<unknown> {
+    for (const value of original.call(this)) {
+      visits++;
+      yield value;
+    }
+  };
+  try {
+    await run();
+  } finally {
+    prototype[Symbol.iterator] = original;
+  }
+  return visits;
+}
+
+describe('the places of many objects moved into one list (issue #426)', { timeout: 60_000 }, () => {
+  const versionOf = (kind: 'concept', id: string) => {
+    const stored = triples.map((triple) => ({ id: '', ...triple, object: triple.object.value }));
+    return storedVersion(resourceIri(modelIri(BASE_IRI, 'm1'), kind, id), stored);
+  };
+
+  /** The places visited in a dry run of `operation`, whose answer is checked. */
+  const visitsOf = (operation: Operation) =>
+    setVisits(async () => {
+      const response = await operate(work.app, operation, { dryRun: true });
+      expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
+    });
+
+  it('a move of actors into one folder walks its places once', async () => {
+    const move = (count: number): Operation => ({
+      type: 'move',
+      moves: range(count).map((index) => ({
+        target: { kind: 'concept', id: `alone-${index}` },
+        expected: versionOf('concept', `alone-${index}`),
+        folder: 'gathered',
+      })),
+    });
+    const small = await visitsOf(move(SMALL));
+    expect(small).toBeGreaterThan(0);
+    expect(await visitsOf(move(LARGE))).toBeLessThan(MAX_GROWTH * small);
+  });
+
+  it('a reparent of diagram objects into one group walks its places once', async () => {
+    const view = (await work.app.inject({ url: '/api/models/m1/views/v' })).json<ViewContent>();
+    const reparent = (count: number): Operation => ({
+      type: 'reparentComponents',
+      moves: range(count).map((index) => ({
+        target: { kind: 'component', id: `d-${index}` },
+        expected: view.versions[`d-${index}`] ?? '',
+        container: { kind: 'component', id: 'g' },
+        bounds: { x: 10, y: 10, width: 120, height: 55 },
+      })),
+    });
+    const small = await visitsOf(reparent(SMALL));
+    expect(small).toBeGreaterThan(0);
+    expect(await visitsOf(reparent(LARGE))).toBeLessThan(MAX_GROWTH * small);
+  });
+
+  it('a change of the target of connections to one figure walks its places once', async () => {
+    const view = (await work.app.inject({ url: '/api/models/m1/views/v' })).json<ViewContent>();
+    const reconnect = (count: number): Operation => ({
+      type: 'setConnectionEnds',
+      relationships: [],
+      connections: range(count).map((index) => ({
+        target: { kind: 'component', id: `c-${index}` },
+        expected: view.versions[`c-${index}`] ?? '',
+        ends: { source: `d-${index}`, target: 'hub-2' },
+        bendpoints: [],
+      })),
+    });
+    const small = await visitsOf(reconnect(SMALL));
+    expect(small).toBeGreaterThan(0);
+    expect(await visitsOf(reconnect(LARGE))).toBeLessThan(MAX_GROWTH * small);
   });
 });

@@ -793,7 +793,7 @@ function withProperties(object: ModelObject, items: readonly PropertyItem[]): Mo
 /**
  * The places taken in lists, by the key of the list, with the end of each list: an object placed
  * at the end of a list finds it without a walk over the list, so that placing many objects in one
- * list costs as many steps as there are objects (issue #359). Exported for its test.
+ * list costs as many steps as there are objects (issues #359 and #426). Exported for its test.
  */
 export class ListPlaces {
   readonly #taken: Map<string, Set<number>>;
@@ -827,6 +827,14 @@ export class ListPlaces {
     }
     this.claim(key, wanted);
     return true;
+  }
+
+  /**
+   * Frees a place, which a later claim may take. The end stays where it is: a claim without a
+   * wanted place still comes after every place that remains, without a walk to find a lower end.
+   */
+  release(key: string, place: number): void {
+    this.#taken.get(key)?.delete(place);
   }
 }
 
@@ -3678,8 +3686,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           ),
         ),
       );
-      const taken = await takenPositions(
-        [...destinations.values()].map((folder) => folder.subject),
+      const places = new ListPlaces(
+        await takenPositions([...destinations.values()].map((folder) => folder.subject)),
       );
       // The folder above each folder on the chains read, and above each folder moved so far: a
       // folder never moves below itself, also not through an earlier move of the same operation.
@@ -3748,17 +3756,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           versions.push({ target: move.target, version: read.version });
           return;
         }
-        const key = `${destination.subject} ${listOf(object.eClass)}`;
-        const used = taken.get(key) ?? new Set<number>();
-        let position = 0;
-        if (move.position !== undefined && !used.has(move.position)) {
-          position = move.position;
-        } else {
-          for (const value of used) {
-            position = Math.max(position, value + 1);
-          }
-        }
-        taken.set(key, used.add(position));
+        const position = places.claim(
+          `${destination.subject} ${listOf(object.eClass)}`,
+          move.position,
+        );
         const next = objectsToTriples([{ object, container: destination.subject, position }], {
           baseIri: options.baseIri,
           modelId,
@@ -5166,6 +5167,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             destinationReads,
             Promise.all(reads.map((read) => ancestry(read.subject, read.own, readOnce))),
           ]);
+          const places = new ListPlaces(taken);
           const above = new Map<string, string>();
           for (const chain of [...chains, ...destinations.values()]) {
             chain.forEach((item, index) => {
@@ -5225,19 +5227,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             }
             above.set(read.subject, destinationIri);
             const key = `${destinationIri} contents`;
-            const used = taken.get(key) ?? new Set<number>();
             if (currentContainer[index] === destinationIri) {
-              used.delete(currentPosition[index] ?? 0);
+              places.release(key, currentPosition[index] ?? 0);
             }
-            let position = 0;
-            if (move.position !== undefined && !used.has(move.position)) {
-              position = move.position;
-            } else {
-              for (const value of used) {
-                position = Math.max(position, value + 1);
-              }
-            }
-            taken.set(key, used.add(position));
+            const position = places.claim(key, move.position);
             placed.push({
               container: destinationIri,
               position,
@@ -5695,13 +5688,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       for (const { container, position } of connections) {
         setOf(takenInSources, `${container} connections`).delete(position);
       }
-      const claim = (taken: Set<number>, wanted: number | undefined): number | undefined => {
-        if (wanted !== undefined && !taken.has(wanted)) {
-          taken.add(wanted);
-          return wanted;
-        }
-        return undefined;
-      };
+      // The end of each list is found once, however many connections come after it (issue #426).
+      const inSources = new ListPlaces(takenInSources);
+      const atTargets = new ListPlaces(takenAtTargets);
+      const claim = (list: ListPlaces, key: string, wanted: number | undefined) =>
+        wanted !== undefined && list.claimIfFree(key, wanted) ? wanted : undefined;
       const places = connections.map(({ item, before, container, position, targetPosition }) => {
         const source = componentIri(item.ends.source);
         const target = componentIri(item.ends.target);
@@ -5709,24 +5700,21 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           source,
           target,
           position: claim(
-            setOf(takenInSources, `${source} connections`),
+            inSources,
+            `${source} connections`,
             item.position ?? (source === container ? position : undefined),
           ),
           targetPosition: claim(
-            setOf(takenAtTargets, target),
+            atTargets,
+            target,
             item.targetPosition ??
               (item.ends.target === before.target ? targetPosition : undefined),
           ),
         };
       });
-      const after = (taken: Set<number>): number => {
-        const place = taken.size === 0 ? 0 : Math.max(...taken) + 1;
-        taken.add(place);
-        return place;
-      };
       for (const place of places) {
-        place.position ??= after(setOf(takenInSources, `${place.source} connections`));
-        place.targetPosition ??= after(setOf(takenAtTargets, place.target));
+        place.position ??= inSources.claim(`${place.source} connections`);
+        place.targetPosition ??= atTargets.claim(place.target);
       }
 
       // Every component is written as a text operation writes it.
