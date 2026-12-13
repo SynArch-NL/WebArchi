@@ -486,7 +486,8 @@ export interface ViewEdits {
    * (`PlaceInOrder`): the edits after it wait for it, and a refusal before it hands its edit over
    * drops it and closes its open question. With `adding`, its edit adds objects, such as a paste,
    * and counts as one from now on, also while it waits (#476): a gesture that `whenNewShown` runs,
-   * asked for after it, waits for its objects.
+   * asked for after it, waits for its objects. Without it, an edit that it sends and that adds
+   * objects counts as one from when it is sent.
    */
   readonly placeInOrder: (options?: { readonly adding?: boolean }) => PlaceInOrder;
   /** The version of a component, or of the view, as the read that the engine shows has it. */
@@ -1100,7 +1101,9 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * up. Its guard begins when it hands its edit over, the moment the edit was asked for (D6): the
    * view's reads are not held while it reads or asks. A refusal before then aborts `dropped`
    * (`dropWaiting`), which gives the place up. With `adding`, it counts as an own edit that adds
-   * objects from now on (#476), until it gives its place up or its edit ends.
+   * objects from now on (#476), until it gives its place up or its edit ends; without it, an edit
+   * that it sends and that adds objects (`addsObjects`), such as the Magic Connector's new element,
+   * counts as one from when it is sent, as `runEdit` counts it.
    */
   const placeInOrder = (options?: { readonly adding?: boolean }): PlaceInOrder => {
     const controller = new AbortController();
@@ -1155,7 +1158,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           give(undefined);
           return Promise.resolve(undefined);
         }
-        const guard = newGuard(of, performance.now(), adding);
+        const guard = newGuard(
+          of,
+          performance.now(),
+          adding ?? (addsObjects(operation) ? beginAdding() : undefined),
+        );
         return new Promise((resolve) => {
           give(async () => {
             let result: OperationResult | undefined;

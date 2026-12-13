@@ -5,7 +5,7 @@
 // a failed Show in Model, Generate View For… and Ctrl+G, Delete from View (keep children),
 // Find/Replace from the canvas's menu, Shift+Delete, Alt+Enter, Shift+F10 and the menu key, and a
 // reader's edit keys, and a reader's folder view without handles to drag by (#357); Order ▸ right
-// after a paste (#476).
+// after a paste or `⊕`'s new element (#476).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
@@ -30,6 +30,8 @@ const MODEL = fixtures.MODEL_ID;
 /** The objects of Client and of the group External Roles and Actors in the Layered View. */
 const CLIENT = '4071';
 const GROUP = '4065';
+/** The object of Insurant, the first child of that group. */
+const INSURANT = '4072';
 
 useLayoutHeight(2000);
 useFixtureServer();
@@ -460,6 +462,95 @@ describe("the rest of the touch shell's menus", () => {
     ).changes.map(({ target }) => target.id);
     // Archi: the group goes in front of the pasted object too.
     expect(order.slice(-2)).toEqual(['pasted-client', '4096']);
+  });
+
+  it("waits with Order ▸ right after `⊕`'s new element until the view shows it, as Archi counts it (#476)", async () => {
+    withRole('editor');
+    // The new element's answer waits until the view as read holds it.
+    const sent: OperationRequest[] = [];
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        if (body.operation.type === 'compound') {
+          await held;
+        }
+        const answer: OperationResult = {
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [],
+          inverse: body.operation,
+        };
+        return HttpResponse.json(answer);
+      }),
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', () =>
+        HttpResponse.json({ items: [] }),
+      ),
+    );
+    const svg = await showLayered();
+    rightClick(svg, pointOf(svg, CLIENT));
+    await choose('Client', 'Connect…');
+    const picker = await screen.findByRole('dialog', { name: 'Connect from Client' });
+    fireEvent.change(within(picker).getByRole('searchbox'), { target: { value: 'Broker' } });
+    const location = (await within(picker).findAllByRole('button', { name: /as Location$/ }))[0];
+    if (location === undefined) {
+      throw new Error('No row of a new location');
+    }
+    fireEvent.click(location);
+    const question = await screen.findByRole('dialog', { name: 'Connect Client to Broker' });
+    const forward = within(question).getByRole('list', { name: 'From Client to Broker' });
+    const [relationship] = within(forward).getAllByRole('button');
+    if (relationship === undefined) {
+      throw new Error('No relationship to choose');
+    }
+    fireEvent.click(relationship);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const element = (
+      sent[0]?.operation as {
+        operations: {
+          components?: { container: unknown; object: Record<string, unknown> }[];
+        }[];
+      }
+    ).operations
+      .flatMap((each) => each.components ?? [])
+      .find(({ object }) => object.eClass === 'DiagramModelArchimateObject');
+    expect(element?.container).toEqual({ kind: 'component', id: GROUP });
+    // Insurant, the first child of the same group, to the front.
+    rightClick(svg, pointOf(svg, INSURANT));
+    await choose('Insurant', 'Order…');
+    await choose('Order…', 'Bring to Front');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).toHaveLength(1);
+    const content = JSON.parse(JSON.stringify(fixtures.views[LAYERED])) as {
+      view: { children: { id: string; children?: unknown[] }[] };
+      versions: Record<string, string>;
+    };
+    const id = String(element?.object.id);
+    content.view.children.find((each) => each.id === GROUP)?.children?.push(element?.object);
+    content.versions[id] = 'new-1';
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => HttpResponse.json(content)),
+    );
+    release();
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    const order = (
+      sent[1]?.operation as { changes: { target: { id: string }; position: number }[] }
+    ).changes.map(({ target }) => target.id);
+    // Archi: Insurant goes in front of the new element too.
+    expect(order).toEqual([CLIENT, id, INSURANT]);
   });
 
   it('asks before Delete from Model at Shift+Delete, with the dry run of the selected concept', async () => {

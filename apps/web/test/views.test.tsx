@@ -5450,6 +5450,80 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     ]);
   });
 
+  it("Order ▸ Bring to Front right after the Magic Connector's new element in the container counts it, as Archi does (#476)", async () => {
+    await openLayeredView();
+    // The children of External Business Services, in the stored order.
+    const first = componentShowing('1226');
+    const second = componentShowing('1202');
+    const third = componentShowing('1214');
+    const route = versionedRoute();
+    const { sent, release } = route;
+    server.use(
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', () =>
+        HttpResponse.json({ items: [] }),
+      ),
+    );
+    // From Client to empty space in the group, and a new Business Object there.
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', {
+        name: 'Magic Connector',
+      }),
+    );
+    for (const [x, y] of [
+      [435, 83],
+      [620, 230],
+    ] as const) {
+      for (const type of ['pointerdown', 'pointerup']) {
+        canvas()?.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            button: 0,
+            pointerId: 1,
+            clientX: x,
+            clientY: y,
+          }),
+        );
+      }
+    }
+    const menu = await screen.findByRole('menu', { name: 'Magic Connector' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /^Associated to\W*$/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Business\W*$/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Business Object' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const element = (
+      sent[0]?.operation as {
+        operations: {
+          components?: { container: unknown; object: Record<string, unknown> }[];
+        }[];
+      }
+    ).operations
+      .flatMap((each) => each.components ?? [])
+      .find(({ object }) => object.eClass === 'DiagramModelArchimateObject');
+    expect(element?.container).toEqual({ kind: 'component', id: '4073' });
+    const at = clickComponent(first.id);
+    fireEvent.click(
+      within(await openSubmenu(at, /^Order/)).getByRole('menuitem', { name: 'Bring to Front' }),
+    );
+    // It waits for the read that shows the new element.
+    await nextTask();
+    expect(sent).toHaveLength(1);
+    readsWithNew(route, '4073', element?.object ?? {});
+    release();
+    await allMade(route, 2);
+    const positions = (
+      sent[1]?.operation as { changes: { target: { id: string }; position: number }[] }
+    ).changes.map(({ target, position }) => [target.id, position]);
+    // Archi: the new element is the last child when the first is brought to the front.
+    expect(positions).toEqual([
+      [second.id, 0],
+      [third.id, 1],
+      [element?.object.id, 2],
+      [first.id, 3],
+    ]);
+  });
+
   it('Order ▸ Bring to Front right after a paste counts the pasted object, as Archi does (#476)', async () => {
     await openLayeredView();
     onTestFinished(clearCopy);
