@@ -53,7 +53,7 @@ import { useTreeFind } from './treeFind.ts';
 import type { Expected } from '../../editing/operations.ts';
 import { newPlaceOf, useCreate } from '../../model/treeCreate.ts';
 import { canMove, pasteable, useMove } from '../../model/treeMove.ts';
-import { placedOf, useTreeClipboard } from './move.tsx';
+import { nameModelOfDrag, placedOf, useTreeClipboard } from './move.tsx';
 import { useDelete, useDuplicate } from '../../model/removeAndDuplicate.tsx';
 import { useInlineRename } from '../../model/treeRename.ts';
 import {
@@ -726,6 +726,10 @@ export function TreeRows({
       className={styles.scroll}
       {...treeState.inputHandlers}
       onKeyDown={onKeyDown}
+      onDragStart={(event) => {
+        // After the row's own drag start, which headless-tree handles: the drag names its model.
+        nameModelOfDrag(event.dataTransfer, modelId);
+      }}
     >
       <div
         {...tree.getContainerProps(t('workbench.tree.label'))}

@@ -11,7 +11,7 @@
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { TREE_DRAG_FORMAT } from '@webarchi/editing';
+import { TREE_DRAG_FORMAT, treeDragModelFormat } from '@webarchi/editing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
@@ -158,7 +158,7 @@ function treeTransfer() {
 }
 /** The drag data of a drag of the model's tree, as it reaches a view. */
 const viewTransfer = (items: readonly { id: string; kind: string; type: string }[]) => ({
-  types: [TREE_DRAG_FORMAT],
+  types: [TREE_DRAG_FORMAT, treeDragModelFormat(fixtures.MODEL_ID)],
   dropEffect: 'move',
   getData: () => JSON.stringify({ modelId: fixtures.MODEL_ID, items }),
 });
@@ -440,7 +440,10 @@ describe("a reader's workbench", () => {
     await screen.findByRole('complementary', { name: 'Palette' });
     const editors = treeTransfer();
     expect(dispatchDrag(client, 'dragstart', editors.transfer).defaultPrevented).toBe(false);
-    expect([...editors.data.keys()]).toEqual([TREE_DRAG_FORMAT]);
+    expect([...editors.data.keys()]).toEqual([
+      TREE_DRAG_FORMAT,
+      treeDragModelFormat(fixtures.MODEL_ID),
+    ]);
     // The drag is over its own row first, and the tree takes it over the folder while the user
     // may edit. It goes on in the same task: a drag that rests on a closed folder opens it after
     // a while (headless-tree's `openOnDropDelay`), so a drag left on the folder while the test
