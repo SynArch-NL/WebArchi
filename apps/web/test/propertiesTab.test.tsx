@@ -6,17 +6,19 @@
 // objects share.
 
 import { focusManager } from '@tanstack/react-query';
+import { useState } from 'react';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ConceptDetails, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { UndoRedo } from '../src/editing/EditingControls.tsx';
+import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
 import { PropertiesTab } from '../src/workbench/properties/PropertiesTab.tsx';
 import {
   useWorkbench,
   WorkbenchProvider,
+  type ModelAccess,
   type Selected,
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
@@ -86,14 +88,42 @@ function Choose({ selection }: { selection: readonly Selected[] }) {
   );
 }
 
-function renderTab(chosen: readonly Selected[]) {
-  renderWithProviders(
-    <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+/** A drag event with the drag data that the test holds, so that the test sees what it was set. */
+function dispatchDrag(target: Element, type: string, dataTransfer: object) {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY: -1 });
+  Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+  return event;
+}
+
+const READER: ModelAccess = { role: 'reader', manage: false };
+const READ_ONLY = 'You may read this model, not change it.';
+
+/** The tab with the access that the test gives, and a button that makes the user a reader. */
+function WithAccess({ access, chosen }: { access: ModelAccess; chosen: readonly Selected[] }) {
+  const [shown, setShown] = useState(access);
+  return (
+    <WorkbenchProvider access={shown} modelId={fixtures.MODEL_ID}>
       <UndoRedo />
+      <Notices />
       <Choose selection={chosen} />
+      <button
+        type="button"
+        onClick={() => {
+          setShown(READER);
+        }}
+      >
+        Make reader
+      </button>
       <PropertiesTab />
-    </WorkbenchProvider>,
+    </WorkbenchProvider>
   );
+}
+
+function renderTab(chosen: readonly Selected[], access: ModelAccess = OWNER) {
+  renderWithProviders(<WithAccess access={access} chosen={chosen} />);
   act(() => {
     fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
   });
@@ -295,6 +325,8 @@ describe('the Properties tab', () => {
     const sent = editingRoutes();
     renderTab([asSelected(client)]);
     await screen.findByRole('table', { name: 'User properties' });
+    // An editor's rows are draggable (#412).
+    expect(bodyRows()[0]?.getAttribute('draggable')).toBe('true');
     const data = new Map<string, string>();
     const dataTransfer = {
       types: ['application/x-webarchi-properties'],
@@ -309,6 +341,66 @@ describe('the Properties tab', () => {
       expect(sent).toHaveLength(1);
     });
     expect(sent[0]?.operation).toMatchObject({ type: 'moveProperty', from: 0, to: 1 });
+  });
+
+  it('drags no row for a reader: nothing is tried and no message appears (#412)', async () => {
+    withProperties({ ...client, properties });
+    const sent = editingRoutes();
+    renderTab([asSelected(client)], READER);
+    await screen.findByRole('table', { name: 'User properties' });
+    for (const row of bodyRows()) {
+      expect(row.getAttribute('draggable')).toBe('false');
+    }
+    const data = new Map<string, string>();
+    const dataTransfer = {
+      types: ['application/x-webarchi-properties'],
+      effectAllowed: 'all',
+      dropEffect: 'move',
+      setData: (format: string, value: string) => data.set(format, value),
+      getData: (format: string) => data.get(format) ?? '',
+    };
+    // A drag that a browser starts all the same is cancelled, and carries nothing.
+    expect(dispatchDrag(bodyRows()[0] ?? table(), 'dragstart', dataTransfer).defaultPrevented).toBe(
+      true,
+    );
+    expect(data.size).toBe(0);
+    // A drag of rows, as from another window, is not taken: nothing drops here.
+    data.set('application/x-webarchi-properties', '0');
+    expect(dispatchDrag(bodyRows()[2] ?? table(), 'dragover', dataTransfer).defaultPrevented).toBe(
+      false,
+    );
+    expect(dataTransfer.dropEffect).toBe('none');
+    expect(bodyRows()[2]?.hasAttribute('data-drop-before')).toBe(false);
+    // A drop that arrives all the same moves nothing.
+    fireEvent.drop(bodyRows()[2] ?? table(), { dataTransfer });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(sent).toEqual([]);
+    expect(screen.queryByText(READ_ONLY)).toBeNull();
+  });
+
+  it('moves nothing when the user becomes a reader during the drag (#412)', async () => {
+    withProperties({ ...client, properties });
+    const sent = editingRoutes();
+    renderTab([asSelected(client)]);
+    await screen.findByRole('table', { name: 'User properties' });
+    expect(bodyRows()[0]?.getAttribute('draggable')).toBe('true');
+    const data = new Map<string, string>();
+    const dataTransfer = {
+      types: ['application/x-webarchi-properties'],
+      effectAllowed: 'move',
+      dropEffect: 'move',
+      setData: (format: string, value: string) => data.set(format, value),
+      getData: (format: string) => data.get(format) ?? '',
+    };
+    fireEvent.dragStart(bodyRows()[0] ?? table(), { dataTransfer });
+    fireEvent.dragOver(bodyRows()[2] ?? table(), { dataTransfer, clientY: -1 });
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Make reader' }));
+    });
+    fireEvent.drop(bodyRows()[2] ?? table(), { dataTransfer });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(sent).toEqual([]);
+    expect(screen.queryByText(READ_ONLY)).toBeNull();
   });
 
   it('shows a link in a value, and "(blank)" for a key of white space only', async () => {
