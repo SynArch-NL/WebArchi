@@ -2,6 +2,7 @@
   "name": "webarchi",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "Web version of the ArchiMate modelling tool Archi, with HealthyData OneDB as storage.",
   "packageManager": "pnpm@12.9.1",

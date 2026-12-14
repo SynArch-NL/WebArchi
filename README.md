@@ -170,4 +170,4 @@ The `archi-master/` folder is a git submodule pinned to an upstream commit of [a
 
 Archi® is a registered trademark of Phillip Beauvoir. ArchiMate® and TOGAF® are registered trademarks of The Open Group. WebArchi is a working name and not a product of, or endorsed by, these parties.
 
-The licence of WebArchi itself has not been decided yet; the repository is private.
+WebArchi itself is licensed under the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`; [LICENSE](LICENSE), [ADR-0023](docs/adr/0023-licence.md)): anyone may use, host, and change it, and whoever offers a modified version over a network offers its users the source of that version. The works in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) keep their own licences. The repository is still private.

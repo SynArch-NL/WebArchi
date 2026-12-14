@@ -2,6 +2,7 @@
   "name": "@webarchi/archimate-io",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "Reads and writes Archi's .archimate files; isomorphic and independent of storage.",
   "exports": {

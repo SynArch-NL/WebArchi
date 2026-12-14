@@ -2,6 +2,7 @@
   "name": "@webarchi/model-rdf",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "Maps models to the triples that OneDB stores and back (ADR-0007); isomorphic and independent of HealthyData.",
   "exports": {

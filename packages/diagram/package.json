@@ -2,6 +2,7 @@
   "name": "@webarchi/diagram",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "The own SVG diagram engine (prototype A of the spike of iteration 6): draws the scene of the notation in the browser, with pan, zoom, and editing gestures on a local copy.",
   "exports": {
