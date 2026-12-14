@@ -791,9 +791,10 @@ function withProperties(object: ModelObject, items: readonly PropertyItem[]): Mo
 }
 
 /**
- * The places taken in lists, by the key of the list, with the end of each list: an object placed
- * at the end of a list finds it without a walk over the list, so that placing many objects in one
- * list costs as many steps as there are objects (issues #359 and #426). Exported for its test.
+ * The places taken in lists, by the key of the list, with a heap of the places of each list: an
+ * object placed at the end of a list finds it without a walk over the list, so that placing n
+ * objects in one list costs about n log n steps, never a walk per object (issues #359 and #426).
+ * Exported for its test, which also counts the steps over the heaps that `newHeap` makes.
  *
  * The end is the place after the highest one taken, also after a release of that highest place:
  * each list keeps its places on a heap, highest first, from which a released place leaves only
@@ -803,9 +804,11 @@ function withProperties(object: ModelObject, items: readonly PropertyItem[]): Mo
 export class ListPlaces {
   readonly #taken: Map<string, Set<number>>;
   readonly #heaps = new Map<string, number[]>();
+  readonly #newHeap: () => number[];
 
-  constructor(taken = new Map<string, Set<number>>()) {
+  constructor(taken = new Map<string, Set<number>>(), newHeap = (): number[] => []) {
     this.#taken = taken;
+    this.#newHeap = newHeap;
   }
 
   /** The place that is wanted when no object has it, else the end of the list; now taken. */
@@ -814,7 +817,7 @@ export class ListPlaces {
     this.#taken.set(key, used);
     let heap = this.#heaps.get(key);
     if (heap === undefined) {
-      heap = [];
+      heap = this.#newHeap();
       for (const place of used) {
         heap.push(place);
       }

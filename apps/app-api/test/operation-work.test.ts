@@ -1,12 +1,12 @@
 // The work of an operation follows the objects it names (issue #359), counted rather than timed, so
 // that a walk which grows with the square of the objects fails however fast the machine is: the
-// steps over the places of a list (`ListPlaces`), the triples that the versions of a delete visit,
-// the reads of the targets while a view edit finds the versions of its inverse, and the triples
-// that the overlay of a compound walks when its later operations read through the changes of the
-// earlier ones (issue #425), and the places that a move, a reparent, and a change of connection
-// ends visit while they put many objects at the end of one list (issue #426). Four times the
-// objects may cost at most six times the work: linear growth makes it about 4, a walk per object
-// about 16.
+// steps over the places of a list (`ListPlaces`) and over its heap, the triples that the versions
+// of a delete visit, the reads of the targets while a view edit finds the versions of its inverse,
+// and the triples that the overlay of a compound walks when its later operations read through the
+// changes of the earlier ones (issue #425), and the places that a move, a reparent, and a change of
+// connection ends visit while they put many objects at the end of one list (issue #426). Four times
+// the objects may cost at most six times the work: linear growth makes it about 4, a walk per
+// object about 16.
 
 import { createModel, createObject, type ModelObject } from '@webarchi/core';
 import { modelIri, modelToTriples, resourceIri } from '@webarchi/model-rdf';
@@ -110,6 +110,44 @@ describe('the places of a list (ListPlaces)', () => {
   it('walks a list once, however many objects go to its end', () => {
     expect(visits(SMALL)).toBe(SMALL);
     expect(visits(LARGE)).toBeLessThan(MAX_GROWTH * visits(SMALL));
+  });
+
+  /**
+   * The reads and writes of the places on the heaps while `count` objects go to the end of a list
+   * that holds `count`, the end being freed after every third claim, so that the heap also drops
+   * places from its top.
+   */
+  const heapSteps = (count: number) => {
+    let steps = 0;
+    const isPlace = (key: string | symbol) => typeof key === 'string' && /^\d+$/.test(key);
+    const counted: ProxyHandler<number[]> = {
+      get: (target, key, receiver) => {
+        if (isPlace(key)) {
+          steps++;
+        }
+        const value: unknown = Reflect.get(target, key, receiver);
+        return value;
+      },
+      set: (target, key, value, receiver) => {
+        if (isPlace(key)) {
+          steps++;
+        }
+        return Reflect.set(target, key, value, receiver);
+      },
+    };
+    const taken = new Set(Array.from({ length: count }, (_, index) => index));
+    const places = new ListPlaces(new Map([['list', taken]]), () => new Proxy([], counted));
+    for (let index = 0; index < count; index++) {
+      const place = places.claim('list');
+      if (index % 3 === 2) {
+        places.release('list', place);
+      }
+    }
+    return steps;
+  };
+
+  it('finds the end of a list in the logarithm of the list per claim', () => {
+    expect(heapSteps(LARGE)).toBeLessThan(MAX_GROWTH * heapSteps(SMALL));
   });
 
   it('frees a place for a later claim, and puts the end after the highest place that remains', () => {
