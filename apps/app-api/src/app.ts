@@ -16,7 +16,11 @@ import { ACCESS_ERROR_STATUS } from './access/route-guards.ts';
 import type { AppInstance } from './app-instance.ts';
 import type { AppConfig } from './config.ts';
 import { errorBody, sendDomainError, sendFailure } from './errors.ts';
-import { answerRouterRefusal, answerUnreadableRequest } from './framework-answers.ts';
+import {
+  answerRouterRefusal,
+  answerUnreadableRequest,
+  refuseBeforeHooks,
+} from './framework-answers.ts';
 import { currentCallLog, serverTiming, withCallLog } from './healthydata/call-log.ts';
 import type { HealthyDataClient } from './healthydata/client.ts';
 import type { MetamodelService } from './metamodel/service.ts';
@@ -105,6 +109,10 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     // too (§7, #373).
     frameworkErrors: answerRouterRefusal,
     clientErrorHandler: answerUnreadableRequest,
+    // A request without `Host`, and one that Fastify refused while the app-api closes, reach the
+    // app's first hook, which refuses them in the error shape (§7, #443).
+    http: { requireHostHeader: false },
+    return503OnClosing: false,
     ...(trustProxy.length > 0 ? { trustProxy: [...trustProxy] } : {}),
   }).withTypeProvider<TypeBoxTypeProvider>();
 
@@ -141,6 +149,8 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   // fills in (ADR-0016). A route that sets the header itself keeps its own.
   app.decorateRequest('session', undefined);
   app.decorateRequest('modelAccess', undefined);
+  // The refusals that Node's server and Fastify gave themselves, before every other hook (#443).
+  refuseBeforeHooks(app);
   // A write also names the event stream of its tab, which then does not hear of it (ADR-0019).
   app.addHook('onRequest', (request, _reply, done) => {
     withCallLog(() => {
