@@ -30,6 +30,7 @@ A letter is the letter of a decision in the development plan and the development
 | [0020](0020-touch-shell.md) | A touch shell beside the classic one, in the same web app: the view on the whole screen, one picker for existing and new objects, a live switch that keeps the open model's state, React with React Aria Components, and the touch gestures in the engine (issue #83) | Accepted |
 | [0021](0021-a-model-named-outside-the-path.md) | A model that a request names outside its path is authorised like the one in the path, before anything of it is read: a paste copies the images of the model that its snapshot names only for a caller with the role of a copy on it, and leaves them out otherwise (issue #289) | Accepted |
 | [0022](0022-rendered-documentation.md) | Rendered documentation: Markdown with a closed list of tags and attributes, the HTML that formats text within it, no `class`, `style`, `id`, SVG, or MathML, links to web and mail addresses only, and no image loaded: it shows as a link (issue #302); the preview renders the first 10,000 characters of a text (issue #354) | Accepted |
+| [0023](0023-licence.md) | The licence of WebArchi: the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`), so that nobody makes a closed product of it while anyone may host it; the works in `THIRD_PARTY_NOTICES.md` keep their own licences, and a new dependency needs a licence compatible with it (issue #82) | Accepted |
 
 ## Other decisions
 

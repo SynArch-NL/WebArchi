@@ -2,6 +2,7 @@
   "name": "@webarchi/core",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "Isomorphic ArchiMate metamodel, relationship rules, and viewpoints, partly generated from Archi.",
   "exports": {

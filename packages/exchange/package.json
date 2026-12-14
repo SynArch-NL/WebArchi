@@ -2,6 +2,7 @@
   "name": "@webarchi/exchange",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "Exchanges models beyond .archimate: the Open Group Exchange Format, CSV, and templates; isomorphic and independent of storage.",
   "exports": {

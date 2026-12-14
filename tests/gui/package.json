@@ -2,6 +2,7 @@
   "name": "@webarchi/gui-tests",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "GUI tests of the web app with Playwright, against the web of the smoke stack.",
   "scripts": {

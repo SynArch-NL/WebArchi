@@ -2,6 +2,7 @@
   "name": "@webarchi/editing",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "The client side of editing a model through the app-api, for any shell: the operations protocol of ADR-0014, the command stack, the own versions, and the plans of the editor's gestures; framework-independent.",
   "exports": {
