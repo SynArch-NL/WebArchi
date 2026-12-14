@@ -8,7 +8,7 @@
 // (`tree-drop.ts` of `@webarchi/editing`).
 
 import type { DragTarget, ItemInstance } from '@headless-tree/core';
-import { TREE_DRAG_FORMAT, type DraggedObjects } from '@webarchi/editing';
+import { TREE_DRAG_FORMAT, treeDragModelFormat, type DraggedObjects } from '@webarchi/editing';
 import {
   createContext,
   useCallback,
@@ -50,6 +50,18 @@ export function draggedData(modelId: string, items: readonly TreeItem[]): Dragge
         : [],
     ),
   };
+}
+
+/**
+ * Names the model of a drag that the tree started, beside its objects, for a target that reads the
+ * drag's types only, as a view does while the drag is over it (#414). headless-tree puts the objects
+ * in one type at the start of the drag; this runs after it, on the element around the rows, and adds
+ * nothing to a drag that the tree cancelled or that carries no objects.
+ */
+export function nameModelOfDrag(dataTransfer: DataTransfer | null, modelId: string) {
+  if (dataTransfer?.types.includes(TREE_DRAG_FORMAT) === true) {
+    dataTransfer.setData(treeDragModelFormat(modelId), modelId);
+  }
 }
 
 /**

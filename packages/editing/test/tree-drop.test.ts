@@ -7,7 +7,9 @@ import { describe, expect, it } from 'vitest';
 import {
   draggedObjects,
   dropPlan,
+  isTreeDragOf,
   TREE_DRAG_FORMAT,
+  treeDragModelFormat,
   type DropInput,
   type KnownRelationship,
 } from '../src/tree-drop.ts';
@@ -230,6 +232,19 @@ describe('the drag data of the tree', () => {
     expect(draggedObjects(transfer(['text/plain'], 'hello'))).toBeUndefined();
     expect(draggedObjects(transfer([TREE_DRAG_FORMAT], 'not json'))).toBeUndefined();
     expect(draggedObjects(transfer([TREE_DRAG_FORMAT], '{"items":[]}'))).toBeUndefined();
+  });
+
+  it('names the model of a drag in a type that a dragover reads, whatever the case of its ID (#414)', () => {
+    const own = treeDragModelFormat('Model-1');
+    // The browser lowercases a type: the ID is in it as hexadecimal digits, so it stays itself.
+    expect(own).toBe(own.toLowerCase());
+    expect(own).not.toBe(treeDragModelFormat('model-1'));
+    expect(isTreeDragOf([TREE_DRAG_FORMAT, own], 'Model-1')).toBe(true);
+    expect(isTreeDragOf([TREE_DRAG_FORMAT, own], 'model-1')).toBe(false);
+    expect(isTreeDragOf([TREE_DRAG_FORMAT, treeDragModelFormat('other')], 'Model-1')).toBe(false);
+    // Neither the objects without their model nor the model without its objects.
+    expect(isTreeDragOf([TREE_DRAG_FORMAT], 'Model-1')).toBe(false);
+    expect(isTreeDragOf([own], 'Model-1')).toBe(false);
   });
 });
 

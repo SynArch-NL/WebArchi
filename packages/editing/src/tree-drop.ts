@@ -50,6 +50,25 @@ export interface DragData {
   getData(format: string): string;
 }
 
+/**
+ * The type that names the model of a drag of the tree, beside the objects' type. A drag's data can
+ * be read only at its drop, but its types also while it is over a target, so a view refuses a drag
+ * of another model's tree already then, as Archi's AbstractDiagramTransferDropTargetListener does
+ * in `isEnabled` (#414). The browser lowercases a type, so the model's ID is in it as the
+ * hexadecimal digits of its UTF-8 bytes: IDs that differ only in case stay apart.
+ */
+export function treeDragModelFormat(modelId: string): string {
+  const hex = Array.from(new TextEncoder().encode(modelId), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+  return `application/x-webarchi-model.${hex}`;
+}
+
+/** Whether drag data, by its types alone as a dragover reads them, is of the tree of this model. */
+export function isTreeDragOf(types: readonly string[], modelId: string): boolean {
+  return types.includes(TREE_DRAG_FORMAT) && types.includes(treeDragModelFormat(modelId));
+}
+
 /** The dragged objects in a drop's data, or nothing when the drag is not the tree's. */
 export function draggedObjects(dataTransfer: DragData): DraggedObjects | undefined {
   if (!dataTransfer.types.includes(TREE_DRAG_FORMAT)) {

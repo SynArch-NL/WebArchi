@@ -4,7 +4,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { CopySnapshot, OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import type * as ConnectionEditsModule from '../src/views/connectionEdits.ts';
-import { TREE_DRAG_FORMAT } from '@webarchi/editing';
+import { TREE_DRAG_FORMAT, treeDragModelFormat } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
@@ -1485,7 +1485,7 @@ describe('the palette of a view', () => {
 
 describe('dropping objects of the tree on a view', () => {
   const dragData = (items: { id: string; kind: string; type?: string }[]) => ({
-    types: [TREE_DRAG_FORMAT],
+    types: [TREE_DRAG_FORMAT, treeDragModelFormat(fixtures.MODEL_ID)],
     dropEffect: 'move',
     getData: () => JSON.stringify({ modelId: fixtures.MODEL_ID, items }),
   });
@@ -1502,7 +1502,8 @@ describe('dropping objects of the tree on a view', () => {
   });
   /**
    * A drag event with the drag data as given, dispatched as the browser does; testing-library
-   * would copy the data into a DataTransfer of its own, read-only.
+   * would copy the data into a DataTransfer of its own, read-only. Handed back, to see whether it
+   * was taken.
    */
   const dispatchDrag = (
     target: Element,
@@ -1513,6 +1514,7 @@ describe('dropping objects of the tree on a view', () => {
     const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
     Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
     target.dispatchEvent(event);
+    return event;
   };
   const viewHost = () => {
     const host = document.querySelector(`[data-view="${LAYERED}"]`);
@@ -1570,6 +1572,35 @@ describe('dropping objects of the tree on a view', () => {
     expect(dropped(sent[0])).toHaveLength(1);
   });
 
+  it("refuses a drag of another model's tree while it is over the view, and takes this model's (#414)", async () => {
+    await openLayeredView();
+    const sent = operationsRoute(added);
+    const items = [{ id: '521', kind: 'element', type: 'BusinessRole' }];
+    // A drag from the tree of another model, as its tree starts it: its objects, with its model.
+    const other = {
+      types: [TREE_DRAG_FORMAT, treeDragModelFormat('another-model')],
+      dropEffect: 'move',
+      getData: () => JSON.stringify({ modelId: 'another-model', items }),
+    };
+    // (The dock around the view takes every drag over its panels for its own docking, so whether
+    // the dragover was cancelled says nothing about the view: its drop effect does.)
+    dispatchDrag(viewHost(), 'dragover', other, OUTSIDE);
+    expect(other.dropEffect).toBe('none');
+    // A browser that sends the drop all the same adds nothing, as before.
+    dispatchDrag(viewHost(), 'drop', other, OUTSIDE);
+
+    // A drag of this model's tree is taken as before: a move, and the drop adds the element.
+    const own = { ...dragData(items), dropEffect: 'none' };
+    expect(dispatchDrag(viewHost(), 'dragover', own, OUTSIDE).defaultPrevented).toBe(true);
+    expect(own.dropEffect).toBe('move');
+    dispatchDrag(viewHost(), 'drop', own, { ...OUTSIDE, ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(dropped(sent[0])).toMatchObject([{ object: { archimateElement: '521' } }]);
+    expect(sent).toHaveLength(1);
+  });
+
   it('starts a drag of the tree with the objects of the model in its data', async () => {
     await openLayeredView();
     const twisty = row('Business').firstElementChild;
@@ -1581,7 +1612,9 @@ describe('dropping objects of the tree on a view', () => {
     const client = await screen.findByRole('treeitem', { name: 'Client' });
     const data = new Map<string, string>();
     const dataTransfer = {
-      types: [] as string[],
+      get types() {
+        return [...data.keys()];
+      },
       effectAllowed: 'uninitialized',
       setData: (format: string, value: string) => data.set(format, value),
       getData: (format: string) => data.get(format) ?? '',
@@ -1592,6 +1625,8 @@ describe('dropping objects of the tree on a view', () => {
       modelId: fixtures.MODEL_ID,
       items: [{ id: '1337', kind: 'element', type: 'BusinessActor' }],
     });
+    // The model too, in a type of its own that a view reads while the drag is over it (#414).
+    expect([...data.keys()]).toEqual([TREE_DRAG_FORMAT, treeDragModelFormat(fixtures.MODEL_ID)]);
     expect(dataTransfer.effectAllowed).toBe('copyMove');
   });
 });
@@ -3827,7 +3862,7 @@ describe('dropping objects of the tree on a zoomed view', () => {
     });
     Object.defineProperty(event, 'dataTransfer', {
       value: {
-        types: [TREE_DRAG_FORMAT],
+        types: [TREE_DRAG_FORMAT, treeDragModelFormat(fixtures.MODEL_ID)],
         dropEffect: 'move',
         getData: () =>
           JSON.stringify({
@@ -6082,7 +6117,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     });
     Object.defineProperty(event, 'dataTransfer', {
       value: {
-        types: [TREE_DRAG_FORMAT],
+        types: [TREE_DRAG_FORMAT, treeDragModelFormat(fixtures.MODEL_ID)],
         dropEffect: 'move',
         getData: () => JSON.stringify({ modelId: fixtures.MODEL_ID, items }),
       },

@@ -102,6 +102,7 @@ import {
   canPasteInto,
   componentIn,
   draggedObjects,
+  isTreeDragOf,
   matrixOf,
   nameText,
   TREE_DRAG_FORMAT,
@@ -818,16 +819,18 @@ function ViewEditor({
   const openTarget = useRef(open);
   openTarget.current = open;
 
-  /**
-   * Whether a drag over the canvas is the tree's, by its format only: which model it comes from is
-   * known only at the drop, where `dropAt` ignores another model's objects (#414).
-   */
+  /** Whether a drag over the canvas is a tree's, of any model, by its format. */
   const isTreeDrag = (event: DragEvent) => event.dataTransfer.types.includes(TREE_DRAG_FORMAT);
   /**
-   * Whether the view takes a drag of the tree: only from a user who may edit the model, by the
-   * app-api's `access` answer. A reader's view takes none and reads nothing for one (#357).
+   * Whether the view takes a drag of the tree: only of this model's tree, by the type that names
+   * the drag's model, which a dragover reads as the drop does, so that a drag of another model's
+   * tree is refused while it is over the view, as Archi's AbstractDiagramTransferDropTargetListener
+   * refuses it in `isEnabled` (#414); and only from a user who may edit the model, by the app-api's
+   * `access` answer. A reader's view takes none and reads nothing for one (#357). At the drop,
+   * `dropAt` compares the model in the drag's data as well.
    */
-  const acceptsDrag = (event: DragEvent) => workbench.canEdit && isTreeDrag(event);
+  const acceptsDrag = (event: DragEvent) =>
+    workbench.canEdit && isTreeDragOf(event.dataTransfer.types, modelId);
 
   /**
    * A drop of objects of the model tree (Archi: ArchimateDNDEditPolicy, "Add Elements"), in the
@@ -1497,8 +1500,9 @@ function ViewEditor({
               event.preventDefault();
               event.dataTransfer.dropEffect = event.ctrlKey ? 'copy' : 'move';
             } else if (isTreeDrag(event)) {
-              // The dock around the view takes every drag over its panels; `none` refuses this one,
-              // so the browser shows that it does not drop here and sends no drop.
+              // A reader's view, or a drag of another model's tree. The dock around the view takes
+              // every drag over its panels; `none` refuses this one, so the browser shows that it
+              // does not drop here and sends no drop.
               event.dataTransfer.dropEffect = 'none';
             }
           }}
