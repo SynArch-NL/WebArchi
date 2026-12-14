@@ -192,6 +192,25 @@ describe("nginx's error log without the queries of its requests (infra/docker/we
           }
           return out.split('\n').slice(0, -1);
         };
+        /** Waits until a process has ended: it is gone from `/proc`, or a zombie there. */
+        const gone = async (/** @type {string} */ pid) => {
+          const deadline = Date.now() + 8_000;
+          for (;;) {
+            let state;
+            try {
+              state = readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /su, '')[0];
+            } catch {
+              return;
+            }
+            if (state === 'Z' || state === 'X') {
+              return;
+            }
+            if (Date.now() > deadline) {
+              throw new Error(`process ${pid} did not end`);
+            }
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+        };
         const line = (/** @type {string} */ target) =>
           `${AT} [warn] 29#29: *1 x, ${CLIENT}, request: "GET ${target} HTTP/1.1"`;
 
@@ -209,7 +228,12 @@ describe("nginx's error log without the queries of its requests (infra/docker/we
           (candidate) => readFileSync(`/proc/${candidate}/comm`, 'utf8').trim() === 'awk',
         );
         expect(awk).toHaveLength(1);
-        process.kill(Number(awk[0]), 'SIGKILL');
+        const [killed = ''] = awk;
+        process.kill(Number(killed), 'SIGKILL');
+        // The signal only reaches it: until it has ended, it may still read the next line from the
+        // pipe and end without writing it, as the script says of a line read and not written
+        // (#519). So the reload writes only once that awk is gone, and only a new one can read it.
+        await gone(killed);
 
         // A reload: nginx opens its error log again, an open that waits while the pipe has no
         // reader, and writes to it.
