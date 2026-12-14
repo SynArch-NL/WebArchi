@@ -2886,6 +2886,13 @@ describe('a gesture while a connection drawn reads its relationships (#498)', ()
     await waitFor(() => {
       expect(held.relationsAsked.count).toBeGreaterThan(0);
     });
+    // The tool was put away when the connection ended: the drag is the selection tool's once the
+    // palette shows it (#521). The relationships may be asked for before that.
+    await waitFor(() => {
+      expect(
+        within(palette()).getByRole('button', { name: 'Select' }).getAttribute('aria-pressed'),
+      ).toBe('true');
+    });
     // While the relationships are read: a drag of another figure.
     dragFigure('Insurant', 40, 0);
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -2893,6 +2900,43 @@ describe('a gesture while a connection drawn reads its relationships (#498)', ()
     expect(held.sent).toEqual([]);
     held.releaseRelations();
   }
+
+  it('moves a figure dragged at once when the palette shows the tool put away after a connection (#521)', async () => {
+    await openLayeredView();
+    const held = heldRelations();
+    const select = within(palette()).getByRole('button', { name: 'Select' });
+    const transformOf = (text: string) =>
+      layer(0)
+        .find((node) => node.textContent === text)
+        ?.getAttribute('transform');
+    const before = transformOf('Insurant');
+    let afterDrag: string | null | undefined;
+    // The drag comes in the first moment that the palette shows the selection tool again, before
+    // any effect after that commit: what the palette shows, the engine does.
+    const observer = new MutationObserver(() => {
+      if (select.getAttribute('aria-pressed') === 'true' && afterDrag === undefined) {
+        dragFigure('Insurant', 40, 0);
+        afterDrag = transformOf('Insurant');
+      }
+    });
+    observer.observe(select, { attributes: true, attributeFilter: ['aria-pressed'] });
+    try {
+      fireEvent.click(within(palette()).getByRole('button', { name: 'Association relation' }));
+      click(435, 83);
+      click(659, 413);
+      await waitFor(() => {
+        expect(afterDrag).toBeDefined();
+      });
+      expect(afterDrag).not.toBe(before);
+      held.releaseRelations();
+      await waitFor(() => {
+        expect(held.sent.map((each) => each.operation.type)).toEqual(['compound', 'setBounds']);
+      });
+    } finally {
+      observer.disconnect();
+      held.releaseRelations();
+    }
+  });
 
   it('sends the connection before a drag made while it reads', async () => {
     await openLayeredView();

@@ -49,7 +49,7 @@ import {
   type AnyDiagramModel,
 } from '@webarchi/core';
 import type { Point } from '@webarchi/notation';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { metamodelQuery, readView, treeQuery } from '../api/queries.ts';
@@ -537,13 +537,15 @@ export function TouchView({
     };
   }, []);
 
-  // Selecting several: the engine's taps add and remove, and a drag on an empty spot marquees.
-  useEffect(() => {
+  // Selecting several: the engine's taps add and remove, and a drag on an empty spot marquees. The
+  // engine takes it, as the grid below, in the commit that shows it (#521): in an effect after the
+  // commit, a tap that comes first would be taken by the options before.
+  useLayoutEffect(() => {
     diagram.current?.setTouch(touchOptions.current(several));
   }, [several]);
 
   // The grid and snapping, kept for this browser as the classic shell keeps them.
-  useEffect(() => {
+  useLayoutEffect(() => {
     diagram.current?.setGrid(grid);
     storeGrid(grid);
   }, [grid]);

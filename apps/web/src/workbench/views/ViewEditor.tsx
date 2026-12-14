@@ -111,6 +111,7 @@ import type { DockviewPanelApi, IDockviewPanelProps } from 'dockview-react';
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -849,7 +850,10 @@ function ViewEditor({
     });
   };
 
-  useEffect(() => {
+  // The engine takes the tool in the commit that shows it in the palette (#521). In an effect after
+  // the commit, a press that comes first is still taken by the tool that was put away: right after
+  // a connection drawn, a drag of a figure would start another connection.
+  useLayoutEffect(() => {
     diagram.current?.setMode(modeOf(tool));
   }, [tool]);
 
@@ -950,7 +954,8 @@ function ViewEditor({
       live = false;
     };
   }, [tool, painter, workbench.canEdit]);
-  useEffect(() => {
+  // So does the grid: a drag right after a change snaps as the view shows it (#521).
+  useLayoutEffect(() => {
     diagram.current?.setGrid(grid);
     storeGrid(grid);
   }, [grid]);
