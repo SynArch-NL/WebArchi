@@ -91,7 +91,7 @@ import {
   type SceneObject,
 } from '@webarchi/notation';
 import type { TFunction } from 'i18next';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import {
   conceptQuery,
@@ -2167,8 +2167,9 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene, content.dataUpdatedAt]);
   // The access may change while the view is open, as when an owner changes the user's role, which
-  // the model's event stream tells (ADR-0019): the engine follows, and ends a gesture under way.
-  useEffect(() => {
+  // the model's event stream tells (ADR-0019): the engine follows, and ends a gesture under way. It
+  // follows in the commit that shows the access (#521), so that no press after it is taken as before.
+  useLayoutEffect(() => {
     diagram.current?.setReadOnly(readOnly);
   }, [diagram, readOnly]);
   useEffect(
