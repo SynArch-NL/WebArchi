@@ -1,8 +1,8 @@
 // Checks that the author of a pull request signed the contributor licence agreement (ADR-0024,
 // issue #525; the rules: scripts/lib/contributor-agreement.mjs). CI runs it in the checkout of the
 // pull request, with the history of its base; it reads the event that GitHub writes for every step
-// (GITHUB_EVENT_NAME, GITHUB_EVENT_PATH). Another event than a pull request has no author to ask,
-// and passes.
+// (GITHUB_EVENT_NAME, GITHUB_EVENT_PATH). Another event than a pull request has no author to ask.
+// On every event, it checks that the agreement and the instructions for signing it agree.
 //
 //   node scripts/check-contributor-agreement.mjs
 //
@@ -14,6 +14,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import {
   AGREEMENT,
   AGREEMENT_FOLDER,
+  INSTRUCTIONS,
+  agreementVersion,
+  documentProblems,
   hasToSign,
   judgePullRequest,
   signaturePath,
@@ -39,9 +42,22 @@ const { GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: eventPath } = process.env;
 if (event === undefined || eventPath === undefined) {
   throw new Error('This check runs in a workflow of GitHub Actions, on the event of its run.');
 }
+
+/** @param {readonly string[]} errors */
+function fail(errors) {
+  for (const error of errors) {
+    console.log(`::error title=Contributor licence agreement::${error}`);
+  }
+  process.exitCode = errors.length === 0 ? process.exitCode : 1;
+}
+
+const agreement = readFileSync(AGREEMENT, 'utf8');
+fail(documentProblems({ agreement, instructions: readFileSync(INSTRUCTIONS, 'utf8') }));
+
+const version = agreementVersion(agreement);
 if (event !== 'pull_request') {
   console.log('Not a pull request: there is no author to ask.');
-} else {
+} else if (version !== undefined) {
   /**
    * @type {{ user: { login: string, type: string }, author_association: string,
    *   base: { ref: string } }}
@@ -56,15 +72,12 @@ if (event !== 'pull_request') {
   const path = hasToSign(author) ? signaturePath(author.login) : undefined;
   const { errors, notes } = judgePullRequest({
     author,
-    agreement: readFileSync(AGREEMENT, 'utf8'),
+    version,
     signature: path !== undefined && existsSync(path) ? readFileSync(path, 'utf8') : undefined,
     changed: changedFiles(pullRequest.base.ref),
   });
-  for (const error of errors) {
-    console.log(`::error title=Contributor licence agreement::${error}`);
-  }
+  fail(errors);
   for (const note of notes) {
     console.log(note);
   }
-  process.exitCode = errors.length === 0 ? 0 : 1;
 }

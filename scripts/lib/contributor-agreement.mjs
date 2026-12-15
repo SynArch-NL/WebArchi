@@ -15,6 +15,8 @@
 export const AGREEMENT_FOLDER = 'docs/cla/';
 /** The text of the agreement. */
 export const AGREEMENT = `${AGREEMENT_FOLDER}agreement.md`;
+/** The document that says how to sign it. */
+export const INSTRUCTIONS = 'CONTRIBUTING.md';
 
 /**
  * Who opened a pull request, as GitHub's event gives it: `type` is `User` or `Bot`, `association`
@@ -35,15 +37,12 @@ export function signaturePath(login) {
 }
 
 /**
- * The version of the agreement, from its line `Version <n>.<n>`.
+ * The version of the agreement, from its line `Version <n>.<n>`; nothing without one.
  * @param {string} agreement
+ * @returns {string | undefined}
  */
 export function agreementVersion(agreement) {
-  const version = /^Version (\d+\.\d+)$/m.exec(agreement)?.[1];
-  if (version === undefined) {
-    throw new Error(`${AGREEMENT} has no line "Version <n>.<n>"`);
-  }
-  return version;
+  return /^Version (\d+\.\d+)$/m.exec(agreement)?.[1];
 }
 
 /**
@@ -57,6 +56,28 @@ export function signatureText({ login, name, version }) {
 GitHub account: ${login}
 Full name: ${name}
 `;
+}
+
+/**
+ * What is wrong with the two documents: the agreement names its version, and the instructions ask
+ * for the text of a signature under that version. The job checks them on every run: a pull request
+ * that changes only them is one of documentation, for which CI runs no unit test.
+ * @param {{ agreement: string, instructions: string }} documents
+ * @returns {string[]}
+ */
+export function documentProblems({ agreement, instructions }) {
+  const version = agreementVersion(agreement);
+  if (version === undefined) {
+    return [`${AGREEMENT} has no line "Version <n>.<n>".`];
+  }
+  const text = signatureText({
+    login: '<your GitHub account>',
+    name: '<your full name>',
+    version,
+  });
+  return instructions.replaceAll('\r\n', '\n').includes(`\`\`\`text\n${text}\`\`\`\n`)
+    ? []
+    : [`${INSTRUCTIONS} does not ask for the text of a signature under version ${version}.`];
 }
 
 /**
@@ -91,17 +112,16 @@ export function hasToSign({ type, association }) {
 
 /**
  * The judgement of a pull request: the errors, none when it passes, and what to tell beside them.
- * @param {{ author: Author, agreement: string, signature: string | undefined,
- *   changed: readonly string[] }} pullRequest `signature` is the text of the author's signature in
+ * @param {{ author: Author, version: string, signature: string | undefined,
+ *   changed: readonly string[] }} pullRequest `version` is that of the agreement, `signature` is the text of the author's signature in
  *   the pull request's tree, `changed` the files that the pull request changes
  * @returns {{ errors: string[], notes: string[] }}
  */
-export function judgePullRequest({ author, agreement, signature, changed }) {
+export function judgePullRequest({ author, version, signature, changed }) {
   const { login } = author;
   if (!hasToSign(author)) {
     return { errors: [], notes: [`${login} is the owner or a bot, and signs no agreement.`] };
   }
-  const version = agreementVersion(agreement);
   const path = signaturePath(login);
   const errors = changed
     .filter((file) => file.startsWith(AGREEMENT_FOLDER) && file !== path)

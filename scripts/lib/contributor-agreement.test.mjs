@@ -12,7 +12,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   AGREEMENT,
+  INSTRUCTIONS,
   agreementVersion,
+  documentProblems,
   hasToSign,
   judgePullRequest,
   signaturePath,
@@ -23,6 +25,13 @@ import { REPO_ROOT } from './healthydata.mjs';
 
 const VERSION = '1.0';
 const TEXT = `# Agreement\n\nVersion ${VERSION}\n\nText.\n`;
+/** @param {string} version */
+const instructionsFor = (version) =>
+  `# Contributing\n\n\`\`\`text\n${signatureText({
+    login: '<your GitHub account>',
+    name: '<your full name>',
+    version,
+  })}\`\`\`\n`;
 const OUTSIDER = { login: 'octocat', type: 'User', association: 'FIRST_TIME_CONTRIBUTOR' };
 const OWN = 'docs/cla/signatures/octocat.txt';
 const SIGNED = signatureText({ login: 'octocat', name: 'Mona Octocat', version: VERSION });
@@ -103,7 +112,7 @@ describe('the judgement of a pull request', () => {
   const judge = (pullRequest) =>
     judgePullRequest({
       author: OUTSIDER,
-      agreement: TEXT,
+      version: VERSION,
       signature: undefined,
       changed: [],
       ...pullRequest,
@@ -126,8 +135,7 @@ describe('the judgement of a pull request', () => {
   });
 
   it('fails with one of an earlier version of the agreement', () => {
-    const agreement = TEXT.replace('Version 1.0', 'Version 2.0');
-    expect(judge({ agreement, signature: SIGNED }).errors).toHaveLength(1);
+    expect(judge({ version: '2.0', signature: SIGNED }).errors).toHaveLength(1);
   });
 
   it('fails for someone who changes the agreement or the signature of another, also when they signed', () => {
@@ -155,21 +163,26 @@ describe('the judgement of a pull request', () => {
 });
 
 describe('the documents', () => {
-  const agreement = readFileSync(join(REPO_ROOT, AGREEMENT), 'utf8');
-
-  it('have an agreement with a version', () => {
-    expect(agreementVersion(agreement)).toMatch(/^\d+\.\d+$/);
-    expect(() => agreementVersion('# Agreement\n')).toThrow('has no line');
+  it('agree: CONTRIBUTING.md asks for the signature that the agreement of the repository needs', () => {
+    /** @param {string} path */
+    const read = (path) => readFileSync(join(REPO_ROOT, path), 'utf8');
+    expect(
+      documentProblems({ agreement: read(AGREEMENT), instructions: read(INSTRUCTIONS) }),
+    ).toEqual([]);
+    expect(agreementVersion(read(AGREEMENT))).toMatch(/^\d+\.\d+$/);
   });
 
-  it('ask in CONTRIBUTING.md for the text that the check reads', () => {
-    const contributing = readFileSync(join(REPO_ROOT, 'CONTRIBUTING.md'), 'utf8');
-    const text = signatureText({
-      login: '<your GitHub account>',
-      name: '<your full name>',
-      version: agreementVersion(agreement),
-    });
-    expect(contributing).toContain(`\`\`\`text\n${text}\`\`\`\n`);
+  it('do not when the version is gone, or the text asked for is of another version or changed', () => {
+    const instructions = instructionsFor(VERSION);
+    expect(documentProblems({ agreement: TEXT, instructions })).toEqual([]);
+    expect(documentProblems({ agreement: '# Agreement\n', instructions })).toEqual([
+      'docs/cla/agreement.md has no line "Version <n>.<n>".',
+    ]);
+    for (const other of [instructionsFor('0.9'), instructions.replace('I agree', 'we agree'), '']) {
+      expect(documentProblems({ agreement: TEXT, instructions: other })).toEqual([
+        'CONTRIBUTING.md does not ask for the text of a signature under version 1.0.',
+      ]);
+    }
   });
 });
 
@@ -216,7 +229,7 @@ describe('scripts/check-contributor-agreement.mjs', () => {
       git('commit', '--quiet', '--message', 'change');
     };
     git('init', '--quiet', '--initial-branch', 'main');
-    commit({ [AGREEMENT]: TEXT });
+    commit({ [AGREEMENT]: TEXT, [INSTRUCTIONS]: instructionsFor(VERSION) });
     git('switch', '--quiet', '--create', 'change');
     commit({ 'README.md': 'changed\n', ...files });
     git('switch', '--quiet', 'main');
@@ -282,6 +295,22 @@ describe('scripts/check-contributor-agreement.mjs', () => {
     const author = { login: 'helper[bot]', type: 'Bot', association: 'NONE' };
     const result = run({ author });
     expect(result.status, result.stderr).toBe(0);
+  });
+
+  it('ends with 1 when the two documents part, whoever the author is and on every event', () => {
+    const bot = { login: 'helper[bot]', type: 'Bot', association: 'NONE' };
+    const newer = { [AGREEMENT]: TEXT.replace('Version 1.0', 'Version 1.1') };
+    const parted = run({ author: bot, files: newer });
+    expect(parted.status, parted.stderr).toBe(1);
+    expect(parted.stdout).toContain(
+      '::error title=Contributor licence agreement::CONTRIBUTING.md does not ask',
+    );
+    expect(run({ event: 'schedule', files: newer }).status).toBe(1);
+    const without = run({ author: bot, files: { [AGREEMENT]: '# Agreement\n' } });
+    expect(without.status, without.stderr).toBe(1);
+    expect(without.stdout).toContain('has no line "Version <n>.<n>"');
+    const together = { ...newer, [INSTRUCTIONS]: instructionsFor('1.1') };
+    expect(run({ author: bot, files: together }).status).toBe(0);
   });
 
   it('ends with 0 for another event, and with an error outside a workflow', () => {

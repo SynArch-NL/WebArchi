@@ -289,7 +289,8 @@ jobs:
 
   # Whether the author of a pull request signed the contributor licence agreement (ADR-0024;
   # scripts/check-contributor-agreement.mjs; docs/testing.md, "CI"), also when the pull request
-  # changes documentation only. Any other event has no author to ask, and passes.
+  # changes documentation only; and, on every event, whether CONTRIBUTING.md asks for a signature of
+  # the agreement's version, which the checks job does not see in such a pull request.
   contributor-agreement:
     name: Contributor licence agreement
     if: github.event.pull_request.draft != true
