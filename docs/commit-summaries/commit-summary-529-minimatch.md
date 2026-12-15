@@ -9,7 +9,7 @@ The update of `minimatch` from 11.0.9 to 11.0.13 in the lockfile, which removes 
 ## Main changes
 
 - `pnpm-lock.yaml`, by `pnpm update -r minimatch`: `minimatch` 11.0.13 for its three dependents. No `package.json` changes.
-- pnpm resolved the optional peer `supports-color` of `debug` again: it now takes the `supports-color` 7.2.0 that is already in the tree, and drops 10.2.2, which was in the lockfile only for that peer. This changes only whether `debug`'s output in development and test tools is coloured. The lockfile is identical to the one of #528.
+- pnpm resolved the optional peer `supports-color` of `debug` again: it now takes the `supports-color` 7.2.0 that is already in the tree, and drops 10.2.2, which was in the lockfile only for that peer. The lockfile is identical to the one of #528.
 
 ## Archi
 
@@ -20,8 +20,4 @@ Nothing ported.
 - `pnpm install --frozen-lockfile` with the new lockfile.
 - `pnpm audit`: no advisory for `minimatch`.
 - `pnpm check`: generation, types, lint, format, dependency rules, unit and performance tests, all passed.
-- Not run locally: the smoke suite and the GUI tests. The change touches only the lint tools' dependency tree and nothing that the stacks build or run; the CI run of the pull request runs the smoke suite against HealthyData `main`.
-
-## Known limitations and follow-up
-
-- `pnpm audit` also reports advisories for `js-yaml` and `cross-spawn`; they are outside this issue's scope.
+- Not run locally: the smoke suite and the GUI tests; the CI run of the pull request runs them against HealthyData `main`, at the time of this commit `3df54fb`.
