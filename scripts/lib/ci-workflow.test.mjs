@@ -472,6 +472,29 @@ describe('what the jobs check', () => {
     expect(workflow.on.schedule).toEqual([{ cron: '0 5 * * *' }]);
   });
 
+  it('checks the contributor licence agreement on every event, after nothing, so that only a draft skips it (#525)', () => {
+    const agreement = jobOf('contributor-agreement');
+    expect(agreement.needs).toBeUndefined();
+    expect(agreement.if).toBe('github.event.pull_request.draft != true');
+    const steps = projectSteps('contributor-agreement');
+    expect(stepKey(steps[0] ?? {})).toBe('actions/checkout');
+    // The checkout, the setup of Node, and the check as a command and nothing else.
+    expect(steps.slice(1).filter((step) => !isSetupStep(step))).toEqual([
+      {
+        name: 'Check that the author signed the agreement',
+        run: 'node scripts/check-contributor-agreement.mjs',
+      },
+    ]);
+    // An author who did not sign makes the pull request red, also one of documentation only.
+    expect(judge({ checks: 'success', smoke: 'success', others: ['failure'] })).toBe(1);
+    expect(judge({ code: 'false', checks: 'skipped', smoke: 'skipped', others: ['failure'] })).toBe(
+      1,
+    );
+    expect(judge({ code: 'false', checks: 'skipped', smoke: 'skipped', others: ['success'] })).toBe(
+      0,
+    );
+  });
+
   it('judges the jobs in one step of CI result, and determines the changed paths in the first job', () => {
     expect(job.steps.map(stepKey)).toEqual(['Judge the jobs']);
     expect(jobOf('changes').steps.map(stepKey)).toEqual([
@@ -486,6 +509,7 @@ describe('what the jobs check', () => {
       'checks',
       'integration-smoke',
       'dependency-audit',
+      'contributor-agreement',
       'ci-result',
     ]);
   });
@@ -619,6 +643,7 @@ describe('what the workflow, a job, and a step may hold', () => {
       'changes: actions/checkout': { 'fetch-depth': 0 },
       'checks: actions/checkout': { submodules: true },
       'integration-smoke: actions/checkout': { submodules: true },
+      'contributor-agreement: actions/checkout': { 'fetch-depth': 0 },
       // HealthyData always follows the current main.
       'integration-smoke: Check out HealthyData main': {
         repository: 'SynArch-NL/HealthyData',
@@ -689,13 +714,14 @@ describe('what may be skipped or may fail', () => {
     expect(conditions).toEqual({
       // The jobs. A draft runs nothing; the checks run for code; the smoke suite after green
       // checks, and in the daily run whatever the checks concluded (it answers another question:
-      // whether the newest HealthyData main still works); the audit on no pull request; CI result
-      // always.
+      // whether the newest HealthyData main still works); the audit on no pull request; the
+      // contributor licence agreement on all but a draft; CI result always.
       changes: 'github.event.pull_request.draft != true',
       checks: "needs.changes.outputs.code == 'true'",
       'integration-smoke':
         "always() && (github.event_name == 'schedule' || needs.checks.result == 'success') && github.event.pull_request.draft != true",
       'dependency-audit': "github.event_name != 'pull_request'",
+      'contributor-agreement': 'github.event.pull_request.draft != true',
       'ci-result': 'always()',
       // The check of the documents, which runs here when the checks job does not.
       "changes: Check out the Archi submodule for the documents' paths": DOCS_ONLY,
