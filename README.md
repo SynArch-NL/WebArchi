@@ -129,6 +129,7 @@ Preview data can only be deleted explicitly, with `pnpm stack:preview:destroy --
 | Document | Contents |
 | --- | --- |
 | [AGENTS.md](AGENTS.md) | binding working instructions: language, way of working, architecture boundaries, environments, git, and regression |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | what a contribution from outside the project needs, with the contributor licence agreement |
 | [GitHub issues](https://github.com/SynArch-NL/WebArchi/issues) | what has to be done and where it stands, with a milestone per iteration or plan; open decisions carry the label `waiting-for-user` |
 | [docs/development-agreements.md](docs/development-agreements.md) | architecture, development order, HealthyData usage, testing, environments |
 | [docs/technology-choices.md](docs/technology-choices.md) | independent rationale for language and tools, including the choice of diagram engine |
@@ -170,4 +171,4 @@ The `archi-master/` folder is a git submodule pinned to an upstream commit of [a
 
 Archi® is a registered trademark of Phillip Beauvoir. ArchiMate® and TOGAF® are registered trademarks of The Open Group. WebArchi is a working name and not a product of, or endorsed by, these parties.
 
-WebArchi itself is licensed under the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`; [LICENSE](LICENSE), [ADR-0023](docs/adr/0023-licence.md)): anyone may use, host, and change it, and whoever offers a modified version over a network offers its users the source of that version. The works in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) keep their own licences. The repository is still private.
+WebArchi itself is licensed under the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`; [LICENSE](LICENSE), [ADR-0023](docs/adr/0023-licence.md)): anyone may use, host, and change it, and whoever offers a modified version over a network offers its users the source of that version. The works in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) keep their own licences. A contribution from someone else needs a signed contributor licence agreement ([CONTRIBUTING.md](CONTRIBUTING.md), [ADR-0024](docs/adr/0024-contributor-licence-agreement.md)). The repository is still private.

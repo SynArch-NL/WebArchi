@@ -266,3 +266,29 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Harmony Agreements
+
+- **Project:** Harmony Agreements, <http://www.harmonyagreements.org/>
+- **Source version:** the Harmony Individual Contributor License Agreement 1.0 of 2011-07-04 (`ha-cla-i-v1.odt`)
+- **Licence:** Creative Commons Attribution 3.0 Unported, <https://creativecommons.org/licenses/by/3.0/>
+
+### Derived parts in WebArchi
+
+| WebArchi | Harmony source | How |
+| --- | --- | --- |
+| `docs/cla/agreement.md` | the whole template, with option five of its section 2.3 | adapted: the changes are below |
+
+### Changes
+
+- The project, the party, the governing law, and the instructions for signing and for work that is not the contributor's are filled in, and the agreement covers WebArchi alone.
+- Of the five options of section 2.3, option five stays. The sentence on licences for media and the definition of "Media" are left out, as that option allows any licence.
+- The affiliates of the contributor (section 2.2) and the version for entities (section 3) are left out, and a parent or guardian approves the agreement instead of signing it.
+- Section 7, on the signature by a pull request, takes the place of the lines for the signatures.
+- A version number, headings, and this attribution are added.
+
+### Licence notice
+
+```text
+This work is licensed under a Creative Commons Attribution 3.0 Unported License.
+```

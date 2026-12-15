@@ -23,6 +23,7 @@ That section, in "Shared agreements" below, applies with these additions for thi
 - Every pull request has an issue, also one that changes the development environment; its author opens that issue.
 - Follow-up work or known limitations in a commit summary that are still work link to an issue.
 - Issues are in English and name no persons.
+- A pull request from anyone but the owner or a bot needs its author's signature under the contributor licence agreement (`CONTRIBUTING.md`, ADR-0024), which CI checks. Nobody adds a signature for someone else.
 - After an interruption, finish or revert half-finished work before continuing.
 
 ## Architecture boundaries
@@ -303,7 +304,7 @@ Held by a check:
 - **Archi:** nothing imports `archi-master/` (dependency-cruiser); the generated assets equal their generators' output (`pnpm generate:check`); the names of the exchange format cover the generated metamodel (`packages/exchange/test/names.test.ts`); the notices name files that exist (`pnpm docs:check`).
 - **Stacks:** the preview's and the smoke stack's compose files equal production's but for the listed differences (`scripts/lib/compose-parity.test.mjs`), and the demo's too (`scripts/lib/demo-stack.test.mjs`); a stack is started, updated, or reset only in a session of the stack lock, and the preview's data is deleted only with `--confirm` (`scripts/stack.mjs`, at run time); the running HealthyData is `main` (`pnpm healthydata:check`, and a step of the smoke suite).
 - **Documents:** every path in backticks exists, the layout lists name every package, no value of an installation is in a tracked file, and no paragraph of the reference documents is longer than 1,000 characters beyond the listed ones (#310); all in `pnpm docs:check` (`scripts/check-docs.mjs`).
-- **CI and the scripts:** every job and step of the workflow, and what may skip them (`scripts/lib/ci-workflow.test.mjs`); the scripts' types (`pnpm typecheck`, with the list `scripts/typecheck-pending.json`).
+- **CI and the scripts:** every job and step of the workflow, and what may skip them (`scripts/lib/ci-workflow.test.mjs`); the signature of a pull request's author under the contributor licence agreement (`scripts/check-contributor-agreement.mjs`); the scripts' types (`pnpm typecheck`, with the list `scripts/typecheck-pending.json`).
 
 Held by the reviews alone:
 
