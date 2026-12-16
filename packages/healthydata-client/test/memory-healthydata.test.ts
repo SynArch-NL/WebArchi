@@ -229,10 +229,43 @@ describe('the HealthyData in memory', () => {
     const { memory, api, transaction } = setUp(item(1), () => [violation]);
     const change = { deleteTripleIds: [memory.stored()[0]?.id ?? ''], insert: [] };
     const dryRun = await transaction({ ...change, dryRun: true });
-    expect(dryRun.validation).toEqual({ valid: false, errors: [violation] });
+    expect(dryRun.validation).toEqual({ valid: false, errors: [violation], appliedShapeIds: [] });
     await expect(
       transaction({ ...change, dryRun: false, expectedStateHash: dryRun.expectedStateHash }),
     ).rejects.toMatchObject({ status: 400, violations: [violation] });
+    // The 400 of a write carries HealthyData's report fields (#533), the transaction's and the batch's.
+    const refusal = {
+      statusCode: 400,
+      message: 'SHACL validation failed',
+      errors: [violation],
+      appliedShapeIds: [],
+    };
+    const post = async (path: string, body: unknown) => {
+      const response = await memory.fetch(`http://healthydata.test${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    await expect(
+      post('/triples/transaction', {
+        ...change,
+        dryRun: false,
+        expectedStateHash: dryRun.expectedStateHash,
+      }),
+    ).resolves.toEqual({ status: 400, body: refusal });
+    await expect(
+      post('/triples/batch', {
+        items: [
+          {
+            subject: { termType: 'iri', value: 'https://example.org/item/2' },
+            predicate: { termType: 'iri', value: TYPE },
+            object: { termType: 'iri', value: ITEM },
+          },
+        ],
+      }),
+    ).resolves.toEqual({ status: 400, body: refusal });
     expect(memory.stored()).toHaveLength(2);
     const audit = await send<ShapeValidationResponseDto>(
       'POST /validation/dataset',

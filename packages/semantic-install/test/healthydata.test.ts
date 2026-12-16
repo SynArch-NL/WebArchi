@@ -55,7 +55,7 @@ describe('HealthyDataClient of the installation', () => {
               expectedStateHash: 'a'.repeat(64),
               deletedCount: 0,
               insertedCount: 0,
-              validation: { valid: false, errors: [violation] },
+              validation: { valid: false, errors: [violation], appliedShapeIds: [] },
             }),
             { status: 200 },
           ),
