@@ -27,6 +27,7 @@ import { MAX_PAGE_SIZE } from '../src/api.ts';
 import { ClientCertificate, type FetchDispatcher } from '../src/client-certificate.ts';
 import type {
   CreateTripleDto,
+  TripleBatchItemErrorResponseDto,
   TripleComponentDto,
   TripleResponseDto,
   TripleTransactionControllerExecuteData,
@@ -37,12 +38,9 @@ import type {
   TriplesControllerFindSubjectGraphsResponses,
   TriplesControllerFindTriplesData,
   TriplesControllerFindTriplesResponses,
+  ValidationControllerAuditResponses,
 } from '../src/generated/index.ts';
-import type {
-  TransactionResult,
-  ValidationCapabilities,
-  ValidationResult,
-} from '../src/untyped.ts';
+import type { TransactionResult, ValidationCapabilities } from '../src/untyped.ts';
 
 /** A term of a stored triple: an IRI, or a literal with the IRI of its datatype. */
 export type MemoryObject =
@@ -254,6 +252,22 @@ const tripleKey = ({ subject, predicate, object }: MemoryTriple): string =>
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+/**
+ * The `400` of a write that the shapes refuse, with the fields of HealthyData's report (#533); the
+ * stand-in applies no shapes of its own, so it names none.
+ */
+const validationFailed = (violations: readonly MemoryViolation[]) => {
+  const body: Omit<TripleBatchItemErrorResponseDto, 'errors'> & {
+    errors: readonly MemoryViolation[];
+  } = {
+    statusCode: 400,
+    message: 'SHACL validation failed',
+    errors: violations,
+    appliedShapeIds: [],
+  };
+  return json(body, 400);
+};
 
 export interface MemoryHealthyData {
   readonly fetch: typeof globalThis.fetch;
@@ -588,7 +602,7 @@ export function memoryHealthyData(
       expectedStateHash: hash,
       deletedCount: deleted.length,
       insertedCount: inserted.length,
-      validation: { valid: violations.length === 0, errors: violations },
+      validation: { valid: violations.length === 0, errors: violations, appliedShapeIds: [] },
     });
     if (dryRun === true) {
       options.afterDryRun?.();
@@ -598,7 +612,7 @@ export function memoryHealthyData(
       return json({ statusCode: 400, message: 'expectedStateHash is required for a commit' }, 400);
     }
     if (violations.length > 0) {
-      return json({ statusCode: 400, message: 'SHACL validation failed', errors: violations }, 400);
+      return validationFailed(violations);
     }
     stored = stored.filter((item) => !ids.has(item.id));
     // The deleted triples leave the index first: the change may write one of them again.
@@ -692,10 +706,7 @@ export function memoryHealthyData(
       const violations =
         (await options.validate?.([...stored.map((item) => item.triple), ...inserted])) ?? [];
       if (violations.length > 0) {
-        return json(
-          { statusCode: 400, message: 'SHACL validation failed', errors: violations },
-          400,
-        );
+        return validationFailed(violations);
       }
       inserted.forEach(add);
       reindex();
@@ -716,7 +727,10 @@ export function memoryHealthyData(
     }
     if (request.method === 'POST' && url.pathname === '/validation/dataset') {
       const violations = (await options.validate?.(stored.map((item) => item.triple))) ?? [];
-      const body: ValidationResult = { valid: violations.length === 0, errors: violations };
+      // The report of the contract (#533), with the stand-in's violations as its results.
+      const body: Omit<ValidationControllerAuditResponses[200], 'errors'> & {
+        errors: readonly MemoryViolation[];
+      } = { valid: violations.length === 0, errors: violations, appliedShapeIds: [] };
       return json(body);
     }
     return json({ statusCode: 404, message: `No route ${request.method} ${url.pathname}` }, 404);

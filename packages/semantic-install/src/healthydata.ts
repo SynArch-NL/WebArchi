@@ -14,8 +14,8 @@ import {
   type HealthyDataApi,
   type SubjectGraphResponse,
   type TransactionResult,
+  type ShapeValidationResponseDto,
   type TripleResponse,
-  type ValidationResult,
   validationControllerCapabilities,
   triplesControllerFindSubjectGraphs,
   triplesControllerFindTriples,
@@ -292,8 +292,11 @@ export class HealthyDataClient {
     await transaction(false, dryRun.expectedStateHash);
   }
 
-  /** `POST /validation/dataset`: validates the whole dataset without changing it. */
-  validateDataset(): Promise<ValidationResult> {
+  /**
+   * `POST /validation/dataset`: validates the whole dataset without changing it. The report is
+   * bounded (`truncated` when HealthyData cut it); `valid` counts every result.
+   */
+  validateDataset(): Promise<ShapeValidationResponseDto> {
     return send(
       'POST /validation/dataset',
       (signal) => validationControllerAudit({ client: this.#api, signal }),

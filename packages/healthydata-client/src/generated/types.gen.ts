@@ -138,6 +138,7 @@ export type ShapeValidationResponseDto = {
   appliedShapeIds: Array<Array<unknown>>;
   conforms?: boolean;
   errors: Array<ValidationErrorDto>;
+  truncated?: boolean;
   valid: boolean;
   warnings?: Array<ValidationErrorDto>;
 };
@@ -189,8 +190,15 @@ export type SubjectValidationGraphValueDto = {
 };
 
 export type TripleBatchItemErrorResponseDto = {
+  appliedShapeIds?: Array<string>;
+  code?: string;
+  errors?: Array<{
+    [key: string]: unknown;
+  }>;
   message: string;
+  retryable?: boolean;
   statusCode: number;
+  truncated?: boolean;
 };
 
 export type TripleBatchItemResponseDto = {
@@ -603,8 +611,11 @@ export type ValidationControllerAuditErrors = {
 };
 
 export type ValidationControllerAuditResponses = {
-  200: unknown;
+  200: ShapeValidationResponseDto;
 };
+
+export type ValidationControllerAuditResponse =
+  ValidationControllerAuditResponses[keyof ValidationControllerAuditResponses];
 
 export type ValidationControllerValidateSubjectAgainstShapeData = {
   body: ValidateSubjectAgainstShapeDto;
