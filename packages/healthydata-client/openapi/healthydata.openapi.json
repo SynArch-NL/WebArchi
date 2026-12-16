@@ -181,8 +181,8 @@
             "items": { "$ref": "#/components/schemas/ShapeAllowedValueDto" },
             "type": "array"
           },
-          "maxCount": { "minimum": 0, "type": "number" },
-          "minCount": { "minimum": 0, "type": "number" },
+          "maxCount": { "minimum": 0, "type": "integer" },
+          "minCount": { "minimum": 0, "type": "integer" },
           "nodeKind": {
             "enum": [
               "sh:IRI",
@@ -207,6 +207,7 @@
             "items": { "$ref": "#/components/schemas/ValidationErrorDto" },
             "type": "array"
           },
+          "truncated": { "type": "boolean" },
           "valid": { "type": "boolean" },
           "warnings": {
             "items": { "$ref": "#/components/schemas/ValidationErrorDto" },
@@ -299,7 +300,15 @@
         "type": "object"
       },
       "TripleBatchItemErrorResponseDto": {
-        "properties": { "message": { "type": "string" }, "statusCode": { "type": "number" } },
+        "properties": {
+          "appliedShapeIds": { "items": { "type": "string" }, "type": "array" },
+          "code": { "type": "string" },
+          "errors": { "items": { "type": "object" }, "type": "array" },
+          "message": { "type": "string" },
+          "retryable": { "type": "boolean" },
+          "statusCode": { "type": "number" },
+          "truncated": { "type": "boolean" }
+        },
         "required": ["statusCode", "message"],
         "type": "object"
       },
@@ -888,7 +897,17 @@
             "schema": { "type": "string" }
           }
         ],
-        "responses": { "200": {}, "401": {}, "403": {} },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShapeValidationResponseDto" }
+              }
+            }
+          },
+          "401": {},
+          "403": {}
+        },
         "security": [{ "bearer": [] }],
         "x-required-scopes": ["validation:audit"]
       }

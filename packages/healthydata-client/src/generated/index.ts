@@ -79,6 +79,7 @@ export type {
   ValidateSubjectAgainstShapeDto,
   ValidationControllerAuditData,
   ValidationControllerAuditErrors,
+  ValidationControllerAuditResponse,
   ValidationControllerAuditResponses,
   ValidationControllerCapabilitiesData,
   ValidationControllerCapabilitiesErrors,
