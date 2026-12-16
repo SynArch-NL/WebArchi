@@ -71,7 +71,7 @@ The HealthyData client in `packages/healthydata-client/src/generated/` (its type
 2. regenerate the client (`pnpm generate:healthydata-client`);
 3. adapt the callers to what changed, and review the diff of the snapshot and of `types.gen.ts` and `sdk.gen.ts`.
 
-Some HealthyData responses have no schema in its OpenAPI (the validation capabilities, the triple transaction, and the dataset audit). Their types are written by hand in `packages/healthydata-client/src/untyped.ts`, and the contract check does not cover them.
+Some HealthyData responses have no schema in its OpenAPI (the validation capabilities and the triple transaction; the dataset audit has had one since HealthyData's pull request #207, #533). Their types are written by hand in `packages/healthydata-client/src/untyped.ts`, and the contract check does not cover them.
 
 The tests of `packages/semantic-install` validate the shapes the way HealthyData does: `shacl-engine` 1.1.3 with `@rdfjs/data-model` 2.1.2 and `@rdfjs/dataset` 2.0.3, the versions of HealthyData `main`, shapes and data in one graph. A hand-made stored model (`test/model-data.ts`) has every predicate with a shape, and the tests break one thing at a time. Models mapped by `packages/model-rdf` must conform as well: Archisurance, the kitchen sink, two Archi 5.5 fixtures, and generated models (`test/mapped-models.test.ts`). The generator tests in `scripts/lib/rdf-mapping.test.mjs` check that the RDF mapping fails on clashing predicates and on features it cannot store. They also check the assets against HealthyData's storage contract: no language tags, only the supported literal datatypes, and blank nodes only in RDF lists.
 

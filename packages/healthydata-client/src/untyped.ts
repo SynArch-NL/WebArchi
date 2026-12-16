@@ -1,6 +1,7 @@
-// Responses that HealthyData's OpenAPI document leaves without a schema (`main` `a896b3c`): the
-// validation capabilities, the triple transaction, and the dataset audit. Their shapes follow
-// HealthyData's controllers and README; the contract check does not cover them.
+// Responses that HealthyData's OpenAPI document leaves without a schema (`main` `10a60e6`): the
+// validation capabilities and the triple transaction. Their shapes follow HealthyData's controllers
+// and README; the contract check does not cover them. The dataset audit's report has a schema since
+// HealthyData's pull request #207 (`ShapeValidationResponseDto`, #533).
 
 /** `GET /validation/capabilities`. */
 export interface ValidationCapabilities {
@@ -16,7 +17,7 @@ export interface ValidationCapabilities {
   };
 }
 
-/** The result of a SHACL validation, as the transaction and the audit report it. */
+/** The result of a SHACL validation, as the transaction reports it. */
 export interface ValidationResult {
   readonly valid: boolean;
   readonly errors: readonly unknown[];

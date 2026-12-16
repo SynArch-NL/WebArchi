@@ -37,12 +37,9 @@ import type {
   TriplesControllerFindSubjectGraphsResponses,
   TriplesControllerFindTriplesData,
   TriplesControllerFindTriplesResponses,
+  ValidationControllerAuditResponses,
 } from '../src/generated/index.ts';
-import type {
-  TransactionResult,
-  ValidationCapabilities,
-  ValidationResult,
-} from '../src/untyped.ts';
+import type { TransactionResult, ValidationCapabilities } from '../src/untyped.ts';
 
 /** A term of a stored triple: an IRI, or a literal with the IRI of its datatype. */
 export type MemoryObject =
@@ -716,7 +713,10 @@ export function memoryHealthyData(
     }
     if (request.method === 'POST' && url.pathname === '/validation/dataset') {
       const violations = (await options.validate?.(stored.map((item) => item.triple))) ?? [];
-      const body: ValidationResult = { valid: violations.length === 0, errors: violations };
+      // The report of the contract (#533), with the stand-in's violations as its results.
+      const body: Omit<ValidationControllerAuditResponses[200], 'errors'> & {
+        errors: readonly MemoryViolation[];
+      } = { valid: violations.length === 0, errors: violations, appliedShapeIds: [] };
       return json(body);
     }
     return json({ statusCode: 404, message: `No route ${request.method} ${url.pathname}` }, 404);

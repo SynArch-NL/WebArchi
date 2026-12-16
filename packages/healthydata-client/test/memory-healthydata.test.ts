@@ -11,10 +11,10 @@ import {
   triplesControllerFindTriples,
   tripleTransactionControllerExecute,
   validationControllerAudit,
+  type ShapeValidationResponseDto,
   type SubjectGraphResponse,
   type TransactionResult,
   type TripleResponse,
-  type ValidationResult,
 } from '../src/index.ts';
 import { memoryHealthyData, type MemoryTriple } from '../testing/index.ts';
 
@@ -234,11 +234,11 @@ describe('the HealthyData in memory', () => {
       transaction({ ...change, dryRun: false, expectedStateHash: dryRun.expectedStateHash }),
     ).rejects.toMatchObject({ status: 400, violations: [violation] });
     expect(memory.stored()).toHaveLength(2);
-    const audit = await send<ValidationResult>(
+    const audit = await send<ShapeValidationResponseDto>(
       'POST /validation/dataset',
       (signal) => validationControllerAudit({ client: api, signal }),
       1000,
     );
-    expect(audit).toEqual({ valid: false, errors: [violation] });
+    expect(audit).toEqual({ valid: false, errors: [violation], appliedShapeIds: [] });
   });
 });
