@@ -754,6 +754,7 @@
             "required": false,
             "schema": { "default": true, "type": "boolean" }
           },
+          { "in": "query", "name": "cursor", "required": false, "schema": { "type": "string" } },
           {
             "in": "header",
             "name": "x-on-behalf-of",
@@ -769,6 +770,7 @@
               }
             }
           },
+          "400": {},
           "401": {},
           "403": {}
         },
@@ -798,6 +800,7 @@
             "required": false,
             "schema": { "default": true, "type": "boolean" }
           },
+          { "in": "query", "name": "cursor", "required": false, "schema": { "type": "string" } },
           {
             "in": "header",
             "name": "x-on-behalf-of",
@@ -813,6 +816,7 @@
               }
             }
           },
+          "400": {},
           "401": {},
           "403": {}
         },

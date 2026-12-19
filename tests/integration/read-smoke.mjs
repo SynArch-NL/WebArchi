@@ -49,37 +49,35 @@ export function reportedCalls(response) {
 
 /**
  * A fingerprint of the whole dataset: the number of triples, the highest triple ID, and a SHA-256
- * of all triple IDs, paged by offset through `GET /triples`. Stored triples are never changed in
- * place and new ones get higher IDs, so any write changes it. `dispatcher` gives the `dispatcher`
- * that presents the scripts' client certificate (`healthyDataAccess` of
+ * of all triple IDs, paged by cursor through `GET /triples` (HealthyData bounds `offset` by its
+ * `TRIPLE_QUERY_MAX_OFFSET`, 100,000 by default; the cursor has no bound). Stored triples are
+ * never changed in place and new ones get higher IDs, so any write changes it. `dispatcher` gives
+ * the `dispatcher` that presents the scripts' client certificate (`healthyDataAccess` of
  * scripts/lib/healthydata-access.mjs), which HealthyData requires since W5d (ADR-0015).
  */
 export async function datasetFingerprint(healthyDataUrl, { dispatcher } = {}) {
-  const PAGE = 100;
-  const PARALLEL = 16;
+  // The largest page of GET /triples.
+  const PAGE = 1000;
   const ids = [];
-  for (let offset = 0; ; offset += PAGE * PARALLEL) {
-    const pages = await Promise.all(
-      Array.from({ length: PARALLEL }, async (_, index) => {
-        const url = `${healthyDataUrl}/triples?limit=${PAGE}&offset=${offset + index * PAGE}&includeMetadata=false`;
-        const presented = dispatcher?.();
-        const response = await fetch(url, {
-          ...(presented === undefined ? {} : { dispatcher: presented }),
-          signal: AbortSignal.timeout(10_000),
-        });
-        if (!response.ok) {
-          throw new Error(`GET /triples answered HTTP ${response.status}`);
-        }
-        return (await response.json()).items.map((item) => BigInt(item.tripleId));
-      }),
-    );
-    for (const page of pages) {
-      ids.push(...page);
+  /** @type {string | undefined} */
+  let cursor;
+  do {
+    const query = new URLSearchParams({ limit: String(PAGE), includeMetadata: 'false' });
+    if (cursor !== undefined) {
+      query.set('cursor', cursor);
     }
-    if (pages.some((page) => page.length < PAGE)) {
-      break;
+    const presented = dispatcher?.();
+    const response = await fetch(`${healthyDataUrl}/triples?${query}`, {
+      ...(presented === undefined ? {} : { dispatcher: presented }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) {
+      throw new Error(`GET /triples answered HTTP ${response.status}`);
     }
-  }
+    const page = await response.json();
+    ids.push(...page.items.map((item) => BigInt(item.tripleId)));
+    cursor = page.nextCursor;
+  } while (cursor !== undefined);
   ids.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const highest = ids.at(-1) ?? 0n;
   const hash = createHash('sha256').update(ids.join(',')).digest('hex');

@@ -58,7 +58,7 @@ Additional rules:
 | --- | --- | --- |
 | Installation and import (bulk) | `POST /triples/batch` | `all-or-nothing`, `includeItems: false` for large imports. The installation writes in chunks within `HTTP_BODY_LIMIT_BYTES` (8 MiB by default). A model import is one request; the WebArchi stacks raise the limit to 64 MiB for that ([ADR-0007](adr/0007-rdf-mapping-of-models.md)). |
 | Changing and deleting | `POST /triples/transaction` | first `dryRun: true`, then commit with the returned `expectedStateHash`. A 409 (stale hash or missing triple ID) means another write touched the same subjects in between: the app-api builds the change again from a new read and retries it, up to three times. The client gets 409 only when an object it changes has another version than the one it read ([ADR-0014](adr/0014-operations-api.md)) |
-| Read models | `POST /triples/subjects/search`, `GET /triples/subjects/:id`, `GET /triples` | pattern searches with cursor pagination (at most 1000 per page since HealthyData `main` `1faecc6`; the app-api asks for 1000) |
+| Read models | `POST /triples/subjects/search`, `GET /triples` | pattern searches with cursor pagination (at most 1000 per page since HealthyData `main` `1faecc6`; the app-api asks for 1000) |
 | Installation check | `GET /validation/capabilities` | profile `SHACL Core 1.0` is required; otherwise the installation is refused |
 | Audit | `POST /validation/dataset` | full, non-mutating dataset validation, used in smoke tests and CI |
 
