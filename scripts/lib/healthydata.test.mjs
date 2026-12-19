@@ -3,31 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   compareRevisions,
   healthyDataBranch,
-  parseDockerfileBaseImage,
   parseLsRemote,
   requestedHealthyDataBranch,
 } from './healthydata.mjs';
 
 const MAIN = 'e4bbfa1c0ffee0000000000000000000000000aa';
 const OLDER = '6be9fed00000000000000000000000000000000bb';
-
-describe('parseDockerfileBaseImage', () => {
-  it('returns the image of the first FROM instruction', () => {
-    expect(parseDockerfileBaseImage('FROM node:22-bookworm-slim\n\nWORKDIR /app\n')).toBe(
-      'node:22-bookworm-slim',
-    );
-  });
-
-  it('skips comments and platform flags', () => {
-    expect(
-      parseDockerfileBaseImage('# base\nFROM --platform=linux/amd64 node:24-alpine AS build\n'),
-    ).toBe('node:24-alpine');
-  });
-
-  it('fails without a FROM instruction', () => {
-    expect(() => parseDockerfileBaseImage('WORKDIR /app\n')).toThrow(/no FROM/);
-  });
-});
 
 describe('parseLsRemote', () => {
   it('returns the commit of refs/heads/main', () => {

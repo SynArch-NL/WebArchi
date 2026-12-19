@@ -313,13 +313,14 @@ services:
       - healthydata_schema_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro
 
+  # HealthyData's reference image (HealthyData ADR 0010), built from the clone with HealthyData's own
+  # Dockerfile and run as built: the build under NODE_ENV=production, as the unprivileged user node
+  # (uid:gid 1000:1000), without development dependencies, sources, or seed (#536).
   healthydata-api:
     image: webarchi-healthydata:${HEALTHYDATA_REVISION:?start via pnpm stack:prod:update}
     build:
       context: ../../.cache/healthydata
-      dockerfile: ../../infra/docker/healthydata.Dockerfile
-      args:
-        NODE_IMAGE: ${HEALTHYDATA_NODE_IMAGE:?start via pnpm stack:prod:update}
+      dockerfile: Dockerfile
       labels:
         org.opencontainers.image.revision: ${HEALTHYDATA_REVISION}
         org.opencontainers.image.source: https://github.com/SynArch-NL/HealthyData
@@ -395,6 +396,8 @@ services:
       <<: *cert-env
       CERT_SUBJECT: healthydata.webarchi-production.test
       CERT_SANS: healthydata.webarchi-production.test,healthydata-api
+      # The user of HealthyData's image reads the key (mode 0600).
+      CERT_OWNER: '1000:1000'
     volumes:
       - healthydata_api_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro
@@ -412,6 +415,8 @@ services:
       CERT_SUBJECT: onedb_api
       CERT_SANS: onedb-api.webarchi-production.test
       CERT_NAME: db-client
+      # The user of HealthyData's image reads the key (mode 0600).
+      CERT_OWNER: '1000:1000'
     volumes:
       - healthydata_api_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro

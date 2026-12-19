@@ -678,7 +678,6 @@ describe('what the workflow, a job, and a step may hold', () => {
     // Compose needs the variables to read the logs; their values do not matter.
     expect(logs?.env).toEqual({
       HEALTHYDATA_REVISION: 'unknown',
-      HEALTHYDATA_NODE_IMAGE: 'unknown',
       WEBARCHI_CA_PROVISIONER_PASSWORD: 'unknown',
       WEBARCHI_POSTGRES_PASSWORD: 'unknown',
     });

@@ -456,7 +456,6 @@ describe.runIf(process.platform === 'linux')(
         const given = {
           WEBARCHI_POSTGRES_PASSWORD: 'x',
           HEALTHYDATA_REVISION: 'x',
-          HEALTHYDATA_NODE_IMAGE: 'x',
           WEBARCHI_PREVIEW_WEB_NAME: 'x',
           WEBARCHI_ACME_EMAIL: 'x',
         };
