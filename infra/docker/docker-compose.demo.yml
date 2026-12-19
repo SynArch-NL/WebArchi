@@ -363,7 +363,7 @@ services:
         [{"id":"webarchi-app-api","scopes":["triples:read","triples:write","triples:transaction","validation:read"],"certificateSubject":"webarchi-app-api"},
         {"id":"webarchi-installer","scopes":["triples:read","triples:write","triples:transaction","shapes:write","validation:read","validation:audit"],"certificateSubject":"webarchi-installer"}]
       # HealthyData's HTTPS listener, with the certificate of its sidecar, which it reloads on renewal.
-      # `required` is its default, and `off` is refused under NODE_ENV=production, which WebArchi's
+      # `required` is its default, and `off` is refused under NODE_ENV=production, which HealthyData's
       # image sets.
       TLS_MODE: required
       TLS_CERT_FILE: /certs/tls.crt

@@ -252,7 +252,6 @@ describe.runIf(process.platform === 'linux')(
       // A HealthyData to clone: what the sync and the start read of it, and nothing else.
       healthyData = mkdtempSync(join(tmpdir(), 'webarchi-stack-healthydata-'));
       mkdirSync(join(healthyData, 'sql'));
-      writeFileSync(join(healthyData, 'Dockerfile'), 'FROM node:22-bookworm-slim\n');
       writeFileSync(join(healthyData, 'sql', 'OneDB Owner Role.sql'), '-- stand-in\n');
       writeFileSync(join(healthyData, 'sql', 'OneDB API Role.sql'), '-- stand-in\n');
       // The shell scripts that the stacks hold copies of, as the copies are (#320).

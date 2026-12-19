@@ -38,6 +38,8 @@ describe("the HealthyData API's image (#536)", () => {
       for (const key of ['command', 'entrypoint', 'user', 'working_dir']) {
         expect(api[key], key).toBeUndefined();
       }
+      // Only production refuses HealthyData's development switches; a deployment keeps the image's.
+      expect(api.environment?.NODE_ENV).toBeUndefined();
     });
 
     it(`hands the key files of ${basename(file)}'s HealthyData to the image's user`, () => {
