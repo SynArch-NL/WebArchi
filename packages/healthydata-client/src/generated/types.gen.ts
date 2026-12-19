@@ -489,11 +489,13 @@ export type TriplesControllerGetTriplesBySubjectData = {
   };
   query?: {
     includeMetadata?: boolean;
+    cursor?: string;
   };
   url: '/triples/subjects/{subjectValueListId}';
 };
 
 export type TriplesControllerGetTriplesBySubjectErrors = {
+  400: unknown;
   401: unknown;
   403: unknown;
 };
@@ -516,11 +518,13 @@ export type TriplesControllerGetTriplesBySubjectAndPredicateData = {
   };
   query?: {
     includeMetadata?: boolean;
+    cursor?: string;
   };
   url: '/triples/subjects/{subjectValueListId}/predicates/{predicateValueListId}';
 };
 
 export type TriplesControllerGetTriplesBySubjectAndPredicateErrors = {
+  400: unknown;
   401: unknown;
   403: unknown;
 };
