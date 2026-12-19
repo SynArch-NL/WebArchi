@@ -31,11 +31,7 @@ Nothing ported.
 - **`pnpm check`.** Generation, types, lint, format, documents, dependency rules, unit tests (5,835 passed, 2 skipped, in 389 files) and performance tests (32 in 7 files).
 - **Readiness run against HealthyData's branch.** In one session (`pnpm stack:session`) with `WEBARCHI_HEALTHYDATA_REF=feat/151-request-bounds`, HealthyData at `2ce34b5`: `pnpm stack:test:up`, `pnpm smoke:integration` and `pnpm stack:test:down`. All 169 of 169 steps passed, among them the contract step (13 paths) and the fingerprint by cursor before and after reading (64,957 triples). As `docs/testing.md` says, this says nothing about WebArchi's `main` and is not a smoke run. `pnpm test:gui` was not run: no GUI or app-api code changed.
 - **Smoke step of the contract.** It can pass against HealthyData `main` only once #247 has merged. Until then it fails on this branch; after the merge it fails on every other branch until this one merges.
-- **Own review.** One reviewer (correctness; tests; documentation), then the author refuted each finding against the code. Fixed here:
-  - P2: the fingerprint paged by `offset`, which HealthyData now bounds. The previous version of this summary said WebArchi sends no `offset`.
-  - P3: the summary did not say that a validation run against HealthyData's branch was missing.
-  - P3: the 250,000 bound is above WebArchi's writes only while the capacity budget stays below it (see below).
-  - P3, outside the diff: the routes table named `GET /triples/subjects/:id`, which WebArchi does not use.
+- **Own review.** See [commit-summary-542-review-fixes.md](commit-summary-542-review-fixes.md).
 
 ## Known limitations and follow-up
 
