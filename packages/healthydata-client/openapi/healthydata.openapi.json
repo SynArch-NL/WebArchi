@@ -17,8 +17,8 @@
       "CreateTripleDto": {
         "properties": {
           "object": { "$ref": "#/components/schemas/TripleComponentDto" },
-          "predicate": { "$ref": "#/components/schemas/TripleComponentDto" },
-          "subject": { "$ref": "#/components/schemas/TripleComponentDto" }
+          "predicate": { "allOf": [{ "$ref": "#/components/schemas/TripleComponentDto" }] },
+          "subject": { "allOf": [{ "$ref": "#/components/schemas/TripleComponentDto" }] }
         },
         "required": ["subject", "predicate", "object"],
         "type": "object"
