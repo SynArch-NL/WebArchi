@@ -139,11 +139,10 @@ export function generatedSecretsEnv({
 }
 
 /**
- * The HealthyData revision and Node image that a compose file gets when no sync has said them: the
- * image of a stack is then tagged `unknown`, and an action that starts nothing uses neither.
+ * The HealthyData revision that a compose file gets when no sync has said it: the image of a stack
+ * is then tagged `unknown`, and an action that starts nothing uses it.
  */
 export const UNKNOWN_HEALTHYDATA_REVISION = 'unknown';
-export const DEFAULT_HEALTHYDATA_NODE_IMAGE = 'node:22-bookworm-slim';
 
 /**
  * The environment of `stop`, `down` and `destroy`: the caller's own, and over it the values below,
@@ -169,7 +168,6 @@ export function haltEnvironment(stackName, env) {
 export function haltVariables(stackName) {
   const common = {
     HEALTHYDATA_REVISION: UNKNOWN_HEALTHYDATA_REVISION,
-    HEALTHYDATA_NODE_IMAGE: DEFAULT_HEALTHYDATA_NODE_IMAGE,
     // No file is read for it: the cache folder is not used by this kind.
     ...generatedSecretsEnv({ cacheDir: '', stackName, kind: 'halt' }).values,
   };

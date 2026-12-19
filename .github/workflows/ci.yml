@@ -241,7 +241,6 @@ jobs:
         if: failure()
         env:
           HEALTHYDATA_REVISION: unknown
-          HEALTHYDATA_NODE_IMAGE: unknown
           WEBARCHI_CA_PROVISIONER_PASSWORD: unknown
           WEBARCHI_POSTGRES_PASSWORD: unknown
         run: |

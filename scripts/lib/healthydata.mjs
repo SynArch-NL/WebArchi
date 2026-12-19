@@ -102,17 +102,6 @@ export function healthyDataBranch(stackName, env = process.env) {
   return stackName === 'test' ? requestedHealthyDataBranch(env) : HEALTHYDATA_BRANCH;
 }
 
-/** Returns the image of the first FROM instruction of a Dockerfile. */
-export function parseDockerfileBaseImage(dockerfile) {
-  for (const line of dockerfile.split(/\r?\n/)) {
-    const match = /^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)/i.exec(line);
-    if (match?.[1]) {
-      return match[1];
-    }
-  }
-  throw new Error('HealthyData Dockerfile has no FROM instruction');
-}
-
 /** Extracts the commit of `ref` from `git ls-remote` output. */
 export function parseLsRemote(output, ref = `refs/heads/${HEALTHYDATA_BRANCH}`) {
   for (const line of output.split(/\r?\n/)) {
@@ -188,7 +177,6 @@ export function syncHealthyData({
   const state = {
     branch,
     revision: git(['rev-parse', 'HEAD'], { cwd: HEALTHYDATA_DIR }),
-    nodeImage: parseDockerfileBaseImage(readFileSync(join(HEALTHYDATA_DIR, 'Dockerfile'), 'utf8')),
     syncedAt: new Date().toISOString(),
   };
   writeFileSync(HEALTHYDATA_STATE_FILE, `${JSON.stringify(state, null, 2)}\n`);

@@ -132,7 +132,6 @@ import { productionSettings } from './lib/production-settings.mjs';
 import { NEW_SECRET_FLAG, newSecretFlags } from './lib/secret-file.mjs';
 import { requireStackLock } from './lib/stack-lock.mjs';
 import {
-  DEFAULT_HEALTHYDATA_NODE_IMAGE,
   UNKNOWN_HEALTHYDATA_REVISION,
   generatedSecretsEnv,
   haltEnvironment,
@@ -228,7 +227,6 @@ function composeVariables(state, profile, kind, { keepsCa = false } = {}) {
     ...process.env,
     ...(profile === undefined ? {} : { WEBARCHI_INSTALL_PROFILE: profile }),
     HEALTHYDATA_REVISION: state?.revision ?? UNKNOWN_HEALTHYDATA_REVISION,
-    HEALTHYDATA_NODE_IMAGE: state?.nodeImage ?? DEFAULT_HEALTHYDATA_NODE_IMAGE,
     WEBARCHI_REVISION: webarchiRevision(),
     // The CA's provisioner password and PostgreSQL's bootstrap password; and the app-api's end
     // users (ADR-0016): the key of the session tokens and the first admin's password. Fixed for
