@@ -7,8 +7,9 @@
 // graphs, `GET /validation/capabilities`, and `POST /validation/dataset`.
 //
 // Every answer and every request body is typed by the client that is generated from the contract
-// snapshot (`../src/generated/`), and the answers that the snapshot leaves without a schema by
-// `../src/untyped.ts`, so a regenerated client whose types changed breaks this file's build.
+// snapshot (`../src/generated/`), except the capabilities and the transaction, which are still typed
+// by hand in `../src/untyped.ts`: so a regenerated client whose types changed breaks this file's
+// build, and for those two only the smoke run shows a change.
 //
 // HealthyData's contract promises no order of the triples and subjects that it reads. The memory
 // answers them newest first, the reverse of the order in which they were written: a model is
@@ -660,7 +661,7 @@ export function memoryHealthyData(
       if (search.patterns.some((pattern) => pattern.objects.length === 0)) {
         return json({ message: 'objects must contain at least 1 elements' }, 400);
       }
-      const includeMetadata = search.includeMetadata === true;
+      const includeMetadata = search.includeMetadata !== false;
       const patterns = search.patterns.map((pattern) => ({
         predicate: toObject(pattern.predicate).value,
         objects: pattern.objects.map(toObject),

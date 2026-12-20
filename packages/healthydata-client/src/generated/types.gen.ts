@@ -4,6 +4,10 @@ export type ClientOptions = {
   baseUrl: string;
 };
 
+export type AuthenticationHealthResponseDto = {
+  mode: 'enforced' | 'disabled';
+};
+
 export type CreateTripleBatchDto = {
   includeItems?: boolean;
   items: Array<CreateTripleDto>;
@@ -16,8 +20,43 @@ export type CreateTripleDto = {
   subject: TripleComponentDto;
 };
 
+export type DatabaseHealthResponseDto = {
+  latencyMs: number;
+  ssl: DatabaseSslHealthResponseDto;
+  status: 'ok';
+};
+
+export type DatabaseSslHealthResponseDto = {
+  clientCertificateNotAfter: string | null;
+  mode: 'disable' | 'require' | 'verify-full';
+  serverCertificateNotAfter: string | null;
+};
+
+export type ErrorResponseDto = {
+  appliedShapeIds?: Array<string>;
+  code?: string;
+  errors?: Array<ValidationErrorDto>;
+  index?: number;
+  message: string;
+  method: string;
+  path: string;
+  retryable?: boolean;
+  statusCode: number;
+  timestamp: string;
+  truncated?: true;
+};
+
+export type HealthResponseDto = {
+  authentication: AuthenticationHealthResponseDto;
+  database: DatabaseHealthResponseDto;
+  service: string;
+  status: 'ok';
+  timestamp: string;
+  tls: TlsHealthResponseDto;
+};
+
 export type ResolvedShapeCollectionResponseDto = {
-  shapeTriples?: Array<string>;
+  shapeTriples?: Array<ShapeTripleResponseDto>;
   shapes: Array<ResolvedShapeSummaryDto>;
   subject?: SubjectValidationGraphValueDto;
   triples?: Array<SubjectValidationGraphTripleDto>;
@@ -134,13 +173,32 @@ export type ShapePropertyDefinitionDto = {
   path: string;
 };
 
+export type ShapeTermResponseDto = {
+  datatype?: string;
+  language?: string;
+  type: 'iri' | 'literal';
+  value: string;
+};
+
+export type ShapeTripleResponseDto = {
+  id: string;
+  object: ShapeTermResponseDto;
+  predicate: ShapeTermResponseDto;
+  subject: ShapeTermResponseDto;
+};
+
 export type ShapeValidationResponseDto = {
-  appliedShapeIds: Array<Array<unknown>>;
+  appliedShapeIds: Array<string>;
   conforms?: boolean;
   errors: Array<ValidationErrorDto>;
   truncated?: boolean;
   valid: boolean;
   warnings?: Array<ValidationErrorDto>;
+};
+
+export type StoredShapesResponseDto = {
+  reason?: string;
+  validation: 'incremental' | 'full' | 'unknown';
 };
 
 export type SubjectGraphCollectionResponseDto = {
@@ -180,21 +238,24 @@ export type SubjectValidationGraphTripleDto = {
 export type SubjectValidationGraphValueDto = {
   dataType: string;
   dataTypeId: number;
+  datatype?: string;
   language?: string;
-  rawValue: {
-    [key: string]: unknown;
-  };
+  rawValue: boolean | number | string;
   rdfDatatype?: string;
   rdfTermType: string;
   valueListId: string;
 };
 
+export type TlsHealthResponseDto = {
+  clientCertificates: 'off' | 'optional' | 'required';
+  mode: 'required' | 'off';
+  notAfter: string | null;
+};
+
 export type TripleBatchItemErrorResponseDto = {
   appliedShapeIds?: Array<string>;
   code?: string;
-  errors?: Array<{
-    [key: string]: unknown;
-  }>;
+  errors?: Array<ValidationErrorDto>;
   message: string;
   retryable?: boolean;
   statusCode: number;
@@ -264,6 +325,16 @@ export type TripleTransactionDto = {
   insert: Array<CreateTripleDto>;
 };
 
+export type TripleTransactionResponseDto = {
+  deletedCount: number;
+  dryRun: boolean;
+  expectedStateHash: string;
+  insertedCount: number;
+  insertedTripleIds?: Array<string>;
+  stateHash?: string;
+  validation: ShapeValidationResponseDto;
+};
+
 export type TripleValueResponseDto = {
   dataType:
     | 'dtShort'
@@ -283,6 +354,7 @@ export type TripleValueResponseDto = {
     | 'dtTypedLiteral'
     | 'dtLangString';
   dataTypeId: number;
+  datatype?: string;
   language?: string;
   rawValue: boolean | number | string;
   rdfDatatype?: string;
@@ -295,13 +367,22 @@ export type ValidateSubjectAgainstShapeDto = {
   shape: ShapeDefinitionDto;
 };
 
+export type ValidationCapabilitiesResponseDto = {
+  engine: string;
+  engineVersion: string;
+  incrementalValidation: boolean;
+  limits: ValidationLimitsResponseDto;
+  profile: string;
+  storage: string;
+  storedShapes: StoredShapesResponseDto;
+  unsupported: Array<string>;
+};
+
 export type ValidationErrorDto = {
   actualCount?: number;
   actualDatatype?: string;
   actualNodeKind?: string;
-  code: {
-    [key: string]: unknown;
-  };
+  code: string;
   constraintComponent?: string;
   details?: Array<ValidationErrorDto>;
   expectedClass?: string;
@@ -316,6 +397,14 @@ export type ValidationErrorDto = {
   subject: string;
 };
 
+export type ValidationLimitsResponseDto = {
+  auditTimeoutMs: number;
+  maxDataTriples: number;
+  maxReportResults: number;
+  mutationTimeoutMs: number;
+  workerMaxOldGenerationMb: number;
+};
+
 export type HealthControllerGetHealthData = {
   body?: never;
   path?: never;
@@ -323,9 +412,19 @@ export type HealthControllerGetHealthData = {
   url: '/health';
 };
 
-export type HealthControllerGetHealthResponses = {
-  200: unknown;
+export type HealthControllerGetHealthErrors = {
+  503: ErrorResponseDto;
 };
+
+export type HealthControllerGetHealthError =
+  HealthControllerGetHealthErrors[keyof HealthControllerGetHealthErrors];
+
+export type HealthControllerGetHealthResponses = {
+  200: HealthResponseDto;
+};
+
+export type HealthControllerGetHealthResponse =
+  HealthControllerGetHealthResponses[keyof HealthControllerGetHealthResponses];
 
 export type TriplesControllerFindTriplesData = {
   body?: never;
@@ -398,10 +497,14 @@ export type TriplesControllerFindTriplesData = {
 };
 
 export type TriplesControllerFindTriplesErrors = {
-  400: unknown;
-  401: unknown;
-  403: unknown;
+  400: ErrorResponseDto;
+  401: ErrorResponseDto;
+  403: ErrorResponseDto;
+  503: ErrorResponseDto;
 };
+
+export type TriplesControllerFindTriplesError =
+  TriplesControllerFindTriplesErrors[keyof TriplesControllerFindTriplesErrors];
 
 export type TriplesControllerFindTriplesResponses = {
   200: TripleCollectionResponseDto;
@@ -421,10 +524,16 @@ export type TriplesControllerCreateTripleData = {
 };
 
 export type TriplesControllerCreateTripleErrors = {
-  400: unknown;
-  401: unknown;
-  403: unknown;
+  400: ErrorResponseDto;
+  401: ErrorResponseDto;
+  403: ErrorResponseDto;
+  413: ErrorResponseDto;
+  415: ErrorResponseDto;
+  503: ErrorResponseDto;
 };
+
+export type TriplesControllerCreateTripleError =
+  TriplesControllerCreateTripleErrors[keyof TriplesControllerCreateTripleErrors];
 
 export type TriplesControllerCreateTripleResponses = {
   201: TripleResponseDto;
@@ -444,10 +553,16 @@ export type TriplesControllerCreateTripleBatchData = {
 };
 
 export type TriplesControllerCreateTripleBatchErrors = {
-  400: unknown;
-  401: unknown;
-  403: unknown;
+  400: ErrorResponseDto;
+  401: ErrorResponseDto;
+  403: ErrorResponseDto;
+  413: ErrorResponseDto;
+  415: ErrorResponseDto;
+  503: ErrorResponseDto;
 };
+
+export type TriplesControllerCreateTripleBatchError =
+  TriplesControllerCreateTripleBatchErrors[keyof TriplesControllerCreateTripleBatchErrors];
 
 export type TriplesControllerCreateTripleBatchResponses = {
   201: TripleBatchResponseDto;
@@ -467,10 +582,16 @@ export type TriplesControllerFindSubjectGraphsData = {
 };
 
 export type TriplesControllerFindSubjectGraphsErrors = {
-  400: unknown;
-  401: unknown;
-  403: unknown;
+  400: ErrorResponseDto;
+  401: ErrorResponseDto;
+  403: ErrorResponseDto;
+  413: ErrorResponseDto;
+  415: ErrorResponseDto;
+  503: ErrorResponseDto;
 };
+
+export type TriplesControllerFindSubjectGraphsError =
+  TriplesControllerFindSubjectGraphsErrors[keyof TriplesControllerFindSubjectGraphsErrors];
 
 export type TriplesControllerFindSubjectGraphsResponses = {
   200: SubjectGraphCollectionResponseDto;
@@ -495,10 +616,14 @@ export type TriplesControllerGetTriplesBySubjectData = {
 };
 
 export type TriplesControllerGetTriplesBySubjectErrors = {
-  400: unknown;
-  401: unknown;
-  403: unknown;
+  400: ErrorResponseDto;
+  401: ErrorResponseDto;
+  403: ErrorResponseDto;
+  503: ErrorResponseDto;
 };
+
+export type TriplesControllerGetTriplesBySubjectError =
+  TriplesControllerGetTriplesBySubjectErrors[keyof TriplesControllerGetTriplesBySubjectErrors];
 
 export type TriplesControllerGetTriplesBySubjectResponses = {
   200: TripleCollectionResponseDto;
@@ -524,10 +649,14 @@ export type TriplesControllerGetTriplesBySubjectAndPredicateData = {
 };
 
 export type TriplesControllerGetTriplesBySubjectAndPredicateErrors = {
-  400: unknown;
-  401: unknown;
-  403: unknown;
+  400: ErrorResponseDto;
+  401: ErrorResponseDto;
+  403: ErrorResponseDto;
+  503: ErrorResponseDto;
 };
+
+export type TriplesControllerGetTriplesBySubjectAndPredicateError =
+  TriplesControllerGetTriplesBySubjectAndPredicateErrors[keyof TriplesControllerGetTriplesBySubjectAndPredicateErrors];
 
 export type TriplesControllerGetTriplesBySubjectAndPredicateResponses = {
   200: TripleCollectionResponseDto;
@@ -547,13 +676,24 @@ export type TripleTransactionControllerExecuteData = {
 };
 
 export type TripleTransactionControllerExecuteErrors = {
-  401: unknown;
-  403: unknown;
+  400: ErrorResponseDto;
+  401: ErrorResponseDto;
+  403: ErrorResponseDto;
+  409: ErrorResponseDto;
+  413: ErrorResponseDto;
+  415: ErrorResponseDto;
+  503: ErrorResponseDto;
 };
 
+export type TripleTransactionControllerExecuteError =
+  TripleTransactionControllerExecuteErrors[keyof TripleTransactionControllerExecuteErrors];
+
 export type TripleTransactionControllerExecuteResponses = {
-  200: unknown;
+  200: TripleTransactionResponseDto;
 };
+
+export type TripleTransactionControllerExecuteResponse =
+  TripleTransactionControllerExecuteResponses[keyof TripleTransactionControllerExecuteResponses];
 
 export type TriplesControllerGetTripleByIdData = {
   body?: never;
@@ -568,10 +708,15 @@ export type TriplesControllerGetTripleByIdData = {
 };
 
 export type TriplesControllerGetTripleByIdErrors = {
-  401: unknown;
-  403: unknown;
-  404: unknown;
+  400: ErrorResponseDto;
+  401: ErrorResponseDto;
+  403: ErrorResponseDto;
+  404: ErrorResponseDto;
+  503: ErrorResponseDto;
 };
+
+export type TriplesControllerGetTripleByIdError =
+  TriplesControllerGetTripleByIdErrors[keyof TriplesControllerGetTripleByIdErrors];
 
 export type TriplesControllerGetTripleByIdResponses = {
   200: TripleResponseDto;
@@ -591,13 +736,21 @@ export type ValidationControllerCapabilitiesData = {
 };
 
 export type ValidationControllerCapabilitiesErrors = {
-  401: unknown;
-  403: unknown;
+  400: ErrorResponseDto;
+  401: ErrorResponseDto;
+  403: ErrorResponseDto;
+  503: ErrorResponseDto;
 };
 
+export type ValidationControllerCapabilitiesError =
+  ValidationControllerCapabilitiesErrors[keyof ValidationControllerCapabilitiesErrors];
+
 export type ValidationControllerCapabilitiesResponses = {
-  200: unknown;
+  200: ValidationCapabilitiesResponseDto;
 };
+
+export type ValidationControllerCapabilitiesResponse =
+  ValidationControllerCapabilitiesResponses[keyof ValidationControllerCapabilitiesResponses];
 
 export type ValidationControllerAuditData = {
   body?: never;
@@ -610,9 +763,16 @@ export type ValidationControllerAuditData = {
 };
 
 export type ValidationControllerAuditErrors = {
-  401: unknown;
-  403: unknown;
+  400: ErrorResponseDto;
+  401: ErrorResponseDto;
+  403: ErrorResponseDto;
+  413: ErrorResponseDto;
+  415: ErrorResponseDto;
+  503: ErrorResponseDto;
 };
+
+export type ValidationControllerAuditError =
+  ValidationControllerAuditErrors[keyof ValidationControllerAuditErrors];
 
 export type ValidationControllerAuditResponses = {
   200: ShapeValidationResponseDto;
@@ -634,10 +794,17 @@ export type ValidationControllerValidateSubjectAgainstShapeData = {
 };
 
 export type ValidationControllerValidateSubjectAgainstShapeErrors = {
-  400: unknown;
-  401: unknown;
-  403: unknown;
+  400: ErrorResponseDto;
+  401: ErrorResponseDto;
+  403: ErrorResponseDto;
+  404: ErrorResponseDto;
+  413: ErrorResponseDto;
+  415: ErrorResponseDto;
+  503: ErrorResponseDto;
 };
+
+export type ValidationControllerValidateSubjectAgainstShapeError =
+  ValidationControllerValidateSubjectAgainstShapeErrors[keyof ValidationControllerValidateSubjectAgainstShapeErrors];
 
 export type ValidationControllerValidateSubjectAgainstShapeResponses = {
   200: ShapeValidationResponseDto;
@@ -659,9 +826,17 @@ export type ValidationControllerValidateSubjectAgainstResolvedShapesData = {
 };
 
 export type ValidationControllerValidateSubjectAgainstResolvedShapesErrors = {
-  401: unknown;
-  403: unknown;
+  400: ErrorResponseDto;
+  401: ErrorResponseDto;
+  403: ErrorResponseDto;
+  404: ErrorResponseDto;
+  413: ErrorResponseDto;
+  415: ErrorResponseDto;
+  503: ErrorResponseDto;
 };
+
+export type ValidationControllerValidateSubjectAgainstResolvedShapesError =
+  ValidationControllerValidateSubjectAgainstResolvedShapesErrors[keyof ValidationControllerValidateSubjectAgainstResolvedShapesErrors];
 
 export type ValidationControllerValidateSubjectAgainstResolvedShapesResponses = {
   200: ShapeValidationResponseDto;
@@ -685,9 +860,15 @@ export type ValidationControllerGetResolvedShapesForSubjectData = {
 };
 
 export type ValidationControllerGetResolvedShapesForSubjectErrors = {
-  401: unknown;
-  403: unknown;
+  400: ErrorResponseDto;
+  401: ErrorResponseDto;
+  403: ErrorResponseDto;
+  404: ErrorResponseDto;
+  503: ErrorResponseDto;
 };
+
+export type ValidationControllerGetResolvedShapesForSubjectError =
+  ValidationControllerGetResolvedShapesForSubjectErrors[keyof ValidationControllerGetResolvedShapesForSubjectErrors];
 
 export type ValidationControllerGetResolvedShapesForSubjectResponses = {
   200: ResolvedShapeCollectionResponseDto;

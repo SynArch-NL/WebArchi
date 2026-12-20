@@ -487,6 +487,7 @@ await step('the semantic assets are installed', async () => {
           objects: [{ termType: 'iri', value: `${AM}Viewpoint` }],
         },
       ],
+      includeMetadata: false,
       limit: 100,
     }),
     signal: AbortSignal.timeout(READ_BUDGET_MS),

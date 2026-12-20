@@ -1,6 +1,11 @@
 {
   "components": {
     "schemas": {
+      "AuthenticationHealthResponseDto": {
+        "properties": { "mode": { "enum": ["enforced", "disabled"], "type": "string" } },
+        "required": ["mode"],
+        "type": "object"
+      },
       "CreateTripleBatchDto": {
         "properties": {
           "includeItems": { "default": true, "type": "boolean" },
@@ -23,9 +28,66 @@
         "required": ["subject", "predicate", "object"],
         "type": "object"
       },
+      "DatabaseHealthResponseDto": {
+        "properties": {
+          "latencyMs": { "type": "integer" },
+          "ssl": { "$ref": "#/components/schemas/DatabaseSslHealthResponseDto" },
+          "status": { "enum": ["ok"], "type": "string" }
+        },
+        "required": ["status", "latencyMs", "ssl"],
+        "type": "object"
+      },
+      "DatabaseSslHealthResponseDto": {
+        "properties": {
+          "clientCertificateNotAfter": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "mode": { "enum": ["disable", "require", "verify-full"], "type": "string" },
+          "serverCertificateNotAfter": { "format": "date-time", "nullable": true, "type": "string" }
+        },
+        "required": ["mode", "serverCertificateNotAfter", "clientCertificateNotAfter"],
+        "type": "object"
+      },
+      "ErrorResponseDto": {
+        "properties": {
+          "appliedShapeIds": { "items": { "type": "string" }, "type": "array" },
+          "code": { "type": "string" },
+          "errors": {
+            "items": { "$ref": "#/components/schemas/ValidationErrorDto" },
+            "type": "array"
+          },
+          "index": { "minimum": 0, "type": "integer" },
+          "message": { "type": "string" },
+          "method": { "type": "string" },
+          "path": { "type": "string" },
+          "retryable": { "type": "boolean" },
+          "statusCode": { "type": "integer" },
+          "timestamp": { "format": "date-time", "type": "string" },
+          "truncated": { "enum": [true], "type": "boolean" }
+        },
+        "required": ["statusCode", "message", "method", "path", "timestamp"],
+        "type": "object"
+      },
+      "HealthResponseDto": {
+        "properties": {
+          "authentication": { "$ref": "#/components/schemas/AuthenticationHealthResponseDto" },
+          "database": { "$ref": "#/components/schemas/DatabaseHealthResponseDto" },
+          "service": { "type": "string" },
+          "status": { "enum": ["ok"], "type": "string" },
+          "timestamp": { "format": "date-time", "type": "string" },
+          "tls": { "$ref": "#/components/schemas/TlsHealthResponseDto" }
+        },
+        "required": ["status", "service", "timestamp", "database", "authentication", "tls"],
+        "type": "object"
+      },
       "ResolvedShapeCollectionResponseDto": {
         "properties": {
-          "shapeTriples": { "items": { "type": "string" }, "type": "array" },
+          "shapeTriples": {
+            "items": { "$ref": "#/components/schemas/ShapeTripleResponseDto" },
+            "type": "array"
+          },
           "shapes": {
             "items": { "$ref": "#/components/schemas/ResolvedShapeSummaryDto" },
             "type": "array"
@@ -199,9 +261,29 @@
         "required": ["path"],
         "type": "object"
       },
+      "ShapeTermResponseDto": {
+        "properties": {
+          "datatype": { "type": "string" },
+          "language": { "type": "string" },
+          "type": { "enum": ["iri", "literal"], "type": "string" },
+          "value": { "type": "string" }
+        },
+        "required": ["type", "value"],
+        "type": "object"
+      },
+      "ShapeTripleResponseDto": {
+        "properties": {
+          "id": { "type": "string" },
+          "object": { "$ref": "#/components/schemas/ShapeTermResponseDto" },
+          "predicate": { "$ref": "#/components/schemas/ShapeTermResponseDto" },
+          "subject": { "$ref": "#/components/schemas/ShapeTermResponseDto" }
+        },
+        "required": ["id", "subject", "predicate", "object"],
+        "type": "object"
+      },
       "ShapeValidationResponseDto": {
         "properties": {
-          "appliedShapeIds": { "items": { "type": "array" }, "type": "array" },
+          "appliedShapeIds": { "items": { "type": "string" }, "type": "array" },
           "conforms": { "type": "boolean" },
           "errors": {
             "items": { "$ref": "#/components/schemas/ValidationErrorDto" },
@@ -217,13 +299,21 @@
         "required": ["valid", "appliedShapeIds", "errors"],
         "type": "object"
       },
+      "StoredShapesResponseDto": {
+        "properties": {
+          "reason": { "type": "string" },
+          "validation": { "enum": ["incremental", "full", "unknown"], "type": "string" }
+        },
+        "required": ["validation"],
+        "type": "object"
+      },
       "SubjectGraphCollectionResponseDto": {
         "properties": {
           "items": {
             "items": { "$ref": "#/components/schemas/SubjectGraphResponseDto" },
             "type": "array"
           },
-          "limit": { "type": "number" },
+          "limit": { "type": "integer" },
           "nextCursor": { "type": "string" }
         },
         "required": ["items", "limit"],
@@ -255,7 +345,7 @@
       "SubjectGraphSearchDto": {
         "properties": {
           "cursor": { "type": "string" },
-          "includeMetadata": { "default": false, "type": "boolean" },
+          "includeMetadata": { "default": true, "type": "boolean" },
           "limit": { "default": 50, "maximum": 1000, "minimum": 1, "type": "integer" },
           "patterns": {
             "items": { "$ref": "#/components/schemas/SubjectGraphPatternDto" },
@@ -290,8 +380,11 @@
         "properties": {
           "dataType": { "type": "string" },
           "dataTypeId": { "type": "number" },
+          "datatype": { "type": "string" },
           "language": { "type": "string" },
-          "rawValue": { "type": "object" },
+          "rawValue": {
+            "oneOf": [{ "type": "boolean" }, { "type": "number" }, { "type": "string" }]
+          },
           "rdfDatatype": { "type": "string" },
           "rdfTermType": { "type": "string" },
           "valueListId": { "type": "string" }
@@ -299,11 +392,23 @@
         "required": ["valueListId", "dataTypeId", "dataType", "rawValue", "rdfTermType"],
         "type": "object"
       },
+      "TlsHealthResponseDto": {
+        "properties": {
+          "clientCertificates": { "enum": ["off", "optional", "required"], "type": "string" },
+          "mode": { "enum": ["required", "off"], "type": "string" },
+          "notAfter": { "format": "date-time", "nullable": true, "type": "string" }
+        },
+        "required": ["mode", "clientCertificates", "notAfter"],
+        "type": "object"
+      },
       "TripleBatchItemErrorResponseDto": {
         "properties": {
           "appliedShapeIds": { "items": { "type": "string" }, "type": "array" },
           "code": { "type": "string" },
-          "errors": { "items": { "type": "object" }, "type": "array" },
+          "errors": {
+            "items": { "$ref": "#/components/schemas/ValidationErrorDto" },
+            "type": "array"
+          },
           "message": { "type": "string" },
           "retryable": { "type": "boolean" },
           "statusCode": { "type": "number" },
@@ -342,7 +447,7 @@
             "items": { "$ref": "#/components/schemas/TripleResponseDto" },
             "type": "array"
           },
-          "limit": { "type": "number" },
+          "limit": { "type": "integer" },
           "nextCursor": { "type": "string" },
           "offset": { "type": "number" }
         },
@@ -410,6 +515,19 @@
         "required": ["deleteTripleIds", "insert"],
         "type": "object"
       },
+      "TripleTransactionResponseDto": {
+        "properties": {
+          "deletedCount": { "type": "integer" },
+          "dryRun": { "type": "boolean" },
+          "expectedStateHash": { "pattern": "^[a-f0-9]{64}$", "type": "string" },
+          "insertedCount": { "type": "integer" },
+          "insertedTripleIds": { "items": { "type": "string" }, "type": "array" },
+          "stateHash": { "pattern": "^[a-f0-9]{64}$", "type": "string" },
+          "validation": { "allOf": [{ "$ref": "#/components/schemas/ShapeValidationResponseDto" }] }
+        },
+        "required": ["dryRun", "expectedStateHash", "deletedCount", "insertedCount", "validation"],
+        "type": "object"
+      },
       "TripleValueResponseDto": {
         "properties": {
           "dataType": {
@@ -434,6 +552,7 @@
             "type": "string"
           },
           "dataTypeId": { "type": "number" },
+          "datatype": { "type": "string" },
           "language": { "type": "string" },
           "rawValue": {
             "oneOf": [{ "type": "boolean" }, { "type": "number" }, { "type": "string" }]
@@ -451,12 +570,35 @@
         "required": ["shape"],
         "type": "object"
       },
+      "ValidationCapabilitiesResponseDto": {
+        "properties": {
+          "engine": { "type": "string" },
+          "engineVersion": { "type": "string" },
+          "incrementalValidation": { "type": "boolean" },
+          "limits": { "$ref": "#/components/schemas/ValidationLimitsResponseDto" },
+          "profile": { "type": "string" },
+          "storage": { "type": "string" },
+          "storedShapes": { "allOf": [{ "$ref": "#/components/schemas/StoredShapesResponseDto" }] },
+          "unsupported": { "items": { "type": "string" }, "type": "array" }
+        },
+        "required": [
+          "engine",
+          "engineVersion",
+          "profile",
+          "storage",
+          "unsupported",
+          "incrementalValidation",
+          "limits",
+          "storedShapes"
+        ],
+        "type": "object"
+      },
       "ValidationErrorDto": {
         "properties": {
           "actualCount": { "type": "number" },
           "actualDatatype": { "type": "string" },
           "actualNodeKind": { "type": "string" },
-          "code": { "type": "object" },
+          "code": { "type": "string" },
           "constraintComponent": { "type": "string" },
           "details": {
             "items": { "$ref": "#/components/schemas/ValidationErrorDto" },
@@ -475,6 +617,23 @@
         },
         "required": ["code", "shapeId", "subject", "message"],
         "type": "object"
+      },
+      "ValidationLimitsResponseDto": {
+        "properties": {
+          "auditTimeoutMs": { "type": "integer" },
+          "maxDataTriples": { "type": "integer" },
+          "maxReportResults": { "type": "integer" },
+          "mutationTimeoutMs": { "type": "integer" },
+          "workerMaxOldGenerationMb": { "type": "integer" }
+        },
+        "required": [
+          "mutationTimeoutMs",
+          "auditTimeoutMs",
+          "maxDataTriples",
+          "maxReportResults",
+          "workerMaxOldGenerationMb"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -488,7 +647,18 @@
       "get": {
         "operationId": "HealthController_getHealth",
         "parameters": [],
-        "responses": { "200": {} }
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HealthResponseDto" } }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          }
+        }
       }
     },
     "/triples": {
@@ -631,9 +801,26 @@
               }
             }
           },
-          "400": {},
-          "401": {},
-          "403": {}
+          "400": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          }
         },
         "security": [{ "bearer": [] }],
         "x-required-scopes": ["triples:read"]
@@ -660,9 +847,36 @@
               "application/json": { "schema": { "$ref": "#/components/schemas/TripleResponseDto" } }
             }
           },
-          "400": {},
-          "401": {},
-          "403": {}
+          "400": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "415": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          }
         },
         "security": [{ "bearer": [] }],
         "x-required-scopes": ["triples:write"]
@@ -695,9 +909,36 @@
               }
             }
           },
-          "400": {},
-          "401": {},
-          "403": {}
+          "400": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "415": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          }
         },
         "security": [{ "bearer": [] }],
         "x-required-scopes": ["triples:write"]
@@ -730,9 +971,36 @@
               }
             }
           },
-          "400": {},
-          "401": {},
-          "403": {}
+          "400": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "415": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          }
         },
         "security": [{ "bearer": [] }],
         "x-required-scopes": ["triples:read"]
@@ -770,9 +1038,26 @@
               }
             }
           },
-          "400": {},
-          "401": {},
-          "403": {}
+          "400": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          }
         },
         "security": [{ "bearer": [] }],
         "x-required-scopes": ["triples:read"]
@@ -816,9 +1101,26 @@
               }
             }
           },
-          "400": {},
-          "401": {},
-          "403": {}
+          "400": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          }
         },
         "security": [{ "bearer": [] }],
         "x-required-scopes": ["triples:read"]
@@ -843,7 +1145,50 @@
           },
           "required": true
         },
-        "responses": { "200": {}, "401": {}, "403": {} },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TripleTransactionResponseDto" }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "415": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          }
+        },
         "security": [{ "bearer": [] }],
         "x-required-scopes": ["triples:transaction"]
       }
@@ -866,9 +1211,31 @@
               "application/json": { "schema": { "$ref": "#/components/schemas/TripleResponseDto" } }
             }
           },
-          "401": {},
-          "403": {},
-          "404": {}
+          "400": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          }
         },
         "security": [{ "bearer": [] }],
         "x-required-scopes": ["triples:read"]
@@ -885,7 +1252,35 @@
             "schema": { "type": "string" }
           }
         ],
-        "responses": { "200": {}, "401": {}, "403": {} },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ValidationCapabilitiesResponseDto" }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          }
+        },
         "security": [{ "bearer": [] }],
         "x-required-scopes": ["validation:read"]
       }
@@ -909,8 +1304,36 @@
               }
             }
           },
-          "401": {},
-          "403": {}
+          "400": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "415": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          }
         },
         "security": [{ "bearer": [] }],
         "x-required-scopes": ["validation:audit"]
@@ -949,9 +1372,41 @@
               }
             }
           },
-          "400": {},
-          "401": {},
-          "403": {}
+          "400": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "415": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          }
         },
         "security": [{ "bearer": [] }],
         "x-required-scopes": ["validation:audit"]
@@ -982,8 +1437,41 @@
               }
             }
           },
-          "401": {},
-          "403": {}
+          "400": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "415": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          }
         },
         "security": [{ "bearer": [] }],
         "x-required-scopes": ["validation:audit"]
@@ -1020,8 +1508,31 @@
               }
             }
           },
-          "401": {},
-          "403": {}
+          "400": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponseDto" } }
+            }
+          }
         },
         "security": [{ "bearer": [] }],
         "x-required-scopes": ["validation:read"]

@@ -174,6 +174,32 @@ describe('the HealthyData in memory', () => {
     expect(page.items.map((triple) => triple.object.rawValue)).toEqual([2, 1]);
   });
 
+  it('answers a search without includeMetadata with the RDF terms, as HealthyData does', async () => {
+    const { api } = setUp(item(1));
+    const page = await send<{ items: SubjectGraphResponse[] }>(
+      'POST /triples/subjects/search',
+      (signal) =>
+        triplesControllerFindSubjectGraphs({
+          client: api,
+          body: {
+            patterns: [
+              {
+                predicate: { termType: 'iri', value: TYPE },
+                objects: [{ termType: 'iri', value: ITEM }],
+              },
+            ],
+            limit: 10,
+          },
+          signal,
+        }),
+      1000,
+    );
+    expect(page.items[0]?.triples.map((triple) => 'rdfTermType' in triple.object)).toEqual([
+      true,
+      true,
+    ]);
+  });
+
   it('answers the RDF terms only with metadata, as HealthyData does', async () => {
     const { search, find } = setUp(item(1));
     const [bare] = (await search(10)).items;
