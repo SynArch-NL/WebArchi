@@ -9,6 +9,7 @@ import type {
 } from './client/index.ts';
 import type {
   HealthControllerGetHealthData,
+  HealthControllerGetHealthErrors,
   HealthControllerGetHealthResponses,
   TriplesControllerCreateTripleBatchData,
   TriplesControllerCreateTripleBatchErrors,
@@ -71,11 +72,16 @@ export type Options<
 
 export const healthControllerGetHealth = <ThrowOnError extends boolean = false>(
   options: Options<HealthControllerGetHealthData, ThrowOnError>,
-): RequestResult<HealthControllerGetHealthResponses, unknown, ThrowOnError> =>
-  options.client.get<HealthControllerGetHealthResponses, unknown, ThrowOnError>({
-    url: '/health',
-    ...options,
-  });
+): RequestResult<
+  HealthControllerGetHealthResponses,
+  HealthControllerGetHealthErrors,
+  ThrowOnError
+> =>
+  options.client.get<
+    HealthControllerGetHealthResponses,
+    HealthControllerGetHealthErrors,
+    ThrowOnError
+  >({ url: '/health', ...options });
 
 export const triplesControllerFindTriples = <ThrowOnError extends boolean = false>(
   options: Options<TriplesControllerFindTriplesData, ThrowOnError>,
