@@ -14,7 +14,7 @@ No behaviour reaches WebArchi: it does not call `/validation/subjects/*`. The cl
 
 ## Changes
 
-- `packages/healthydata-client/openapi/healthydata.openapi.json`: rendered with `renderSnapshot` of `scripts/lib/healthydata-openapi.mjs` from the OpenAPI document of HealthyData's branch `fix/259-json-shape-bounds` at `f263102`. Two schemas change, `ShapeDefinitionDto` and `ShapePropertyDefinitionDto`, each with `maxLength` on its two IRIs; nothing is added or removed.
+- `packages/healthydata-client/openapi/healthydata.openapi.json`: rendered with `renderSnapshot` of `scripts/lib/healthydata-openapi.mjs` from the OpenAPI document of HealthyData's branch `fix/259-json-shape-bounds` at `f263102`. Two schemas change, `ShapeDefinitionDto` and `ShapePropertyDefinitionDto`, each with `maxLength` on its two IRIs; nothing is added or removed. The OpenAPI document of its head `370a1b4`, after the review fixes of #280, renders the same snapshot; there the setting takes at most 12,000, at `f263102` still 15,000.
 - `packages/healthydata-client/src/generated/`: `pnpm generate:healthydata-client` changes nothing, as the generated types carry no `maxLength`.
 
 ## Archi
