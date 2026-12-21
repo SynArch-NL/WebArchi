@@ -205,20 +205,20 @@
       "ShapeDefinitionDto": {
         "properties": {
           "description": { "type": "string" },
-          "id": { "type": "string" },
+          "id": { "maxLength": 2048, "type": "string" },
           "properties": {
             "items": { "$ref": "#/components/schemas/ShapePropertyDefinitionDto" },
             "type": "array"
           },
           "source": { "type": "object" },
-          "targetClass": { "type": "string" }
+          "targetClass": { "maxLength": 2048, "type": "string" }
         },
         "required": ["id", "targetClass", "properties"],
         "type": "object"
       },
       "ShapePropertyDefinitionDto": {
         "properties": {
-          "class": { "type": "string" },
+          "class": { "maxLength": 2048, "type": "string" },
           "datatype": {
             "enum": [
               "xsd:string",
@@ -256,7 +256,7 @@
             ],
             "type": "string"
           },
-          "path": { "type": "string" }
+          "path": { "maxLength": 2048, "type": "string" }
         },
         "required": ["path"],
         "type": "object"
