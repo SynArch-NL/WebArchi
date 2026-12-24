@@ -646,7 +646,7 @@ describe('what the workflow, a job, and a step may hold', () => {
       'contributor-agreement: actions/checkout': { 'fetch-depth': 0 },
       // HealthyData always follows the current main.
       'integration-smoke: Check out HealthyData main': {
-        repository: 'SynArch-NL/HealthyData',
+        repository: 'SynArch-NL/Trilibre',
         ref: 'main',
         path: '.cache/healthydata',
       },

@@ -28,7 +28,7 @@ That section, in "Shared agreements" below, applies with these additions for thi
 
 ## Architecture boundaries
 
-- Trilibre (called HealthyData until December 2026, the name that the code, the settings, and the paths keep; `https://github.com/SynArch-NL/HealthyData`, locally the developer's own checkout beside this repository) is the generic storage and validation core. Do not add ArchiMate- or WebArchi-specific tables, endpoints, exceptions, or default content to it.
+- Trilibre (called HealthyData until December 2026, the name that the code, the settings, and the paths keep; `https://github.com/SynArch-NL/Trilibre`, locally the developer's own checkout beside this repository) is the generic storage and validation core. Do not add ArchiMate- or WebArchi-specific tables, endpoints, exceptions, or default content to it.
 - `apps/app-api` talks to storage exclusively through the Trilibre API: no database connection, no SQL, no knowledge of OneDB tables. The app-api does not expose a public copy of the generic `/triples` or `/validation` routes.
 - `apps/web` holds no truth of its own about relationship rules, validation, or deletion impact, and never writes triples directly.
 - GET routes write nothing, except the return from the sign-in provider, which OpenID Connect makes a GET and which may make the user it signs in when the installation provisions users from the provider (ADR-0016; `docs/end-user-authentication-plan.md` §2.9). Opening and navigating a model or view produces GET requests only, and those only read, each within its bound of Trilibre calls (ADR-0011, whose route table names the unit tests that count them; the read smoke's fingerprint shows that navigating writes nothing). The export of a model or template, the validation of a model, and the image of a view are GETs that compute on demand, each argued in ADR-0011 with its bound; a client asks for them when the user does, never for opening or navigating. The Validator of the classic workbench validates when it opens, as Archi's does, also when the workbench reopens it with the layout that the user left.
@@ -81,7 +81,7 @@ The values of an installation (the preview's DNS name and the proxies in front o
 
 ## Trilibre always follows the current `main`
 
-Every WebArchi environment (preview, smoke, CI, and production at each update) runs Trilibre at the current `main` of `https://github.com/SynArch-NL/HealthyData`.
+Every WebArchi environment (preview, smoke, CI, and production at each update) runs Trilibre at the current `main` of `https://github.com/SynArch-NL/Trilibre`.
 
 - The stacks build Trilibre from the script-managed clone `.cache/healthydata/`, not from the developer's own checkout of Trilibre. Never edit files in `.cache/healthydata/` by hand.
 - Start and update stacks only through the `pnpm stack:*` scripts (`scripts/stack.mjs`), never with plain `docker compose` commands. The scripts first move Trilibre to `origin/main` (`pnpm healthydata:sync`) and then also rebuild the Trilibre API, keeping the PostgreSQL volume.
@@ -325,4 +325,4 @@ Held by the reviews alone:
 - `docs/archi-analysis.md`: how Archi works and the adoption strategy per part (generate, port, rebuild, improve, defer, drop); read it before porting or rebuilding an Archi feature
 - `docs/testing.md`: test layers, commands, stacks, and CI
 - `docs/adr/README.md`: the index of every decision taken, with the ADRs beside it
-- Trilibre: [`README.md`](https://github.com/SynArch-NL/HealthyData/blob/main/README.md), [`docs/architecture/core-api-boundaries.md`](https://github.com/SynArch-NL/HealthyData/blob/main/docs/architecture/core-api-boundaries.md), and [`docs/api/api-layer.md`](https://github.com/SynArch-NL/HealthyData/blob/main/docs/api/api-layer.md) on `main`
+- Trilibre: [`README.md`](https://github.com/SynArch-NL/Trilibre/blob/main/README.md), [`docs/architecture/core-api-boundaries.md`](https://github.com/SynArch-NL/Trilibre/blob/main/docs/architecture/core-api-boundaries.md), and [`docs/api/api-layer.md`](https://github.com/SynArch-NL/Trilibre/blob/main/docs/api/api-layer.md) on `main`
