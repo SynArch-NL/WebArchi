@@ -34,13 +34,33 @@ const OPERATION_KEYS = new Set([
 ]);
 
 /**
- * The contract of an OpenAPI document without its prose and its operation tags, with object keys
- * in a fixed order, so that two documents with the same contract are equal as text.
+ * The contract of an OpenAPI document without its prose, its title, and its operation tags, with
+ * object keys in a fixed order, so that two documents with the same contract are equal as text.
  * @param {unknown} document the OpenAPI document as HealthyData serves it
  * @returns {unknown}
  */
 export function contractOf(document) {
-  return withoutProse(withoutTags(document));
+  return withoutProse(withoutTitle(withoutTags(document)));
+}
+
+/**
+ * A copy of a document without the title in its `info`: the name of the API, which changed when
+ * HealthyData became Trilibre, and no part of what a client calls. A property named `title` in a
+ * schema stays.
+ * @param {unknown} document
+ * @returns {unknown}
+ */
+function withoutTitle(document) {
+  if (typeof document !== 'object' || document === null || Array.isArray(document)) {
+    return document;
+  }
+  const rest = { .../** @type {Record<string, unknown>} */ (document) };
+  if (typeof rest.info === 'object' && rest.info !== null) {
+    const info = { .../** @type {Record<string, unknown>} */ (rest.info) };
+    delete info.title;
+    rest.info = info;
+  }
+  return rest;
 }
 
 /**

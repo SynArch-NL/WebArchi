@@ -387,7 +387,7 @@ describe('a signed-in request', () => {
     expect(response.json()).toMatchObject({ code: 'CrossOrigin' });
   });
 
-  it("reports the authentication's HealthyData calls in its Server-Timing", async () => {
+  it("reports the authentication's Trilibre calls in its Server-Timing", async () => {
     const { app, access, healthyData } = appOf();
     // The user's lookup, which the cache would otherwise answer.
     access.authentication.forget(adminId);

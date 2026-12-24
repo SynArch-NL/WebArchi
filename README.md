@@ -1,6 +1,6 @@
 # WebArchi
 
-**ArchiMate modelling in the browser.** WebArchi is a web version of [Archi](https://www.archimatetool.com), the open-source modelling tool for ArchiMate. Models no longer live in separate files on a workstation, but in central semantic storage: [HealthyData](https://github.com/SynArch-NL/HealthyData), a generic triple store with SHACL validation.
+**ArchiMate modelling in the browser.** WebArchi is a web version of [Archi](https://www.archimatetool.com), the open-source modelling tool for ArchiMate. Models no longer live in separate files on a workstation, but in central semantic storage: [Trilibre](https://github.com/SynArch-NL/HealthyData), a generic triple store with SHACL validation. Trilibre was called HealthyData until December 2026; the code, the settings, and the paths keep that name.
 
 > **Status: in development, with the viewer (M1) and the editor (M2) finished.** In the browser, Archi models can be imported, viewed, edited, validated, and exported again, in the classic interface or in the touch shell, by users who sign in. What is under way and what is still to come is in the [milestones](https://github.com/SynArch-NL/WebArchi/milestones), one per iteration or plan (see [Roadmap](#roadmap)), and what has to be done and where it stands is in the [GitHub issues](https://github.com/SynArch-NL/WebArchi/issues).
 
@@ -23,8 +23,8 @@ flowchart LR
   subgraph webarchi["WebArchi"]
     api["<b>app-api</b><br/>ArchiMate semantics, process actions,<br/>relationship rules, import/export"]
   end
-  subgraph hd["HealthyData (dependency, follows main)"]
-    hdapi["<b>HealthyData API</b><br/>triples, SHACL Core,<br/>transactions"]
+  subgraph hd["Trilibre (dependency, follows main)"]
+    hdapi["<b>Trilibre API</b><br/>triples, SHACL Core,<br/>transactions"]
     db[("PostgreSQL<br/>OneDB schema")]
   end
   archi["archi-master/<br/>Archi source code<br/>(read-only reference)"]
@@ -37,11 +37,11 @@ flowchart LR
 
 | Layer | Responsible for | Never |
 | --- | --- | --- |
-| **HealthyData** | generic triple storage, SHACL Core validation, transactions | ArchiMate-specific tables or endpoints |
-| **app-api** | ArchiMate semantics, model edits as process actions, import/export, read models | database connections or SQL; a public proxy of HealthyData |
+| **Trilibre** | generic triple storage, SHACL Core validation, transactions | ArchiMate-specific tables or endpoints |
+| **app-api** | ArchiMate semantics, model edits as process actions, import/export, read models | database connections or SQL; a public proxy of Trilibre |
 | **web** | model tree, properties, diagram editor, notation | its own truth about rules or validation; writing triples directly |
 
-dependency-cruiser checks the boundaries between the code's parts (`pnpm depcruise`, `.dependency-cruiser.cjs`): the web imports nothing of the app-api, only server-side code imports the HealthyData client, and the app-api imports no database driver. The rest of the table, such as HealthyData staying generic and the web keeping no truth of its own, is kept by review. The full rationale, with the check behind each rule that has one, is in [docs/development-agreements.md](docs/development-agreements.md).
+dependency-cruiser checks the boundaries between the code's parts (`pnpm depcruise`, `.dependency-cruiser.cjs`): the web imports nothing of the app-api, only server-side code imports the Trilibre client, and the app-api imports no database driver. The rest of the table, such as Trilibre staying generic and the web keeping no truth of its own, is kept by review. The full rationale, with the check behind each rule that has one, is in [docs/development-agreements.md](docs/development-agreements.md).
 
 ## Repository layout
 
@@ -59,11 +59,11 @@ packages/
   editing/        client side of editing through the app-api, framework-independent, for any shell
   texts/          the English texts, Archi's included, as a catalogue for any shell
   app-api-client/ typed client of the app-api, generated from its OpenAPI contract
-  healthydata-client/  typed HealthyData client, for server-side code only
+  healthydata-client/  typed Trilibre client, for server-side code only
   semantic-install/  RDF vocabularies, rules, viewpoints, and shapes for OneDB
   oidc-mock/      mock OpenID Connect provider for the smoke stack and the tests, never for an installation
 infra/docker/     the preview, smoke, production, and demo stacks, and the images they build
-scripts/          generators, stack management, HealthyData sync and check, the check of the documents against the tree
+scripts/          generators, stack management, Trilibre sync and check, the check of the documents against the tree
 tests/
   integration/    the smoke suite, and the measurements of storage and the app-api's routes, against a running stack
   gui/            GUI tests, and the measurements in the browser (measure/), with Playwright, against the web of the smoke stack
@@ -97,7 +97,7 @@ pnpm check
 
 ### Environments
 
-| Stack | Purpose | Web | App-api | HealthyData | Start |
+| Stack | Purpose | Web | App-api | Trilibre | Start |
 | --- | --- | --- | --- | --- | --- |
 | `webarchi-preview` | manual review and demos; data is kept | [5273](https://localhost:5273) | [3200](http://localhost:3200/api/health) | [3010](https://localhost:3010/docs) | `pnpm stack:session pnpm stack:preview:update` |
 | `webarchi-smoke` | smoke tests; data may be discarded | [5274](https://localhost:5274) | [3201](http://localhost:3201/api/health) | [3011](https://localhost:3011/docs) | in one session with its run, below |
@@ -108,9 +108,9 @@ pnpm check
 
 The web is served over HTTPS in every stack ([ADR-0016](docs/adr/0016-end-user-authentication-and-https.md)). The preview web is reachable on the local network as `https://<preview-name>:5273`, its DNS name being the installation's own (`WEB_NAME` of `.cache/preview-settings`, outside Git), with a publicly trusted certificate that its ACME sidecar obtains from Let's Encrypt (the DNS-01 challenge delegated to deSEC; the credentials in `.cache/preview-dns-credentials`, see `docs/testing.md`); on `localhost` a browser warns, as the certificate is for the DNS name. The smoke web's certificate comes from the stack's own CA (`.cache/pki/smoke/root_ca.crt`). Every other port listens on `127.0.0.1` only.
 
-HealthyData listens on HTTPS with a certificate of the stack's own CA: a browser trusts it once `.cache/pki/<preview|smoke>/root_ca.crt` is imported, and every call but `/health` and the OpenAPI documents needs a client certificate of that CA ([ADR-0015](docs/adr/0015-access-to-healthydata.md)); the test scripts' copy is `.cache/pki/<preview|smoke>/webarchi-smoke.crt`, which `pnpm stack:<test|preview>:certificate` takes current.
+Trilibre listens on HTTPS with a certificate of the stack's own CA: a browser trusts it once `.cache/pki/<preview|smoke>/root_ca.crt` is imported, and every call but `/health` and the OpenAPI documents needs a client certificate of that CA ([ADR-0015](docs/adr/0015-access-to-healthydata.md)); the test scripts' copy is `.cache/pki/<preview|smoke>/webarchi-smoke.crt`, which `pnpm stack:<test|preview>:certificate` takes current.
 
-Each stack has its own HealthyData and PostgreSQL. Before every start, the stack script moves HealthyData to the **current `main`** of the online repository, applies the (idempotent) OneDB schema, and then verifies that the running version equals `origin/main`.
+Each stack has its own Trilibre and PostgreSQL. Before every start, the stack script moves Trilibre to the **current `main`** of the online repository, applies the (idempotent) OneDB schema, and then verifies that the running version equals `origin/main`.
 
 A run takes this repository's stack lock from start to teardown. Set `STACK_LOCK_DIR` to the folder with the lock, or to `none` where nothing else uses the ports (`docs/testing.md`, "CI").
 
@@ -122,7 +122,7 @@ Preview data can only be deleted explicitly, with `pnpm stack:preview:destroy --
 
 ### Local development
 
-`pnpm dev` starts the app-api on port 3202 and the Vite dev server on [5272](http://localhost:5272). By default they use the HealthyData of the smoke stack, never the one of the preview.
+`pnpm dev` starts the app-api on port 3202 and the Vite dev server on [5272](http://localhost:5272). By default they use the Trilibre of the smoke stack, never the one of the preview.
 
 ## Documentation
 
@@ -131,7 +131,7 @@ Preview data can only be deleted explicitly, with `pnpm stack:preview:destroy --
 | [AGENTS.md](AGENTS.md) | binding working instructions: language, way of working, architecture boundaries, environments, git, and regression |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | what a contribution from outside the project needs, with the contributor licence agreement |
 | [GitHub issues](https://github.com/SynArch-NL/WebArchi/issues) | what has to be done and where it stands, with a milestone per iteration or plan; open decisions carry the label `waiting-for-user` |
-| [docs/development-agreements.md](docs/development-agreements.md) | architecture, development order, HealthyData usage, testing, environments |
+| [docs/development-agreements.md](docs/development-agreements.md) | architecture, development order, Trilibre usage, testing, environments |
 | [docs/technology-choices.md](docs/technology-choices.md) | independent rationale for language and tools, including the choice of diagram engine |
 | [docs/development-plan.md](docs/development-plan.md) | milestones, iterations with acceptance criteria, test strategy, and risks |
 | [docs/archi-analysis.md](docs/archi-analysis.md) | analysis of the Archi codebase: architecture, domain model, core algorithms, formats, and the adoption strategy per part |

@@ -117,14 +117,14 @@ describe('reading versions (the versions route)', () => {
 
   it('refuses a read that the app-api refused, with its reason', async () => {
     const { api } = stubApi({
-      get: { error: { code: 'StorageUnavailable', message: 'HealthyData is down' }, status: 503 },
+      get: { error: { code: 'StorageUnavailable', message: 'Trilibre is down' }, status: 503 },
     });
 
     await expect(readVersions(api, MODEL, ['a'])).rejects.toMatchObject({
       name: 'OperationFailure',
       status: 503,
       code: 'StorageUnavailable',
-      message: 'HealthyData is down',
+      message: 'Trilibre is down',
     });
   });
 });

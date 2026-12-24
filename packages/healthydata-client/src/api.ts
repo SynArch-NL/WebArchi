@@ -178,16 +178,16 @@ export async function send<T>(
     result = await run(AbortSignal.timeout(timeoutMs));
   } catch (error: unknown) {
     if (error instanceof SyntaxError) {
-      throw new HealthyDataError(`HealthyData ${route} answered without JSON`);
+      throw new HealthyDataError(`Trilibre ${route} answered without JSON`);
     }
-    throw new HealthyDataError(`HealthyData ${route}: ${describeError(error)}`, {
+    throw new HealthyDataError(`Trilibre ${route}: ${describeError(error)}`, {
       detail: describeError(error),
     });
   }
   const { response } = result;
   if (response === undefined) {
     // Not reached: a call without a response rejects (reject-without-answer.ts).
-    throw new HealthyDataError(`HealthyData ${route}: no response`);
+    throw new HealthyDataError(`Trilibre ${route}: no response`);
   }
   if (!response.ok) {
     const payload = result.error;
@@ -207,7 +207,7 @@ export async function send<T>(
         ? ' (the client certificate is missing or not accepted)'
         : '';
     throw new HealthyDataError(
-      `HealthyData ${route} answered HTTP ${String(response.status)}${detail ? `: ${detail}` : ''}${hint}`,
+      `Trilibre ${route} answered HTTP ${String(response.status)}${detail ? `: ${detail}` : ''}${hint}`,
       {
         status: response.status,
         ...(detail === undefined ? {} : { detail }),

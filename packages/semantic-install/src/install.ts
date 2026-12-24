@@ -272,12 +272,12 @@ export async function readInstallationState(
 export function checkCapabilities(capabilities: Capabilities, assetTriples: number): void {
   if (capabilities.profile !== REQUIRED_SHACL_PROFILE) {
     throw new Error(
-      `HealthyData validates with "${capabilities.profile}", WebArchi needs "${REQUIRED_SHACL_PROFILE}"`,
+      `Trilibre validates with "${capabilities.profile}", WebArchi needs "${REQUIRED_SHACL_PROFILE}"`,
     );
   }
   if (capabilities.limits.maxDataTriples < assetTriples) {
     throw new Error(
-      `HealthyData allows ${capabilities.limits.maxDataTriples} triples, the assets alone have ${assetTriples}`,
+      `Trilibre allows ${capabilities.limits.maxDataTriples} triples, the assets alone have ${assetTriples}`,
     );
   }
 }

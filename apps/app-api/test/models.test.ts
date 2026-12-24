@@ -406,7 +406,7 @@ describe('refused imports', () => {
       503,
       'ValidationTimeout',
     ],
-    [new HealthyDataError('HealthyData triples/batch: timeout'), 503, 'StorageUnavailable'],
+    [new HealthyDataError('Trilibre triples/batch: timeout'), 503, 'StorageUnavailable'],
     [new HealthyDataError('too large', { status: 413 }), 413, 'RequestTooLarge'],
     [
       new HealthyDataError('bad input', { status: 400, detail: 'object.value must be a string' }),
@@ -424,7 +424,7 @@ describe('refused imports', () => {
     }
   });
 
-  it("passes on HealthyData's SHACL violations", async () => {
+  it("passes on Trilibre's SHACL violations", async () => {
     writeFailure = new HealthyDataError('refused', {
       status: 400,
       detail: 'SHACL validation failed',

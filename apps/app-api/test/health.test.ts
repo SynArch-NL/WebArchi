@@ -49,7 +49,7 @@ afterAll(async () => {
 });
 
 describe('GET /api/health', () => {
-  it('reports ok when HealthyData is up', async () => {
+  it('reports ok when Trilibre is up', async () => {
     probe = { status: 'up', durationMs: 3.2 };
 
     const response = await appUnderTest().inject({ method: 'GET', url: '/api/health' });
@@ -69,7 +69,7 @@ describe('GET /api/health', () => {
 
   it('reports degraded while the metamodel is not loaded', async () => {
     probe = { status: 'up', durationMs: 1 };
-    metamodel = { status: 'failed', durationMs: 2, detail: 'HealthyData answered HTTP 500' };
+    metamodel = { status: 'failed', durationMs: 2, detail: 'Trilibre answered HTTP 500' };
 
     const response = await appUnderTest().inject({ method: 'GET', url: '/api/health' });
 
@@ -83,7 +83,7 @@ describe('GET /api/health', () => {
     metamodel = { status: 'loaded', durationMs: 4 };
   });
 
-  it('stays 200 but reports degraded when HealthyData is down', async () => {
+  it('stays 200 but reports degraded when Trilibre is down', async () => {
     probe = { status: 'down', durationMs: 5, detail: 'HTTP 503' };
 
     const response = await appUnderTest().inject({ method: 'GET', url: '/api/health' });

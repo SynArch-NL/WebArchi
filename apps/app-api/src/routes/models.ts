@@ -188,7 +188,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
         'x-access': { model: 'reader' },
         summary: 'Export a stored model as an .archimate file, an Open Exchange file, or CSV',
         description:
-          'Reads the model from HealthyData and writes it as Archi saves it; with ' +
+          'Reads the model from Trilibre and writes it as Archi saves it; with ' +
           "format=exchange, as Archi's Export Model To Open Exchange File writes it, validated " +
           "against the XSDs of the format unless validate=false; with format=csv, as Archi's " +
           'Export Model to CSV writes its three files, in one zip. The file name is the imported ' +

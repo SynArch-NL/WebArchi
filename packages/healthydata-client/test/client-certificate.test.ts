@@ -187,8 +187,8 @@ afterEach(async () => {
   await Promise.all(certificates.splice(0).map((certificate) => certificate.close()));
 });
 
-describe('a client certificate for HealthyData', () => {
-  it("is presented through Node's fetch, and HealthyData's certificate verified against the root", async () => {
+describe('a client certificate for Trilibre', () => {
+  it("is presented through Node's fetch, and Trilibre's certificate verified against the root", async () => {
     place('issued', 'client');
     const certificate = clientCertificate();
     const api = createHealthyDataApi({ baseUrl, clientCertificate: certificate });
@@ -212,7 +212,7 @@ describe('a client certificate for HealthyData', () => {
     expect(await seen(api)).toEqual({ authorized: true, subject: 'webarchi-smoke' });
   });
 
-  it("refuses HealthyData's certificate when it does not chain to the root given", async () => {
+  it("refuses Trilibre's certificate when it does not chain to the root given", async () => {
     place('issued', 'client');
     const api = createHealthyDataApi({
       baseUrl,

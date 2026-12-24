@@ -56,29 +56,29 @@ const UNAVAILABLE = (reason: string) => [
   { state: 'status status--error', text: ['', 'App API', 'Unavailable', reason] },
   {
     state: 'status status--pending',
-    text: ['', 'HealthyData', 'Unknown while the App API is unavailable'],
+    text: ['', 'Trilibre', 'Unknown while the App API is unavailable'],
   },
 ];
 
 describe('the system status', () => {
-  it('says that the app-api and HealthyData run, with the revision and the duration', async () => {
+  it('says that the app-api and Trilibre run, with the revision and the duration', async () => {
     answer(healthy);
     renderWithProviders(<StatusPanel />);
     // Until the answer is there.
     expect(rows()).toEqual([
       { state: 'status status--pending', text: ['', 'App API', 'Checking…'] },
-      { state: 'status status--pending', text: ['', 'HealthyData', 'Checking…'] },
+      { state: 'status status--pending', text: ['', 'Trilibre', 'Checking…'] },
     ]);
     expect(await rowsWith('Running')).toEqual([
       {
         state: 'status status--ok',
         text: ['', 'App API', 'Running', 'webarchi-app-api, revision abc1234'],
       },
-      { state: 'status status--ok', text: ['', 'HealthyData', 'Reachable in 4.2 ms'] },
+      { state: 'status status--ok', text: ['', 'Trilibre', 'Reachable in 4.2 ms'] },
     ]);
   });
 
-  it('says that HealthyData is unreachable, and not why', async () => {
+  it('says that Trilibre is unreachable, and not why', async () => {
     answer({
       ...healthy,
       status: 'degraded',
@@ -98,12 +98,12 @@ describe('the system status', () => {
           'webarchi-app-api, revision abc1234',
         ],
       },
-      { state: 'status status--error', text: ['', 'HealthyData', 'Unreachable from the App API'] },
+      { state: 'status status--error', text: ['', 'Trilibre', 'Unreachable from the App API'] },
     ]);
     expect(document.body.textContent).not.toContain('ECONNREFUSED');
   });
 
-  it('leaves HealthyData unknown when the answer does not name it', async () => {
+  it('leaves Trilibre unknown when the answer does not name it', async () => {
     for (const dependencies of [
       undefined,
       {},
@@ -118,7 +118,7 @@ describe('the system status', () => {
           state: 'status status--ok',
           text: ['', 'App API', 'Running', 'webarchi-app-api, revision abc1234'],
         },
-        { state: 'status status--pending', text: ['', 'HealthyData', 'Unknown'] },
+        { state: 'status status--pending', text: ['', 'Trilibre', 'Unknown'] },
       ]);
       cleanup();
     }

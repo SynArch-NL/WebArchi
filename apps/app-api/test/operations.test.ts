@@ -484,7 +484,7 @@ describe('the operations route', { timeout: 20_000 }, () => {
     expect(healthyData.stored()).toHaveLength(before);
   });
 
-  it('answers 503 StorageUnavailable on reads when HealthyData refuses the certificate', async () => {
+  it('answers 503 StorageUnavailable on reads when Trilibre refuses the certificate', async () => {
     const { app } = await setUp({
       clients: [{ id: 'webarchi-app-api', scopes: ['triples:read'] }],
       clientCertificate: memoryCertificate('webarchi-intruder'),

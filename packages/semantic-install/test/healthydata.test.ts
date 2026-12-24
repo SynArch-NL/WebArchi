@@ -222,7 +222,7 @@ describe('parseCliArguments', () => {
     });
   });
 
-  it('rejects unknown commands, arguments, and profiles, and a missing HealthyData URL', () => {
+  it('rejects unknown commands, arguments, and profiles, and a missing Trilibre URL', () => {
     expect(parseCliArguments(['remove'], env)).toEqual({ error: 'Unknown command "remove"' });
     expect(parseCliArguments(['install', '--force'], env)).toEqual({
       error: 'Unknown argument "--force"',

@@ -94,7 +94,7 @@ try {
       );
     }
     log(
-      `changePropertyKeys of the key of ${busiest.count} properties: ${changed.ms} ms (HealthyData ${changed.healthyData}); inverse ${undone.ms} ms (HealthyData ${undone.healthyData})`,
+      `changePropertyKeys of the key of ${busiest.count} properties: ${changed.ms} ms (Trilibre ${changed.healthyData}); inverse ${undone.ms} ms (Trilibre ${undone.healthyData})`,
     );
   }
 } finally {

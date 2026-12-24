@@ -338,7 +338,7 @@ services:
       # A full validation (the audit, the first write after a start, a change of the shapes) holds
       # the whole dataset in the worker; 512 MB ran out at about 160,000 triples.
       SHACL_WORKER_MAX_OLD_GENERATION_MB: 2048
-      # HealthyData's clients (ADR-0015, decision 6.1) with the CN of each one's client certificate
+      # Trilibre's clients (ADR-0015, decision 6.1) with the CN of each one's client certificate
       # (certificateSubject, the client ID), issued by its sidecar; no client has a secret since W5d
       # (scripts/lib/healthydata-clients.mjs, whose authClients a unit test keeps this equal to).
       # HealthyData refuses to start without clients.

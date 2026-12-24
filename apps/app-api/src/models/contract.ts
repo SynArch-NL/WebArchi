@@ -154,7 +154,7 @@ export const ModelImportResponse = Type.Object({
     relationships: Type.Integer(),
     views: Type.Integer(),
     images: Type.Integer({ description: 'The images that the model uses and that were stored.' }),
-    triples: Type.Integer({ description: 'The triples written to HealthyData.' }),
+    triples: Type.Integer({ description: 'The triples written to Trilibre.' }),
   }),
   warnings: Type.Array(ImportIssue, {
     description:
@@ -190,7 +190,7 @@ export const ModelImportErrorResponse = Type.Object(
       }),
     ),
     violations: Type.Optional(
-      Type.Array(Violation, { description: "HealthyData's SHACL violations (ValidationFailed)." }),
+      Type.Array(Violation, { description: "Trilibre's SHACL violations (ValidationFailed)." }),
     ),
     model: Type.Optional(
       Type.String({

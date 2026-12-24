@@ -27,14 +27,14 @@ describe('createMetamodelService', () => {
   it('does not cache a failure', async () => {
     const load = vi
       .fn<() => Promise<InstalledMetamodel>>()
-      .mockRejectedValueOnce(new Error('HealthyData answered HTTP 500'))
+      .mockRejectedValueOnce(new Error('Trilibre answered HTTP 500'))
       .mockResolvedValueOnce(INSTALLED);
     const service = createMetamodelService(load);
 
     await expect(service.get()).rejects.toThrow('HTTP 500');
     expect(service.status()).toMatchObject({
       status: 'failed',
-      detail: 'HealthyData answered HTTP 500',
+      detail: 'Trilibre answered HTTP 500',
     });
     await expect(service.get()).resolves.toBe(INSTALLED);
     expect(load).toHaveBeenCalledTimes(2);

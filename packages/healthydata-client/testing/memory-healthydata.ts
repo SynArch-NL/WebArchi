@@ -314,7 +314,7 @@ export interface MemoryHealthyDataOptions {
    */
   readonly instead?: (request: Request) => Response | undefined;
   /**
-   * HealthyData's clients. With them, every call but `/health` needs the client certificate of one
+   * Trilibre's clients. With them, every call but `/health` needs the client certificate of one
    * of them ({@link memoryCertificate}; else 401 with `WWW-Authenticate: Bearer`, as HealthyData
    * answers; an `Authorization` header counts for nothing)
    * and the scope of its route (else 403 naming the scope); a write or transaction that inserts or

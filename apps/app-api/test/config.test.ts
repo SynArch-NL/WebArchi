@@ -6,7 +6,7 @@ import { ON_BEHALF_OF_MAX_LENGTH } from '@webarchi/healthydata-client';
 import { ConfigError, loadConfig } from '../src/config.ts';
 
 describe('loadConfig', () => {
-  it('uses development defaults that point at the smoke-stack HealthyData', () => {
+  it('uses development defaults that point at the smoke-stack Trilibre', () => {
     const config = loadConfig({});
 
     expect(config.host).toBe('127.0.0.1');
@@ -111,7 +111,7 @@ describe('loadConfig', () => {
     expect(() => loadConfig(env)).toThrow(message);
   });
 
-  describe('the HealthyData client certificate (plan W5)', () => {
+  describe('the Trilibre client certificate (plan W5)', () => {
     it('is read from HEALTHYDATA_CLIENT_CERT_FILE and HEALTHYDATA_CLIENT_KEY_FILE', () => {
       const config = loadConfig({
         HEALTHYDATA_CLIENT_CERT_FILE: ' /certs/tls.crt ',
@@ -191,7 +191,7 @@ describe('loadConfig', () => {
         expect(load, String(length)).toThrow(
           new RegExp(
             `^WEBARCHI_SEMANTIC_BASE_IRI gives a user's actor IRI of ${String(length + 41)} characters, ` +
-              "more than the 256 of HealthyData's x-on-behalf-of: the base IRI is at most 215 " +
+              "more than the 256 of Trilibre's x-on-behalf-of: the base IRI is at most 215 " +
               'characters, in its URI form$',
           ),
         );

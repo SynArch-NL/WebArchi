@@ -357,7 +357,7 @@ function checkUserActor(baseIri: string): void {
     const longest = ON_BEHALF_OF_MAX_LENGTH - userIri('', ANY_USER_ID).length;
     throw new ConfigError(
       `WEBARCHI_SEMANTIC_BASE_IRI gives a user's actor IRI of ${String(length)} characters, more ` +
-        `than the ${String(ON_BEHALF_OF_MAX_LENGTH)} of HealthyData's x-on-behalf-of: the base ` +
+        `than the ${String(ON_BEHALF_OF_MAX_LENGTH)} of Trilibre's x-on-behalf-of: the base ` +
         `IRI is at most ${String(longest)} characters, in its URI form`,
     );
   }
@@ -369,7 +369,7 @@ function parseOnBehalfOf(actor: string): string {
   if (!isOnBehalfOf(uri)) {
     throw new ConfigError(
       `WEBARCHI_SEMANTIC_BASE_IRI gives an actor IRI of ${String(uri.length)} characters, more than ` +
-        `the ${String(ON_BEHALF_OF_MAX_LENGTH)} of HealthyData's x-on-behalf-of`,
+        `the ${String(ON_BEHALF_OF_MAX_LENGTH)} of Trilibre's x-on-behalf-of`,
     );
   }
   return uri;

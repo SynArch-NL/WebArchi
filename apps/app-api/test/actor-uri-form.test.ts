@@ -62,7 +62,7 @@ describe('the actor of a signed-in request under a base IRI beyond ASCII (#327)'
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('reaches HealthyData with the URI form of the user, and names the stored IRI in the provenance', async () => {
+  it('reaches Trilibre with the URI form of the user, and names the stored IRI in the provenance', async () => {
     const { app, healthyData } = built;
     const signedIn = await app.inject({
       method: 'POST',

@@ -49,7 +49,7 @@ const healthyData = createHealthyDataClient({
     : { clientCertificate: config.healthyDataClientCertificate }),
   // Only after the start: the first call to HealthyData loads the certificate.
   onClientCertificateReloadFailure: (error) => {
-    app.log.warn({ err: error }, 'HealthyData client certificate not reloaded');
+    app.log.warn({ err: error }, 'Trilibre client certificate not reloaded');
   },
   // The signed-in user of the request that runs, or the system actor (ADR-0016), in the URI form
   // that the configuration measured at start (ADR-0015).

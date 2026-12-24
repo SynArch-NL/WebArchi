@@ -4,7 +4,7 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
-  "description": "The semantic assets of WebArchi (vocabularies, rules, viewpoints, shapes) and their installation in HealthyData.",
+  "description": "The semantic assets of WebArchi (vocabularies, rules, viewpoints, shapes) and their installation in Trilibre.",
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./testing/index.ts"

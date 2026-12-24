@@ -85,7 +85,7 @@ function setUp(triples: readonly MemoryTriple[], validate?: () => { message: str
 const subjectsOf = (page: { items: SubjectGraphResponse[] }) =>
   page.items.map((graph) => String(graph.subject.rawValue).slice(-1));
 
-describe('the HealthyData in memory', () => {
+describe('the Trilibre in memory', () => {
   it('reads subjects newest first, not in the order of their positions, across pages', async () => {
     const { search } = setUp([...item(1), ...item(2), ...item(3)]);
     const first = await search(2);
@@ -174,7 +174,7 @@ describe('the HealthyData in memory', () => {
     expect(page.items.map((triple) => triple.object.rawValue)).toEqual([2, 1]);
   });
 
-  it('answers a search without includeMetadata with the RDF terms, as HealthyData does', async () => {
+  it('answers a search without includeMetadata with the RDF terms, as Trilibre does', async () => {
     const { api } = setUp(item(1));
     const page = await send<{ items: SubjectGraphResponse[] }>(
       'POST /triples/subjects/search',
@@ -200,7 +200,7 @@ describe('the HealthyData in memory', () => {
     ]);
   });
 
-  it('answers the RDF terms only with metadata, as HealthyData does', async () => {
+  it('answers the RDF terms only with metadata, as Trilibre does', async () => {
     const { search, find } = setUp(item(1));
     const [bare] = (await search(10)).items;
     expect(bare?.triples.map((triple) => 'rdfTermType' in triple.object)).toEqual([false, false]);

@@ -85,7 +85,7 @@ export function toTripleInput(quad: Quad): TripleInput {
 function isIri(value: StoredValue): boolean {
   if (value.rdfTermType === undefined) {
     throw new HealthyDataError(
-      'HealthyData returned a triple without its RDF term type; the installation cannot compare it',
+      'Trilibre returned a triple without its RDF term type; the installation cannot compare it',
       { body: value },
     );
   }

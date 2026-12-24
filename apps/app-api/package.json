@@ -4,7 +4,7 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
-  "description": "WebArchi orchestration layer on top of the HealthyData API.",
+  "description": "WebArchi orchestration layer on top of the Trilibre API.",
   "scripts": {
     "dev": "node --watch src/server.ts",
     "start": "node src/server.ts",

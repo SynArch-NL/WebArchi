@@ -389,7 +389,7 @@ describe('the read routes', () => {
   });
 });
 
-describe('a read route while HealthyData is unreachable', () => {
+describe('a read route while Trilibre is unreachable', () => {
   it('answers 503 StorageUnavailable', async () => {
     const app = await appOver(() => Promise.reject(new TypeError('fetch failed')));
     const response = await app.inject({ method: 'GET', url: '/api/models/m1/tree' });
@@ -399,7 +399,7 @@ describe('a read route while HealthyData is unreachable', () => {
   });
 
   it('reports no calls for a route that makes none', async () => {
-    const app = await appOver(() => Promise.reject(new Error('HealthyData was called')));
+    const app = await appOver(() => Promise.reject(new Error('Trilibre was called')));
     const response = await app.inject({ method: 'GET', url: '/api/models/m1/search' });
     expect(reportedCalls(response.headers['server-timing'])).toBe(0);
     await app.close();

@@ -266,14 +266,14 @@ describe('the properties panel', () => {
     server.use(
       http.get(`*/api/models/${fixtures.MODEL_ID}/concepts/${client.id}`, () =>
         HttpResponse.json(
-          { statusCode: 503, message: 'HealthyData is unavailable', code: 'StorageUnavailable' },
+          { statusCode: 503, message: 'Trilibre is unavailable', code: 'StorageUnavailable' },
           { status: 503 },
         ),
       ),
     );
     renderPanel(asSelected(client));
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'The properties could not be read: HealthyData is unavailable',
+      'The properties could not be read: Trilibre is unavailable',
     );
   });
 });

@@ -97,7 +97,7 @@ function writes(healthyData: MemoryHealthyData): string[] {
 }
 
 describe('installProfile', { timeout: 30_000 }, () => {
-  it('fails without writing when HealthyData requires a client certificate it was not given', async () => {
+  it('fails without writing when Trilibre requires a client certificate it was not given', async () => {
     const { healthyData, client } = setup(undefined, null);
     await expect(installProfile(client, 'empty')).rejects.toMatchObject({ status: 401 });
     expect(healthyData.stored().length).toBe(0);
@@ -204,7 +204,7 @@ describe('installProfile', { timeout: 30_000 }, () => {
     ).rejects.toThrow('WebArchi needs "SHACL Core 1.0"');
     await expect(
       installProfile(setup(withLimits('SHACL Core 1.0', 1000)).client, 'empty'),
-    ).rejects.toThrow('HealthyData allows 1000 triples');
+    ).rejects.toThrow('Trilibre allows 1000 triples');
   });
 });
 

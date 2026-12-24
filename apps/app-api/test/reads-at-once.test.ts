@@ -53,7 +53,7 @@ async function appCountingRoundTrips() {
   return { ...built, roundTripsOf };
 }
 
-describe('the reads that ask HealthyData at once (#248)', { timeout: 60_000 }, () => {
+describe('the reads that ask Trilibre at once (#248)', { timeout: 60_000 }, () => {
   it('reads a view with what it refers to beside its descent (F5)', async () => {
     const { app, roundTripsOf } = await appCountingRoundTrips();
     const read = (view: string) =>

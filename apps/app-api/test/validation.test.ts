@@ -115,7 +115,7 @@ describe('the validation route', { timeout: 20_000 }, () => {
     expect(body.lastChange).toMatchObject({ at: at.toISOString(), operation: 'rename' });
   });
 
-  it('only reads, in a bounded number of HealthyData calls', async () => {
+  it('only reads, in a bounded number of Trilibre calls', async () => {
     const { app, healthyData } = await operationsApp([['m1', archisurance]]);
     const before = healthyData.stored().length;
     const calls = healthyData.calls();

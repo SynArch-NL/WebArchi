@@ -203,7 +203,7 @@ async function measure(modelId, label, times, build, check) {
   };
   log(
     `${label}: ${JSON.stringify(result.operation)}; inverse median ${result.inverse.median} ms; ` +
-      `HealthyData median ${result.healthyData?.median ?? '?'} ms in ${result.calls?.median ?? '?'} calls`,
+      `Trilibre median ${result.healthyData?.median ?? '?'} ms in ${result.calls?.median ?? '?'} calls`,
   );
   return result;
 }

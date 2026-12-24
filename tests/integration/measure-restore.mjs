@@ -180,7 +180,7 @@ async function measureRestore(label, modelId, model, times) {
   log(
     `${label}, the element with ${hub.relationships} relationships: delete median ` +
       `${result.delete.median} ms; restore median ${result.restore.median} ms, p95 ` +
-      `${result.restore.p95} ms, HealthyData median ${result.restoreHealthyData.median} ms in ` +
+      `${result.restore.p95} ms, Trilibre median ${result.restoreHealthyData.median} ms in ` +
       `${result.restoreCalls.median} calls`,
   );
   return result;

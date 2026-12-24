@@ -145,7 +145,7 @@ export type GetApiHealthResponses = {
     revision: string;
     service: 'webarchi-app-api';
     /**
-     * ok when HealthyData is up and the installed metamodel is loaded.
+     * ok when Trilibre is up and the installed metamodel is loaded.
      */
     status: 'ok' | 'degraded';
   };
@@ -396,7 +396,7 @@ export type PostApiModelsErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -450,7 +450,7 @@ export type PostApiModelsErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -504,7 +504,7 @@ export type PostApiModelsErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -558,7 +558,7 @@ export type PostApiModelsErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -612,7 +612,7 @@ export type PostApiModelsErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -666,7 +666,7 @@ export type PostApiModelsErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -720,7 +720,7 @@ export type PostApiModelsErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -751,7 +751,7 @@ export type PostApiModelsResponses = {
       images: number;
       relationships: number;
       /**
-       * The triples written to HealthyData.
+       * The triples written to Trilibre.
        */
       triples: number;
       views: number;
@@ -855,7 +855,7 @@ export type PostApiModelsImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -909,7 +909,7 @@ export type PostApiModelsImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -963,7 +963,7 @@ export type PostApiModelsImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -1017,7 +1017,7 @@ export type PostApiModelsImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -1071,7 +1071,7 @@ export type PostApiModelsImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -1125,7 +1125,7 @@ export type PostApiModelsImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -1156,7 +1156,7 @@ export type PostApiModelsImportResponses = {
       images: number;
       relationships: number;
       /**
-       * The triples written to HealthyData.
+       * The triples written to Trilibre.
        */
       triples: number;
       views: number;
@@ -1278,7 +1278,7 @@ export type DeleteApiModelsByModelIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -1353,7 +1353,7 @@ export type DeleteApiModelsByModelIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -1428,7 +1428,7 @@ export type DeleteApiModelsByModelIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -1503,7 +1503,7 @@ export type DeleteApiModelsByModelIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -1578,7 +1578,7 @@ export type DeleteApiModelsByModelIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -1653,7 +1653,7 @@ export type DeleteApiModelsByModelIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -1728,7 +1728,7 @@ export type DeleteApiModelsByModelIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -3770,7 +3770,7 @@ export type PostApiModelsByModelIdImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -3845,7 +3845,7 @@ export type PostApiModelsByModelIdImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -3920,7 +3920,7 @@ export type PostApiModelsByModelIdImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -3995,7 +3995,7 @@ export type PostApiModelsByModelIdImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -4070,7 +4070,7 @@ export type PostApiModelsByModelIdImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -4145,7 +4145,7 @@ export type PostApiModelsByModelIdImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -4220,7 +4220,7 @@ export type PostApiModelsByModelIdImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -4295,7 +4295,7 @@ export type PostApiModelsByModelIdImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -7495,7 +7495,7 @@ export type PostApiModelsByModelIdImportResponses = {
       version: string;
     }>;
     /**
-     * HealthyData's SHACL violations, if any.
+     * Trilibre's SHACL violations, if any.
      */
     violations: Array<{
       code?: string;
@@ -10655,7 +10655,7 @@ export type PostApiModelsByModelIdOperationsErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -10730,7 +10730,7 @@ export type PostApiModelsByModelIdOperationsErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -10805,7 +10805,7 @@ export type PostApiModelsByModelIdOperationsErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -10880,7 +10880,7 @@ export type PostApiModelsByModelIdOperationsErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -10955,7 +10955,7 @@ export type PostApiModelsByModelIdOperationsErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -11030,7 +11030,7 @@ export type PostApiModelsByModelIdOperationsErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -11105,7 +11105,7 @@ export type PostApiModelsByModelIdOperationsErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -14305,7 +14305,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
       version: string;
     }>;
     /**
-     * HealthyData's SHACL violations, if any.
+     * Trilibre's SHACL violations, if any.
      */
     violations: Array<{
       code?: string;
@@ -17788,7 +17788,7 @@ export type GetApiTemplatesErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -17838,7 +17838,7 @@ export type GetApiTemplatesErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -17888,7 +17888,7 @@ export type GetApiTemplatesErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -17938,7 +17938,7 @@ export type GetApiTemplatesErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -17988,7 +17988,7 @@ export type GetApiTemplatesErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18038,7 +18038,7 @@ export type GetApiTemplatesErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18088,7 +18088,7 @@ export type GetApiTemplatesErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18222,7 +18222,7 @@ export type PostApiTemplatesErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18272,7 +18272,7 @@ export type PostApiTemplatesErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18322,7 +18322,7 @@ export type PostApiTemplatesErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18372,7 +18372,7 @@ export type PostApiTemplatesErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18422,7 +18422,7 @@ export type PostApiTemplatesErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18472,7 +18472,7 @@ export type PostApiTemplatesErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18522,7 +18522,7 @@ export type PostApiTemplatesErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18636,7 +18636,7 @@ export type PostApiTemplatesImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18686,7 +18686,7 @@ export type PostApiTemplatesImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18736,7 +18736,7 @@ export type PostApiTemplatesImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18786,7 +18786,7 @@ export type PostApiTemplatesImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18836,7 +18836,7 @@ export type PostApiTemplatesImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18886,7 +18886,7 @@ export type PostApiTemplatesImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18936,7 +18936,7 @@ export type PostApiTemplatesImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -18986,7 +18986,7 @@ export type PostApiTemplatesImportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19102,7 +19102,7 @@ export type DeleteApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19152,7 +19152,7 @@ export type DeleteApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19202,7 +19202,7 @@ export type DeleteApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19252,7 +19252,7 @@ export type DeleteApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19302,7 +19302,7 @@ export type DeleteApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19352,7 +19352,7 @@ export type DeleteApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19402,7 +19402,7 @@ export type DeleteApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19480,7 +19480,7 @@ export type GetApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19530,7 +19530,7 @@ export type GetApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19580,7 +19580,7 @@ export type GetApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19630,7 +19630,7 @@ export type GetApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19680,7 +19680,7 @@ export type GetApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19730,7 +19730,7 @@ export type GetApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19780,7 +19780,7 @@ export type GetApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19899,7 +19899,7 @@ export type PatchApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19949,7 +19949,7 @@ export type PatchApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -19999,7 +19999,7 @@ export type PatchApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20049,7 +20049,7 @@ export type PatchApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20099,7 +20099,7 @@ export type PatchApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20149,7 +20149,7 @@ export type PatchApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20199,7 +20199,7 @@ export type PatchApiTemplatesByTemplateIdErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20315,7 +20315,7 @@ export type GetApiTemplatesByTemplateIdExportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20365,7 +20365,7 @@ export type GetApiTemplatesByTemplateIdExportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20415,7 +20415,7 @@ export type GetApiTemplatesByTemplateIdExportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20465,7 +20465,7 @@ export type GetApiTemplatesByTemplateIdExportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20515,7 +20515,7 @@ export type GetApiTemplatesByTemplateIdExportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20565,7 +20565,7 @@ export type GetApiTemplatesByTemplateIdExportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20615,7 +20615,7 @@ export type GetApiTemplatesByTemplateIdExportErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20697,7 +20697,7 @@ export type GetApiTemplatesByTemplateIdThumbnailsByNumberErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20747,7 +20747,7 @@ export type GetApiTemplatesByTemplateIdThumbnailsByNumberErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20797,7 +20797,7 @@ export type GetApiTemplatesByTemplateIdThumbnailsByNumberErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20847,7 +20847,7 @@ export type GetApiTemplatesByTemplateIdThumbnailsByNumberErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20897,7 +20897,7 @@ export type GetApiTemplatesByTemplateIdThumbnailsByNumberErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20947,7 +20947,7 @@ export type GetApiTemplatesByTemplateIdThumbnailsByNumberErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;
@@ -20997,7 +20997,7 @@ export type GetApiTemplatesByTemplateIdThumbnailsByNumberErrors = {
     statusCode: number;
     timestamp: string;
     /**
-     * HealthyData's SHACL violations (ValidationFailed).
+     * Trilibre's SHACL violations (ValidationFailed).
      */
     violations?: Array<{
       code?: string;

@@ -3645,7 +3645,7 @@ describe('the view after the Codex review', () => {
       http.post('*/api/models/:modelId/operations', async ({ request }) => {
         sent.push((await request.json()) as OperationRequest);
         return HttpResponse.json(
-          { code: 'StorageUnavailable', message: 'HealthyData is not available' },
+          { code: 'StorageUnavailable', message: 'Trilibre is not available' },
           { status: 503 },
         );
       }),

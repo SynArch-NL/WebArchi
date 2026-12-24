@@ -402,7 +402,7 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
       const size = Buffer.byteLength(serialised);
       if (insertOptions.maxBodyBytes !== undefined && size > insertOptions.maxBodyBytes) {
         throw new HealthyDataError(
-          `HealthyData POST /triples/batch: the request has ${String(size)} bytes, more than the ${String(insertOptions.maxBodyBytes)} that HealthyData accepts`,
+          `Trilibre POST /triples/batch: the request has ${String(size)} bytes, more than the ${String(insertOptions.maxBodyBytes)} that Trilibre accepts`,
           { status: PAYLOAD_TOO_LARGE },
         );
       }
@@ -451,16 +451,16 @@ function refusal(
   }
   if (error.status === UNAUTHORIZED) {
     return certificate === undefined
-      ? 'HealthyData requires a client certificate, and the app-api has none ' +
+      ? 'Trilibre requires a client certificate, and the app-api has none ' +
           '(HEALTHYDATA_CLIENT_CERT_FILE, HEALTHYDATA_CLIENT_KEY_FILE)'
-      : `HealthyData does not accept the client certificate ${
+      : `Trilibre does not accept the client certificate ${
           certificate instanceof ClientCertificate
             ? certificate.files.certFile
             : certificate.certFile
         } (HTTP 401)`;
   }
   if (error.status === FORBIDDEN) {
-    return `HealthyData refused the app-api (HTTP 403): ${error.detail ?? 'a scope is missing'}`;
+    return `Trilibre refused the app-api (HTTP 403): ${error.detail ?? 'a scope is missing'}`;
   }
   return error.message;
 }

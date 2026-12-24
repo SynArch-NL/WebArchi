@@ -97,7 +97,7 @@ describe('send over the typed API', () => {
 
     expect(error).toBeInstanceOf(HealthyDataError);
     expect(error).toMatchObject({
-      message: 'HealthyData POST /triples/batch answered HTTP 400: SHACL validation failed',
+      message: 'Trilibre POST /triples/batch answered HTTP 400: SHACL validation failed',
       status: 400,
       code: 'ValidationFailed',
       detail: 'SHACL validation failed',
@@ -114,7 +114,7 @@ describe('send over the typed API', () => {
     await expect(
       send('GET /health', (signal) => healthControllerGetHealth({ client: api, signal }), 1000),
     ).rejects.toMatchObject({
-      message: 'HealthyData GET /health answered HTTP 502: <html>Bad Gateway</html>',
+      message: 'Trilibre GET /health answered HTTP 502: <html>Bad Gateway</html>',
       status: 502,
     });
   });
@@ -132,7 +132,7 @@ describe('send over the typed API', () => {
         1000,
       ),
     ).rejects.toMatchObject({
-      message: 'HealthyData GET /health: fetch failed: connect ECONNREFUSED',
+      message: 'Trilibre GET /health: fetch failed: connect ECONNREFUSED',
       status: undefined,
       detail: 'fetch failed: connect ECONNREFUSED',
     });
@@ -153,7 +153,7 @@ describe('send over the typed API', () => {
     });
     await expect(
       send('GET /triples', (signal) => triplesControllerFindTriples({ client: api, signal }), 1000),
-    ).rejects.toThrow('HealthyData GET /triples answered without JSON');
+    ).rejects.toThrow('Trilibre GET /triples answered without JSON');
   });
 });
 
@@ -241,7 +241,7 @@ describe('the headers of every call', () => {
     ]);
   });
 
-  it('refuse an actor beyond HealthyData limits from the function at the call', async () => {
+  it('refuse an actor beyond Trilibre limits from the function at the call', async () => {
     const api = createHealthyDataApi({
       baseUrl: 'http://healthydata.test:3000',
       fetch: () => Promise.resolve(json({ status: 'ok' })),
@@ -253,7 +253,7 @@ describe('the headers of every call', () => {
     ).rejects.toThrow(/x-on-behalf-of/);
   });
 
-  it('refuse an x-on-behalf-of beyond HealthyData limits before any call', () => {
+  it('refuse an x-on-behalf-of beyond Trilibre limits before any call', () => {
     expect(isOnBehalfOf('https://synarch.nl/id/actor/local')).toBe(true);
     expect(isOnBehalfOf('a'.repeat(256))).toBe(true);
     for (const value of ['', 'a'.repeat(257), 'line\nbreak', 'https://example.org/actör']) {
@@ -283,7 +283,7 @@ describe('the headers of every call', () => {
     expect(error).toBeInstanceOf(HealthyDataError);
     expect(error).toMatchObject({ status: 401 });
     expect((error as Error).message).toBe(
-      'HealthyData GET /triples answered HTTP 401: Unauthorized (the client certificate is missing or not accepted)',
+      'Trilibre GET /triples answered HTTP 401: Unauthorized (the client certificate is missing or not accepted)',
     );
   });
 
@@ -311,7 +311,7 @@ describe('the headers of every call', () => {
       ),
     ).rejects.toMatchObject({
       status: 403,
-      message: 'HealthyData POST /triples/batch answered HTTP 403: shapes:write scope required',
+      message: 'Trilibre POST /triples/batch answered HTTP 403: shapes:write scope required',
     });
   });
 });

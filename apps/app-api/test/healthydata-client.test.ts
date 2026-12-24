@@ -38,7 +38,7 @@ describe('createHealthyDataClient', () => {
     );
   });
 
-  it('reports down with the HTTP status when HealthyData answers with an error', async () => {
+  it('reports down with the HTTP status when Trilibre answers with an error', async () => {
     const client = createHealthyDataClient({
       baseUrl: new URL('http://healthydata.test:3000'),
       timeoutMs: 1000,
@@ -53,7 +53,7 @@ describe('createHealthyDataClient', () => {
     });
   });
 
-  it('reports down with the network cause when HealthyData is unreachable', async () => {
+  it('reports down with the network cause when Trilibre is unreachable', async () => {
     const client = createHealthyDataClient({
       baseUrl: new URL('http://healthydata.test:3000'),
       timeoutMs: 1000,
@@ -102,7 +102,7 @@ describe('createHealthyDataClient', () => {
     await expect(client.probeHealth()).resolves.toEqual({
       status: 'down',
       durationMs: 1000,
-      detail: 'HealthyData GET /validation/capabilities: timeout',
+      detail: 'Trilibre GET /validation/capabilities: timeout',
     });
     expect(performance.now() - started).toBeLessThan(500);
   });
@@ -233,7 +233,7 @@ describe('reading triples', () => {
     });
   });
 
-  it('fails with the HTTP status when HealthyData answers with an error', async () => {
+  it('fails with the HTTP status when Trilibre answers with an error', async () => {
     const client = createHealthyDataClient({
       baseUrl: new URL('http://healthydata.test:3000'),
       timeoutMs: 1000,
@@ -440,7 +440,7 @@ describe('changing triples (ADR-0014)', () => {
     ]);
   });
 
-  it('sends the hash only with the commit, and no mutation token, which HealthyData removed', async () => {
+  it('sends the hash only with the commit, and no mutation token, which Trilibre removed', async () => {
     const memory = memoryHealthyData([named('old')]);
     const seen: Request[] = [];
     const client = createHealthyDataClient({
@@ -518,7 +518,7 @@ describe('the client certificate (ADR-0015, W5d)', () => {
     });
   }
 
-  it('reports HealthyData up when it accepts the certificate, with the actor on every call', async () => {
+  it('reports Trilibre up when it accepts the certificate, with the actor on every call', async () => {
     const memory = memoryHealthyData([], { clients: [APP_API] });
     const client = clientWith(memory, memoryCertificate(APP_API.id));
 
@@ -534,32 +534,32 @@ describe('the client certificate (ADR-0015, W5d)', () => {
     ]);
   });
 
-  it('reports HealthyData down when the app-api has no certificate, naming the variables', async () => {
+  it('reports Trilibre down when the app-api has no certificate, naming the variables', async () => {
     const memory = memoryHealthyData([], { clients: [APP_API] });
     await expect(clientWith(memory).probeHealth()).resolves.toMatchObject({
       status: 'down',
       detail:
-        'HealthyData requires a client certificate, and the app-api has none (HEALTHYDATA_CLIENT_CERT_FILE, HEALTHYDATA_CLIENT_KEY_FILE)',
+        'Trilibre requires a client certificate, and the app-api has none (HEALTHYDATA_CLIENT_CERT_FILE, HEALTHYDATA_CLIENT_KEY_FILE)',
     });
   });
 
-  it('reports HealthyData down for a certificate it does not accept, naming its file', async () => {
+  it('reports Trilibre down for a certificate it does not accept, naming its file', async () => {
     const memory = memoryHealthyData([], { clients: [APP_API] });
     const probe = await clientWith(memory, memoryCertificate('webarchi-intruder')).probeHealth();
     expect(probe).toMatchObject({
       status: 'down',
       detail:
-        'HealthyData does not accept the client certificate memory:webarchi-intruder.crt (HTTP 401)',
+        'Trilibre does not accept the client certificate memory:webarchi-intruder.crt (HTTP 401)',
     });
   });
 
-  it('reports HealthyData down for a client without validation:read, naming the scope', async () => {
+  it('reports Trilibre down for a client without validation:read, naming the scope', async () => {
     const memory = memoryHealthyData([], { clients: [READER] });
     await expect(
       clientWith(memory, memoryCertificate(READER.id)).probeHealth(),
     ).resolves.toMatchObject({
       status: 'down',
-      detail: 'HealthyData refused the app-api (HTTP 403): validation:read scope required',
+      detail: 'Trilibre refused the app-api (HTTP 403): validation:read scope required',
     });
   });
 
@@ -582,7 +582,7 @@ describe('the client certificate (ADR-0015, W5d)', () => {
     await expect(client.triplesOfSubject('https://example.org/a')).resolves.toHaveLength(1);
     await expect(client.insertAll([shape])).rejects.toMatchObject({
       status: 403,
-      message: 'HealthyData POST /triples/batch answered HTTP 403: shapes:write scope required',
+      message: 'Trilibre POST /triples/batch answered HTTP 403: shapes:write scope required',
     });
     expect(memory.stored()).toHaveLength(1);
     expect(memory.audit().map((line) => [line.route, line.status, line.client])).toEqual([
@@ -643,7 +643,7 @@ describe('the client certificate (ADR-0015, W5d)', () => {
     ).rejects.toMatchObject({
       status: 401,
       message:
-        'HealthyData GET /triples answered HTTP 401: Unauthorized (the client certificate is missing or not accepted)',
+        'Trilibre GET /triples answered HTTP 401: Unauthorized (the client certificate is missing or not accepted)',
     });
   });
 });

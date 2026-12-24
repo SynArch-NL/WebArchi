@@ -169,7 +169,7 @@ for (const [label, file] of files) {
     const imported = await importFile(file, 'measured-image.archimate');
     durations.push(imported.ms);
     log(
-      `import of ${label} (${file.length} bytes): ${imported.ms} ms (HealthyData ${imported.healthyData})`,
+      `import of ${label} (${file.length} bytes): ${imported.ms} ms (Trilibre ${imported.healthyData})`,
     );
     await deleteModel(imported.json.id);
   }
@@ -217,7 +217,7 @@ try {
       searched.push(again.ms);
       deleted.push(undone.ms);
       log(
-        `addImage of ${size} bytes: ${add.ms} ms (HealthyData ${add.healthyData}); dry run of the same bytes ${again.ms} ms (HealthyData ${again.healthyData}); deleteImage ${undone.ms} ms (HealthyData ${undone.healthyData})`,
+        `addImage of ${size} bytes: ${add.ms} ms (Trilibre ${add.healthyData}); dry run of the same bytes ${again.ms} ms (Trilibre ${again.healthyData}); deleteImage ${undone.ms} ms (Trilibre ${undone.healthyData})`,
       );
     }
     report(`addImage of ${size} bytes`, added);

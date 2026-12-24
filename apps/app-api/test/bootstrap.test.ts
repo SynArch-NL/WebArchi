@@ -306,6 +306,6 @@ describe('the review of pull request B', () => {
       bootstrapAccess({ ...options(), reset: true, passwordFile: undefined }),
     ).rejects.toBeInstanceOf(BootstrapConfigurationError);
     expect(shouldRetryBootstrap(new BootstrapConfigurationError('wrong'))).toBe(false);
-    expect(shouldRetryBootstrap(new Error('HealthyData is not ready'))).toBe(true);
+    expect(shouldRetryBootstrap(new Error('Trilibre is not ready'))).toBe(true);
   }, 60_000);
 });

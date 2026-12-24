@@ -640,7 +640,7 @@
       "bearer": { "bearerFormat": "<clientId>.<secret>", "scheme": "bearer", "type": "http" }
     }
   },
-  "info": { "contact": {}, "title": "HealthyData OneDB Core API", "version": "0.1.0" },
+  "info": { "contact": {}, "version": "0.1.0" },
   "openapi": "3.0.0",
   "paths": {
     "/health": {

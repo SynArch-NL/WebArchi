@@ -315,7 +315,7 @@ describe('Manage Templates', () => {
         if (fail) {
           fail = false;
           return HttpResponse.json(
-            { message: 'HealthyData is not reachable', code: 'StorageUnavailable' },
+            { message: 'Trilibre is not reachable', code: 'StorageUnavailable' },
             { status: 503 },
           );
         }

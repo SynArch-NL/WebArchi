@@ -2015,7 +2015,7 @@ export const OperationResult = Type.Object(
         'Whether the model after the operation conforms to the shapes. A write happens only when ' +
         'it does; a dry run reports it with the violations.',
     }),
-    violations: Type.Array(Violation, { description: "HealthyData's SHACL violations, if any." }),
+    violations: Type.Array(Violation, { description: "Trilibre's SHACL violations, if any." }),
     versions: Type.Array(TargetVersion, {
       description:
         'The versions of the objects that the operation changed, after it; of an import and of ' +
@@ -2095,7 +2095,7 @@ export const OperationErrorResponse = Type.Object(
       }),
     ),
     violations: Type.Optional(
-      Type.Array(Violation, { description: "HealthyData's SHACL violations (ValidationFailed)." }),
+      Type.Array(Violation, { description: "Trilibre's SHACL violations (ValidationFailed)." }),
     ),
     issues: Type.Optional(
       Type.Array(

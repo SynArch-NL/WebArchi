@@ -7,7 +7,7 @@ import {
   withCallLog,
 } from '../src/healthydata/call-log.ts';
 
-describe('the HealthyData call log of a request', () => {
+describe('the Trilibre call log of a request', () => {
   it('counts the calls and the time in which any was open, not the sum of parallel calls', () => {
     let clock = 0;
     const now = () => clock;

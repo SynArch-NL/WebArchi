@@ -248,14 +248,14 @@ describe('GET /api/metamodel without a loaded metamodel', () => {
     expect(response.json()).toMatchObject({ code: 'MetamodelMismatch' });
   });
 
-  it('answers 503 MetamodelUnavailable after a HealthyData error, and 200 after a later load', async () => {
+  it('answers 503 MetamodelUnavailable after a Trilibre error, and 200 after a later load', async () => {
     const working = memoryClient(ASSETS);
     let failing = true;
     const healthyData: HealthyDataClient = {
       ...working,
       subjectGraphsOfType: (type) =>
         failing
-          ? Promise.reject(new HealthyDataError('HealthyData answered HTTP 500', { status: 500 }))
+          ? Promise.reject(new HealthyDataError('Trilibre answered HTTP 500', { status: 500 }))
           : working.subjectGraphsOfType(type),
     };
     const loader = useHealthyData(healthyData);
