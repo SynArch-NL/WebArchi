@@ -430,7 +430,7 @@ describe('the reads of a compound through the changes of its earlier operations'
     },
   );
 
-  it('read none of the resources that a restore before them created from HealthyData', async () => {
+  it('read none of the resources that a restore before them created from Trilibre', async () => {
     await pendingVisited(SMALL, STEPS);
     expect(overlays.read.length).toBeGreaterThan(0);
     expect(readsOf('concept', 'restored-')).toEqual([]);

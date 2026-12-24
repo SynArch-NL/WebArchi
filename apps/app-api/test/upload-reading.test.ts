@@ -376,7 +376,7 @@ describe('the reading of an uploaded file off the thread of the requests (#358)'
   );
 
   it(
-    "refuses a model above HealthyData's own limit where it reads it, when that is below the budget",
+    "refuses a model above Trilibre's own limit where it reads it, when that is below the budget",
     { timeout: 60_000 },
     async () => {
       // The store writes at most the lower of its budget, 200,000 triples in this app, and

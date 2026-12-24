@@ -177,10 +177,10 @@ describe("the authentication's cache of users (performance plan F2)", () => {
       }
     });
     expect(asked).toHaveLength(1);
-    asked[0]?.fail(new Error('HealthyData is unavailable'));
+    asked[0]?.fail(new Error('Trilibre is unavailable'));
     expect((await Promise.all(together)).map((each) => (each as Error).message)).toEqual([
-      'HealthyData is unavailable',
-      'HealthyData is unavailable',
+      'Trilibre is unavailable',
+      'Trilibre is unavailable',
     ]);
     const again = authentication.holds(sessionOf(0, 1_000));
     expect(asked).toHaveLength(2);

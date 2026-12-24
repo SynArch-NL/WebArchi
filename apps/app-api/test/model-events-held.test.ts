@@ -223,7 +223,7 @@ describe('the changes that come while a stream checks access again (issue #323)'
     try {
       stream.changes.publish(grantChanged);
       stream.changes.publish(change('first'));
-      await stream.release(new Error('HealthyData cannot answer'));
+      await stream.release(new Error('Trilibre cannot answer'));
       await stream.until('the end', () => stream.ended());
       expect(stream.told()).toEqual(['access']);
     } finally {

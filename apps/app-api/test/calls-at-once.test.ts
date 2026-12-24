@@ -39,7 +39,7 @@ async function slowApp() {
   return { ...built, versions, dryRun };
 }
 
-describe('the HealthyData calls of one edit (#294)', { timeout: 60_000 }, () => {
+describe('the Trilibre calls of one edit (#294)', { timeout: 60_000 }, () => {
   it('reads the objects of an operation a few at a time', async () => {
     const { app, healthyData, versions, dryRun } = await slowApp();
     try {

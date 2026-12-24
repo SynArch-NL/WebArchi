@@ -361,7 +361,7 @@ describe('a wrong current password at the password change (#297)', () => {
     const store = appOf().access.store;
     const ending = vi
       .spyOn(store, 'endSessions')
-      .mockRejectedValue(new AccessError('StorageUnavailable', 'HealthyData is not reachable'));
+      .mockRejectedValue(new AccessError('StorageUnavailable', 'Trilibre is not reachable'));
     try {
       const failed = await change(token, WRONG);
       expect(failed.statusCode).toBe(503);
@@ -407,7 +407,7 @@ describe('a wrong current password at the password change (#297)', () => {
     const store = appOf().access.store;
     const writes = vi
       .spyOn(store, 'setPassword')
-      .mockRejectedValueOnce(new AccessError('StorageUnavailable', 'HealthyData is not reachable'));
+      .mockRejectedValueOnce(new AccessError('StorageUnavailable', 'Trilibre is not reachable'));
     try {
       const failed = await change(token, PASSWORD);
       expect(failed.statusCode).toBe(503);

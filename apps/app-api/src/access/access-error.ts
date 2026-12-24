@@ -82,7 +82,7 @@ export function accessFailureOf(
   if (error instanceof HealthyDataError) {
     return new AccessError(
       'StorageUnavailable',
-      `HealthyData could not read ${what}: ${error.message}`,
+      `Trilibre could not read ${what}: ${error.message}`,
       { cause: error },
     );
   }

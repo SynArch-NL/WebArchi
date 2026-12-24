@@ -69,13 +69,13 @@ describe('the model library', () => {
     server.use(
       http.get('*/api/models', () =>
         HttpResponse.json(
-          { statusCode: 503, message: 'HealthyData is unavailable', code: 'StorageUnavailable' },
+          { statusCode: 503, message: 'Trilibre is unavailable', code: 'StorageUnavailable' },
           { status: 503 },
         ),
       ),
     );
     renderWithProviders(<ModelLibrary />);
-    expect((await screen.findByRole('alert')).textContent).toContain('HealthyData is unavailable');
+    expect((await screen.findByRole('alert')).textContent).toContain('Trilibre is unavailable');
   });
 
   it('imports a file and opens the new model', async () => {
@@ -310,7 +310,7 @@ describe('creating and deleting models in the library', () => {
     server.use(
       http.delete('*/api/models/:modelId', () =>
         HttpResponse.json(
-          { statusCode: 503, message: 'HealthyData is unavailable', code: 'StorageUnavailable' },
+          { statusCode: 503, message: 'Trilibre is unavailable', code: 'StorageUnavailable' },
           { status: 503 },
         ),
       ),
@@ -320,7 +320,7 @@ describe('creating and deleting models in the library', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
     expect(
       await screen.findByText(
-        'The model Archisurance could not be deleted: HealthyData is unavailable',
+        'The model Archisurance could not be deleted: Trilibre is unavailable',
       ),
     ).toBeTruthy();
   });

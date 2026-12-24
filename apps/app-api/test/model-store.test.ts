@@ -177,7 +177,7 @@ describe('the reasons why a model is not stored', () => {
     expect(await store.capacity()).toBe(0);
   });
 
-  it('refuses a model above the capacity budget although HealthyData allows more', async () => {
+  it('refuses a model above the capacity budget although Trilibre allows more', async () => {
     const healthyData = memoryClient();
     const store = createModelStore(healthyData, { ...OPTIONS, tripleBudget: triples.length - 1 });
     expect(await store.capacity()).toBe(triples.length - 1);
@@ -219,7 +219,7 @@ describe('the reasons why a model is not stored', () => {
       new HealthyDataError('bad input', { status: 400, detail: 'object.value must be a string' }),
       'StorageRejected',
     ],
-    [new HealthyDataError('HealthyData triples/batch: timeout'), 'StorageUnavailable'],
+    [new HealthyDataError('Trilibre triples/batch: timeout'), 'StorageUnavailable'],
     // A refused certificate or scope stops the write (ADR-0014, ADR-0015).
     [new HealthyDataError('no certificate', { status: 401 }), 'WritesDisabled'],
     [new HealthyDataError('triples:write scope required', { status: 403 }), 'WritesDisabled'],
@@ -382,7 +382,7 @@ describe('changing a model (ADR-0014)', () => {
       await expect(store.change(rename(memory, 'new'))).rejects.toMatchObject({
         code: 'WritesDisabled',
         message:
-          'HealthyData POST /triples/transaction answered HTTP 403: triples:transaction scope required',
+          'Trilibre POST /triples/transaction answered HTTP 403: triples:transaction scope required',
       });
       expect(memory.stored().map((item) => item.triple)).toEqual([named('old')]);
     });
@@ -394,7 +394,7 @@ describe('changing a model (ADR-0014)', () => {
         .catch((error: unknown) => error);
       expect(failure).toMatchObject({ code: 'StorageUnavailable' });
       expect((failure as Error).message).toBe(
-        'HealthyData GET /triples answered HTTP 401: Unauthorized (the client certificate is missing or not accepted)',
+        'Trilibre GET /triples answered HTTP 401: Unauthorized (the client certificate is missing or not accepted)',
       );
     });
   });

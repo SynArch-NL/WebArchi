@@ -131,7 +131,7 @@ export async function loadInstalledMetamodel(
   if (labels.size === 0 || rules.length === 0) {
     throw new MetamodelError(
       'MetamodelNotInstalled',
-      'HealthyData has no ArchiMate metamodel; the semantic installation has not run',
+      'Trilibre has no ArchiMate metamodel; the semantic installation has not run',
     );
   }
 

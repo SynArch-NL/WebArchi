@@ -926,7 +926,7 @@ describe('reads above 200 objects, which search in chunks', () => {
     }
   });
 
-  it('runs at most 12 HealthyData calls of one read at the same time', async () => {
+  it('runs at most 12 Trilibre calls of one read at the same time', async () => {
     const relations = folders.find(
       (folder) =>
         list(folder, 'elements').length > 200 &&
@@ -1676,7 +1676,7 @@ describe('the reasons why a read fails', () => {
     }
   });
 
-  it('answers StorageUnavailable when HealthyData cannot be reached', async () => {
+  it('answers StorageUnavailable when Trilibre cannot be reached', async () => {
     const client = createHealthyDataClient({
       baseUrl: new URL('http://healthydata.test'),
       timeoutMs: 1000,

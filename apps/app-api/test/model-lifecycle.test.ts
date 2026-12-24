@@ -143,7 +143,7 @@ describe('deleting a model', { timeout: 20_000 }, () => {
     expect((await app.inject({ method: 'DELETE', url: '/api/models/m1' })).statusCode).toBe(404);
   });
 
-  it('answers 503 without a client certificate: HealthyData refuses the read before the delete', async () => {
+  it('answers 503 without a client certificate: Trilibre refuses the read before the delete', async () => {
     const { app, healthyData } = await operationsApp([['m1', archisurance]], {
       clientCertificate: null,
     });

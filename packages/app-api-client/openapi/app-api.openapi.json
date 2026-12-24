@@ -1,7 +1,7 @@
 {
   "components": { "schemas": {} },
   "info": {
-    "description": "WebArchi application contracts on top of the generic HealthyData OneDB API.",
+    "description": "WebArchi application contracts on top of the generic Trilibre API.",
     "title": "WebArchi app-api",
     "version": "0.0.0"
   },
@@ -195,7 +195,7 @@
                         { "enum": ["ok"], "type": "string" },
                         { "enum": ["degraded"], "type": "string" }
                       ],
-                      "description": "ok when HealthyData is up and the installed metamodel is loaded."
+                      "description": "ok when Trilibre is up and the installed metamodel is loaded."
                     }
                   },
                   "required": ["status", "service", "revision", "dependencies"],
@@ -510,7 +510,7 @@
                         },
                         "relationships": { "type": "integer" },
                         "triples": {
-                          "description": "The triples written to HealthyData.",
+                          "description": "The triples written to Trilibre.",
                           "type": "integer"
                         },
                         "views": { "type": "integer" }
@@ -612,7 +612,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -682,7 +682,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -752,7 +752,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -822,7 +822,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -892,7 +892,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -962,7 +962,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -1032,7 +1032,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -1104,7 +1104,7 @@
                         },
                         "relationships": { "type": "integer" },
                         "triples": {
-                          "description": "The triples written to HealthyData.",
+                          "description": "The triples written to Trilibre.",
                           "type": "integer"
                         },
                         "views": { "type": "integer" }
@@ -1206,7 +1206,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -1276,7 +1276,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -1346,7 +1346,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -1416,7 +1416,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -1486,7 +1486,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -1556,7 +1556,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -1697,7 +1697,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -1818,7 +1818,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -1939,7 +1939,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -2060,7 +2060,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -2181,7 +2181,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -2302,7 +2302,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -2423,7 +2423,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -4286,7 +4286,7 @@
     },
     "/api/models/{modelId}/export": {
       "get": {
-        "description": "Reads the model from HealthyData and writes it as Archi saves it; with format=exchange, as Archi's Export Model To Open Exchange File writes it, validated against the XSDs of the format unless validate=false; with format=csv, as Archi's Export Model to CSV writes its three files, in one zip. The file name is the imported file or the model name; an exchange file and the zip are named after the model.",
+        "description": "Reads the model from Trilibre and writes it as Archi saves it; with format=exchange, as Archi's Export Model To Open Exchange File writes it, validated against the XSDs of the format unless validate=false; with format=csv, as Archi's Export Model to CSV writes its three files, in one zip. The file name is the imported file or the model name; an exchange file and the zip are named after the model.",
         "parameters": [
           {
             "description": "The format: the .archimate file that Archi saves, the Open Group Exchange Format 3.1 as Archi's Export Model To Open Exchange File writes it, or Archi's three CSV files (Export Model to CSV) in one zip.",
@@ -11086,7 +11086,7 @@
                       "type": "array"
                     },
                     "violations": {
-                      "description": "HealthyData's SHACL violations, if any.",
+                      "description": "Trilibre's SHACL violations, if any.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -11207,7 +11207,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -11328,7 +11328,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -11449,7 +11449,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -11570,7 +11570,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -11691,7 +11691,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -11812,7 +11812,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -11933,7 +11933,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -12054,7 +12054,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -22927,7 +22927,7 @@
                       "type": "array"
                     },
                     "violations": {
-                      "description": "HealthyData's SHACL violations, if any.",
+                      "description": "Trilibre's SHACL violations, if any.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -23048,7 +23048,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -23169,7 +23169,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -23290,7 +23290,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -23411,7 +23411,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -23532,7 +23532,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -23653,7 +23653,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -23774,7 +23774,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -28536,7 +28536,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -28602,7 +28602,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -28668,7 +28668,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -28734,7 +28734,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -28800,7 +28800,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -28866,7 +28866,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -28932,7 +28932,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -29108,7 +29108,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -29174,7 +29174,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -29240,7 +29240,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -29306,7 +29306,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -29372,7 +29372,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -29438,7 +29438,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -29504,7 +29504,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -29647,7 +29647,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -29713,7 +29713,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -29779,7 +29779,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -29845,7 +29845,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -29911,7 +29911,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -29977,7 +29977,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -30043,7 +30043,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -30109,7 +30109,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -30195,7 +30195,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -30261,7 +30261,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -30327,7 +30327,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -30393,7 +30393,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -30459,7 +30459,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -30525,7 +30525,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -30591,7 +30591,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -30731,7 +30731,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -30797,7 +30797,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -30863,7 +30863,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -30929,7 +30929,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -30995,7 +30995,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -31061,7 +31061,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -31127,7 +31127,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -31283,7 +31283,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -31349,7 +31349,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -31415,7 +31415,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -31481,7 +31481,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -31547,7 +31547,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -31613,7 +31613,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -31679,7 +31679,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -31776,7 +31776,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -31842,7 +31842,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -31908,7 +31908,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -31974,7 +31974,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -32040,7 +32040,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -32106,7 +32106,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -32172,7 +32172,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -32276,7 +32276,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -32342,7 +32342,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -32408,7 +32408,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -32474,7 +32474,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -32540,7 +32540,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -32606,7 +32606,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -32672,7 +32672,7 @@
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
                     "violations": {
-                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "description": "Trilibre's SHACL violations (ValidationFailed).",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },

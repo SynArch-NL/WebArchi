@@ -247,7 +247,7 @@ async function signInAs(email, password, url = `${APP_API_URL}/api/session`, hea
   );
 }
 
-await step('HealthyData runs origin/main', () => {
+await step('Trilibre runs origin/main', () => {
   const check = checkStack('test');
   assert(check.ok, check.message);
   return check.message;
@@ -264,7 +264,7 @@ const EXPECTED = expectedEnforcement({
   url: HEALTHYDATA_URL,
 });
 
-await step('HealthyData is healthy', async () => {
+await step('Trilibre is healthy', async () => {
   enforcement = await healthyDataEnforcement(HEALTHYDATA_URL);
   return (
     `authentication ${enforcement.authentication ?? 'not reported'}, ` +
@@ -273,7 +273,7 @@ await step('HealthyData is healthy', async () => {
   );
 });
 
-await step("HealthyData's certificate is the sidecar's, from the stack's CA", async () => {
+await step("Trilibre's certificate is the sidecar's, from the stack's CA", async () => {
   const applies = checkApplies({
     reported: enforcement.tls,
     enforcedValue: 'required',
@@ -316,7 +316,7 @@ function requireScriptsCertificate() {
 /** The fingerprints of the suite's own certificates of another CA, refused on purpose. */
 const DELIBERATE_REFUSALS = [];
 
-await step("HealthyData takes nothing but a client certificate of the stack's CA", async () => {
+await step("Trilibre takes nothing but a client certificate of the stack's CA", async () => {
   const authenticates = checkApplies({
     reported: enforcement.authentication,
     enforcedValue: 'enforced',
@@ -360,7 +360,7 @@ await step("the app-api's client can change no shapes and audit nothing", async 
   });
 });
 
-await step('HealthyData authenticates the test scripts by their client certificate', async () => {
+await step('Trilibre authenticates the test scripts by their client certificate', async () => {
   const applies = clientCertificatesApply();
   if (applies !== true) {
     return skip(applies);
@@ -382,7 +382,7 @@ await step("the stack's CA issues no name outside its certificate policy", () =>
 const DATABASE_CERTIFICATE_EXPECTED = true;
 
 // HealthyData's phase 1b.1 (W5): it verifies PostgreSQL's certificate and presents its own.
-await step('HealthyData verifies PostgreSQL and presents its client certificate', () => {
+await step('Trilibre verifies PostgreSQL and presents its client certificate', () => {
   const applies = checkApplies({
     reported: enforcement.database === undefined ? undefined : 'reported',
     enforcedValue: 'reported',
@@ -395,7 +395,7 @@ await step('HealthyData verifies PostgreSQL and presents its client certificate'
   return checkDatabaseTls({ ssl: enforcement.database });
 });
 
-await step("PostgreSQL sees HealthyData's connections over TLS only", async () => {
+await step("PostgreSQL sees Trilibre's connections over TLS only", async () => {
   // A read that needs the database, so that HealthyData's pool holds a connection (it closes idle
   // ones after DB_IDLE_TIMEOUT_MS, 10 minutes in the stacks).
   await getHealthyData('/triples?limit=1');
@@ -425,11 +425,11 @@ await step('PostgreSQL takes its bootstrap superuser over the local socket only'
   return `${BOOTSTRAP_ROLE} over TLS with its password: ${refused}`;
 });
 
-await step("HealthyData's database roles are onedb_api and onedb_owner, without a password", () =>
+await step("Trilibre's database roles are onedb_api and onedb_owner, without a password", () =>
   checkDatabaseRoles(readDatabaseRoles('test')),
 );
 
-await step("HealthyData's role reads and writes rows, and changes no table", () => {
+await step("Trilibre's role reads and writes rows, and changes no table", () => {
   const outcomes = (statements) =>
     Object.fromEntries(
       statements.map((statement) => [statement, tryAsRole('test', DATABASE_ROLE, statement)]),
@@ -445,7 +445,7 @@ await step('the schema service applied the schema as onedb_owner with its certif
   checkSchemaRun(readSchemaRun('test')),
 );
 
-await step('HealthyData offers SHACL Core 1.0 validation', async () => {
+await step('Trilibre offers SHACL Core 1.0 validation', async () => {
   const { json } = await getHealthyData('/validation/capabilities');
   assert(json.profile === 'SHACL Core 1.0', `unexpected profile ${JSON.stringify(json.profile)}`);
   return `${json.engine} ${json.engineVersion}, max ${json.limits?.maxDataTriples} triples`;
@@ -453,7 +453,7 @@ await step('HealthyData offers SHACL Core 1.0 validation', async () => {
 
 // The generated HealthyData client is only as good as its snapshot of the contract
 // (scripts/healthydata-contract.mjs); the daily CI run reports a change of HealthyData `main`.
-await step("HealthyData's contract equals the snapshot of the generated client", async () => {
+await step("Trilibre's contract equals the snapshot of the generated client", async () => {
   const { json } = await getJson(`${HEALTHYDATA_URL}/docs/openapi.json`);
   const path = join(REPO_ROOT, OPENAPI_SNAPSHOT_PATH);
   const difference = compareSnapshots(readFileSync(path, 'utf8'), await renderSnapshot(json, path));
@@ -592,10 +592,10 @@ await step('app-api has loaded the installed metamodel', async () => {
   return `after ${Math.round(readiness.waitedMs / 1000)} s`;
 });
 
-await step('app-api reports HealthyData as up', async () => {
+await step('app-api reports Trilibre as up', async () => {
   const { response, json } = await getJson(`${APP_API_URL}/api/health`);
   assert(json.status === 'ok', `app-api status is ${json.status}`);
-  assert(json.dependencies?.healthyData?.status === 'up', 'HealthyData is not up for the app-api');
+  assert(json.dependencies?.healthyData?.status === 'up', 'Trilibre is not up for the app-api');
   const timing = response.headers.get('server-timing') ?? '';
   assert(timing.startsWith('healthydata;dur='), `missing Server-Timing header, got "${timing}"`);
   return `revision ${json.revision}, ${timing}`;
@@ -3669,7 +3669,7 @@ await step(
 );
 
 await step(
-  "the editor's edit names the editor as the model's last change and as x-on-behalf-of in HealthyData's audit line",
+  "the editor's edit names the editor as the model's last change and as x-on-behalf-of in Trilibre's audit line",
   async () => {
     if (MATRIX.modelId === undefined || ROLES.editor === undefined) {
       return skip('no matrix model');
@@ -4096,7 +4096,7 @@ await step('app-api deletes the models that the suite imported', async () => {
 await step('the dataset still conforms to the shapes after the deletes', auditDataset);
 
 // After the suite's writes through the app-api and its own dry run: HealthyData's audit log.
-await step("HealthyData audited every write of WebArchi's callers with their certificates", () => {
+await step("Trilibre audited every write of WebArchi's callers with their certificates", () => {
   const applies = clientCertificatesApply();
   if (applies !== true) {
     return skip(applies);

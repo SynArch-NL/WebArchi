@@ -96,7 +96,7 @@ describe('the verdict of an installation state', () => {
   });
 });
 
-describe('the verdict of what HealthyData holds', { timeout: 30_000 }, () => {
+describe('the verdict of what Trilibre holds', { timeout: 30_000 }, () => {
   const EXPECTED = profileTriples('empty');
   const RETIRED_VIEWPOINT = {
     subject: { termType: 'iri', value: 'https://synarch.nl/ns/archimate#Viewpoint-retired' },

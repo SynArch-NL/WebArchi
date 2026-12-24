@@ -106,7 +106,7 @@ type FailureName = keyof typeof FAILURES;
 const FAILURE_NAMES = Object.keys(FAILURES) as FailureName[];
 /** What no answer holds, whatever failed: the storage's name, its routes, and what it said. */
 const NEVER_ANSWERED = [
-  'HealthyData',
+  'Trilibre',
   '/triples',
   '/validation/capabilities',
   'answered HTTP',
@@ -400,7 +400,7 @@ describe('a failure of the storage, without end users', () => {
       expect(body).toMatchObject({ code, message: STORE_REFUSAL_MESSAGES[code] });
       expect(body.violations).toEqual(code === 'ValidationFailed' ? [violation] : undefined);
       expect(response.body).not.toContain('/srv/');
-      expect(response.body).not.toContain('HealthyData');
+      expect(response.body).not.toContain('Trilibre');
       // From 500 up the line in the log has HealthyData's own words, as the error's cause.
       const logged = app.lines.slice(from).filter((line) => line.msg === 'request failed');
       expect(logged).toHaveLength(statusCode >= 500 ? 1 : 0);
@@ -467,7 +467,7 @@ describe('a failure of the storage, without end users', () => {
           message: STORE_REFUSAL_MESSAGES[code],
         });
         expect(response.body).not.toContain('/srv/');
-        expect(response.body).not.toContain('HealthyData');
+        expect(response.body).not.toContain('Trilibre');
         const lines = of.filter((line) => line.msg === 'request failed');
         expect(lines, what).toHaveLength(response.statusCode >= 500 ? 1 : 0);
         if (response.statusCode >= 500) {
@@ -881,8 +881,8 @@ describe('a failure of the storage, with end users', () => {
 
 describe('the health route and the metamodel route, which name no reason', () => {
   const DETAIL =
-    'HealthyData does not accept the client certificate /run/secrets/app-api.crt (HTTP 401)';
-  const LOAD = 'HealthyData POST /triples/subjects/search: fetch failed: connect ECONNREFUSED';
+    'Trilibre does not accept the client certificate /run/secrets/app-api.crt (HTTP 401)';
+  const LOAD = 'Trilibre POST /triples/subjects/search: fetch failed: connect ECONNREFUSED';
   let probe: HealthyDataProbe = { status: 'up', durationMs: 1 };
   let metamodel: MetamodelStatus = { status: 'loaded', durationMs: 4 };
   const lines: LogLine[] = [];
@@ -911,7 +911,7 @@ describe('the health route and the metamodel route, which name no reason', () =>
     });
     // A route of the test only, which fails as a route does that catches nothing.
     app.get('/test/throws', { schema: { 'x-access': { public: true } } }, () => {
-      throw new HealthyDataError('HealthyData GET /triples: fetch failed: connect ECONNREFUSED');
+      throw new HealthyDataError('Trilibre GET /triples: fetch failed: connect ECONNREFUSED');
     });
     await app.ready();
   }, 30_000);
@@ -970,7 +970,7 @@ describe('the health route and the metamodel route, which name no reason', () =>
     }
   });
 
-  it('answers a metamodel that HealthyData did not give without what HealthyData said', async () => {
+  it('answers a metamodel that Trilibre did not give without what Trilibre said', async () => {
     metamodel = { status: 'failed', durationMs: 2, code: 'MetamodelUnavailable', detail: LOAD };
 
     const { response, of } = await get('/api/metamodel');

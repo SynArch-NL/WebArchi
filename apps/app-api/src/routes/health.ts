@@ -28,7 +28,7 @@ export const MetamodelStatus = Type.Object({
 
 export const HealthResponse = Type.Object({
   status: Type.Union([Type.Literal('ok'), Type.Literal('degraded')], {
-    description: 'ok when HealthyData is up and the installed metamodel is loaded.',
+    description: 'ok when Trilibre is up and the installed metamodel is loaded.',
   }),
   service: Type.Literal('webarchi-app-api'),
   revision: Type.String(),

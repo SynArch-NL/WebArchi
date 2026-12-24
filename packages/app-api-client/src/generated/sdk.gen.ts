@@ -464,7 +464,7 @@ export const getApiModelsByModelIdEvents = <ThrowOnError extends boolean = false
 /**
  * Export a stored model as an .archimate file, an Open Exchange file, or CSV
  *
- * Reads the model from HealthyData and writes it as Archi saves it; with format=exchange, as Archi's Export Model To Open Exchange File writes it, validated against the XSDs of the format unless validate=false; with format=csv, as Archi's Export Model to CSV writes its three files, in one zip. The file name is the imported file or the model name; an exchange file and the zip are named after the model.
+ * Reads the model from Trilibre and writes it as Archi saves it; with format=exchange, as Archi's Export Model To Open Exchange File writes it, validated against the XSDs of the format unless validate=false; with format=csv, as Archi's Export Model to CSV writes its three files, in one zip. The file name is the imported file or the model name; an exchange file and the zip are named after the model.
  */
 export const getApiModelsByModelIdExport = <ThrowOnError extends boolean = false>(
   options: Options<GetApiModelsByModelIdExportData, ThrowOnError>,

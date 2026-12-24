@@ -121,7 +121,7 @@ export const TemplateErrorResponse = Type.Object(
       }),
     ),
     violations: Type.Optional(
-      Type.Array(Violation, { description: "HealthyData's SHACL violations (ValidationFailed)." }),
+      Type.Array(Violation, { description: "Trilibre's SHACL violations (ValidationFailed)." }),
     ),
   },
   { description: 'The error shape of the app-api, with the details of a refused template.' },

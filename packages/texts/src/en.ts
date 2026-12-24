@@ -1435,7 +1435,7 @@ export const en = {
   status: {
     heading: 'System status',
     appApi: 'App API',
-    healthyData: 'HealthyData',
+    healthyData: 'Trilibre',
     states: {
       checking: 'Checking…',
       running: 'Running',

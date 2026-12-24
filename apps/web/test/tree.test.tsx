@@ -206,7 +206,7 @@ describe('the model tree', () => {
         `*/api/models/${fixtures.MODEL_ID}/tree/${business.id}`,
         () =>
           HttpResponse.json(
-            { statusCode: 503, message: 'HealthyData is unavailable', code: 'StorageUnavailable' },
+            { statusCode: 503, message: 'Trilibre is unavailable', code: 'StorageUnavailable' },
             { status: 503 },
           ),
         { once: true },
@@ -215,7 +215,7 @@ describe('the model tree', () => {
     renderTree();
     fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Business' }));
     expect(
-      await within(row('Business')).findByText('could not be read: HealthyData is unavailable'),
+      await within(row('Business')).findByText('could not be read: Trilibre is unavailable'),
     ).toBeTruthy();
 
     fireEvent.doubleClick(row('Business'));

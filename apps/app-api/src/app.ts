@@ -139,7 +139,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
       info: {
         title: 'WebArchi app-api',
         version: '0.0.0',
-        description: 'WebArchi application contracts on top of the generic HealthyData OneDB API.',
+        description: 'WebArchi application contracts on top of the generic Trilibre API.',
       },
     },
   });

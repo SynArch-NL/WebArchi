@@ -213,7 +213,7 @@ const archisurance = (): ArchimateModel =>
   loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
 const kitchenSink = loadArchimateFile(new Uint8Array(readFileSync(KITCHEN_SINK)));
 
-describe('the HealthyData calls of the read routes that reader.test.ts does not count', () => {
+describe('the Trilibre calls of the read routes that reader.test.ts does not count', () => {
   let next = 0;
   const empty = createModel('Empty', { newId: () => `id-${String(++next)}` });
   const { client, reader } = readerOver([

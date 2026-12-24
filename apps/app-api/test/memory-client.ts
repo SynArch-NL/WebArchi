@@ -34,7 +34,7 @@ export interface QuadLike {
 export function quadTriple(quad: QuadLike): MemoryTriple {
   const { object } = quad;
   if (object.termType !== 'NamedNode' && object.termType !== 'Literal') {
-    throw new Error(`HealthyData stores no ${object.termType}`);
+    throw new Error(`Trilibre stores no ${object.termType}`);
   }
   return {
     subject: quad.subject.value,
