@@ -37,7 +37,7 @@ export const HEALTHYDATA_DIR = join(CACHE_DIR, 'healthydata');
 export const HEALTHYDATA_STATE_FILE = join(CACHE_DIR, 'healthydata.json');
 export const HEALTHYDATA_BRANCH = 'main';
 export const HEALTHYDATA_REF_VARIABLE = 'WEBARCHI_HEALTHYDATA_REF';
-export const DEFAULT_HEALTHYDATA_REPO_URL = 'git@github.com:SynArch-NL/HealthyData.git';
+export const DEFAULT_HEALTHYDATA_REPO_URL = 'git@github.com:SynArch-NL/Trilibre.git';
 export const REVISION_LABEL = 'org.opencontainers.image.revision';
 
 export const STACKS = {

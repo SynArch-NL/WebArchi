@@ -1,6 +1,6 @@
 # WebArchi
 
-**ArchiMate modelling in the browser.** WebArchi is a web version of [Archi](https://www.archimatetool.com), the open-source modelling tool for ArchiMate. Models no longer live in separate files on a workstation, but in central semantic storage: [Trilibre](https://github.com/SynArch-NL/HealthyData), a generic triple store with SHACL validation. Trilibre was called HealthyData until December 2026; the code, the settings, and the paths keep that name.
+**ArchiMate modelling in the browser.** WebArchi is a web version of [Archi](https://www.archimatetool.com), the open-source modelling tool for ArchiMate. Models no longer live in separate files on a workstation, but in central semantic storage: [Trilibre](https://github.com/SynArch-NL/Trilibre), a generic triple store with SHACL validation. Trilibre was called HealthyData until December 2026; the code, the settings, and the paths keep that name.
 
 > **Status: in development, with the viewer (M1) and the editor (M2) finished.** In the browser, Archi models can be imported, viewed, edited, validated, and exported again, in the classic interface or in the touch shell, by users who sign in. What is under way and what is still to come is in the [milestones](https://github.com/SynArch-NL/WebArchi/milestones), one per iteration or plan (see [Roadmap](#roadmap)), and what has to be done and where it stands is in the [GitHub issues](https://github.com/SynArch-NL/WebArchi/issues).
 
@@ -77,7 +77,7 @@ archi-master/     Archi source code as a git submodule (read-only reference)
 
 - Node.js 24.15 or later (see `engines` in `package.json` and `.nvmrc`), with pnpm through corepack: run `corepack enable pnpm` once
 - Docker Desktop (or a compatible runtime) with Docker Compose
-- Git with SSH access to `SynArch-NL/HealthyData` (the stacks fetch its current `main`)
+- Git with SSH access to `SynArch-NL/Trilibre` (the stacks fetch its current `main`)
 
 ### Install and check
 

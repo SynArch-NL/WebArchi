@@ -323,7 +323,7 @@ services:
       dockerfile: Dockerfile
       labels:
         org.opencontainers.image.revision: ${HEALTHYDATA_REVISION}
-        org.opencontainers.image.source: https://github.com/SynArch-NL/HealthyData
+        org.opencontainers.image.source: https://github.com/SynArch-NL/Trilibre
     depends_on:
       healthydata-schema:
         condition: service_completed_successfully

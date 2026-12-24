@@ -170,7 +170,7 @@ jobs:
           HD_READ_APP_KEY: ${{ secrets.HD_READ_APP_KEY }}
         run: |
           if [ -z "$HD_READ_APP_ID" ] || [ -z "$HD_READ_APP_KEY" ]; then
-            echo "::error::Configure repository secrets HD_READ_APP_ID and HD_READ_APP_KEY, of a GitHub App with read access to SynArch-NL/HealthyData."
+            echo "::error::Configure repository secrets HD_READ_APP_ID and HD_READ_APP_KEY, of a GitHub App with read access to SynArch-NL/Trilibre."
             exit 1
           fi
 
@@ -209,14 +209,14 @@ jobs:
           app-id: ${{ secrets.HD_READ_APP_ID }}
           private-key: ${{ secrets.HD_READ_APP_KEY }}
           owner: SynArch-NL
-          repositories: HealthyData
+          repositories: Trilibre
           permission-contents: read
 
       # scripts/stack.mjs then (re)sets this clone to origin/main.
       - name: Check out HealthyData main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: SynArch-NL/HealthyData
+          repository: SynArch-NL/Trilibre
           ref: main
           path: .cache/healthydata
           token: ${{ steps.healthydata-token.outputs.token }}

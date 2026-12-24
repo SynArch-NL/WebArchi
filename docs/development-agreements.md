@@ -12,7 +12,7 @@ This document records the agreements on architecture, development order, testing
 
 | Source | Role | Authoritative documents |
 | --- | --- | --- |
-| Trilibre — `https://github.com/SynArch-NL/HealthyData`, branch `main` | storage and validation core that WebArchi depends on | [`README.md`](https://github.com/SynArch-NL/HealthyData/blob/main/README.md), [`docs/architecture/core-api-boundaries.md`](https://github.com/SynArch-NL/HealthyData/blob/main/docs/architecture/core-api-boundaries.md), [`docs/api/api-layer.md`](https://github.com/SynArch-NL/HealthyData/blob/main/docs/api/api-layer.md), OpenAPI at `/docs/openapi.json` |
+| Trilibre — `https://github.com/SynArch-NL/Trilibre`, branch `main` | storage and validation core that WebArchi depends on | [`README.md`](https://github.com/SynArch-NL/Trilibre/blob/main/README.md), [`docs/architecture/core-api-boundaries.md`](https://github.com/SynArch-NL/Trilibre/blob/main/docs/architecture/core-api-boundaries.md), [`docs/api/api-layer.md`](https://github.com/SynArch-NL/Trilibre/blob/main/docs/api/api-layer.md), OpenAPI at `/docs/openapi.json` |
 | Archi — `archi-master/` (`5.10.0-SNAPSHOT`, MIT) | reference for model, behaviour, and notation | `archimate.ecore`, `relationships.xml` (ArchiMate 3.2 rules), `viewpoints.xml`, test models (including `Archisurance.archimate`) |
 
 What this document says about Trilibre describes the state of `main` at the time of writing. If the current Trilibre documentation on `main` differs, it takes precedence and this document is updated.
@@ -300,7 +300,7 @@ Further:
 
 ### Trilibre always follows the current `main`
 
-Principle: every WebArchi environment runs Trilibre at the current `main` of `https://github.com/SynArch-NL/HealthyData`. This applies to preview, smoke, and CI, and to production, which takes Trilibre's `main` at every update.
+Principle: every WebArchi environment runs Trilibre at the current `main` of `https://github.com/SynArch-NL/Trilibre`. This applies to preview, smoke, and CI, and to production, which takes Trilibre's `main` at every update.
 
 - **Source.** The stacks do not build Trilibre from a development checkout, which may be on a feature branch, but from a script-managed clone in `.cache/healthydata/` (listed in `.gitignore`). Files in that clone are never edited by hand.
 - **Synchronisation.** `scripts/healthydata-sync.mjs` (`pnpm healthydata:sync`) fetches `origin/main` and checks the clone out there, detached, before every `stack:*:up` and `stack:preview:update`. The preview update therefore also rebuilds the Trilibre API, keeping the PostgreSQL volume.
