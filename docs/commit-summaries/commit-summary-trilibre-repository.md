@@ -8,7 +8,7 @@ The repository of the storage core is called `SynArch-NL/Trilibre` on GitHub, no
 
 ## Changes
 
-- `.github/workflows/ci.yml`: the checkout and its token name the new repository. GitHub forwards a link to the old name, but a token for a named repository needs the name it has now. `scripts/lib/ci-workflow.test.mjs` expects it.
+- `.github/workflows/ci.yml`: the checkout and its token name the new repository. GitHub forwards a link to the old name, but a token for a named repository needs the name it has now. `scripts/lib/ci-workflow.test.mjs` expects both; until now it did not check the repository of the token.
 - `scripts/lib/healthydata.mjs`: the default of `HEALTHYDATA_REPO_URL`. An existing clone in `.cache/healthydata` keeps its old address, which GitHub forwards.
 - The label `org.opencontainers.image.source` in the four compose files.
 - The links in `README.md`, `AGENTS.md`, `docs/development-agreements.md`, `docs/testing.md`, and `infra/docker/README.md`.

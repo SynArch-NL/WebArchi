@@ -631,6 +631,8 @@ describe('what the workflow, a job, and a step may hold', () => {
     // The secrets are not this file's to hold (see the header).
     const token = found['integration-smoke: Create the HealthyData checkout token'];
     expect(token).toBeDefined();
+    // The token is for the repository that the checkout below names.
+    expect(token).toMatchObject({ repositories: 'Trilibre' });
     delete found['integration-smoke: Create the HealthyData checkout token'];
     const healthydata = /** @type {Record<string, unknown>} */ ({
       .../** @type {object} */ (found['integration-smoke: Check out HealthyData main'] ?? {}),
