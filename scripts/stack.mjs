@@ -39,7 +39,7 @@
 // which the scripts also do by themselves once it is due (scripts/lib/scripts-certificate.mjs).
 // WEBARCHI_HEALTHYDATA_REF=<branch> lets the smoke stack follow a HealthyData branch other than
 // main, for a readiness run (scripts/lib/healthydata.mjs); the preview refuses it.
-// HealthyData's clients (ADR-0015, scripts/lib/healthydata-clients.mjs) authenticate by their
+// Trilibre's clients (ADR-0015, scripts/lib/healthydata-clients.mjs) authenticate by their
 // sidecars' client certificates alone since W5d; both compose files carry their AUTH_CLIENTS, which
 // holds no secret, and nothing here generates or passes on a client secret any more.
 // PostgreSQL's bootstrap superuser gets its password from here (W6): fixed in the smoke stack,

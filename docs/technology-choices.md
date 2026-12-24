@@ -2,9 +2,9 @@
 
 Status: recommendation of 2026-10-05, updated 2026-10-06.
 
-This assessment starts solely from what WebArchi requires technically. Which technology HealthyData uses internally does not count: WebArchi talks to HealthyData only over HTTP and OpenAPI. A summary of the chosen stack is in §8. The agreements that build on this are in [development-agreements.md](development-agreements.md) §5.
+This assessment starts solely from what WebArchi requires technically. Which technology Trilibre uses internally does not count: WebArchi talks to Trilibre only over HTTP and OpenAPI. A summary of the chosen stack is in §8. The agreements that build on this are in [development-agreements.md](development-agreements.md) §5.
 
-Fixed constraints: HealthyData as storage (HTTP/JSON with OpenAPI), development on Windows, CI and containers on Linux.
+Fixed constraints: Trilibre as storage (HTTP/JSON with OpenAPI), development on Windows, CI and containers on Linux.
 
 ## 1. What the project requires technically
 
@@ -14,8 +14,8 @@ Fixed constraints: HealthyData as storage (HTTP/JSON with OpenAPI), development 
 | An IDE-like workbench | Model tree, properties, palette, outline, dockable panels, heavy keyboard use. | The UI ecosystem and accessibility weigh heavily. |
 | The same rules in two places | Relationship rules, viewpoints, and the metamodel are needed in the client for immediate feedback (which relationship is allowed here?) and in the app-api for enforcement. | One implementation that runs in both browser and server prevents the two from drifting apart. |
 | File formats | `.archimate` (XML, also as a zip with images), Open Group exchange format (with XSD), CSV. | Streaming XML parsing, deterministic serialisation, XSD validation. |
-| RDF and SHACL | Turtle assets, mapping to triples, SHACL Core validation in HealthyData. | A mature RDF library; preferably the same SHACL engine as HealthyData. |
-| A backend that mostly waits on I/O | The app-api orchestrates HTTP calls to HealthyData and computes very little. | An async I/O runtime is more than sufficient; raw computing power is not a criterion. |
+| RDF and SHACL | Turtle assets, mapping to triples, SHACL Core validation in Trilibre. | A mature RDF library; preferably the same SHACL engine as Trilibre. |
+| A backend that mostly waits on I/O | The app-api orchestrates HTTP calls to Trilibre and computes very little. | An async I/O runtime is more than sufficient; raw computing power is not a criterion. |
 | Port of ±1,500 Java files | Eclipse RCP, SWT, GEF, and draw2d do not exist in the browser. | Port concepts, not line-by-line translations. |
 | Future | Scripting (jArchi uses JavaScript), reporting, collaboration. | A JavaScript runtime is an advantage here. |
 
@@ -42,16 +42,16 @@ This is consistent with the agreement that the web app holds no truth of its own
 
 Rejected routes for running Archi as unchanged as possible:
 
-- **Eclipse RAP:** runs SWT UIs server-side in the browser, but does not adequately support GEF/draw2d. The UI then stays on the server and does not fit HealthyData.
+- **Eclipse RAP:** runs SWT UIs server-side in the browser, but does not adequately support GEF/draw2d. The UI then stays on the server and does not fit Trilibre.
 - **CheerpJ, TeaVM, or J2CL** (Java to the browser): SWT and GEF are not supported, the bundles become heavy, and CheerpJ comes with commercial licence terms.
-- **Sirius Web** (EMF with Spring and React, on React Flow since 2024) and **Eclipse GLSP** (a TS client with Sprotty and a Java or Node server): these are frameworks for web modelling tools. They do impose their own architecture: their own persistence (Sirius Web) or stateful server sessions with their own command stack and protocol (GLSP). That conflicts with a stateless app-api on top of HealthyData. Their concepts are useful as inspiration.
+- **Sirius Web** (EMF with Spring and React, on React Flow since 2024) and **Eclipse GLSP** (a TS client with Sprotty and a Java or Node server): these are frameworks for web modelling tools. They do impose their own architecture: their own persistence (Sirius Web) or stateful server sessions with their own command stack and protocol (GLSP). That conflicts with a stateless app-api on top of Trilibre. Their concepts are useful as inspiration.
 
 Useful, however, is **Archi itself as a test oracle.** Archi's headless command line (`com.archimatetool.commandline`) can produce reference exports (exchange format, CSV) to test WebArchi's compatibility against. That requires Java and an Archi installation, so probably only locally or in a periodic CI job.
 
 ### Language and runtime settings
 
 - TypeScript 6.0 with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and `verbatimModuleSyntax`; ESM everywhere. TypeScript 7 waits until typescript-eslint, dependency-cruiser, and `@hey-api/openapi-ts`, which read the compiler's API, support it, which is expected with TypeScript 7.1 (#140 and #163, the decision table of the [ADR index](adr/README.md)).
-- Runtime validation at every system boundary: HealthyData responses, imports, and request bodies.
+- Runtime validation at every system boundary: Trilibre responses, imports, and request bodies.
 - **Node.js 26**: LTS since October 2026. The repository runs on Node 24 LTS until it moves to 26 ([#91](https://github.com/SynArch-NL/WebArchi/issues/91)). From Node 27 onwards, Node.js releases one major per year (in April, with LTS in October). Deno and Bun offer no advantage that outweighs Node's broader compatibility with Docker images, Playwright, and tooling.
 
 ## 3. Diagram engine
@@ -100,10 +100,10 @@ A generic form layer such as JSON Forms adds little here. Properties panels foll
 | --- | --- | --- |
 | HTTP framework | Fastify | Schema-first: one schema provides validation, serialisation, and OpenAPI (`@fastify/swagger`). Hono is a lighter alternative. NestJS adds DI and decorator layers that an orchestration layer does not need. |
 | Schemas | TypeBox (or Zod 4, but choose one) | TypeBox is JSON Schema directly, so nothing is lost when generating OpenAPI. |
-| HealthyData client | `packages/healthydata-client` (since iteration 5): a client generated with `@hey-api/openapi-ts` (since issue #157; before it `openapi-typescript` and `openapi-fetch`, which their maintainer stopped maintaining on 2026-09-19) from a committed snapshot of HealthyData's `/docs/openapi.json`, without its Dutch prose and its operation tags: the types, one function per operation that takes the caller's client (`scripts/lib/openapi-client.mjs`), and the fetch client, which is generated too, so that no package of it is needed at run time. The app-api and the semantic installation build on it. | Typed calls; the smoke suite shows when the HealthyData contract changes; a maintained generator. |
+| Trilibre client | `packages/healthydata-client` (since iteration 5): a client generated with `@hey-api/openapi-ts` (since issue #157; before it `openapi-typescript` and `openapi-fetch`, which their maintainer stopped maintaining on 2026-09-19) from a committed snapshot of Trilibre's `/docs/openapi.json`, without its Dutch prose and its operation tags: the types, one function per operation that takes the caller's client (`scripts/lib/openapi-client.mjs`), and the fetch client, which is generated too, so that no package of it is needed at run time. The app-api and the semantic installation build on it. | Typed calls; the smoke suite shows when the Trilibre contract changes; a maintained generator. |
 | Web client for the app-api | The same generation from the app-api OpenAPI | Contract changes become compile errors. |
 | XML | `saxes` (streaming) for import; an own deterministic serialiser for export; `libxml2-wasm` (MIT, libxml2) for XSD validation, with the schema compiled once (since iteration 17; `xmllint-wasm` compiled it again for every file and took about 0.27 s per export); `fflate` for zipped `.archimate` archives: it writes them and inflates their entries, which an own reader of the archive's directory finds, within bounds on the entries and on what each inflates to (issue #358) | Large models, stable round-trip diffs, XSD validation without a native dependency. |
-| RDF | N3.js for Turtle; `shacl-engine` in the same version as HealthyData on `main` (currently 1.1.3) | Validate assets and mapped models already in unit tests, without Docker, with the same engine as production. No check compares the version with HealthyData `main`: a dependency update follows HealthyData's `package-lock.json`, its transitive versions included, with an override in `pnpm-workspace.yaml` where `shacl-engine`'s range would take a newer one (rdf-validation, ADR-0007). |
+| RDF | N3.js for Turtle; `shacl-engine` in the same version as Trilibre on `main` (currently 1.1.3) | Validate assets and mapped models already in unit tests, without Docker, with the same engine as production. No check compares the version with Trilibre `main`: a dependency update follows Trilibre's `package-lock.json`, its transitive versions included, with an override in `pnpm-workspace.yaml` where `shacl-engine`'s range would take a newer one (rdf-validation, ADR-0007). |
 | CSV | an own reader and writer in `packages/exchange` (since iteration 17), where `csv-parse` and `csv-stringify` were planned | Archi's import depends on how Apache Commons CSV reads (the delimiter found through one particular error, `#` comments, white space after a quoted field), and its export quotes every field with its own Excel rules; both are a few dozen lines to port exactly. |
 | Regular expressions | `re2js` (MIT, pure JavaScript; since iteration 7) for the search of the model tree, in RE2's syntax | RE2 matches in linear time, so a pattern from a request cannot hold the app-api up, as one in JavaScript's own engine can; it has no backreferences or lookaround, which the search refuses ([ADR-0011](adr/0011-read-models-over-healthydata.md), "Search"). |
 | Logging and tracing | pino (built into Fastify), a `Server-Timing` header, and later OpenTelemetry | Read model performance visible from day one. |
@@ -139,7 +139,7 @@ Visual comparison with Archi exports: pixel diffs differ because of font renderi
 | Language and runtime | TypeScript 6.0 (strict, ESM; 7 waits, see above), Node.js 26 LTS (fallback 24 LTS) | recommended |
 | Architecture | isomorphic core (`core`, `notation`, `archimate-io`) shared by web and app-api | recommended |
 | Workspaces | pnpm, with TypeScript project references | decided ([ADR-0002](adr/0002-pnpm-workspaces.md)) |
-| App-api | Fastify, TypeBox, OpenAPI, generated HealthyData client | recommended |
+| App-api | Fastify, TypeBox, OpenAPI, generated Trilibre client | recommended |
 | Web | React, Vite, dockview, `headless-tree`/`react-arborist`, React Aria, TanStack Query, own command stack with Immer patches | recommended |
 | Diagram engine | own SVG engine (preferred) or JointJS core | spike (decision C, see the ADR index) |
 | Files and RDF | saxes, own serialiser, libxml2-wasm, fflate, N3.js, `shacl-engine` | recommended |

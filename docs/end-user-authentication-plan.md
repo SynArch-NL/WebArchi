@@ -259,7 +259,7 @@ Taken by the user on 2026-10-30, after the review of 2026-10-29; recorded in ADR
 
 ## 8. Out of scope, deliberately
 
-- **Changes to HealthyData.** None are needed, and none are proposed: its ADR 0001 places everything of this plan in the application.
+- **Changes to Trilibre.** None are needed, and none are proposed: its ADR 0001 places everything of this plan in the application.
 - **Share links with permissions** (the plan's iteration 20 and 18): they need a token of their own on a view, after the roles exist, like the read-only share links of iteration 18; whether they are still wanted is [#339](https://github.com/SynArch-NL/WebArchi/issues/339).
 - **Per-user template collections** (the plan's iteration 20): whether they are still wanted is [#339](https://github.com/SynArch-NL/WebArchi/issues/339).
 - **A grant to everyone** (a model readable by every signed-in user without a grant per person): an option the user did not take at the rollout decision (5.10), kept for when sharing by person turns out too laborious; whether it is still wanted is [#339](https://github.com/SynArch-NL/WebArchi/issues/339).

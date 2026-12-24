@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { compareSnapshots, contractOf } from './healthydata-openapi.mjs';
 
 describe('contractOf', () => {
-  it('drops prose but keeps properties that carry a prose name, and orders keys', () => {
+  it('drops prose and the title but keeps properties that carry a prose name, and orders keys', () => {
     const document = {
       paths: {
         '/triples': {
@@ -22,13 +22,14 @@ describe('contractOf', () => {
             description: 'Een item.',
             properties: {
               summary: { type: 'string', description: 'Samenvatting.' },
+              title: { type: 'string' },
               description: { type: 'string' },
             },
             required: ['summary'],
           },
         },
       },
-      info: { title: 'HealthyData OneDB Core API', description: 'Generieke kern-API.' },
+      info: { title: 'Trilibre API', description: 'Generieke kern-API.', version: '0.1.0' },
     };
 
     const contract = contractOf(document);
@@ -37,13 +38,17 @@ describe('contractOf', () => {
       components: {
         schemas: {
           Item: {
-            properties: { description: { type: 'string' }, summary: { type: 'string' } },
+            properties: {
+              description: { type: 'string' },
+              summary: { type: 'string' },
+              title: { type: 'string' },
+            },
             required: ['summary'],
             type: 'object',
           },
         },
       },
-      info: { title: 'HealthyData OneDB Core API' },
+      info: { version: '0.1.0' },
       paths: {
         '/triples': {
           get: {
@@ -98,7 +103,7 @@ describe('contractOf', () => {
   });
 
   it('leaves a document without paths, and a path item that is no object, as they are', () => {
-    expect(contractOf({ tags: [], info: { title: 'T' } })).toEqual({ info: { title: 'T' } });
+    expect(contractOf({ tags: [], info: { version: 'V' } })).toEqual({ info: { version: 'V' } });
     expect(contractOf({ paths: { '/a': null, '/b': 'x' } })).toEqual({
       paths: { '/a': null, '/b': 'x' },
     });

@@ -1,4 +1,4 @@
-// HealthyData always follows the current `main` of the online repository
+// Trilibre always follows the current `main` of the online repository
 // (docs/development-agreements.md §10). This module manages the clone in .cache/healthydata
 // and compares the revision of running stacks with origin/main. For a readiness run against a
 // phase branch of HealthyData, the smoke stack may follow another branch instead
