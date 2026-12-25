@@ -25,6 +25,7 @@ import {
   propertiesTab,
   quietOf,
   readsAfterEdits,
+  rulesRead,
   treeRow,
 } from '../support.ts';
 
@@ -391,6 +392,7 @@ test('edits the connections of a view: draws, bends, reconnects, inverts, the Ma
   await treeRow(page, 'Layered View', 3).dblclick();
   const canvas = page.locator('[data-view="4056"] > div > svg');
   await expect(figureIn(page, 'Client')).toBeVisible();
+  await rulesRead(page, '4056', 'Client');
   const undo = (label: string) => page.getByRole('button', { name: `Undo ${label}` });
   const tool = (name: string) =>
     page.getByRole('complementary', { name: 'Palette' }).getByRole('button', { name, exact: true });
@@ -574,6 +576,7 @@ test('two sessions turn the same connection round: the later inversion meets the
       await openModel(session, modelId);
       await treeRow(session, 'Layered View', 3).dblclick();
       await expect(figureIn(session, 'Accept')).toBeVisible();
+      await rulesRead(session, '4056', 'Client');
     }
 
     // The first session turns it round.

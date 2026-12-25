@@ -19,7 +19,7 @@ import {
   importArchisurance,
   MUTATION_HEADERS,
 } from '../support.ts';
-import { doubleTap, drag, tap, type ScreenPoint } from '../touch.ts';
+import { doubleTap, drag, rulesReadByTouch, tap, type ScreenPoint } from '../touch.ts';
 
 const VIEW = 'id-touch-connect-view';
 /** Client, Insurant, the assignment between them, and Customer File, in Archisurance. */
@@ -142,6 +142,8 @@ async function openView(page: Page) {
   });
   await page.goto(`/#/models/${encodeURIComponent(modelId)}/views/${VIEW}`);
   await expect(figure(page, VIEW, 'Customer File')).toBeVisible();
+  // Of Customer File, which no flow selects first.
+  await rulesReadByTouch(page, await middleOf(page, 'Customer File'));
 }
 
 test.afterEach(async ({ request }) => {

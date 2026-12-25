@@ -33,6 +33,7 @@ import {
   openModel,
   propertiesTab,
   readsAfterEdits,
+  rulesRead,
   treeRow,
   viewCanvas,
 } from '../support.ts';
@@ -476,6 +477,7 @@ test('quick resizes keep their size', async ({ page }) => {
 });
 
 test('quick bendpoint drags keep their place', async ({ page }) => {
+  await rulesRead(page, LAYERED, 'Client');
   const canvas = viewCanvas(page, LAYERED);
   const known = new Set(await connectionIds(page, LAYERED));
   // A new association, so that the connection has no bendpoints yet.
@@ -586,6 +588,7 @@ test('a read that arrives while ARM asks about a move into an element leaves the
   page,
   request,
 }) => {
+  await rulesRead(page, LAYERED, 'Client');
   const client = figure(page, LAYERED, 'Client');
   // Its label runs over three lines: the figure by its ID.
   const service = viewCanvas(page, LAYERED).locator(`[data-id="${SERVICE_OBJECT}"]`);
@@ -619,6 +622,7 @@ test('a write answered while ARM asks about a later move starts no read, and one
   page,
   request,
 }) => {
+  await rulesRead(page, LAYERED, 'Client');
   // Drag 1 of Client is sent; its answer is held. Drag 2 moves the service into Handle Claim, and
   // ARM asks; now drag 1 is answered, while the question is open.
   const client = figure(page, LAYERED, 'Client');
@@ -656,6 +660,7 @@ test('an edit whose answer is lost ends with the screen showing what is stored, 
   page,
   request,
 }) => {
+  await rulesRead(page, LAYERED, 'Client');
   const client = figure(page, LAYERED, 'Client');
   const service = viewCanvas(page, LAYERED).locator(`[data-id="${SERVICE_OBJECT}"]`);
   const start = xOf(await client.getAttribute('transform'));

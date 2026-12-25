@@ -18,7 +18,7 @@ import {
   viewCanvas,
   viewRoot,
 } from '../support.ts';
-import { doubleTap, drag, longPress, tap, type ScreenPoint } from '../touch.ts';
+import { connectOffered, doubleTap, drag, longPress, tap, type ScreenPoint } from '../touch.ts';
 
 const VIEW = 'id-touch-edits-view';
 
@@ -215,6 +215,7 @@ test('nests a new element in another with ARM, and selects several', async ({ pa
   // relationship.
   const inClient = await boxOf(figure(page, VIEW, 'Client'));
   await longPress(page, { x: inClient.x + 12, y: inClient.y + inClient.height - 12 });
+  await connectOffered(page);
   await menuItem(page, 'Add…').tap();
   const picker = page.getByRole('dialog', { name: 'Add to View' });
   await picker.getByRole('searchbox').fill('Helper');

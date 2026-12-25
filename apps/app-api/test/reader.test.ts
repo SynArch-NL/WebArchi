@@ -407,6 +407,7 @@ describe('the read models over Archisurance', () => {
     }
   }, 20_000);
 
+  // A read per folder, concept, and view of Archisurance: as the tests around it (issue #565).
   it('tells where every folder, concept, and view is in the tree', async () => {
     const objects = [...index.byId.values()].filter(
       (object) =>
@@ -427,7 +428,7 @@ describe('the read models over Archisurance', () => {
     }
     await expect(reader.treePath('m1', 'nope')).rejects.toMatchObject({ code: 'ObjectNotFound' });
     await expect(reader.treePath('nope', 'x')).rejects.toMatchObject({ code: 'ModelNotFound' });
-  });
+  }, 20_000);
 
   // One read per concept of Archisurance: more than the default 5 seconds under load.
   it('reads the views that use every concept, as Archi finds them', async () => {
@@ -665,11 +666,22 @@ describe('the read models over Archisurance', () => {
 
   it('answers the matches after an offset, page by page, each with the folders above them', async () => {
     const all = await reader.search('m1', { text: 'a' });
-    expect(all.total).toBeGreaterThan(5);
+    // Every page searches the whole model again, so pages of a fixed size would make the test
+    // take longer with every match of the model (issue #565). These are always five: four full
+    // ones, and a last one of the one to four matches that remain, which is not full.
+    expect(all.total).toBeGreaterThan(20);
+    const limit = Math.floor((all.total - 1) / 4);
     const pages = [];
-    for (let offset = 0; offset < all.total; offset += 3) {
-      pages.push(await reader.search('m1', { text: 'a', limit: 3, offset }));
+    for (let offset = 0; offset < all.total; offset += limit) {
+      pages.push(await reader.search('m1', { text: 'a', limit, offset }));
     }
+    expect(pages.map((page) => page.matches.length)).toEqual([
+      limit,
+      limit,
+      limit,
+      limit,
+      all.total - 4 * limit,
+    ]);
     expect(pages.flatMap((page) => page.matches)).toEqual(all.matches);
     for (const page of pages) {
       expect(page.total).toBe(all.total);
