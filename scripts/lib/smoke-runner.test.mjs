@@ -1,12 +1,13 @@
 // The runner of the smoke suite (scripts/lib/smoke-runner.mjs, #320).
 
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { REPO_ROOT } from './healthydata.mjs';
-import { assert, createRunner, skip, verdict } from './smoke-runner.mjs';
+import { assert, createRunner, skip, verdict, withCleanUp, withinBudget } from './smoke-runner.mjs';
 
 function quietRunner() {
   /** @type {string[]} */
@@ -105,6 +106,106 @@ describe('a step', () => {
     });
     expect(results[0]?.status).toBe('failed');
     expect(results[0]?.error).toMatch(/a promise that was not awaited/);
+  });
+});
+
+describe('the clean-up of a step', () => {
+  /**
+   * The result of a step whose work and clean-up do as given.
+   * @param {() => Promise<unknown>} work
+   * @param {() => Promise<unknown>} cleanUp
+   */
+  async function resultOf(work, cleanUp) {
+    const { step, results } = quietRunner();
+    await step('a step', () => withCleanUp(work, cleanUp));
+    return results[0];
+  }
+  const fails = (/** @type {string} */ message) => async () => {
+    assert(false, message);
+  };
+
+  it("runs after the work, whose answer is the step's", async () => {
+    /** @type {string[]} */
+    const order = [];
+    const result = await resultOf(
+      async () => {
+        order.push('work');
+        return 'three models';
+      },
+      async () => {
+        order.push('clean-up');
+        return 'not this';
+      },
+    );
+    expect(result).toMatchObject({ status: 'passed', detail: 'three models' });
+    expect(order).toEqual(['work', 'clean-up']);
+  });
+
+  it('leaves the error of the work in its place, and names its own after it', async () => {
+    let cleaned = false;
+    const cleansUp = async () => {
+      cleaned = true;
+    };
+    expect(await resultOf(fails('the rename answered HTTP 500'), cleansUp)).toMatchObject({
+      status: 'failed',
+      error: 'the rename answered HTTP 500',
+    });
+    expect(cleaned).toBe(true);
+    expect(
+      await resultOf(fails('the rename answered HTTP 500'), fails('the delete answered HTTP 409')),
+    ).toMatchObject({
+      status: 'failed',
+      error:
+        'the rename answered HTTP 500; and the clean-up after it failed: the delete answered HTTP 409',
+    });
+  });
+
+  it('fails the step by itself when the work passed', async () => {
+    expect(
+      await resultOf(async () => 'renamed', fails('the delete answered HTTP 409')),
+    ).toMatchObject({ status: 'failed', error: 'the delete answered HTTP 409' });
+  });
+});
+
+describe('the budget of a call', () => {
+  /**
+   * What `run` answers or throws against a server that sends the headers and never the rest.
+   * @param {(url: string) => Promise<unknown>} run
+   */
+  async function withSlowServer(run) {
+    const server = createServer((request, response) => {
+      if (request.url === '/slow-body') {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.write('{');
+      }
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)));
+    const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
+    try {
+      return await run(`http://127.0.0.1:${port}`);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  }
+
+  it.each(['/no-answer', '/slow-body'])(
+    'ends the call to %s, and says which one took too long',
+    async (path) => {
+      await withSlowServer(async (url) => {
+        await expect(
+          withinBudget(`GET ${path}`, 100, async (signal) =>
+            (await fetch(`${url}${path}`, { signal })).text(),
+          ),
+        ).rejects.toThrow(new Error(`GET ${path} took more than its budget of 100 ms`));
+      });
+    },
+  );
+
+  it('answers what the call answers, and keeps its other errors', async () => {
+    expect(await withinBudget('a call', 1000, async () => 'an answer')).toBe('an answer');
+    const failure = new Error('HTTP 500');
+    await expect(withinBudget('a call', 1000, () => Promise.reject(failure))).rejects.toBe(failure);
   });
 });
 

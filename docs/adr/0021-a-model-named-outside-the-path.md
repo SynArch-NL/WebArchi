@@ -38,4 +38,4 @@ The choice between options 1 and 2 was the agent's, within the issue; the owner 
 - A user whose paste lost its images is not told why (issue #335).
 - A role that is taken away can still copy for the five seconds that a role is kept (ADR-0016), as it can still edit.
 - A test lists every text in a request body of the contract whose name speaks of a model or a template, and fails for a new one until it is authorised. It goes by the names of properties, so it is a net and not a proof; a reviewer still asks of every new operation whether it names another model.
-- The requirement is not in the route's declaration, so the 401/403 matrix of the smoke suite, which follows the declarations, does not see it; the smoke suite has a step of its own for it.
+- The requirement is not in the route's declaration, so neither the reviewed access table, which holds one requirement per route (#322), nor the access matrix of the smoke suite, which follows that table, sees it; the smoke suite has a step of its own for it.

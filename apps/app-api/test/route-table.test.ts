@@ -3,13 +3,23 @@
 // register one that declares no requirement (`x-access`, ADR-0016), and every read route of a
 // model's content has its row of HealthyData calls in the route table of ADR-0011. CI counts a
 // change of ADR-0011 alone as documentation and does not run this test for it
-// (#404).
+// (#404). And every route has its row in the reviewed access table (access-table.ts, #322), which
+// says who may call it: the declarations of the committed OpenAPI document are compared with it, and
+// `pnpm generate:check` keeps that document equal to the routes, so a declaration that is loosened
+// by mistake fails, whichever of the two is changed.
 
 import { readFileSync } from 'node:fs';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
+import {
+  ACCESS_ROWS,
+  ACCESS_TABLE,
+  accessProblems,
+  HIDDEN_ROUTES,
+  type AccessDocument,
+} from './access-table.ts';
 import { operationsApp } from './operations-app.ts';
 
 /** A route of the router: its path and its methods. */
@@ -76,6 +86,28 @@ function routesOfAdr0011(): Set<string> {
   );
 }
 
+/** The committed OpenAPI document of the app-api. */
+const contract = JSON.parse(
+  readFileSync(
+    new URL('../../../packages/app-api-client/openapi/app-api.openapi.json', import.meta.url),
+    'utf8',
+  ),
+) as AccessDocument;
+
+/** A document that declares what the access table requires, but for the given declarations. */
+function documentWith(declarations: Readonly<Record<string, unknown>> = {}): AccessDocument {
+  const paths: Record<string, Record<string, { 'x-access'?: unknown }>> = {};
+  const rows = ACCESS_ROWS.filter(({ route }) => !HIDDEN_ROUTES.includes(route));
+  for (const [route, declaration] of [
+    ...rows.map(({ route, group }) => [route, group.declaration] as const),
+    ...Object.entries(declarations),
+  ]) {
+    const [method = '', path = ''] = route.split(' ');
+    (paths[path] ??= {})[method.toLowerCase()] = { 'x-access': declaration };
+  }
+  return { paths };
+}
+
 let app: AppInstance;
 let routes: Route[];
 
@@ -139,5 +171,70 @@ describe('the route table of the app-api', () => {
     );
     expect([...rows].filter((row) => !all.has(row))).toEqual([]);
     expect(Object.keys(NOT_CONTENT_READS).filter((path) => !all.has(`GET ${path}`))).toEqual([]);
+  });
+});
+
+describe('the access table', () => {
+  it('requires of every operation of the committed OpenAPI document what it declares', () => {
+    expect(accessProblems(contract)).toEqual([]);
+  });
+
+  it('has one row for every route of the router, the hidden ones included, and no other', () => {
+    // Fastify answers HEAD on a GET route under its declaration.
+    const served = routes.flatMap(({ path, methods }) =>
+      methods
+        .filter((method) => method !== 'HEAD' || !methods.includes('GET'))
+        .map((method) => `${method} ${path.replaceAll(/:(\w+)/gu, '{$1}')}`),
+    );
+    expect(ACCESS_ROWS.map(({ route }) => route).sort()).toEqual(served.sort());
+    const described = new Set(
+      Object.entries(contract.paths).flatMap(([path, methods]) =>
+        Object.keys(methods).map((method) => `${method.toUpperCase()} ${path}`),
+      ),
+    );
+    expect(served.filter((route) => !described.has(route))).toEqual(HIDDEN_ROUTES);
+  });
+
+  it('requires nothing of the hidden route, which declares it outside the document', async () => {
+    // The one declaration that the comparison with the document cannot see, by its effect.
+    expect(HIDDEN_ROUTES).toEqual(['GET /api/docs/openapi.json']);
+    const row = ACCESS_ROWS.find(({ route }) => route === HIDDEN_ROUTES[0]);
+    expect(row?.group.declaration).toEqual({ public: true });
+    expect((await app.inject({ url: '/api/docs/openapi.json' })).statusCode).toBe(200);
+  });
+
+  it('differs from any other declaration of any route, a looser one included', () => {
+    expect(accessProblems(documentWith())).toEqual([]);
+    for (const { route, group } of ACCESS_ROWS) {
+      if (HIDDEN_ROUTES.includes(route)) {
+        continue;
+      }
+      for (const other of [{}, ...ACCESS_TABLE.map(({ declaration }) => declaration)]) {
+        if (other !== group.declaration) {
+          expect(accessProblems(documentWith({ [route]: other }))).toEqual([
+            `${route} declares ${JSON.stringify(other)}, and the access table requires ` +
+              `${JSON.stringify(group.declaration)}: ${group.who}`,
+          ]);
+        }
+      }
+    }
+  });
+
+  it('reports a route without a row, a row without a route, and a second row of a route', () => {
+    const [first, ...others] = ACCESS_ROWS;
+    if (first === undefined) {
+      throw new Error('the access table is empty');
+    }
+    expect(accessProblems(documentWith({ 'GET /api/new': { public: true } }))).toEqual([
+      'GET /api/new has no row in the access table; it declares {"public":true}',
+    ]);
+    expect(accessProblems(documentWith(), others)).toEqual([
+      `${first.route} has no row in the access table; it declares {"public":true}`,
+    ]);
+    const gone = { ...first, route: 'GET /api/gone' };
+    expect(accessProblems(documentWith(), [...ACCESS_ROWS, first, gone])).toEqual([
+      `${first.route} has more than one row in the access table`,
+      'GET /api/gone has a row in the access table, and is no operation of the document',
+    ]);
   });
 });
