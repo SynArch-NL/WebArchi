@@ -908,8 +908,9 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       ...(adding === undefined ? {} : { adding }),
     };
   };
-  /** Takes the next place in the view's order for `task`. */
+  /** Takes the next place in the view's order for `task`, the preparation of an edit asked for now. */
   const enqueue = (task: () => Promise<void>) => {
+    editing.askedIn(order);
     order.current = order.current.then(task).catch(() => undefined);
   };
   /** Takes a turn in the view's order for an Undo, a Redo, or a direct edit (`queueBehind`). */

@@ -6360,16 +6360,20 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
   const undoByKeys = () => {
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
   };
+  /** The line width of the selected object in the Properties. */
+  const chooseLineWidth = async (value: string) => {
+    openPropertyTab('appearance');
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Line Width' }), {
+      target: { value },
+    });
+  };
   /** The line width of a group in the Properties: an edit that goes to the command stack directly. */
-  const setLineWidth = async (group: string) => {
+  const setLineWidth = async (group: string, value = '3') => {
     clickOn(group);
     await waitFor(() => {
       expect(heading()).toBe(group);
     });
-    openPropertyTab('appearance');
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Line Width' }), {
-      target: { value: '3' },
-    });
+    await chooseLineWidth(value);
   };
   /** Bring to Front of a child of External Business Services, waiting for a new note there. */
   const orderWaiting = async (options: Parameters<typeof versionedRoute>[1] = {}) => {
@@ -7314,19 +7318,35 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     },
   );
 
-  it('a copy in another open view holds a direct edit asked for before it that waits behind Order ▸ (#510)', async () => {
-    onTestFinished(clearCopy);
-    // A second view of the model, with one group.
-    const other = '4165';
-    let copiedAfter: readonly string[] | undefined;
-    const route: { current?: ReturnType<typeof versionedRoute> } = {};
+  /** A second view of the model, with one group. */
+  const OTHER = '4165';
+  const otherHost = () => document.querySelector(`[data-view="${OTHER}"]`);
+  /** Shows the tab of an open view. */
+  const showTab = async (title: string, shown: () => Element | null) => {
+    const tab = [...document.querySelectorAll<HTMLElement>('.dv-default-tab')].find(
+      (each) => each.textContent === title,
+    );
+    if (tab === undefined) {
+      throw new Error(`No tab ${title}`);
+    }
+    fireEvent.pointerDown(tab);
+    fireEvent.mouseDown(tab);
+    fireEvent.click(tab);
+    await waitFor(() => {
+      expect(shown()).not.toBeNull();
+    });
+  };
+  const showLayered = () => showTab('Layered View', canvas);
+  const showOther = () => showTab('Actor Cooperation view', otherHost);
+  /** Opens the Layered View and the second view, and shows the first. */
+  const openBothViews = async () => {
     server.use(
-      http.get(`*/api/models/:modelId/views/${other}`, () =>
+      http.get(`*/api/models/:modelId/views/${OTHER}`, () =>
         HttpResponse.json({
           ...fixtures.views[LAYERED],
           view: {
             eClass: 'ArchimateDiagramModel',
-            id: other,
+            id: OTHER,
             name: 'Actor Cooperation view',
             children: [
               {
@@ -7343,7 +7363,62 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
           versions: { 'other-group': 'other-1' },
         }),
       ),
-      http.post(`*/api/models/:modelId/views/${other}/snapshot`, () => {
+    );
+    await openLayeredView();
+    fireEvent.click(row('Actor Cooperation view'));
+    fireEvent.doubleClick(row('Actor Cooperation view'));
+    await waitFor(() => {
+      expect(otherHost()?.querySelector('svg')?.textContent).toContain('Other group');
+    });
+    await showLayered();
+  };
+  /** The app-api of a waiting gesture, which knows the group of the second view too. */
+  const knowingOther = (route: ReturnType<typeof versionedRoute>) => {
+    route.versions.set('component:other-group', 'other-1');
+    return route;
+  };
+  /** Presses on the group of the second view, moves by (dx, dy), and lets go: a click without. */
+  const dragOther = (dx = 0, dy = 0) => {
+    for (const [type, x, y] of [
+      ['pointerdown', 300, 120],
+      ...(dx === 0 && dy === 0 ? [] : [['pointermove', 300 + dx, 120 + dy] as const]),
+      ['pointerup', 300 + dx, 120 + dy],
+    ] as const) {
+      otherHost()
+        ?.querySelector('svg')
+        ?.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            button: 0,
+            pointerId: 1,
+            clientX: x,
+            clientY: y,
+          }),
+        );
+    }
+  };
+  /** The line width of the group of the second view, which goes to the command stack directly. */
+  const setOtherLineWidth = async () => {
+    dragOther();
+    await waitFor(() => {
+      expect(heading()).toBe('Other group');
+    });
+    await chooseLineWidth('3');
+  };
+  /** The types of the operations sent, in their order, with `other` for those in the second view. */
+  const typesByView = (sent: readonly OperationRequest[]) =>
+    sent.map(({ operation }) =>
+      expectationsOf(operation).some(({ target }) => target.id === 'other-group')
+        ? `other ${operation.type}`
+        : operation.type,
+    );
+
+  it('a copy in another open view holds a direct edit asked for before it that waits behind Order ▸ (#510)', async () => {
+    onTestFinished(clearCopy);
+    let copiedAfter: readonly string[] | undefined;
+    const route: { current?: ReturnType<typeof versionedRoute> } = {};
+    server.use(
+      http.post(`*/api/models/:modelId/views/${OTHER}/snapshot`, () => {
         copiedAfter = types(route.current?.sent ?? []);
         return HttpResponse.json({
           model: fixtures.MODEL_ID,
@@ -7355,53 +7430,11 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
         } satisfies CopySnapshot);
       }),
     );
-    await openLayeredView();
-    fireEvent.click(row('Actor Cooperation view'));
-    fireEvent.doubleClick(row('Actor Cooperation view'));
-    const otherHost = () => document.querySelector(`[data-view="${other}"]`);
-    await waitFor(() => {
-      expect(otherHost()?.querySelector('svg')?.textContent).toContain('Other group');
-    });
-    /** Shows the tab of an open view. */
-    const showTab = async (title: string, shown: () => Element | null) => {
-      const tab = [...document.querySelectorAll<HTMLElement>('.dv-default-tab')].find(
-        (each) => each.textContent === title,
-      );
-      if (tab === undefined) {
-        throw new Error(`No tab ${title}`);
-      }
-      fireEvent.pointerDown(tab);
-      fireEvent.mouseDown(tab);
-      fireEvent.click(tab);
-      await waitFor(() => {
-        expect(shown()).not.toBeNull();
-      });
-    };
-    await showTab('Layered View', canvas);
-    const waiting = await orderWaiting();
+    await openBothViews();
+    const waiting = knowingOther(await orderWaiting());
     route.current = waiting;
-    waiting.versions.set('component:other-group', 'other-1');
-    await showTab('Actor Cooperation view', otherHost);
-    for (const type of ['pointerdown', 'pointerup']) {
-      otherHost()
-        ?.querySelector('svg')
-        ?.dispatchEvent(
-          new PointerEvent(type, {
-            bubbles: true,
-            button: 0,
-            pointerId: 1,
-            clientX: 300,
-            clientY: 120,
-          }),
-        );
-    }
-    await waitFor(() => {
-      expect(heading()).toBe('Other group');
-    });
-    openPropertyTab('appearance');
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Line Width' }), {
-      target: { value: '3' },
-    });
+    await showOther();
+    await setOtherLineWidth();
     fireEvent.keyDown(otherHost() ?? document.body, { key: 'c', ctrlKey: true });
     await nextTask();
     expect(copiedAfter).toBeUndefined();
@@ -7409,6 +7442,174 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await waitFor(() => {
       expect(copiedAfter).toEqual(['addComponents', 'reorderComponents', 'setFormat']);
     });
+  });
+
+  /** The gestures of a view that wait, with Undo, Redo, and the direct edits behind them. */
+  const waitingGestures: readonly (readonly [
+    string,
+    /** Starts the gesture; the answer lets it go on. */
+    () => Promise<{ route: ReturnType<typeof versionedRoute>; goOn: () => void }>,
+    /** What is sent before the edits of the other view, and after them. */
+    { before: readonly string[]; after: readonly string[] },
+  ])[] = [
+    [
+      'Order ▸ waits for a new object',
+      async () => {
+        const route = knowingOther(await orderWaiting());
+        return { route, goOn: route.release };
+      },
+      { before: ['addComponents'], after: ['reorderComponents'] },
+    ],
+    [
+      'a drop from the model tree reads',
+      () => {
+        const read = relationsHeld('521');
+        const route = knowingOther(versionedRoute());
+        route.release();
+        dropFromTree([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
+        return Promise.resolve({ route, goOn: read });
+      },
+      { before: [], after: ['addComponents'] },
+    ],
+  ];
+
+  it.each(waitingGestures)(
+    'Undo right after a drag in another open view, while %s, undoes the drag, and Redo makes it again (#510)',
+    async (_name, start, { before, after }) => {
+      await openBothViews();
+      const { route, goOn } = await start();
+      await showOther();
+      dragOther(12, 12);
+      await nextTask();
+      undoByKeys();
+      await nextTask();
+      fireEvent.keyDown(window, { key: 'y', ctrlKey: true });
+      await nextTask();
+      goOn();
+      const drags = ['other setBounds', 'other setBounds', 'other setBounds'];
+      await allMade(route, before.length + drags.length + after.length);
+      expect(typesByView(route.sent)).toEqual([...before, ...drags, ...after]);
+    },
+  );
+
+  it.each(waitingGestures)(
+    'Undo after a drag in another open view and an edit in the view where %s waits for its turn there (#510)',
+    async (_name, start, { before, after }) => {
+      await openBothViews();
+      const { route, goOn } = await start();
+      await showOther();
+      dragOther(12, 12);
+      await showLayered();
+      dragComponent(componentShowing('1214').id, 12, 12);
+      await nextTask();
+      undoByKeys();
+      await nextTask();
+      goOn();
+      await allMade(route, before.length + after.length + 3);
+      // The drag in the first view, and its Undo.
+      expect(typesByView(route.sent)).toEqual([
+        ...before,
+        'other setBounds',
+        ...after,
+        'setBounds',
+        'setBounds',
+      ]);
+    },
+  );
+
+  it('Undo right after a second Order ▸ that waits undoes it, not a drag in another open view before it (#510)', async () => {
+    await openBothViews();
+    const route = knowingOther(await orderWaiting());
+    const second = componentShowing('1202').id;
+    await showOther();
+    dragOther(12, 12);
+    await showLayered();
+    await bringToFront(second);
+    undoByKeys();
+    await nextTask();
+    route.release();
+    await allMade(route, 5);
+    expect(typesByView(route.sent)).toEqual([
+      'addComponents',
+      'other setBounds',
+      'reorderComponents',
+      'reorderComponents',
+      'reorderComponents',
+    ]);
+    expect(route.sent.slice(3).map((body) => reorderedIds(body).at(-1)?.[0])).toEqual([
+      second,
+      second,
+    ]);
+  });
+
+  it('Undo after a format and then a drag in another open view, while Order ▸ waits, undoes the drag (#510)', async () => {
+    await openBothViews();
+    const route = knowingOther(await orderWaiting());
+    await showOther();
+    await setOtherLineWidth();
+    dragOther(12, 12);
+    await nextTask();
+    undoByKeys();
+    await nextTask();
+    route.release();
+    await allMade(route, 5);
+    // The format keeps its turn behind the Order.
+    expect(typesByView(route.sent)).toEqual([
+      'addComponents',
+      'other setBounds',
+      'other setBounds',
+      'reorderComponents',
+      'other setFormat',
+    ]);
+  });
+
+  it('Undo after a drag and then a format in another open view, while Order ▸ waits, undoes the format (#510)', async () => {
+    await openBothViews();
+    const route = knowingOther(await orderWaiting());
+    await showOther();
+    dragOther(12, 12);
+    await setOtherLineWidth();
+    await nextTask();
+    undoByKeys();
+    await nextTask();
+    route.release();
+    await allMade(route, 5);
+    expect(typesByView(route.sent)).toEqual([
+      'addComponents',
+      'other setBounds',
+      'reorderComponents',
+      'other setFormat',
+      'other setFormat',
+    ]);
+  });
+
+  it('of two formats of one object with a drag in another open view between them, while Order ▸ waits, the last one is stored last (#510)', async () => {
+    await openBothViews();
+    const route = knowingOther(await orderWaiting());
+    await setLineWidth('External Application Services', '3');
+    await showOther();
+    dragOther(12, 12);
+    await showLayered();
+    // Another object first, so that the Properties show the group anew.
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toContain('Client');
+    });
+    await setLineWidth('External Application Services', '2');
+    await nextTask();
+    route.release();
+    await allMade(route, 5);
+    expect(typesByView(route.sent)).toEqual([
+      'addComponents',
+      'other setBounds',
+      'reorderComponents',
+      'setFormat',
+      'setFormat',
+    ]);
+    expect(route.sent.slice(3).map((body) => JSON.stringify(body.operation))).toEqual([
+      expect.stringContaining('"lineWidth":3'),
+      expect.stringContaining('"lineWidth":2'),
+    ]);
   });
 
   it('a drag made while a drop from the model tree reads the relations of its element is stored after the drop (#510)', async () => {
