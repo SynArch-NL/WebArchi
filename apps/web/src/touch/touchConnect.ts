@@ -21,7 +21,8 @@
 // - `⊕`'s gesture holds its place in the view's order from the moment it is made while it reads,
 //   asks, or has its picker open (`PlaceInOrder`, #498), so an edit after it is sent after it. A
 //   refusal of an edit of the view meanwhile drops the gesture, as it drops the edits that wait
-//   (#457): the picker or the question closes, and nothing is made.
+//   (#457): the picker or the question closes, and nothing is made. So does the close of the view,
+//   by Back or by a switch to the classic shell, before the user answered (`ViewEdits.ask`, #510).
 
 import type { Relation, TreeResponse } from '@webarchi/app-api-client';
 import {
@@ -190,8 +191,26 @@ export function besideOf(
 export function useTouchConnect(input: TouchConnectInput): TouchConnect {
   const { viewId, diagram, edits, connections, questions, matrix, tree, editing, t } = input;
   const [picking, setPicking] = useState<ConnectPicking | undefined>(undefined);
-  /** The gesture of the picker that opened last, which a picker opened after it ends. */
-  const pickerGesture = useRef<PlaceInOrder>(undefined);
+  /** The picker that opened last, until a choice or a close takes its gesture, and says so to `ask`. */
+  const openPicker = useRef<{ readonly gesture: PlaceInOrder; readonly answered: () => void }>(
+    undefined,
+  );
+  /** Takes the gesture of the picker that is open; false when it was taken from it already. */
+  const takeGesture = (gesture: PlaceInOrder): boolean => {
+    const open = openPicker.current;
+    if (open?.gesture !== gesture) {
+      return false;
+    }
+    openPicker.current = undefined;
+    open.answered();
+    return true;
+  };
+  /** Ends the gesture of a picker without a choice, unless a choice took it. */
+  const endPicker = (gesture: PlaceInOrder) => {
+    if (takeGesture(gesture)) {
+      gesture.end();
+    }
+  };
   // The engine's rules read the latest of these at each use.
   const latest = useRef(input);
   latest.current = input;
@@ -278,11 +297,9 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       );
       return undefined;
     }
-    const option = await questions.askRelationship(
-      nameOf(source),
-      nameOf(target, targetName),
-      options,
-      dropped,
+    const option = await edits.ask(
+      () => questions.askRelationship(nameOf(source), nameOf(target, targetName), options, dropped),
+      undefined,
     );
     return option === undefined || wasDropped(dropped) ? undefined : { option, relations };
   };
@@ -364,12 +381,28 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       editing.report(t('editing.labels.createConnection'), error);
       return;
     }
+    // A picker that this one replaces makes nothing any more.
+    if (openPicker.current !== undefined) {
+      endPicker(openPicker.current.gesture);
+    }
+    const picked = new Promise<undefined>((resolve) => {
+      openPicker.current = {
+        gesture,
+        answered: () => {
+          resolve(undefined);
+        },
+      };
+    });
     whenDropped(gesture.dropped, () => {
       setPicking((open) => (open?.gesture === gesture ? undefined : open));
+      endPicker(gesture);
     });
-    // A picker that this one replaces makes nothing any more.
-    pickerGesture.current?.end();
-    pickerGesture.current = gesture;
+    // The picker is a question too: it goes with the view, and its gesture then ends.
+    void edits
+      .ask(() => picked, undefined)
+      .then(() => {
+        endPicker(gesture);
+      });
     setPicking({
       gesture,
       mode: {
@@ -425,8 +458,8 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
   const takePicking = () => {
     const opened = picking;
     setPicking(undefined);
-    if (opened !== undefined && pickerGesture.current === opened.gesture) {
-      pickerGesture.current = undefined;
+    if (opened !== undefined) {
+      takeGesture(opened.gesture);
     }
     return opened;
   };
@@ -491,21 +524,25 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     const referenced =
       existing.length === 0
         ? undefined
-        : await questions.askExisting(
-            {
-              type: defaultName(option.type),
-              relationshipType: option.type,
-              source: option.reverse ? element.name : nameOf(opened.source),
-              target: option.reverse ? nameOf(opened.source) : element.name,
-              relationships: existing.map((each) => ({
-                id: each.id,
-                label: labels.get(each.id) ?? defaultName(each.type),
-              })),
-            },
-            dropped,
+        : await edits.ask<string | undefined | null>(
+            () =>
+              questions.askExisting(
+                {
+                  type: defaultName(option.type),
+                  relationshipType: option.type,
+                  source: option.reverse ? element.name : nameOf(opened.source),
+                  target: option.reverse ? nameOf(opened.source) : element.name,
+                  relationships: existing.map((each) => ({
+                    id: each.id,
+                    label: labels.get(each.id) ?? defaultName(each.type),
+                  })),
+                },
+                dropped,
+              ),
+            null,
           );
-    // The question closed with the gesture: it makes nothing.
-    if (wasDropped(dropped)) {
+    // The question closed with the gesture, or with the view: it makes nothing.
+    if (wasDropped(dropped) || referenced === null) {
       return;
     }
     const ids = { object: createArchiId(), connection: createArchiId() };
@@ -576,14 +613,18 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     options: readonly RelationshipOption[],
   ) => {
     const { dropped } = opened.gesture;
-    const option = await questions.askRelationship(
-      nameOf(opened.source),
-      name === '' ? (entry.profile?.name ?? defaultName(entry.elementType)) : name,
-      options,
-      dropped,
+    const option = await edits.ask(
+      () =>
+        questions.askRelationship(
+          nameOf(opened.source),
+          name === '' ? (entry.profile?.name ?? defaultName(entry.elementType)) : name,
+          options,
+          dropped,
+        ),
+      undefined,
     );
     const scene = sceneNow();
-    // The question closed with the gesture: it makes nothing.
+    // The question closed with the gesture, or with the view: it makes nothing.
     if (option === undefined || scene === undefined || wasDropped(dropped)) {
       return;
     }
@@ -615,12 +656,11 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     // The picker reports its close before the choice that closed it: the choice, in the same
     // task, takes the gesture over (`takePicking`), and a close alone ends it.
     closePicker: () => {
-      const open = pickerGesture.current;
+      const open = openPicker.current;
       setPicking(undefined);
       queueMicrotask(() => {
-        if (open !== undefined && pickerGesture.current === open) {
-          pickerGesture.current = undefined;
-          open.end();
+        if (open !== undefined) {
+          endPicker(open.gesture);
         }
       });
     },

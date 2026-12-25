@@ -6,12 +6,14 @@ import type { CopySnapshot, OperationRequest, OperationResult } from '@webarchi/
 import type * as ConnectionEditsModule from '../src/views/connectionEdits.ts';
 import { TREE_DRAG_FORMAT, treeDragModelFormat } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
   IMAGE_LOAD_LIMIT_MS,
   imageUrl,
   newImageVersion,
+  READ_LIMIT_MS,
   viewImagesQuery,
 } from '../src/api/queries.ts';
 import { clearCopy, heldCopy } from '../src/views/clipboard.ts';
@@ -98,8 +100,8 @@ async function openLayeredView() {
 }
 
 /** The workbench with the Layered View open, with its unmount. */
-async function renderLayeredView() {
-  const rendered = renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
+async function renderLayeredView(workbench = <Workbench modelId={fixtures.MODEL_ID} />) {
+  const rendered = renderWithProviders(workbench);
   await waitFor(() => {
     expect(row('Layered View')).toBeTruthy();
   });
@@ -6174,8 +6176,14 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     ).toEqual([note.id, '4096']);
   });
 
-  /** Drops objects of the model tree on the view, outside every object, as the browser does. */
-  const dropFromTree = (items: { id: string; kind: string; type?: string }[]) => {
+  /**
+   * Drops objects of the model tree on the view, as the browser does: at a point where the view
+   * draws it, or outside every object.
+   */
+  const dropFromTree = (
+    items: { id: string; kind: string; type?: string }[],
+    at: { readonly x: number; readonly y: number } = { x: -50, y: -50 },
+  ) => {
     const host = document.querySelector(`[data-view="${LAYERED}"]`);
     if (host === null) {
       throw new Error('No view');
@@ -6183,8 +6191,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     const event = new MouseEvent('drop', {
       bubbles: true,
       cancelable: true,
-      clientX: -50,
-      clientY: -50,
+      clientX: at.x,
+      clientY: at.y,
     });
     Object.defineProperty(event, 'dataTransfer', {
       value: {
@@ -6348,6 +6356,21 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
   const undoOf = async (label: string) => {
     fireEvent.click(await screen.findByRole('button', { name: `Undo ${label}` }));
   };
+  /** Undoes with the keys, without a wait for the command that it undoes. */
+  const undoByKeys = () => {
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+  };
+  /** The line width of a group in the Properties: an edit that goes to the command stack directly. */
+  const setLineWidth = async (group: string) => {
+    clickOn(group);
+    await waitFor(() => {
+      expect(heading()).toBe(group);
+    });
+    openPropertyTab('appearance');
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Line Width' }), {
+      target: { value: '3' },
+    });
+  };
   /** Bring to Front of a child of External Business Services, waiting for a new note there. */
   const orderWaiting = async (options: Parameters<typeof versionedRoute>[1] = {}) => {
     const route = versionedRoute({}, options);
@@ -6477,16 +6500,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     [
       'a format of the Properties',
       'setFormat',
-      async () => {
-        clickOn('External Application Services');
-        await waitFor(() => {
-          expect(heading()).toBe('External Application Services');
-        });
-        openPropertyTab('appearance');
-        fireEvent.change(await screen.findByRole('combobox', { name: 'Line Width' }), {
-          target: { value: '3' },
-        });
-      },
+      () => setLineWidth('External Application Services'),
     ],
   ])(
     '%s asked for while Order ▸ waits for a new object is stored after it (#510)',
@@ -6510,12 +6524,9 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
   it('Undo asked for while Order ▸ waits for a new object undoes the Order, or the edit asked for after it (#510)', async () => {
     await openLayeredView();
     const route = await orderWaiting();
-    const undo = () => {
-      fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
-    };
     dragComponent(componentShowing('1214').id, 12, 12);
-    undo();
-    undo();
+    undoByKeys();
+    undoByKeys();
     await nextTask();
     expect(route.sent).toHaveLength(1);
     route.release();
@@ -6558,7 +6569,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await waitFor(() => {
       expect(deleteAsked).toBe(true);
     });
-    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    undoByKeys();
     await nextTask();
     deleted();
     await allMade(route, 5);
@@ -6706,7 +6717,9 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await openLayeredView();
     const route = await orderWaiting();
     server.use(viewUnreadable());
-    dragComponent(componentShowing('1214').id, 12, 12);
+    const dragged = componentShowing('1214').id;
+    const before = drawnAt(dragged);
+    dragComponent(dragged, 12, 12);
     await nextTask();
     route.release();
     await waitFor(() => {
@@ -6715,7 +6728,57 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     expect(notices()).toContainEqual(
       expect.stringContaining('Bring to Front was not done: the view could not be read again'),
     );
+    // The screen does not go back to the scene before the Order, which the drag was not in.
+    expect(drawnAt(dragged)).toEqual({ x: (before?.x ?? 0) + 12, y: (before?.y ?? 0) + 12 });
     await undoOf('Move/Resize');
+  });
+
+  it('Order ▸ is made when the view can be read for it at the second try (#510)', async () => {
+    await openLayeredView();
+    const route = await orderWaiting();
+    let failed = false;
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => {
+        if (failed) {
+          return undefined;
+        }
+        failed = true;
+        return HttpResponse.json({ code: 'StorageUnavailable', message: 'down' }, { status: 503 });
+      }),
+    );
+    route.release();
+    await allMade(route, 2);
+    expect(failed).toBe(true);
+    expect(types(route.sent)).toEqual(['addComponents', 'reorderComponents']);
+  });
+
+  it('Order ▸ gives up a read of the view that does not answer in time, and what waits behind it goes on (#510)', async () => {
+    await openLayeredView();
+    const route = await orderWaiting();
+    readsHang();
+    const limits: number[] = [];
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((limit) => {
+      limits.push(limit);
+      const passed = new AbortController();
+      setTimeout(() => {
+        passed.abort(new DOMException('The read took too long', 'TimeoutError'));
+      }, 10);
+      return passed.signal;
+    });
+    onTestFinished(() => {
+      timeout.mockRestore();
+    });
+    dragComponent(componentShowing('1214').id, 12, 12);
+    await setLineWidth('External Application Services');
+    route.release();
+    await waitFor(() => {
+      expect(types(route.sent)).toEqual(['addComponents', 'setBounds', 'setFormat']);
+    });
+    // Each of the two tries has the limit of a read.
+    expect(limits).toEqual([READ_LIMIT_MS, READ_LIMIT_MS]);
+    expect(notices()).toContainEqual(
+      expect.stringContaining('Bring to Front was not done: the view could not be read again'),
+    );
   });
 
   it('a drag behind Delete from View (keep children) is dropped with it when the view cannot be read (#510)', async () => {
@@ -6744,6 +6807,78 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     });
   });
 
+  it.each<readonly [string, (id: string) => () => void, boolean]>([
+    [
+      'a drag',
+      (id) => {
+        const place = drawnAt(id);
+        const from = { clientX: (place?.x ?? 0) + 20, clientY: (place?.y ?? 0) + 20 };
+        const to = { clientX: from.clientX + 12, clientY: from.clientY + 12 };
+        const send = (type: string, at: { clientX: number; clientY: number }) => {
+          canvas()?.dispatchEvent(
+            new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at }),
+          );
+        };
+        send('pointerdown', from);
+        send('pointermove', to);
+        return () => {
+          send('pointerup', to);
+        };
+      },
+      false,
+    ],
+    [
+      'a move by the keys',
+      (id) => {
+        clickComponent(id);
+        fireEvent.keyDown(canvasHost(), { key: 'ArrowRight' });
+        // Nothing ends it here: it would be reported once the keys rest.
+        return () => undefined;
+      },
+      true,
+    ],
+  ])(
+    '%s under way when the view cannot be read for Delete from View (keep children) ends with it (#510)',
+    async (_name, begin, counted) => {
+      await openLayeredView();
+      const child = componentShowing('1214').id;
+      const before = drawnAt(child);
+      const route = await deleteKeepingWaiting();
+      server.use(viewUnreadable());
+      const end = begin(child);
+      // Under way: the view draws it where it has come.
+      await waitFor(() => {
+        expect(drawnAt(child)).not.toEqual(before);
+      });
+      route.release();
+      await waitFor(() => {
+        expect(notices()).toContainEqual(
+          expect.stringContaining('(keep children) was not done: the view could not be read again'),
+        );
+      });
+      end();
+      // The group is back on the screen, with the child in it where it was.
+      expect(drawnAt('4073')).toBeDefined();
+      expect(drawnAt(child)).toEqual(before);
+      // Longer than the rest of the keys: nothing is sent with a place on the scene that is gone.
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      expect(types(route.sent)).toEqual(['addComponents']);
+      expect(
+        notices().some((text) => text.includes('The edit of this view after it was not done')),
+      ).toBe(counted);
+      // The next drag is stored with its place in the group.
+      const { bounds } = componentShowing('1214');
+      dragComponent(child, 12, 12);
+      await waitFor(() => {
+        expect(types(route.sent)).toEqual(['addComponents', 'setBounds']);
+      });
+      expect(boundsSent(route.sent[1], child)?.bounds).toMatchObject({
+        x: bounds.x + 12,
+        y: bounds.y + 12,
+      });
+    },
+  );
+
   it('a refused new object drops the Order ▸ that waits for it and a drag behind it, and holds nothing back after it (#510)', async () => {
     await openLayeredView();
     const child = componentShowing('1214').id;
@@ -6770,10 +6905,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     });
   });
 
-  it('Order ▸ that waits for a new object and a drag behind it are stored, in their order, when the view closes (#510)', async () => {
-    await openLayeredView();
-    const route = await orderWaiting();
-    dragComponent(componentShowing('1214').id, 12, 12);
+  /** Closes the tab of the Layered View. */
+  const closeView = async () => {
     const close = [...document.querySelectorAll('.dv-default-tab')]
       .find((each) => each.textContent === 'Layered View')
       ?.querySelector('.dv-default-tab-action');
@@ -6784,6 +6917,13 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await waitFor(() => {
       expect(canvas()).toBeNull();
     });
+  };
+
+  it('Order ▸ that waits for a new object and a drag behind it are stored, in their order, when the view closes (#510)', async () => {
+    await openLayeredView();
+    const route = await orderWaiting();
+    dragComponent(componentShowing('1214').id, 12, 12);
+    await closeView();
     expect(route.sent).toHaveLength(1);
     route.release();
     await allMade(route, 3);
@@ -6791,9 +6931,273 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await undoOf('Move/Resize');
   });
 
-  it('a drag in another open view while Order ▸ waits is stored after it, and before a drag asked for after it (#510)', async () => {
+  /**
+   * The relationships of the concept `id` as `items`, answered only once the answer is called; every
+   * other concept has none.
+   */
+  const relationsHeld = (id: string, items: readonly unknown[] = []) => {
+    let read: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      read = resolve;
+    });
+    server.use(
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', async ({ params }) => {
+        if (params.conceptId !== id) {
+          return HttpResponse.json({ items: [] });
+        }
+        await held;
+        return HttpResponse.json({ items });
+      }),
+    );
+    return () => {
+      read();
+    };
+  };
+  /** When a question comes: it would be asked after the view closed, or it is open as it closes. */
+  const closings = [
+    ['asked for after the view closed', false],
+    ['open when the view closes', true],
+  ] as const;
+
+  /** Drags a service's object into another service's, for which ARM asks; answers its ID. */
+  const nestService = () => {
+    const child = componentShowing('1214').id;
+    const [from, to] = [drawnAt(child), drawnAt(componentShowing('1202').id)];
+    dragComponent(child, (to?.x ?? 0) - (from?.x ?? 0) + 15, (to?.y ?? 0) - (from?.y ?? 0) + 5);
+    return child;
+  };
+
+  it('asks the question of an edit in a view that Strict Mode mounts twice, as the development server does (#510)', async () => {
+    await renderLayeredView(
+      <StrictMode>
+        <Workbench modelId={fixtures.MODEL_ID} />
+      </StrictMode>,
+    );
+    relationsHeld('')();
+    const route = versionedRoute();
+    route.release();
+    nestService();
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'New Relationship' })).getByRole('button', {
+        name: 'OK',
+      }),
+    );
+    // With the relationship chosen, in the same edit.
+    await allMade(route, 1);
+    expect(types(route.sent)).toEqual(['compound']);
+  });
+
+  // A question that nobody can answer any more ends with the view, so that neither the edits behind
+  // it nor an Undo, a Redo, or a direct edit waits for it for ever.
+  it.each(closings)(
+    "ARM's question of a nesting behind Order ▸, %s, takes no relationship and holds nothing back (#510)",
+    async (_when, open) => {
+      await openLayeredView();
+      relationsHeld('')();
+      const route = await orderWaiting();
+      const child = nestService();
+      if (open) {
+        route.release();
+        await screen.findByRole('dialog', { name: 'New Relationship' });
+      }
+      await closeView();
+      undoByKeys();
+      route.release();
+      await allMade(route, 4);
+      expect(types(route.sent)).toEqual([
+        'addComponents',
+        'reorderComponents',
+        // Without a relationship, as with None; and its Undo, which waited behind it.
+        'reparentComponents',
+        'reparentComponents',
+      ]);
+      expect(expectationsOf(route.sent[2]?.operation).map(({ target }) => target.id)).toEqual([
+        child,
+      ]);
+    },
+  );
+
+  /**
+   * Drops a service of the model tree into another service's object, for which ARM asks; answers
+   * what lets its relationships be read.
+   */
+  const dropIntoService = () => {
+    const read = relationsHeld('dropped-service');
+    server.use(
+      http.get('*/api/models/:modelId/concepts/dropped-service', () =>
+        HttpResponse.json({
+          id: 'dropped-service',
+          kind: 'element',
+          type: 'BusinessService',
+          name: 'Dropped',
+          version: 'dropped-1',
+          properties: [],
+        }),
+      ),
+    );
+    const at = drawnAt(componentShowing('1202').id);
+    dropFromTree([{ id: 'dropped-service', kind: 'element', type: 'BusinessService' }], {
+      x: (at?.x ?? 0) + 30,
+      y: (at?.y ?? 0) + 20,
+    });
+    return read;
+  };
+
+  it('ARM asks for a drop into an object that is deleted while the drop reads, as the drop comes first (#510)', async () => {
+    await openLayeredView();
+    const route = versionedRoute();
+    route.release();
+    const read = dropIntoService();
+    clickComponent(componentShowing('1202').id);
+    fireEvent.keyDown(canvasHost(), { key: 'Delete' });
+    await nextTask();
+    read();
+    const question = await screen.findByRole('dialog', { name: 'New Relationship' });
+    expect(route.sent).toHaveLength(0);
+    fireEvent.click(within(question).getByRole('button', { name: 'OK' }));
+    await allMade(route, 2);
+    expect(types(route.sent)).toEqual(['compound', 'delete']);
+  });
+
+  it.each(closings)(
+    "ARM's question of a drop from the model tree, %s, takes no relationship and holds nothing back (#510)",
+    async (_when, open) => {
+      await openLayeredView();
+      const route = versionedRoute();
+      route.release();
+      const read = dropIntoService();
+      await groupToFront();
+      if (open) {
+        read();
+        await screen.findByRole('dialog', { name: 'New Relationship' });
+      }
+      expect(route.sent).toHaveLength(0);
+      await closeView();
+      undoByKeys();
+      read();
+      await allMade(route, 3);
+      expect(types(route.sent)).toEqual([
+        'addComponents',
+        'reorderComponents',
+        'reorderComponents',
+      ]);
+    },
+  );
+
+  it.each(
+    closings.flatMap(([when, open]) => [
+      ["Archi's New Connection question", when, 'Association relation', open] as const,
+      ["the Magic Connector's menu", when, 'Magic Connector', open] as const,
+    ]),
+  )('%s, %s, makes nothing and holds nothing back (#510)', async (_question, _when, tool, open) => {
+    await openLayeredView();
+    const end = (id: string, name: string) => ({
+      id,
+      kind: 'element',
+      type: 'BusinessActor',
+      name,
+      label: name,
+    });
+    // An association exists already between Client and ArchiSurance, for Archi's question.
+    const read = relationsHeld(
+      '1337',
+      tool === 'Magic Connector'
+        ? []
+        : [
+            {
+              relationship: {
+                id: 'existing-association',
+                kind: 'relationship',
+                type: 'AssociationRelationship',
+                name: '',
+                label: 'Association relation',
+                text: 'Association relation (Client - ArchiSurance)',
+                usedInViews: false,
+              },
+              source: end('1337', 'Client'),
+              target: end('275', 'ArchiSurance'),
+              direction: 'outgoing',
+            },
+          ],
+    );
+    const route = versionedRoute();
+    createNoteAt(620, 230);
+    await waitFor(() => {
+      expect(route.sent).toHaveLength(1);
+    });
+    readsWithNew(route, '4073', addedObject(route.sent[0]));
+    withTool(tool, [435, 83], [659, 413]);
+    await bringToFront(componentShowing('1226').id);
+    if (open) {
+      read();
+      await (tool === 'Magic Connector'
+        ? screen.findByRole('menu', { name: 'Magic Connector' })
+        : screen.findByRole('dialog', { name: 'New Connection' }));
+    }
+    await closeView();
+    undoByKeys();
+    read();
+    route.release();
+    // The Order behind it, and its Undo.
+    await allMade(route, 3);
+    expect(types(route.sent)).toEqual(['addComponents', 'reorderComponents', 'reorderComponents']);
+    // A menu that nobody can see is not asked for.
+    expect(magicQuestions).toEqual(
+      open && tool === 'Magic Connector' ? [{ settled: true, choice: undefined }] : [],
+    );
+  });
+
+  it.each(closings)(
+    "Archi's warning before a reconnect, %s, moves nothing and holds nothing back (#510)",
+    async (_when, open) => {
+      await openLayeredView();
+      const route = await orderWaiting();
+      const dryRuns: string[] = [];
+      server.use(
+        http.post('*/api/models/:modelId/operations', async ({ request }) => {
+          const body = (await request.clone().json()) as OperationRequest;
+          if (body.dryRun !== true) {
+            return undefined;
+          }
+          dryRuns.push(body.operation.type);
+          return HttpResponse.json({
+            dryRun: true,
+            changed: true,
+            valid: true,
+            violations: [],
+            versions: [],
+            inverse: body.operation,
+            affectedViews: ['another-view'],
+          } satisfies OperationResult);
+        }),
+      );
+      reconnectServing();
+      dragComponent(componentShowing('1214').id, 12, 12);
+      if (open) {
+        route.release();
+        await screen.findByRole('dialog', { name: 'Reconnect' });
+      }
+      await closeView();
+      undoByKeys();
+      route.release();
+      await allMade(route, 4);
+      expect(dryRuns).toEqual(['reconnect']);
+      expect(types(route.sent)).toEqual([
+        'addComponents',
+        'reorderComponents',
+        // The drag behind the reconnect, and its Undo.
+        'setBounds',
+        'setBounds',
+      ]);
+    },
+  );
+
+  it('a copy in another open view holds a direct edit asked for before it that waits behind Order ▸ (#510)', async () => {
+    onTestFinished(clearCopy);
     // A second view of the model, with one group.
     const other = '4165';
+    let copiedAfter: readonly string[] | undefined;
+    const route: { current?: ReturnType<typeof versionedRoute> } = {};
     server.use(
       http.get(`*/api/models/:modelId/views/${other}`, () =>
         HttpResponse.json({
@@ -6817,13 +7221,24 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
           versions: { 'other-group': 'other-1' },
         }),
       ),
+      http.post(`*/api/models/:modelId/views/${other}/snapshot`, () => {
+        copiedAfter = types(route.current?.sent ?? []);
+        return HttpResponse.json({
+          model: fixtures.MODEL_ID,
+          viewClass: 'ArchimateDiagramModel',
+          objects: [],
+          connections: [],
+          concepts: [],
+          profiles: [],
+        } satisfies CopySnapshot);
+      }),
     );
     await openLayeredView();
     fireEvent.click(row('Actor Cooperation view'));
     fireEvent.doubleClick(row('Actor Cooperation view'));
-    const otherCanvas = () => document.querySelector(`[data-view="${other}"] svg`);
+    const otherHost = () => document.querySelector(`[data-view="${other}"]`);
     await waitFor(() => {
-      expect(otherCanvas()?.textContent).toContain('Other group');
+      expect(otherHost()?.querySelector('svg')?.textContent).toContain('Other group');
     });
     /** Shows the tab of an open view. */
     const showTab = async (title: string, shown: () => Element | null) => {
@@ -6841,34 +7256,37 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       });
     };
     await showTab('Layered View', canvas);
-    const route = await orderWaiting();
-    route.versions.set('component:other-group', 'other-1');
-    await showTab('Actor Cooperation view', otherCanvas);
-    for (const [type, x, y] of [
-      ['pointerdown', 300, 120],
-      ['pointermove', 312, 132],
-      ['pointerup', 312, 132],
-    ] as const) {
-      otherCanvas()?.dispatchEvent(
-        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y }),
-      );
+    const waiting = await orderWaiting();
+    route.current = waiting;
+    waiting.versions.set('component:other-group', 'other-1');
+    await showTab('Actor Cooperation view', otherHost);
+    for (const type of ['pointerdown', 'pointerup']) {
+      otherHost()
+        ?.querySelector('svg')
+        ?.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            button: 0,
+            pointerId: 1,
+            clientX: 300,
+            clientY: 120,
+          }),
+        );
     }
-    await showTab('Layered View', canvas);
-    const dragged = componentShowing('1214').id;
-    dragComponent(dragged, 12, 12);
+    await waitFor(() => {
+      expect(heading()).toBe('Other group');
+    });
+    openPropertyTab('appearance');
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Line Width' }), {
+      target: { value: '3' },
+    });
+    fireEvent.keyDown(otherHost() ?? document.body, { key: 'c', ctrlKey: true });
     await nextTask();
-    expect(route.sent).toHaveLength(1);
-    route.release();
-    await allMade(route, 4);
-    expect(types(route.sent)).toEqual([
-      'addComponents',
-      'reorderComponents',
-      'setBounds',
-      'setBounds',
-    ]);
-    expect(
-      route.sent.slice(2).flatMap((body) => expectationsOf(body.operation).map((e) => e.target.id)),
-    ).toEqual(['other-group', dragged]);
+    expect(copiedAfter).toBeUndefined();
+    waiting.release();
+    await waitFor(() => {
+      expect(copiedAfter).toEqual(['addComponents', 'reorderComponents', 'setFormat']);
+    });
   });
 
   it('a drag made while a drop from the model tree reads the relations of its element is stored after the drop (#510)', async () => {
@@ -6892,5 +7310,150 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     route.release();
     await allMade(route, 2);
     expect(types(route.sent)).toEqual(['addComponents', 'setBounds']);
+  });
+
+  it('Undo of a drag made while a drop from the model tree reads undoes the drag, not the edit before the drop (#510)', async () => {
+    await openLayeredView();
+    const read = relationsHeld('521');
+    const route = versionedRoute();
+    route.release();
+    const [first, second] = ['1226', '1214'].map((id) => componentShowing(id).id);
+    dragComponent(first ?? '', 12, 12);
+    await allMade(route, 1);
+    dropFromTree([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
+    dragComponent(second ?? '', 12, 12);
+    await nextTask();
+    undoByKeys();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(route.sent).toHaveLength(1);
+    read();
+    await allMade(route, 4);
+    expect(
+      route.sent.map((body) => [
+        body.operation.type,
+        ...expectationsOf(body.operation).map(({ target }) => target.id),
+      ]),
+    ).toEqual([
+      ['setBounds', first],
+      ['addComponents'],
+      ['setBounds', second],
+      ['setBounds', second],
+    ]);
+  });
+
+  it('a format in the Properties after a drag made while a drop from the model tree reads is stored after both (#510)', async () => {
+    await openLayeredView();
+    const read = relationsHeld('521');
+    const route = versionedRoute();
+    route.release();
+    dropFromTree([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
+    dragComponent(componentShowing('1214').id, 12, 12);
+    await setLineWidth('External Application Services');
+    await nextTask();
+    expect(route.sent).toHaveLength(0);
+    read();
+    await allMade(route, 3);
+    expect(types(route.sent)).toEqual(['addComponents', 'setBounds', 'setFormat']);
+  });
+
+  it('a drop in a group that is dragged while the drop reads lands where it was dropped in the group (#510)', async () => {
+    await openLayeredView();
+    const read = relationsHeld('521');
+    const route = versionedRoute();
+    route.release();
+    const group = drawnAt('4073');
+    dropFromTree([{ id: '521', kind: 'element', type: 'BusinessRole' }], { x: 620, y: 230 });
+    dragComponent('4073', 40, 30);
+    await nextTask();
+    expect(route.sent).toHaveLength(0);
+    read();
+    await allMade(route, 2);
+    expect(types(route.sent)).toEqual(['addComponents', 'setBounds']);
+    // In the group as the drop met it: it is stored before the drag, which takes it along.
+    expect(route.sent[0]?.operation).toMatchObject({
+      components: [
+        {
+          container: { kind: 'component', id: '4073' },
+          object: { bounds: { x: 620 - (group?.x ?? 0), y: 230 - (group?.y ?? 0) } },
+        },
+      ],
+    });
+  });
+
+  it('Undo behind two Order ▸ that wait in one view undoes the second (#510)', async () => {
+    await openLayeredView();
+    const [first, second] = ['1226', '1202'].map((id) => componentShowing(id).id);
+    const route = await orderWaiting();
+    await bringToFront(second ?? '');
+    undoByKeys();
+    await nextTask();
+    expect(route.sent).toHaveLength(1);
+    route.release();
+    await allMade(route, 4);
+    expect(types(route.sent)).toEqual([
+      'addComponents',
+      'reorderComponents',
+      'reorderComponents',
+      'reorderComponents',
+    ]);
+    // What each brought to the front; the last is the inverse of the second.
+    expect(route.sent.slice(1).map((body) => reorderedIds(body).at(-1)?.[0])).toEqual([
+      first,
+      second,
+      second,
+    ]);
+  });
+
+  it('Delete from View (keep children) keeps the default size of a new child, which the view as stored has (#510)', async () => {
+    await openLayeredView();
+    const route = versionedRoute();
+    createNoteAt(620, 230);
+    await waitFor(() => {
+      expect(route.sent).toHaveLength(1);
+    });
+    const note = addedObject(route.sent[0]);
+    const at = clickOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    await choose(at, /^Delete from View \(keep/);
+    // Only from now on does a read hold the note, so that no read on the screen has its size.
+    readsWithNew(route, '4073', {
+      ...note,
+      bounds: { ...(note.bounds as Record<string, unknown>), width: -1, height: -1 },
+    });
+    route.release();
+    await allMade(route, 2);
+    expect(boundsSent(route.sent[1], note.id as string)?.bounds).toEqual({
+      x: 620,
+      y: 230,
+      width: -1,
+      height: -1,
+    });
+  });
+
+  it('Order ▸ that waited expects the versions of its own read, also of a sibling that someone else changed (#510)', async () => {
+    await openLayeredView();
+    const route = versionedRoute();
+    createNoteAt(620, 230);
+    await waitFor(() => {
+      expect(route.sent).toHaveLength(1);
+    });
+    const sibling = componentShowing('1202').id;
+    route.versions.set(`component:${sibling}`, 'someone-else');
+    await bringToFront(componentShowing('1226').id);
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => {
+        const content = withNew(route, '4073', [addedObject(route.sent[0])]);
+        content.versions = { ...content.versions, [sibling]: 'someone-else' };
+        return HttpResponse.json(content);
+      }),
+    );
+    route.release();
+    await allMade(route, 2);
+    expect(
+      expectationsOf(route.sent[1]?.operation).find(({ target }) => target.id === sibling)
+        ?.expected,
+    ).toBe('someone-else');
   });
 });

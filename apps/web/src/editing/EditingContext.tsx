@@ -15,10 +15,11 @@
 // gestures leave the reads free, so that an edit under way keeps its place on the screen.
 //
 // The command stack runs the edits in the order they reach it. A gesture of a view that waits for
-// the view's new objects (ADR-0014, #476) reaches it later than it was asked for; so while one
-// waits, every edit, Undo, and Redo asked for elsewhere in the model takes a turn behind it in the
-// order of its view (`queueBehind`, #510), and the stack holds them in the order asked for, as Archi's
-// does.
+// the view's new objects (ADR-0014, #476), and a drop from the model tree that reads first, reach it
+// later than they were asked for; so while one waits, Undo, Redo, and the edits that belong to no
+// view's group (the Properties, the model tree, the dialogs) take a turn behind it in the order of its
+// view (`queueBehind`, #510), and the stack holds them in the order asked for, as Archi's does. The
+// edits of another open view take none: they come as they reach the stack.
 
 import { useQueryClient, type QueryClient, type QueryFilters } from '@tanstack/react-query';
 import {
@@ -81,7 +82,7 @@ export interface Notice {
 }
 
 /**
- * The turn of an edit, Undo, or Redo in the order of a view in which a gesture waits (#510): `come`
+ * The turn of an Undo, a Redo, or an edit in the order of a view in which a gesture waits (#510): `come`
  * resolves once what was asked for before it is handed over to the command stack, and never
  * rejects; what is asked for after it waits until `end`, once it is handed over itself.
  */
@@ -130,8 +131,8 @@ export interface EditingActions {
     /** Handles a refusal itself; when it answers true, no notice shows. */
     refused?: (error: unknown) => boolean,
     /**
-     * What the edit belongs to, such as the view it was made in, for `drop`. The edits of a group
-     * keep the order asked for themselves, also behind another view's gesture (`turnBehind`).
+     * What the edit belongs to, such as the view it was made in, for `drop`. An edit of a group
+     * takes no turn behind a gesture that waits (`queueBehind`): its view orders its own edits.
      */
     group?: string,
     /**
@@ -164,24 +165,23 @@ export interface EditingActions {
    */
   readonly lastAnswerAt: (group: string) => number | undefined;
   /**
-   * Undoes the last edit of the history; asked for while a gesture of a view waits for new objects,
-   * in its turn behind it (`queueBehind`), so that it undoes the edit asked for last. `redo` redoes
-   * the last undone edit in the same way.
+   * Undoes the last edit of the history; asked for while a gesture of a view waits before its edit
+   * reaches the stack, in its turn behind it (`queueBehind`), so that it undoes the edit asked for
+   * last. `redo` redoes the last undone edit in the same way.
    */
   readonly undo: () => Promise<void>;
   readonly redo: () => Promise<void>;
   /**
-   * Lets what is asked for in the model from now on come after a gesture of the view `owner` that
-   * waits before its edit reaches the command stack (#510): every edit without a group, Undo, and
-   * Redo takes a turn with `take`, and so do the edits of the other views (`turnBehind`). The view
-   * `owner` orders its own edits itself. The answer ends it, once.
+   * Lets Undo, Redo, and every edit without a group asked for from now on come after a gesture of the
+   * view `owner` that waits before its edit reaches the command stack (#510): each takes a turn in
+   * the order of that view with `take`. The answer ends it, once.
    */
   readonly queueBehind: (owner: object, take: () => Turn) => () => void;
   /**
-   * The turn of an edit asked for now behind the gestures that wait in the views other than `owner`
-   * (`queueBehind`); nothing when none waits. Whoever takes one ends it, whatever comes of the edit.
+   * A turn from now behind the gestures that wait (`queueBehind`), in each of their views; nothing
+   * when none waits. Whoever takes one ends it, whatever comes of what it was taken for.
    */
-  readonly turnBehind: (owner?: object) => Turn | undefined;
+  readonly turnBehind: () => Turn | undefined;
   /**
    * Waits until the edits handed over so far are done, as a read that must see them does, such as
    * the snapshot of a copy.
@@ -885,10 +885,11 @@ export function EditingProvider({
       waits.current.delete(wait);
     };
   }, []);
-  const turnBehind = useCallback((owner?: object): Turn | undefined => {
-    // One turn in each view, however many gestures wait there.
+  const turnBehind = useCallback((): Turn | undefined => {
+    // One turn in each view, however many gestures wait there: a second would wait for the end of
+    // the first, which comes only after both.
     const views = new Map([...waits.current].map((wait) => [wait.owner, wait.take]));
-    const turns = [...views].flatMap(([view, take]) => (view === owner ? [] : [take()]));
+    const turns = [...views.values()].map((take) => take());
     return turns.length === 0
       ? undefined
       : {

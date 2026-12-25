@@ -17,7 +17,8 @@
 //   Bendpoints (DeleteBendpointsAction) of the connections given.
 // The edits run in turn with the view's other edits (`viewEdits.ts`). Each shell brings its
 // presentation: the tool or gesture that draws, and the dialogs and menus of the questions, which
-// it asks through `askExisting`, `askChoice`, and `askReconnect`.
+// it asks through `askExisting`, `askChoice`, and `askReconnect`. A question that the view closes
+// before its answer makes nothing (`ViewEdits.ask`).
 
 import type { QueryClient } from '@tanstack/react-query';
 import type { Operation, Relation, TreeResponse } from '@webarchi/app-api-client';
@@ -414,18 +415,22 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       const chosen =
         existing.length === 0
           ? undefined
-          : await shell.current.askExisting(
-              {
-                type: defaultName(connectionType),
-                relationshipType: connectionType,
-                source: shell.current.state().concepts.get(source.id)?.label ?? source.id,
-                target: shell.current.state().concepts.get(target.id)?.label ?? target.id,
-                relationships: existing,
-              },
-              dropped,
+          : await edits.ask<string | undefined | null>(
+              () =>
+                shell.current.askExisting(
+                  {
+                    type: defaultName(connectionType),
+                    relationshipType: connectionType,
+                    source: shell.current.state().concepts.get(source.id)?.label ?? source.id,
+                    target: shell.current.state().concepts.get(target.id)?.label ?? target.id,
+                    relationships: existing,
+                  },
+                  dropped,
+                ),
+              null,
             );
-      // The question closed with the gesture: the scene it was built on held the refused edit.
-      if (wasDropped(dropped)) {
+      // The question closed with the gesture, whose scene held the refused edit, or with the view.
+      if (wasDropped(dropped) || chosen === null) {
         return;
       }
       relationship =
@@ -648,7 +653,10 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     if (entries.length === 0 || wasDropped(gesture.dropped)) {
       return;
     }
-    const choice = await shell.current.askChoice(entries, drawn.client, gesture.dropped);
+    const choice = await edits.ask(
+      () => shell.current.askChoice(entries, drawn.client, gesture.dropped),
+      undefined,
+    );
     if (choice === undefined || wasDropped(gesture.dropped)) {
       return;
     }
@@ -745,7 +753,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
               return;
             }
             if ((dryRun.affectedViews ?? []).length > 0) {
-              const proceed = await shell.current.askReconnect();
+              const proceed = await edits.ask(() => shell.current.askReconnect(), false);
               if (!proceed) {
                 return;
               }

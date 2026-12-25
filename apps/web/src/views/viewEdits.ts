@@ -7,7 +7,8 @@
 //   edit drops the edits that wait behind it (performance plan, phases B and C);
 // - the engine shows the reads that may be shown, keeps the scene of a gesture until it ends,
 //   freezes after an edit whose outcome is not known, and asks for a failed read again; the
-//   versions of the read it shows are what the edits expect;
+//   versions of the read it shows are what the edits expect, but for a gesture that reads the view
+//   itself (below), which expects those of its own read;
 // - the engine is read-only for a user who may not change the model, as the app-api's `access`
 //   on the model says, and follows that answer when it changes while the view is open (#300): no
 //   gesture changes the scene on the screen, so the screen shows nothing that an edit of a reader
@@ -27,7 +28,9 @@
 //   edited then (EDIT_NAME_ON_NEW_OBJECT); a gesture that depends on every child of a container
 //   (Order ▸, Delete from View (keep children)) counts them before that, as Archi does: in its turn
 //   it reads the view itself and is made on that read (ADR-0014, #476), and what is asked for after
-//   it is stored after it, as Archi's command stack holds it (#510).
+//   it is stored after it, as Archi's command stack holds it (#510);
+// - a question that an edit asks the user first ends with the view: once nobody can answer it any
+//   more, it has the answer that chooses nothing, and what waits behind it goes on (#510).
 // Each shell brings its presentation: the engine's mount with its own options, what a selection
 // does, the dialogs of the questions, and the palette, menus, and keys that ask for the edits.
 
@@ -100,6 +103,7 @@ import {
   readAgain,
   relationsQuery,
   nextEventSequence,
+  READ_LIMIT_MS,
   readView,
   uncancelled,
   viewReadStartOf,
@@ -398,6 +402,14 @@ export interface ViewEditsInput {
 
 /** The edits of a view, as `useViewEdits` offers them to its shell. */
 export interface ViewEdits {
+  /**
+   * Waits for the user's answer to a question that an edit in the view's order, or a gesture that
+   * holds a place in it, asks first; every such question is asked through this. The answer is `none`
+   * when the view closes before the user answers, and at once when it has closed already, also when
+   * the other shell takes the view over: nobody can answer the question then, and the edits behind
+   * it, with the Undo, Redo, and direct edits that take a turn there, would wait for ever (#510).
+   */
+  readonly ask: <T>(question: () => Promise<T>, none: T) => Promise<T>;
   /** Runs an edit of the view in turn, under its guard; nothing when it was dropped or not started. */
   readonly runEdit: (
     label: string,
@@ -462,7 +474,9 @@ export interface ViewEdits {
   ) => Promise<OperationResult | undefined>;
   /**
    * Waits until the edits of the view asked for so far are handed over and the command stack has
-   * run them, as a read that must see them does, such as the snapshot of a copy.
+   * run them, as a read that must see them does, such as the snapshot of a copy; so also the edits
+   * asked for so far that wait for their turn behind a gesture of another view, such as a format in
+   * the Properties (#510).
    */
   readonly settled: () => Promise<void>;
   /**
@@ -493,7 +507,8 @@ export interface ViewEdits {
    * objects, which it shows at once, and this view shows them only after its read (ADR-0014, #476):
    * the gesture takes its place in the view's order and shows at once what it leaves of the view as
    * shown, and in its turn, once the edits before it are answered, it reads the view and is made on
-   * that read. What is asked for after it, also elsewhere in the model, is stored after it (#510).
+   * that read, with the versions of that read. The edits of the view asked for after it are stored
+   * after it, and so are Undo, Redo, and the edits that go to the command stack directly (#510).
    * A refusal before it drops it as it drops the edits that wait. When the view cannot be read, it is
    * not made, with a notice, and the edits of the view behind it are dropped, as they were made on
    * the scene that it left; `laterStands` keeps them for a gesture that they do not depend on.
@@ -551,6 +566,38 @@ export interface ViewEdits {
     concepts: readonly Addressable[],
     ask: (question: DeleteQuestion) => void,
   ) => void;
+}
+
+/** Asks the questions of a view's edits for as long as the view is open (`ViewEdits.ask`). */
+function useAsk(): ViewEdits['ask'] {
+  /** Aborts when the view closes. */
+  const life = useRef(new AbortController());
+  useEffect(() => {
+    // Mounted again, as Strict Mode does: the view is open again.
+    if (life.current.signal.aborted) {
+      life.current = new AbortController();
+    }
+    return () => {
+      life.current.abort();
+    };
+  }, []);
+  return (question, none) => {
+    const { signal } = life.current;
+    if (signal.aborted) {
+      return Promise.resolve(none);
+    }
+    return new Promise((resolve, reject) => {
+      const closed = () => {
+        resolve(none);
+      };
+      signal.addEventListener('abort', closed, { once: true });
+      void question()
+        .then(resolve, reject)
+        .finally(() => {
+          signal.removeEventListener('abort', closed);
+        });
+    });
+  };
 }
 
 /**
@@ -651,6 +698,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   /** The size of a component as stored after the own edits that the scene shows (`OwnStored`). */
   const storedSizeOf = (id: string) =>
     ownStored.current.sizes.get(id) ?? readBoundsOf(latest.current.view, id);
+
+  const ask = useAsk();
 
   /** The edits that the engine shows and that wait for their turn, in the view's order. */
   const waitingShown = useRef<WaitingShown[]>([]);
@@ -836,24 +885,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       ...(adding === undefined ? {} : { adding }),
     };
   };
-  /**
-   * Takes the next place in the view's order for `task`; behind a gesture that waits in another
-   * view of the model, also a turn there (#510), which ends with the task.
-   */
+  /** Takes the next place in the view's order for `task`. */
   const enqueue = (task: () => Promise<void>) => {
-    const turn = editing.turnBehind(order);
-    order.current = order.current
-      .then(
-        turn === undefined
-          ? task
-          : async () => {
-              await turn.come;
-              await task().finally(turn.end);
-            },
-      )
-      .catch(() => undefined);
+    order.current = order.current.then(task).catch(() => undefined);
   };
-  /** Takes a turn in the view's order for what is asked for elsewhere in the model (`queueBehind`). */
+  /** Takes a turn in the view's order for an Undo, a Redo, or a direct edit (`queueBehind`). */
   const takeTurn = (): Turn => {
     let end: () => void = () => undefined;
     const ended = new Promise<void>((resolve) => {
@@ -862,6 +898,15 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const come = order.current.then(() => undefined);
     order.current = come.then(() => ended);
     return { come, end };
+  };
+  /**
+   * Lets Undo, Redo, and the direct edits asked for from now on come after the gesture that took its
+   * place in the view's order last, until it, and what is asked for in the view meanwhile, is handed
+   * over (#510).
+   */
+  const queueStackBehind = () => {
+    const release = editing.queueBehind(order, takeTurn);
+    void order.current.then(() => order.current).then(release);
   };
   /**
    * Prepares an edit in turn, under its guard from now on: the edits after it wait until it has
@@ -1035,9 +1080,13 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       );
     });
   };
-  /** The view as the model stores it now, past the read on the screen; read once more if it fails. */
+  /**
+   * The view as the model stores it now, past the read on the screen; read once more if it fails, or
+   * does not answer in time, as edits wait for it.
+   */
   const readStored = async (): Promise<ViewState> => {
-    const stored = await readView(modelId, viewId).catch(() => readView(modelId, viewId));
+    const readInTime = () => readView(modelId, viewId, AbortSignal.timeout(READ_LIMIT_MS));
+    const stored = await readInTime().catch(readInTime);
     return {
       scene: storedScene(stored),
       versionOf: (id) => stored.versions[id] ?? '',
@@ -1088,6 +1137,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           takeBack();
           return;
         }
+        // What is under way began on the scene that this gesture left: moves by the keys are
+        // reported now, to be dropped and counted with the rest, and a drag ends without its result.
+        diagram.current?.flush();
+        diagram.current?.cancel();
         // This gesture is still among the preparations that are counted; the screen goes back to
         // the scene before it as it ends (`shownSkipped`).
         noticeDropped(dropWaiting() - 1);
@@ -1100,9 +1153,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       }
       void send(guard, label, made.operation, undefined, onScene);
     }, shownSkipped(onScene));
-    // Until it, and what is asked for in the view meanwhile, is handed over.
-    const release = editing.queueBehind(order, takeTurn);
-    void order.current.then(() => order.current).then(release);
+    queueStackBehind();
   };
   /**
    * Takes the place in the view's order of a gesture that reads or asks before its edit is known
@@ -1273,7 +1324,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * ARM for objects nested in an element's object (CreateNestedArchimateConnectionsWithDialogCommand):
    * the relationships of the parent and the children are read, the dialog asks when it offers new
    * relationships, and the operations of the chosen relationships and of the missing connections
-   * follow. Nothing when the model's settings do not offer it for this kind of nesting, or the
+   * follow; none is chosen when the view closes before the answer. Nothing when the model's settings do not offer it for this kind of nesting, or the
    * relationships cannot be read; a new element has none yet.
    */
   const armFor = async (input: {
@@ -1321,10 +1372,14 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const chosen =
       plan.rows.length === 0
         ? new Map<string, NestedRelationshipOption>()
-        : await new Promise<ReadonlyMap<string, NestedRelationshipOption>>((resolve) => {
-            armOpen.current = resolve;
-            setArmQuestion({ plan, answer: resolve });
-          });
+        : await ask<ReadonlyMap<string, NestedRelationshipOption>>(
+            () =>
+              new Promise((resolve) => {
+                armOpen.current = resolve;
+                setArmQuestion({ plan, answer: resolve });
+              }),
+            new Map(),
+          );
     return armOperations(plan, chosen, createArchiId);
   };
 
@@ -1785,8 +1840,9 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * addComponents, after the relationships of the added elements and the ends of the added
    * relationships are read; a copy, as with Ctrl held, adds no connections to the elements. It takes
    * its place in the view's order at the drop, on the view as shown then, and reads meanwhile: a
-   * gesture asked for after it that counts its objects comes after it (#476, #510). The promise ends
-   * when the edit is handed over, or not made.
+   * gesture asked for after it that counts its objects comes after it (#476, #510). So do the edits
+   * of the view, Undo, Redo, and the direct edits asked for meanwhile. The promise ends when the edit
+   * is handed over, or not made.
    */
   const addFromModel = (
     dragged: DraggedObjects,
@@ -1843,6 +1899,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         resolve();
       };
       guardedInOrder(add, resolve, undefined, beginAdding());
+      queueStackBehind();
     });
   };
 
@@ -2223,7 +2280,19 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     };
   }, [contentError, refetchContent, viewId]);
 
+  const settled = async () => {
+    const before = order.current;
+    // Behind another view's gesture too, where a direct edit asked for before this may wait: the
+    // turn holds nothing, as it ends when it comes.
+    const turn = editing.turnBehind();
+    const come = turn?.come.then(turn.end);
+    await before;
+    await come;
+    await editing.settled();
+  };
+
   return {
+    ask,
     runEdit,
     runShown,
     runOnChildren,
@@ -2232,7 +2301,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     storedRouter: () => ownStored.current.router ?? latest.current.view?.connectionRouterType,
     guardedInOrder,
     send,
-    settled: () => order.current.then(() => editing.settled()),
+    settled,
     answered: () => lastAnswer.current.then(() => undefined),
     dropped: (guard: Guard) => guard.generation !== generation.current,
     placeInOrder,
