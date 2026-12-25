@@ -199,8 +199,9 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     });
     // The authorization runs once the body is parsed, as a declaration may name the model in the
     // body (`body.modelId`), and before the body and the parameters are validated: a signed-in
-    // caller without the right is refused before the schema looks at the request, so the 401/403
-    // matrix of the smoke suite can call every route without a body. Such a caller's body is read
+    // caller without the right is refused before the schema looks at the request, so the access
+    // matrix of the smoke suite can call a route as a role that is refused with nothing but the
+    // model it names, in the path or in the body. Such a caller's body is read
     // and parsed first, within the route's limit; a malformed one answers 400. A body may take a
     // while to arrive, so the session is confirmed first. A request whose user the authentication
     // left for after the body is authenticated now. Any other is authenticated again when its token

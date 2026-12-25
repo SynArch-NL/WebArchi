@@ -54,6 +54,62 @@ export function assert(condition, message) {
   }
 }
 
+/** @param {unknown} error */
+const textOf = (error) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Runs `work`, and then `cleanUp`, whatever became of the work, as a `finally` does. But where an
+ * error in a `finally` takes the place of the error before it, the step here fails with the work's
+ * own error, and names the clean-up's after it (#322).
+ * @template T
+ * @param {() => Promise<T>} work
+ * @param {() => Promise<unknown>} cleanUp
+ * @returns {Promise<T>} what the work answers
+ */
+export async function withCleanUp(work, cleanUp) {
+  /** @type {{ value: T } | { error: unknown }} */
+  let outcome;
+  try {
+    outcome = { value: await work() };
+  } catch (error) {
+    outcome = { error };
+  }
+  try {
+    await cleanUp();
+  } catch (after) {
+    if ('error' in outcome) {
+      const failed = `${textOf(outcome.error)}; and the clean-up after it failed: ${textOf(after)}`;
+      throw new Error(failed, { cause: after });
+    }
+    throw after;
+  }
+  if ('error' in outcome) {
+    throw outcome.error;
+  }
+  return outcome.value;
+}
+
+/**
+ * Runs `run` with a signal that aborts it after `budgetMs`, and says then which call took too long.
+ * The abort is the check of the budget: an assertion on the duration behind it cannot fail (#322).
+ * @template T
+ * @param {string} what the call, for the error
+ * @param {number} budgetMs
+ * @param {(signal: AbortSignal) => Promise<T>} run
+ * @returns {Promise<T>}
+ */
+export async function withinBudget(what, budgetMs, run) {
+  const signal = AbortSignal.timeout(budgetMs);
+  try {
+    return await run(signal);
+  } catch (error) {
+    if (signal.aborted && error instanceof Error && error.name === 'TimeoutError') {
+      throw new Error(`${what} took more than its budget of ${budgetMs} ms`, { cause: error });
+    }
+    throw error;
+  }
+}
+
 /**
  * A runner with its own list of results.
  * @param {{ log?: (line: string) => void, logError?: (line: string) => void }} [output]
@@ -76,7 +132,7 @@ export function createRunner({ log = console.log, logError = console.error } = {
       results.push({ name, status: 'passed', durationMs: duration(), detail });
       log(`PASS ${name}${detail ? ` - ${String(detail)}` : ''}`);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = textOf(error);
       results.push({ name, status: 'failed', durationMs: duration(), error: message });
       logError(`FAIL ${name} - ${message}`);
     }
