@@ -571,18 +571,21 @@ export function EditingProvider({
     let reading = 0;
     /** Whether an edit that was made, or whose outcome is not known, may not be read yet. */
     let unread = false;
+    /** How many steps wait for their turn behind a gesture, before they reach the stack (#510). */
+    let queued = 0;
+    const underWay = () => stack.getState().busy || queued > 0;
     /**
      * The editing is at rest (#305) unless an edit is under way or waits, or what the edits changed
      * is still to be read again.
      */
-    const atRest = () => !stack.getState().busy && stale === undefined && reading === 0;
+    const atRest = () => !underWay() && stale === undefined && reading === 0;
     /**
      * Counts a rest, for which only an edit that may have been made waits for the reads: after a
      * refusal, what is stored is what was read before, until the reads that follow it tell more.
      */
     const rest = () => {
       unread &&= !atRest();
-      if (!ended && !stack.getState().busy && !unread) {
+      if (!ended && !underWay() && !unread) {
         setRested((current) => current + 1);
       }
     };
@@ -776,7 +779,20 @@ export function EditingProvider({
       ended = false;
       tryFlush();
     };
-    const life = { begin, end, ended: () => ended, atRest, rest };
+    /**
+     * Hands a step over to the stack once its turn comes. Until then it is an edit under way too, so
+     * that a control shows the value that waits, and not the stored one (#305).
+     */
+    const queue = <T,>(come: Promise<void>, start: () => Promise<T>): Promise<T> => {
+      queued += 1;
+      return come
+        .then(() => {
+          queued -= 1;
+          return start();
+        })
+        .finally(rest);
+    };
+    const life = { begin, end, ended: () => ended, atRest, rest, queue };
     const hold = () => {
       holds += 1;
       let released = false;
@@ -977,7 +993,7 @@ export function EditingProvider({
       const turn = turnBehind(among);
       return turn === undefined
         ? start()
-        : turn.come.then(() => {
+        : life.queue(turn.come, () => {
             try {
               return start();
             } finally {
@@ -985,7 +1001,7 @@ export function EditingProvider({
             }
           });
     },
-    [turnBehind],
+    [turnBehind, life],
   );
 
   const run = useCallback(

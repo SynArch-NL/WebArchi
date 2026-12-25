@@ -9,7 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { useState, type ComponentType } from 'react';
+import { useRef, useState, type ComponentType } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { conceptQuery, queryKeys } from '../src/api/queries.ts';
@@ -136,7 +136,8 @@ function Panel({
   /** What the button Default sets, as the one beside a swatch does. */
   byDefault: string;
 }) {
-  const { run, undo, report, hold, notice } = useEditingActions();
+  const { run, undo, report, hold, notice, queueBehind } = useEditingActions();
+  const ends = useRef<(() => void)[]>([]);
   const edit = useEditSelection({
     modelId: MODEL,
     selection: [{ id: CLIENT, kind: 'element', type: 'BusinessActor', label: 'Client' }],
@@ -191,6 +192,28 @@ function Panel({
       </button>
       <button type="button" onClick={() => void undo()}>
         Undo
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          // A gesture of a view that waits before its edit reaches the stack, until it is let go.
+          const come = new Promise<void>((resolve) => {
+            ends.current.push(resolve);
+          });
+          ends.current.push(queueBehind({}, () => ({ come, end: () => undefined })));
+        }}
+      >
+        Wait in a view
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          for (const end of ends.current.splice(0)) {
+            end();
+          }
+        }}
+      >
+        Wait no more
       </button>
       <button type="button" onClick={hold}>
         Hold the reads
@@ -539,6 +562,25 @@ describe.each(CONTROLS)('what $name shows around an edit (#305)', ({ Control, a,
     choose(b);
     choose(c);
     await sent(b, c);
+  });
+
+  it('is the value applied while its edit waits for its turn behind a gesture (#510)', async () => {
+    const { api, choose, press, sent, field, given, holdReads } = await show();
+    press('Wait in a view');
+    choose(b);
+    // Another edit is refused meanwhile, or a message comes: each time the editing comes to rest.
+    press('Tell something');
+    await screen.findByRole('alert');
+    await act(() => Promise.resolve());
+    expect(field.value).toBe(b);
+    expect(api.sent).toEqual([]);
+    const reads = holdReads();
+    press('Wait no more');
+    await sent(b);
+    await reads.begun();
+    await reads.end();
+    expect(field.value).toBe(b);
+    expect(given).not.toContain(a);
   });
 
   it('is the value applied while a gesture holds the read after the edit back', async () => {
