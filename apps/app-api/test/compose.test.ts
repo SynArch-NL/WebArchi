@@ -2,8 +2,8 @@
 // HealthyData in memory, with none of the stand-ins that the other tests give for the session keys
 // and the mail. What ran only in a stack before: the keys of the key file and the refusal of one
 // marked not secret, the choice of the mail's transport, and the start of the access data with its
-// retry and its stop. The limits on the sign-in are the composition's in every test of them
-// (session-limits.test.ts, oidc-routes.test.ts).
+// retry, its stop, and the settings of the first admin. The limits on the sign-in are the
+// composition's in every test of them (session-limits.test.ts, oidc-routes.test.ts).
 
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -51,18 +51,23 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** The composition of an environment, over a HealthyData that fails while `down` says so. */
-async function compose(env: Environment = {}) {
-  const storage = { down: false };
+/** A HealthyData that the installation has run on and that holds no user; it fails while `down`. */
+function installedStorage() {
+  const state = { down: false };
   const healthyData = memoryHealthyData(profileTriples('empty').map(quadTriple), {
     clients: [APP_API_CLIENT],
     instead: () => {
-      if (storage.down) {
+      if (state.down) {
         throw new TypeError('fetch failed');
       }
       return undefined;
     },
   });
+  return Object.assign(state, { fetch: healthyData.fetch });
+}
+
+/** The composition of an environment, over a storage of its own or, as at a restart, over another's. */
+async function compose(env: Environment = {}, storage = installedStorage()) {
   const lines: { readonly level: number; readonly msg?: string }[] = [];
   const composition = await composeApp(
     loadConfig({
@@ -74,7 +79,7 @@ async function compose(env: Environment = {}) {
     }),
     {
       healthyData: {
-        fetch: healthyData.fetch,
+        fetch: storage.fetch,
         clientCertificate: memoryCertificate(APP_API_CLIENT.id),
       },
       logStream: { write: (line) => lines.push(JSON.parse(line) as (typeof lines)[number]) },
@@ -82,11 +87,11 @@ async function compose(env: Environment = {}) {
   );
   composed.push(composition);
   const said = () => lines.map((line) => line.msg);
-  const signIn = () =>
+  const signIn = (password = PASSWORD) =>
     composition.app.inject({
       method: 'POST',
       url: '/api/session',
-      payload: { email: ADMIN_EMAIL, password: PASSWORD, bearer: true },
+      payload: { email: ADMIN_EMAIL, password, bearer: true },
     });
   return { ...composition, storage, said, signIn };
 }
@@ -268,5 +273,35 @@ describe('the start beside the requests', { timeout: 30_000 }, () => {
     await vi.advanceTimersByTimeAsync(3 * BOOTSTRAP_RETRY_MS);
     expect(onMisconfigured).toHaveBeenCalledTimes(1);
     expect(said()).not.toContain('access data not ready; retrying');
+  });
+
+  it('has the first admin change the password, and sets it from the file again only when asked', async () => {
+    const storage = installedStorage();
+    /** Starts the app-api on that storage, and waits until its access data are ready. */
+    const started = async (env: Environment) => {
+      const composition = await compose(env, storage);
+      composition.start(vi.fn());
+      await vi.waitFor(
+        () => {
+          expect(composition.said()).toContain('access data ready');
+        },
+        { timeout: 10_000 },
+      );
+      return composition;
+    };
+    const first = await started({ WEBARCHI_BOOTSTRAP_ADMIN_MUST_CHANGE: undefined });
+    expect((await first.signIn()).json()).toMatchObject({ user: { mustChangePassword: true } });
+
+    const other = 'another password of twelve or more';
+    const env = {
+      WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE: file('other-password', `${other}\n`),
+    };
+    const restarted = await started(env);
+    expect((await restarted.signIn(other)).statusCode).toBe(401);
+    expect((await restarted.signIn()).statusCode).toBe(200);
+
+    const reset = await started({ ...env, WEBARCHI_BOOTSTRAP_ADMIN_RESET: '1' });
+    expect((await reset.signIn()).statusCode).toBe(401);
+    expect((await reset.signIn(other)).statusCode).toBe(200);
   });
 });

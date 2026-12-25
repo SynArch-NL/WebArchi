@@ -242,6 +242,8 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
       },
     },
     async (request, reply) => {
+      // The template gets the caller as its owner, so none is made without one (#316).
+      sessionOf(request);
       let summary;
       try {
         summary = await deps.templates.saveModel({
@@ -285,6 +287,8 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
       },
     },
     async (request, reply) => {
+      // As for a model saved as a template: its owner is the caller.
+      sessionOf(request);
       const body = await fileBody(request, reply);
       if (body === undefined) {
         return reply;

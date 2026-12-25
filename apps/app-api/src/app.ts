@@ -308,13 +308,8 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     bodyLimit: deps.config.importMaxBytes,
     // A paste names the model it copies from in its body, and reads that model's images only
     // for a caller with the role of a copy on it (#289).
-    callerOf: (request) => {
-      const session = sessionOf(request);
-      return {
-        mayCopyFrom: (modelId) =>
-          authorization.mayCopyFrom(session, modelIri(access.baseIri, modelId)),
-      };
-    },
+    mayCopyFrom: (session, modelId) =>
+      authorization.mayCopyFrom(session, modelIri(access.baseIri, modelId)),
   });
 
   // Every error answers in the error shape of the app-api, which is HealthyData's (§7).

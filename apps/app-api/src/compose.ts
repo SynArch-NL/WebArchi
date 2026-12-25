@@ -49,9 +49,10 @@ import type { LogStream } from './request-log.ts';
 import { STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS } from './routes/oidc.ts';
 
 /**
- * What a test gives in place of what the process has: the network, the clocks, the new IDs, and the
- * limits that a test cannot wait for. The server gives none. None of them leaves a part of the app
- * out, the end users least of all.
+ * What a test gives in place of what the app-api has or loads itself: the network, the clocks, the
+ * new IDs, the session keys, the mail's transport, the installed metamodel, where the log goes, and
+ * the limits that a test cannot wait for. The server gives none. None of them leaves a part of the
+ * app out, the end users least of all.
  */
 export interface Substitutes {
   /** HealthyData itself, in place of the one at the configured address. */
@@ -197,12 +198,14 @@ function createModelServices(
   const readingLimits =
     substitutes.readingLimits === undefined ? {} : { readingLimits: substitutes.readingLimits };
   // The grants (ADR-0016): the owner's grant of a new model or template travels in its batch, for
-  // the request's user; nothing is granted outside a request (the installer writes no models here).
+  // the request's user. Without a user nothing is stored: a model that nobody owns would be one that
+  // the app-api made for nobody (#316). The installer stores its models itself, past the app-api.
   const ownerGrant = (modelIri: string, at: string): RdfTriple[] => {
     const actor = currentActor(config.systemActor);
-    return actor === config.systemActor
-      ? []
-      : accessData.grants.ownerGrantTriples(modelIri, actor, at);
+    if (actor === config.systemActor) {
+      throw new Error('a model or a template is made without a signed-in user to own it');
+    }
+    return accessData.grants.ownerGrantTriples(modelIri, actor, at);
   };
   // What an uploaded archive may unpack to is what the file itself may be (ADR-0010, issue #294).
   const maxUnpackedBytes = config.importMaxBytes;

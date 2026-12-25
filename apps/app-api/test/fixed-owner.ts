@@ -119,7 +119,10 @@ export function signInOwner(app: AppInstance, keys: SessionKeys, nowSeconds: num
 
 /**
  * Has the app look the owner up, and the owner's role on the model, which it then keeps: the calls
- * to HealthyData that a test counts from here on are those of its own requests (ADR-0011).
+ * to HealthyData that a test counts from here on are those of its own requests (ADR-0011), and a
+ * storage that a test makes fail from here on fails in the route and not in the hooks before it.
+ * The deletion of a model ends that: the harness's clocks stand still, so the app keeps no role
+ * after it (`holdWhile`, lookup-cache.ts).
  */
 export async function lookUpOwner(app: AppInstance, modelId = 'm1'): Promise<void> {
   const response = await app.inject({ url: `/api/models/${modelId}/versions?ids=none` });

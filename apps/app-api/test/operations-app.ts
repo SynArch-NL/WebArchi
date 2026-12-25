@@ -91,6 +91,13 @@ export interface OperationsApp {
   };
   /** The token of the fixed owner, whom `app.inject` signs in; none with the option `access`. */
   readonly ownerToken: string | undefined;
+  /**
+   * The requests that reached the handler of their route, as `GET /api/models/:modelId`, in order.
+   * The hooks before it read the user and the role in the same storage, and a failure there has the
+   * status, the code, and the message of one in the route: a test of a route's own failure shows
+   * by this list that the route failed, and not a hook.
+   */
+  readonly handled: readonly string[];
 }
 
 /** The system actor of the test app, as the server names it. */
@@ -171,8 +178,8 @@ let created = 0;
 export async function operationsApp(
   models: readonly (readonly [string, ArchimateModel])[],
   options: {
-    /** The app-api's client certificate: {@link APP_API_CLIENT}'s by default, none with `null`. */
-    readonly clientCertificate?: ClientCertificate | null;
+    /** The app-api's client certificate: {@link APP_API_CLIENT}'s by default. */
+    readonly clientCertificate?: ClientCertificate;
     /** The installation's base IRI; {@link BASE_IRI} by default. */
     readonly baseIri?: string;
     readonly now?: () => Date;
@@ -306,10 +313,7 @@ export async function operationsApp(
   const signedInAt = Math.floor(Date.now() / 1000);
   const nowSeconds = access === undefined ? () => signedInAt : access.nowSeconds;
   const composition = await composeApp(config, {
-    healthyData: {
-      fetch: healthyData.fetch,
-      ...(clientCertificate === null ? {} : { clientCertificate }),
-    },
+    healthyData: { fetch: healthyData.fetch, clientCertificate },
     metamodel,
     sessionKeys,
     newModelId,
@@ -324,6 +328,11 @@ export async function operationsApp(
     ...(log === undefined ? {} : { logStream: log.stream }),
   });
   const { app, accessData, authentication, authorization } = composition;
+  const handled: string[] = [];
+  app.addHook('preHandler', (request, _reply, done) => {
+    handled.push(`${request.method} ${request.routeOptions.url ?? ''}`);
+    done();
+  });
   if (secrets !== undefined) {
     app.addHook('onClose', () => {
       rmSync(secrets, { recursive: true, force: true });
@@ -346,6 +355,7 @@ export async function operationsApp(
       attempts: composition.attempts,
     },
     ownerToken: access === undefined ? signInOwner(app, sessionKeys, signedInAt) : undefined,
+    handled,
   };
 }
 

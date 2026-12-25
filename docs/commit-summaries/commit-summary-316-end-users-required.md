@@ -12,7 +12,7 @@ No installation could start without end users, so nothing was open. The contract
 
 - **`apps/app-api/src/app.ts`:** `access` is required, and so are the `events`, whose only builds without them were tests. A guard after the authorization fails a request (`500`) that reaches a route that is not public without a session.
 - **`apps/app-api/src/access/route-guards.ts`:** `modelAccessOf` gives the caller's standing on the route's model or template and throws without it, as `sessionOf` does for the session.
-- **`apps/app-api/src/routes/models.ts`, `templates.ts`, `read-models.ts`, `model-events.ts`:** each takes the session or the standing from those functions before it reads or writes. `FULL_ACCESS` is gone, and the stream's check of the caller takes the session instead of the request.
+- **`apps/app-api/src/routes/models.ts`, `templates.ts`, `read-models.ts`, `model-events.ts`:** each handler whose answer depends on the caller takes the session or the standing from those functions before it reads or writes; the four that make a model or a template do so since the review (`docs/commit-summaries/commit-summary-316-review-fixes.md`). `FULL_ACCESS` is gone, and the stream's check of the caller takes the session instead of the request.
 - **Decision:** ADR-0016, with what was not chosen.
 
 ### One composition, for the server and the tests
@@ -34,7 +34,7 @@ No installation could start without end users, so nothing was open. The contract
 
 ## Expectations of tests that changed
 
-No assertion was dropped to make a test pass. These changed, each because the app now has a signed-in user:
+These changed, each because the app now has a signed-in user, or because the test now takes the server's composition and the shared harness. One loss was missed: 28 tests of a route's failing storage kept their expectations and no longer reached their route, as the lookup of the owner before it fails alike. The review found them, and `docs/commit-summaries/commit-summary-316-review-fixes.md` says how they reach it again.
 
 - `operations.test.ts`, `models.test.ts`: the last change and the provenance name the signed-in owner, not the system actor. A new test keeps the system actor for an edit outside a request.
 - `validation.test.ts`, `models.test.ts`: an ID that no model can have (`a b`) answers `403`, as the authorization comes before the contract's check, in an installation too. The `400` is still asserted, past the authorization.
@@ -46,7 +46,7 @@ No assertion was dropped to make a test pass. These changed, each because the ap
 
 ## Comparable places checked
 
-- **Other handlers that read the session or the standing:** those of `access.ts`, `users.ts`, `session.ts`, and `oidc.ts` took the session from `sessionOf` already.
+- **Other handlers that read the session or the standing:** those of `access.ts`, `users.ts`, and `session.ts` took the session from `sessionOf` already. `oidc.ts` reads no session: two of its routes are public, and the third, `GET /api/session/oidc/attempts`, answers every admin the same, so the hooks and the guard hold it.
 - **Other builds of the app:** `scripts/generate-app-api-client.mjs` builds it with stand-ins for the contract alone, and gave the end users already.
 - **Other copies of the cache:** none; the session codes, the attempts, and the limits count or expire, and look nothing up.
 

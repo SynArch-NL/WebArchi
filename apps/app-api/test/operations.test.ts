@@ -20,7 +20,9 @@ import {
 } from '../src/models/operations-contract.ts';
 import type { ConceptDetails, ModelDetails } from '../src/models/read-contract.ts';
 import { memoryCertificate } from '@webarchi/healthydata-client/testing';
+import { lookUpOwner } from './fixed-owner.ts';
 import {
+  APP_API_CLIENT,
   BASE_IRI,
   OWNER,
   SYSTEM_ACTOR,
@@ -449,11 +451,20 @@ describe('the operations route', { timeout: 20_000 }, () => {
   });
 
   it('answers 503 StorageUnavailable on reads when Trilibre refuses the certificate', async () => {
-    const { app } = await setUp({
-      clients: [{ id: 'webarchi-app-api', scopes: ['triples:read'] }],
-      clientCertificate: memoryCertificate('webarchi-intruder'),
-    });
+    const clients = [APP_API_CLIENT];
+    const { app, healthyData, handled } = await setUp({ clients });
+    // The owner is looked up while Trilibre still knows the client, so that its refusal meets the
+    // read of the route and not that of the user.
+    await lookUpOwner(app);
+    clients.length = 0;
+    const [callsBefore, handledBefore] = [healthyData.audit().length, handled.length];
     const response = await app.inject({ url: `/api/models/m1/concepts/${idOf(actor)}` });
+    expect(handled.slice(handledBefore)).toEqual(['GET /api/models/:modelId/concepts/:conceptId']);
+    const statuses = healthyData
+      .audit()
+      .slice(callsBefore)
+      .map((line) => line.status);
+    expect(new Set(statuses)).toEqual(new Set([401]));
     expect(response.statusCode).toBe(503);
     expect(response.json<{ code: string }>().code).toBe('StorageUnavailable');
     // What HealthyData answered is in the log, not in the answer (#308).

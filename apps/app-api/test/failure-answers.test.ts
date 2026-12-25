@@ -32,7 +32,7 @@ import { MetamodelError, loadInstalledMetamodel } from '../src/metamodel/install
 import { createMetamodelService, type MetamodelStatus } from '../src/metamodel/service.ts';
 import { STORE_REFUSAL_MESSAGES } from '../src/models/model-store.ts';
 import { SYSTEM_ACTOR, operationsApp, versionOf, type OperationsApp } from './operations-app.ts';
-import { ANONYMOUS } from './fixed-owner.ts';
+import { ANONYMOUS, lookUpOwner } from './fixed-owner.ts';
 
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
@@ -165,7 +165,7 @@ async function failingApp(
 
 /**
  * Sends a request while the storage fails, and returns its answer with the lines that the log got
- * for it, up to Fastify's line that ends it.
+ * for it, up to Fastify's line that ends it, and the routes whose handler it reached.
  */
 async function failed(
   app: Failing,
@@ -174,6 +174,7 @@ async function failed(
   only?: (request: Request) => boolean,
 ) {
   const from = app.lines.length;
+  const handledBefore = app.built.handled.length;
   app.fail(name, only);
   let response;
   try {
@@ -184,7 +185,11 @@ async function failed(
   await vi.waitFor(() => {
     expect(app.lines.slice(from).map((line) => line.msg)).toContain('request completed');
   });
-  return { response, of: app.lines.slice(from) };
+  return {
+    response,
+    of: app.lines.slice(from),
+    handled: app.built.handled.slice(handledBefore),
+  };
 }
 
 /**
@@ -217,6 +222,21 @@ function expectStorageFailure(
     expect(line?.err?.message).toContain(text);
   }
   expect(line?.err?.stack).toContain('Error');
+}
+
+/**
+ * Expects the answer of a failure of the storage in the route that the request names, and not in the
+ * hooks before it, which look the user and the role up in the same storage and answer their own
+ * failure alike.
+ */
+function expectRouteFailure(
+  answered: Awaited<ReturnType<typeof failed>>,
+  name: FailureName,
+  statusCode: number,
+  code: string,
+): void {
+  expect(answered.handled, 'the request reached no handler').toHaveLength(1);
+  expectStorageFailure(answered, name, statusCode, code);
 }
 
 /** The status and the code of a failed write, by the way the storage failed (ADR-0014, ADR-0015). */
@@ -270,17 +290,31 @@ describe('a failure of the storage behind the routes of a model, its owner signe
       ['a validation (models.ts)', { method: 'GET', url: '/api/models/m1/validation' }],
       ['an event stream (model-events.ts)', { method: 'GET', url: '/api/models/m1/events' }],
       ['the templates (templates.ts)', { method: 'GET', url: '/api/templates' }],
-      ['the delete of a model (operations.ts)', { method: 'DELETE', url: '/api/models/m1' }],
       [
         'a template to save (templates.ts)',
         { method: 'POST', url: '/api/templates', payload: { modelId: 'm1', name: 'Kept' } },
       ],
     ])('a read fails: %s', async (_what, request) => {
-      expectStorageFailure(await failed(app, name, request), name, 503, 'StorageUnavailable');
+      expectRouteFailure(await failed(app, name, request), name, 503, 'StorageUnavailable');
     });
 
+    it('a read fails: the delete of a model (operations.ts)', async () => {
+      // In an app of its own: a delete that fails has the app keep no role for a while, so that
+      // every request after it would fail where its role is read, before its route.
+      const own = await failingApp(false);
+      try {
+        await lookUpOwner(own.built.app);
+
+        const answered = await failed(own, name, { method: 'DELETE', url: '/api/models/m1' });
+
+        expectRouteFailure(answered, name, 503, 'StorageUnavailable');
+      } finally {
+        await own.built.app.close();
+      }
+    }, 30_000);
+
     it('the read of an edit fails (operations.ts)', async () => {
-      expectStorageFailure(await failed(app, name, rename()), name, 503, 'StorageUnavailable');
+      expectRouteFailure(await failed(app, name, rename()), name, 503, 'StorageUnavailable');
     });
 
     it('the write of an edit fails (operations.ts)', async () => {
@@ -289,7 +323,7 @@ describe('a failure of the storage behind the routes of a model, its owner signe
 
       const answered = await failed(app, name, rename(), isTransaction);
 
-      expectStorageFailure(answered, name, statusCode, code);
+      expectRouteFailure(answered, name, statusCode, code);
       expect(app.built.healthyData.stored()).toHaveLength(stored);
     });
 
@@ -314,8 +348,8 @@ describe('a failure of the storage behind the routes of a model, its owner signe
         isBatch,
       );
 
-      expectStorageFailure(imported, name, statusCode, code);
-      expectStorageFailure(created, name, statusCode, code);
+      expectRouteFailure(imported, name, statusCode, code);
+      expectRouteFailure(created, name, statusCode, code);
     });
 
     it.each<[string, string, Uint8Array, 'write' | 'read']>([
@@ -341,7 +375,7 @@ describe('a failure of the storage behind the routes of a model, its owner signe
         isCapabilities,
       );
 
-      expectStorageFailure(answered, name, statusCode, code);
+      expectRouteFailure(answered, name, statusCode, code);
       expect(app.built.healthyData.stored()).toHaveLength(stored);
     });
   });
@@ -613,7 +647,7 @@ describe('a metamodel that could not be loaded from the storage', () => {
       // The storage of the model answers; only the load of the metamodel fails.
       const answered = await failed(app, name, request, () => false);
 
-      expectStorageFailure(answered, name, 503, 'MetamodelUnavailable');
+      expectRouteFailure(answered, name, 503, 'MetamodelUnavailable');
       expect(answered.response.json()).toMatchObject({
         message: 'The metamodel could not be loaded',
       });

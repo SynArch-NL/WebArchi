@@ -339,6 +339,8 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
       },
     },
     async (request, reply) => {
+      // The model gets the caller as its owner, so none is made without one (#316).
+      sessionOf(request);
       let result: ImportResult;
       try {
         const { name, templateId } = request.body;
@@ -414,6 +416,8 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
       },
     },
     async (request, reply) => {
+      // As for a new model: its owner is the caller.
+      sessionOf(request);
       const body = await fileBody(request, reply);
       if (body === undefined) {
         return reply;

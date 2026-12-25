@@ -1,9 +1,10 @@
-// The one cache of the access data's lookups (#316), which keeps the signed-in users (performance
-// plan F2, #246) and their roles on models (F1, #245): requests that arrive together share one
-// lookup, an answer is kept for its time from when it was asked, and a lookup under way when the
-// instance's own write forgets it keeps nothing, so an answer of before the write never comes back.
-// After a write whose outcome is not known, and while one outside the queue runs, nothing is kept.
-// That the users and the roles are kept so is in authentication.test.ts and access-data.test.ts.
+// The one cache of what the app-api looks up of its users (#316), of which the authentication makes
+// one for the signed-in users (performance plan F2, #246) and the access data one for their roles on
+// models (F1, #245): requests that arrive together share one lookup, an answer is kept for its time
+// from when it was asked, and a lookup under way when the instance's own write forgets it keeps
+// nothing, so an answer of before the write never comes back. After a write whose outcome is not
+// known, and while one outside the queue runs, nothing is kept. That the users and the roles are
+// kept so, and for how long each, is in authentication.test.ts and access-data.test.ts.
 
 import { describe, expect, it } from 'vitest';
 

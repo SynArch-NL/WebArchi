@@ -1,14 +1,16 @@
-// What the access data keeps of its lookups for a few seconds per instance, for the signed-in users
-// (performance plan F2, #246) and for their roles on models (F1, #245; decision 4): requests that
+// The one cache of what the app-api looks up of its users, per instance. Two parts of it make one:
+// the authentication for the signed-in users, whom it keeps for 30 s (`USER_CACHE_SECONDS`,
+// authentication.ts; performance plan F2, #246), and the access data for their roles on models,
+// which it keeps for 5 s (`ROLE_KEPT_MS`, access-data.ts; F1, #245; decision 4). Requests that
 // arrive together, such as a write and the reads after it, share one lookup in HealthyData, and the
-// answer is kept for a while from when it was asked. The instance's own writes of users and grants
+// answer is kept for its time from when it was asked. The instance's own writes of users and grants
 // forget what they may have changed, and a lookup under way at that moment is set aside: its answer
 // is not kept, and a request after it asks again, so a withdrawn grant or an ended session never
 // comes back. A write whose outcome is not known may still be committed later: for a while after it
 // nothing is kept (`hold`; #245, #256). While a write outside the queue of writes is under way, such
 // as a model's deletion with its grants, nothing is kept either, nor after it fails (`holdWhile`).
-// What another instance of the app-api changes is seen after at most the kept time (ADR-0016); one
-// instance runs.
+// What another instance of the app-api changes is seen after at most the kept time: up to 30 s for
+// a disabled user, 5 s for a withdrawn grant (ADR-0016); one instance runs.
 
 /** How many answers are kept before the oldest go. */
 export const LOOKUPS_KEPT = 10_000;
