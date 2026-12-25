@@ -325,6 +325,28 @@ describe("the touch shell's style, arrangement, and clipboard", () => {
     expect(sent[0]?.operation).toMatchObject({ formats: { alpha: 100 } });
   });
 
+  it('ends a typed opacity on back without applying it, and stays on the view (#305)', async () => {
+    withRole('editor');
+    const sent = recordOperations();
+    const { opacity } = await styleOfClient();
+    const { hash } = window.location;
+    type(opacity, '100');
+    // The typing takes its entry in the history in a later task.
+    await act(() => Promise.resolve());
+    await act(async () => {
+      const moved = new Promise((resolve) => {
+        window.addEventListener('popstate', resolve, { once: true });
+      });
+      window.history.back();
+      await moved;
+    });
+    expect(opacity.isConnected).toBe(true);
+    expect(opacity.value).toBe('255');
+    expect(window.location.hash).toBe(hash);
+    fireEvent.blur(opacity);
+    expect(sent).toEqual([]);
+  });
+
   it.each([
     { refusal: 'reads the view again', error: recorded.conflictError },
     { refusal: 'reads nothing again', error: recorded.fixedFolderError },

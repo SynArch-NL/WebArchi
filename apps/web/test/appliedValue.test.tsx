@@ -74,8 +74,8 @@ function NumberControl({ stored, onValue }: ControlProps) {
   );
 }
 
-/** How an operation is answered: made and stored, made but overtaken by another's, or refused. */
-type Outcome = 'made' | 'overtaken' | 'refused' | 'conflict';
+/** How an operation is answered: made and stored, made but overtaken by another's, refused, or not. */
+type Outcome = 'made' | 'overtaken' | 'refused' | 'conflict' | 'unknown';
 
 /** The value that the controls show is the documentation of Client. */
 function appApi(stored: string) {
@@ -106,6 +106,9 @@ function appApi(stored: string) {
       }
       if (outcome === 'conflict') {
         return HttpResponse.json(recorded.conflictError, { status: 409 });
+      }
+      if (outcome === 'unknown') {
+        return HttpResponse.error();
       }
       const before = api.stored;
       if (outcome === 'made' && value !== undefined) {
@@ -229,6 +232,18 @@ function applyIn(field: HTMLInputElement) {
     fireEvent.change(field);
   } else {
     fireEvent.keyDown(field, { key: 'Enter' });
+  }
+}
+
+/** What is chosen or typed comes to nothing: Escape in the picker, or Enter on no whole number. */
+function giveUpIn(field: HTMLInputElement) {
+  if (field.type === 'color') {
+    const opened = field.value;
+    fireEvent.click(field);
+    typeIn(field, opened);
+  } else {
+    typeIn(field, '1.9');
+    applyIn(field);
   }
 }
 
@@ -361,6 +376,48 @@ describe.each(CONTROLS)('what $name shows around an edit (#305)', ({ Control, a,
     await waitFor(() => {
       expect(field.value).toBe(c);
     });
+  });
+
+  it('is the stored value at once after such a refusal, before its reads end', async () => {
+    const { api, choose, holdReads, field } = await show();
+    api.outcomes.push({ outcome: 'conflict' });
+    api.stored = c;
+    const reads = holdReads();
+    choose(b);
+    await screen.findByRole('alert');
+    await reads.begun();
+    await waitFor(() => {
+      expect(field.value).toBe(a);
+    });
+    await reads.end();
+    expect(field.value).toBe(c);
+  });
+
+  it('is the value applied until the reads end when the outcome of its edit is not known', async () => {
+    const { api, choose, holdReads, field, given } = await show();
+    api.outcomes.push({ outcome: 'unknown' });
+    api.stored = b;
+    const reads = holdReads();
+    choose(b);
+    await screen.findByRole('alert');
+    await reads.begun();
+    expect(field.value).toBe(b);
+    await reads.end();
+    expect(field.value).toBe(b);
+    expect(given).not.toContain(a);
+  });
+
+  it('is the value applied last after something given up before the read, and follows later reads', async () => {
+    const { api, choose, sent, holdReads, changedElsewhere, field } = await show();
+    const reads = holdReads();
+    choose(b);
+    await sent(b);
+    giveUpIn(field);
+    expect(field.value).toBe(b);
+    await reads.end();
+    await changedElsewhere(c);
+    expect(field.value).toBe(c);
+    expect(api.sent).toEqual([b]);
   });
 
   it('is what is being typed or chosen while an edit is refused, and the refused value can be sent again', async () => {
@@ -510,23 +567,36 @@ describe.each(CONTROLS)('what $name shows around an edit (#305)', ({ Control, a,
   });
 });
 
-describe('a number field that is left (#305)', () => {
-  it('follows the stored number again when it was typed back to what it was', async () => {
-    const api = appApi('10');
+describe('a number field by itself (#305)', () => {
+  /** Shows the field with a number stored, between 0 and 255. */
+  async function showNumber(stored: string) {
+    const api = appApi(stored);
     const { client } = renderWithProviders(
       <EditingProvider modelId={MODEL} canEdit>
-        <Panel Control={NumberControl} way="run" byDefault="10" />
+        <Panel Control={NumberControl} way="run" byDefault={stored} />
       </EditingProvider>,
     );
-    const field = await screen.findByLabelText<HTMLInputElement>('Value');
-    fireEvent.input(field, { target: { value: '1' } });
-    fireEvent.input(field, { target: { value: '10' } });
+    return { api, client, field: await screen.findByLabelText<HTMLInputElement>('Value') };
+  }
+
+  it('follows the stored number again when it was typed back to what it was and left', async () => {
+    const { api, client, field } = await showNumber('10');
+    typeIn(field, '10');
     fireEvent.blur(field);
     api.stored = '30';
     void client.invalidateQueries({ queryKey: queryKeys.concept(MODEL, CLIENT) });
     await waitFor(() => {
       expect(field.value).toBe('30');
     });
+    expect(api.sent).toEqual([]);
+  });
+
+  it('shows the nearest bound for a number beyond it, also when that is the stored number', async () => {
+    const { api, field } = await showNumber('255');
+    typeIn(field, '300');
+    expect(field.value).toBe('300');
+    applyIn(field);
+    expect(field.value).toBe('255');
     expect(api.sent).toEqual([]);
   });
 });

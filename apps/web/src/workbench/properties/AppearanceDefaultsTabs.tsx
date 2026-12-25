@@ -82,14 +82,7 @@ export function ColoursTab({
     if (item !== chosen) {
       element.value = colourOf(item).colour;
     }
-    if (typeof element.showPicker === 'function') {
-      try {
-        element.showPicker();
-        return;
-      } catch {
-        // A browser that refuses the picker here opens it on a click.
-      }
-    }
+    // A click, and not `showPicker`, which does not tell the shared module that the picker opens.
     element.click();
   };
 

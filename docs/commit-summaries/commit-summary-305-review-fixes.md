@@ -53,7 +53,7 @@ The first commit summary said that the touch number field shows the old value un
 ## What a user sees
 
 - Both shells: a swatch and a number field show what was chosen until the model is read again after the edit, and then what is stored. Before, some of them kept a value that was not stored: after a refusal, after someone else's change, or when another object was selected.
-- Both shells: a number being typed and a colour being chosen are not replaced by a change that is read meanwhile. A number typed for one object and not applied is not carried to the next object selected.
+- Both shells: a number being typed and a colour being chosen are not replaced by a change that is read meanwhile. A number typed for one object and not applied is no longer carried to the next object selected: the classic shell applies it to the object that it was typed for, and the touch shell drops it, as its text fields do (#571; corrected by the second review of pull request #555).
 - Both shells: a value chosen again before the model is read is no longer lost.
 - Touch shell: the number field shows the new number until the read, where it showed the old one for that moment. Classic shell: the keys that were read before stay below the error, in the search.
 

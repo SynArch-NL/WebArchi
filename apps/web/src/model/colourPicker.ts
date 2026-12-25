@@ -1,7 +1,9 @@
 // The browser's colour picker behind a swatch, for both shells (#305): an `<input type="color">`
 // that each shell draws in its own markup.
 // - It reports a choice when it closes, by its `change` event; React's `onChange` would report
-//   every move.
+//   every move. Closed on the colour that it was opened with, as on Escape, it reports nothing, but
+//   an `input` event has brought that colour back, which ends the choice. The colour is the one held
+//   at the click that opened the picker, so whoever opens one from a program clicks it.
 // - It is not a controlled input: React would set a controlled value back on every input event
 //   while the picker is open, before its change event reports the choice. What it shows around an
 //   edit, and which choice applies, is the rule of `model/appliedValue.ts`.
@@ -24,7 +26,7 @@ export function useColourPicker(
   of?: string,
 ): RefObject<HTMLInputElement | null> {
   const picker = useRef<HTMLInputElement>(null);
-  const { begin, apply } = useAppliedValue(
+  const { begin, apply, giveUp } = useAppliedValue(
     colour?.toLowerCase(),
     (shown) => {
       if (picker.current !== null) {
@@ -40,18 +42,31 @@ export function useColourPicker(
     if (element === null) {
       return;
     }
+    let opened: string | undefined;
+    const clicked = () => {
+      opened = element.value;
+    };
+    const moved = () => {
+      if (element.value === opened) {
+        giveUp();
+      } else {
+        begin();
+      }
+    };
     const changed = () => {
       const chosen = element.value.toLowerCase();
       apply(chosen, () => {
         latest.current(chosen);
       });
     };
-    element.addEventListener('input', begin);
+    element.addEventListener('click', clicked);
+    element.addEventListener('input', moved);
     element.addEventListener('change', changed);
     return () => {
-      element.removeEventListener('input', begin);
+      element.removeEventListener('click', clicked);
+      element.removeEventListener('input', moved);
       element.removeEventListener('change', changed);
     };
-  }, [begin, apply]);
+  }, [begin, apply, giveUp]);
   return picker;
 }

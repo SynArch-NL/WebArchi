@@ -86,8 +86,8 @@ export interface Notice {
 // - the labels of Undo and Redo (`HistoryLabels`, `useHistoryLabels`) change with the history;
 // - the revision and the stale reads (`EditingRevision`, `useEditingRevision`) change with the
 //   reads after the edits;
-// - how often the editing came to rest (`useEditingRest`) changes once those reads are in, or when
-//   an edit came to nothing;
+// - how often the editing came to rest (`useEditingRest`) changes once those reads are in, and at
+//   once when an edit came to nothing;
 // - the stack's state, with its busy flag, and the notices (`EditingStatus`, `useEditingStatus`)
 //   change with every step of every edit.
 // A component takes the parts it shows, so that the busy flag renders only what shows it.
@@ -525,13 +525,20 @@ export function EditingProvider({
     let ended = false;
     /** How many times the model is being read again after edits, which `atRest` waits for. */
     let reading = 0;
+    /** Whether an edit that was made, or whose outcome is not known, may not be read yet. */
+    let unread = false;
     /**
      * The editing is at rest (#305) unless an edit is under way or waits, or what the edits changed
      * is still to be read again.
      */
     const atRest = () => !stack.getState().busy && stale === undefined && reading === 0;
+    /**
+     * Counts a rest, for which only an edit that may have been made waits for the reads: after a
+     * refusal, what is stored is what was read before, until the reads that follow it tell more.
+     */
     const rest = () => {
-      if (!ended && atRest()) {
+      unread &&= !atRest();
+      if (!ended && !stack.getState().busy && !unread) {
         setRested((current) => current + 1);
       }
     };
@@ -640,6 +647,7 @@ export function EditingProvider({
     };
     /** An undo or a redo puts nothing on the screen before its read: nothing confirms a gesture. */
     const markStale = (reads: ReadsChanged, viewId: string | undefined, step: Step) => {
+      unread = true;
       const current = stale ?? {
         kinds: new Set<ReadKind>(),
         views: new Set<string>(),
@@ -771,6 +779,7 @@ export function EditingProvider({
         // A refused edit that says the model is not as read, or that the user may no longer
         // change it (ADR-0016), reads the model and its `access` again; so does an edit whose
         // outcome is not known, which may have been stored (`rereadsAfter`).
+        unread ||= outcomeUnknown(error);
         if (rereadsAfter(error)) {
           reread();
         }
@@ -798,8 +807,8 @@ export function EditingProvider({
     return { stack, hold, tryFlush, remote, reread, takeLastChange, life, check };
   });
   const state = useSyncExternalStore(stack.subscribe, stack.getState);
-  // The reads after the edits start once the stack has nothing under way; with nothing to read, as
-  // after an edit that was refused, the editing is at rest.
+  // The reads after the edits start once the stack has nothing under way; after an edit that was
+  // refused, the rest of the editing waits for none.
   useEffect(
     () =>
       stack.subscribe(() => {
@@ -1040,10 +1049,11 @@ export function useEditingRevision(): EditingRevision {
 
 /**
  * How many times the editing came to rest: nothing is under way in the command stack, and the reads
- * after the edits are in; also when an edit was not made, for whatever reason, and nothing is read
- * again. A control that shows what was chosen before the read that brings it follows it, and shows
- * the stored value then (`model/appliedValue.ts`, #305). It is a part of its own, since it changes
- * after every edit: what follows the revision or the stale reads does not render for it.
+ * after the edits that were made are in; also when an edit was not made, for whatever reason, and
+ * again when the reads that its refusal set off are in. A control that shows what was chosen before
+ * the read that brings it follows it, and shows the stored value then (`model/appliedValue.ts`,
+ * #305). It is a part of its own, since it changes after every edit: what follows the revision or
+ * the stale reads does not render for it.
  */
 export function useEditingRest(): number {
   return part(useContext(RestContext), 'useEditingRest');

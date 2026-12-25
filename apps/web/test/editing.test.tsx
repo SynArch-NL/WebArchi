@@ -348,8 +348,18 @@ describe('the rest of the editing (#305)', () => {
     const seen = { rests: 0, atRest: () => false };
     function Probe() {
       seen.rests = useEditingRest();
-      seen.atRest = useEditingActions().atRest;
-      return null;
+      const { atRest, notice } = useEditingActions();
+      seen.atRest = atRest;
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            notice('Something');
+          }}
+        >
+          Tell something
+        </button>
+      );
     }
     renderHarness(<Probe />);
     await waitFor(() => {
@@ -359,6 +369,9 @@ describe('the rest of the editing (#305)', () => {
     const { rests } = seen;
     fireEvent.click(button('Rename Client'));
     expect(seen.atRest()).toBe(false);
+    // A message looks whether the editing is at rest, which it is not while an edit is under way.
+    fireEvent.click(button('Tell something'));
+    expect(seen.rests).toBe(rests);
     answer.open();
     await waitFor(() => {
       expect(reads).toBe(2);

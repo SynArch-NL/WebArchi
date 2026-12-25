@@ -4,7 +4,8 @@
 // - What was applied stays shown until the editing is at rest (`useEditingRest`), so that the value
 //   from before the edit does not come back until the read that brings the new one. The control then
 //   shows the stored value: the new one, or another when the edit was not made, was undone, or was
-//   followed by someone else's.
+//   followed by someone else's. After a refusal it does so at once, before the reads that follow it,
+//   unless an edit made before is not read yet.
 // - Another stored value shows at once when no edit is under way, and another object shows its own at
 //   once, whatever is under way or being typed.
 // - A value typed or chosen is an edit unless it is the one applied last, or else the one stored, and

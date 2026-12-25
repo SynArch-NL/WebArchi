@@ -173,6 +173,26 @@ describe('the Colours tab (ColoursPreferencePage)', () => {
     });
   });
 
+  it('shows the stored colour again after Edit... that was escaped, as after Reset (#305)', async () => {
+    const sent = routes({
+      ...fixtures.model.appearance,
+      fillColours: { BusinessActor: '#123456' },
+    });
+    await openTab('Colours');
+    fireEvent.click(await screen.findByRole('option', { name: 'Business Actor *' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit...' }));
+    const picker = screen.getByLabelText<HTMLInputElement>(/^Choose the colour of/);
+    // Escape gives the first colour back by an input event, without a change event.
+    for (const value of ['#222222', '#123456']) {
+      fireEvent.input(picker, { target: { value } });
+    }
+    routes();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    await screen.findByRole('option', { name: 'Business Actor' });
+    expect(picker.value).not.toBe('#123456');
+    expect(sent).toEqual([]);
+  });
+
   it('marks a colour of the model, resets it, and stores Archi’s own colour as nothing', async () => {
     const sent = routes({
       ...fixtures.model.appearance,

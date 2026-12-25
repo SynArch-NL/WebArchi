@@ -51,6 +51,10 @@ function showSwatch(colour: string | undefined) {
   return {
     chosen,
     picker,
+    /** The click that opens the picker, by the mouse, the keyboard, or a program. */
+    open: () => {
+      picker.click();
+    },
     /** The picker moves over a colour while it is open. */
     move: (value: string) => {
       picker.value = value;
@@ -62,6 +66,11 @@ function showSwatch(colour: string | undefined) {
     },
     showOther: () => {
       rerender(swatch('second'));
+    },
+    /** Another colour is stored and read. */
+    store: (value: string) => {
+      colour = value;
+      rerender(swatch('first'));
     },
   };
 }
@@ -84,6 +93,42 @@ describe('the colour picker behind a swatch (#305)', () => {
     move(NO_COLOUR);
     close();
     expect(chosen).toEqual([`first ${NO_COLOUR}`]);
+  });
+
+  // Chromium gives the first colour back by an `input` event on Escape, and sends no `change`; nor
+  // does it when the picker is moved back to that colour and closed with Enter or a press elsewhere.
+  it('follows the stored colour again after a picker that gave its first colour back', () => {
+    const { chosen, picker, open, move, store } = showSwatch('#111111');
+    open();
+    move('#222222');
+    move('#111111');
+    store('#333333');
+    expect(picker.value).toBe('#333333');
+    // The same when the other colour is read before the picker gives the first one back.
+    open();
+    move('#222222');
+    store('#444444');
+    expect(picker.value).toBe('#222222');
+    move('#333333');
+    expect(picker.value).toBe('#444444');
+    store('#555555');
+    expect(picker.value).toBe('#555555');
+    expect(chosen).toEqual([]);
+  });
+
+  it('gives back the colour that it was opened with, also when another was read before it moved', () => {
+    const { chosen, picker, open, move, close, store } = showSwatch('#111111');
+    open();
+    store('#333333');
+    move('#222222');
+    move('#111111');
+    expect(picker.value).toBe('#333333');
+    // The picker is still open when it is moved back by hand, and can be moved on.
+    move('#222222');
+    store('#444444');
+    expect(picker.value).toBe('#222222');
+    close();
+    expect(chosen).toEqual(['first #222222']);
   });
 
   it('shows another object its own colour, also over a choice that is not made yet', () => {
