@@ -17,6 +17,7 @@ import {
   keepsTheStoredStyle,
   MUTATION_HEADERS,
   openModel,
+  rulesRead,
   treeRow,
   viewCanvas,
 } from '../support.ts';
@@ -170,6 +171,7 @@ test('formats every selected object as one command', async ({ page, request }) =
 });
 
 test('formats a connection in the Appearance tab', async ({ page, request }) => {
+  await rulesRead(page, LAYERED, 'Client');
   // A new association from Client to Archisurance, selected once it is drawn.
   const tool = page
     .getByRole('complementary', { name: 'Palette' })
