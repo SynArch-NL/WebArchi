@@ -11,6 +11,7 @@
 //   other answer, a 404 or a 500 included, fails.
 
 import { ACCESS_ROLES, ACCESS_ROWS, expectedAnswer } from '../../apps/app-api/test/access-table.ts';
+import { withCleanUp } from '../../scripts/lib/smoke-runner.mjs';
 import { PERMITTED_CALLS } from './access-calls.mjs';
 
 /** @typedef {import('./access-calls.mjs').MatrixIds} MatrixIds */
@@ -215,17 +216,19 @@ export async function accessMatrix({
 
       const count = await all(
         Object.entries(PERMITTED_CALLS).flatMap(([route, { on, undo, endsSession }]) =>
-          rolesLetIn(route).map((role) => async () => {
-            const target = on === undefined ? {} : await permitted(on, role, known);
-            const made = await permitted(route, role, { ...known, ...target });
-            if (undo === undefined) {
-              Object.assign(known, made);
-            } else {
-              await permitted(undo, role, { ...known, ...made });
-            }
-            if (endsSession === true) {
-              await signInAgain(role);
-            }
+          rolesLetIn(route).map((role) => {
+            const check = async () => {
+              const target = on === undefined ? {} : await permitted(on, role, known);
+              const made = await permitted(route, role, { ...known, ...target });
+              if (undo === undefined) {
+                Object.assign(known, made);
+              } else {
+                await permitted(undo, role, { ...known, ...made });
+              }
+            };
+            // The session may have ended whatever the call answered, and the steps after the matrix
+            // use the role's token: without a new sign-in one failure here would fail them all.
+            return endsSession === true ? () => withCleanUp(check, () => signInAgain(role)) : check;
           }),
         ),
       );

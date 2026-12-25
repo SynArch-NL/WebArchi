@@ -37,6 +37,10 @@ const PATTERNS = ACCESS_ROWS.map(({ route, method, path, group }) => ({
   pattern: new RegExp(`^${path.replaceAll('.', '\\.').replaceAll(/\{\w+\}/g, '[^/]+')}$`),
 })).sort((a, b) => a.parameters - b.parameters);
 
+/** Whether the table lets the role in on the route. */
+const letIn = (/** @type {Request} */ { route, role }) =>
+  PATTERNS.find((each) => each.route === route)?.group.permitted.includes(role) === true;
+
 /** What an app answers that does exactly what the table and the calls say. */
 const asTheTableSays = (/** @type {Request} */ { route, role, path }) => {
   const group = PATTERNS.find((each) => each.route === route)?.group;
@@ -174,6 +178,63 @@ describe('the access matrix', () => {
     // Both calls that end the caller's sessions, as each role that has one.
     const roles = ACCESS_ROLES.filter((role) => role !== 'anonymous');
     expect(signedInAgain).toEqual([...roles, ...roles]);
+  });
+
+  it('takes away what each call made at once, as the same role, and nothing of its own', async () => {
+    const { requests } = await runMatrix();
+    /** @type {Record<string, string>} */
+    const madeBy = {
+      'POST /api/models': 'DELETE /api/models/made',
+      'POST /api/models/import': 'DELETE /api/models/made',
+      'POST /api/templates': 'DELETE /api/templates/made',
+      'POST /api/templates/import': 'DELETE /api/templates/made',
+      'PUT /api/models/{modelId}/access/{userId}':
+        'DELETE /api/models/the-matrix-model/access/the-guest',
+    };
+    const undone = Object.entries(PERMITTED_CALLS).filter(([, { undo }]) => undo !== undefined);
+    expect(undone.map(([route]) => route).sort()).toEqual(Object.keys(madeBy).sort());
+    for (const [route, takenAway] of Object.entries(madeBy)) {
+      const calls = requests.filter((request) => request.route === route && letIn(request));
+      expect(new Set(calls.map(({ role }) => role))).toEqual(
+        new Set(ACCESS_ROWS.find((row) => row.route === route)?.group.permitted),
+      );
+      for (const call of calls) {
+        const next = requests[requests.indexOf(call) + 1];
+        const sent = `${next?.route.split(' ')[0]} ${next?.path} as ${next?.role}`;
+        expect(sent, route).toBe(`${takenAway} as ${call.role}`);
+      }
+    }
+    // A role that gets in would really delete the model or the template of the matrix.
+    const own = requests.filter(
+      (request) =>
+        request.route.startsWith('DELETE ') &&
+        /\/the-matrix-(model|template)$/.test(request.path) &&
+        letIn(request),
+    );
+    expect(own).toEqual([]);
+  });
+
+  it.each([
+    ['POST /api/session/password', 'answers 500', { status: 500 }],
+    ['POST /api/session/end-all', 'answers another 2xx', { status: 200 }],
+    ['POST /api/session/end-all', 'gives no answer', undefined],
+  ])('signs the role in again when %s %s, and reports that alone', async (route, _what, answer) => {
+    const roles = ACCESS_ROLES.filter((role) => role !== 'anonymous');
+    const { refusals, permitted, signedInAgain } = await runMatrix((request) => {
+      if (request.route !== route || request.role !== 'admin') {
+        return undefined;
+      }
+      if (answer === undefined) {
+        throw new Error('fetch failed');
+      }
+      return answer;
+    });
+    expect(refusals?.status).toBe('passed');
+    // As in a run that passes: each role after both calls.
+    expect(signedInAgain).toEqual([...roles, ...roles]);
+    expect(permitted?.error).toMatch(/^1 of \d+ calls differ:\n/);
+    const got = answer === undefined ? 'fetch failed' : `HTTP ${answer.status}`;
+    expect(permitted?.error).toContain(`${route} as admin: ${got}`);
   });
 
   it('names the model of the matrix in a body too, for a role that is refused on it', async () => {

@@ -96,7 +96,8 @@ function matrixTemplateFile() {
  * - `gives`: the IDs of what it made, for the calls after it, or for `undo` alone, when it has one;
  * - `undo`: the route by which the same role takes away again what the call made;
  * - `on`: the route that makes what this call takes away, called first by the same role;
- * - `endsSession`: the role's token is refused after it, so the role signs in again.
+ * - `endsSession`: the role's token is refused after it, so the role signs in again, also when the
+ *   call answered something else than listed.
  */
 
 /** A name that no other run uses, for what a run makes. */

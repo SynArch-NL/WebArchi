@@ -10,8 +10,9 @@
 // How to read it: each group says who gets in, and lists its routes, each with the reason why that
 // is right. To review a change, ask of every line that is new or moved whether everyone the group
 // lets in may do that, by the matrix of docs/end-user-authentication-plan.md, section 2.2. A number
-// in brackets is a decision of that plan, or a section of it where it says so. A route moves to
-// another group only when the access it needs was decided anew, never to make a check pass.
+// in brackets is a decision of that plan, or a section of it where it says so; the number of an
+// issue (#) is a question about the row that the owner has yet to decide. A route moves to another
+// group only when the access it needs was decided anew, never to make a check pass.
 //
 // Fastify answers HEAD on every GET route under the same declaration, so HEAD has no rows. What the
 // table does not show, because it is no property of a route: the ID of a template under the model
@@ -80,7 +81,9 @@ export const ACCESS_TABLE: readonly AccessGroup[] = [
     routes: {
       'GET /api/session': 'who one is oneself',
       'DELETE /api/session': 'signs oneself out',
-      'POST /api/session/password': "changes one's own password; it asks for the current one",
+      'POST /api/session/password':
+        "changes one's own password; it asks for the current one, but not in a session begun with " +
+        'a code, or for a user without a password (9.5)',
       'POST /api/session/end-all': "ends one's own sessions, everywhere",
       'GET /api/users':
         'the directory, to share a model with; levels and states for admins only (5.8, 9.2)',
@@ -92,7 +95,8 @@ export const ACCESS_TABLE: readonly AccessGroup[] = [
       'POST /api/models/import': 'imports a file as a new model, whose owner one becomes (5.3)',
       'GET /api/templates': 'templates are for everyone who makes a model (5.16)',
       'POST /api/templates/import':
-        'adds a template from a file, as its owner, like the import of a model (5.3); no decision names it',
+        'adds a template from a file, as its owner; every signed-in user then reads it, as with ' +
+        'POST /api/templates (5.16). No decision names who may: #560',
     },
   },
   {
@@ -106,8 +110,11 @@ export const ACCESS_TABLE: readonly AccessGroup[] = [
         'changes the name, the address, the level, or the state of a user',
       'DELETE /api/users/{userId}':
         'deletes a user and takes over the models they owned alone (5.12)',
-      'POST /api/users/{userId}/password': "sets another's password (5.18)",
-      'POST /api/users/{userId}/sessions/end': "ends another's sessions",
+      'POST /api/users/{userId}/password':
+        "sets the password of any user (5.18), the admin's own included, without the current one: " +
+        '#561',
+      'POST /api/users/{userId}/sessions/end':
+        "ends the sessions of any user, the admin's own included",
       'GET /api/users/{userId}/identities':
         'the identities a user signs in with at the provider (10.6)',
       'POST /api/users/{userId}/identities': 'links one, which then signs in as that user (10.13)',
@@ -208,7 +215,9 @@ export const ACCESS_TABLE: readonly AccessGroup[] = [
     routes: {
       'PATCH /api/templates/{templateId}': 'renames or describes the template (5.16)',
       'DELETE /api/templates/{templateId}': 'deletes the template with its grants (5.16)',
-      'GET /api/templates/{templateId}/export': 'downloads the template as a file (section 2.2)',
+      'GET /api/templates/{templateId}/export':
+        'downloads the template as a file (section 2.2); its model alone is open to every ' +
+        'signed-in user, through the export of the model routes (5.16): #560',
     },
   },
 ];

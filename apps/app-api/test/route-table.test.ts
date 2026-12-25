@@ -10,13 +10,16 @@
 
 import { readFileSync } from 'node:fs';
 
+import Fastify from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
 import {
+  ACCESS_ROLES,
   ACCESS_ROWS,
   ACCESS_TABLE,
   accessProblems,
+  expectedAnswer,
   HIDDEN_ROUTES,
   type AccessDocument,
 } from './access-table.ts';
@@ -31,7 +34,8 @@ interface Route {
 /**
  * The routes of Fastify's printed tree (`printRoutes({ commonPrefix: false })`): each line is a
  * branch, four characters deep per level, with the part of the path it adds to its parent's and,
- * for a route, its methods in parentheses.
+ * for a route, its methods in parentheses. A line of another form stops the test, as the route on it
+ * would escape every check here: a route with a constraint, which Fastify prints behind the methods.
  */
 function routesOfTree(tree: string): Route[] {
   const routes: Route[] = [];
@@ -39,6 +43,9 @@ function routesOfTree(tree: string): Route[] {
   for (const line of tree.split('\n')) {
     const branch = /^((?:[│ ] {3})*)[├└]── (\S+)(?: \(([A-Z, ]+)\))?$/u.exec(line);
     if (branch === null) {
+      if (line.trim() !== '') {
+        throw new Error(`the test cannot read this line of the route tree: ${line}`);
+      }
       continue;
     }
     const [, indent = '', part = '', methods] = branch;
@@ -51,6 +58,21 @@ function routesOfTree(tree: string): Route[] {
     }
   }
   return routes;
+}
+
+/**
+ * The routes with a declaration of their own, as the OpenAPI document writes them. Fastify answers
+ * HEAD on a GET route under the GET's declaration and prints that HEAD right behind the GET: it is
+ * no route of its own. Any other HEAD is. Fastify takes one beside a GET only when it comes first,
+ * and prints it first then; behind a GET that turns Fastify's own off (`exposeHeadRoute`), which no
+ * route does, it would look like Fastify's.
+ */
+function declaredRoutes(all: readonly Route[]): string[] {
+  return all.flatMap(({ path, methods }) =>
+    methods
+      .filter((method, at) => method !== 'HEAD' || methods[at - 1] !== 'GET')
+      .map((method) => `${method} ${path.replaceAll(/:(\w+)/gu, '{$1}')}`),
+  );
 }
 
 /**
@@ -148,6 +170,30 @@ describe('the route table of the app-api', () => {
     expect(routes).toContainEqual({ path: '/api/docs/openapi.json', methods: ['GET', 'HEAD'] });
   });
 
+  it('is read with a HEAD route of its own, and not at all with a route under a constraint', () => {
+    const answer = () => '';
+    const heads = Fastify();
+    heads.head('/api/own/:id', answer);
+    heads.get('/api/own/:id', answer);
+    heads.delete('/api/own/:id', answer);
+    heads.head('/api/alone', answer);
+    heads.get('/api/usual', answer);
+    const read = routesOfTree(heads.printRoutes({ commonPrefix: false }));
+    expect(declaredRoutes(read).sort()).toEqual([
+      'DELETE /api/own/{id}',
+      'GET /api/own/{id}',
+      'GET /api/usual',
+      'HEAD /api/alone',
+      'HEAD /api/own/{id}',
+    ]);
+    const constrained = Fastify();
+    constrained.get('/api/users', answer);
+    constrained.get('/api/users', { constraints: { host: 'other.example.org' } }, answer);
+    expect(() => routesOfTree(constrained.printRoutes({ commonPrefix: false }))).toThrow(
+      /cannot read this line of the route tree: .*other\.example\.org/u,
+    );
+  });
+
   it('holds routes under /api alone, where the app refuses one without a declaration', () => {
     expect(routes.filter((route) => !route.path.startsWith('/api/'))).toEqual([]);
     expect(() => app.get('/api/undeclared', () => ({}))).toThrow(
@@ -175,17 +221,38 @@ describe('the route table of the app-api', () => {
 });
 
 describe('the access table', () => {
+  it('lets in the roles of the plan for each declaration, and refuses every other role', () => {
+    // Written out by hand from section 2.2 of docs/end-user-authentication-plan.md, never taken from
+    // the table: roles of a group that contradict its declaration would else be found on a stack.
+    const roles = ['anonymous', 'nobody', 'reader', 'editor', 'owner', 'modeladmin', 'admin'];
+    const yes = 'permitted';
+    expect(ACCESS_ROLES).toEqual(roles);
+    expect(
+      ACCESS_TABLE.map((group) => [
+        group.declaration,
+        ACCESS_ROLES.map((role) => expectedAnswer(group, role)),
+      ]),
+    ).toEqual([
+      [{ public: true }, [yes, yes, yes, yes, yes, yes, yes]],
+      [{ signedIn: true }, [401, yes, yes, yes, yes, yes, yes]],
+      [{ level: 'admin' }, [401, 403, 403, 403, 403, 403, yes]],
+      // A grant administrator without a grant reaches no content (decision 5.11).
+      [{ model: 'reader' }, [401, 403, yes, yes, yes, 403, 403]],
+      [{ model: 'editor' }, [401, 403, 403, yes, yes, 403, 403]],
+      [{ model: 'owner' }, [401, 403, 403, 403, yes, 403, 403]],
+      [{ model: 'owner', from: 'body.modelId' }, [401, 403, 403, 403, yes, 403, 403]],
+      [{ model: 'manage' }, [401, 403, 403, 403, yes, yes, yes]],
+      [{ template: 'reader' }, [401, yes, yes, yes, yes, yes, yes]],
+      [{ template: 'owner' }, [401, 403, 403, 403, yes, 403, 403]],
+    ]);
+  });
+
   it('requires of every operation of the committed OpenAPI document what it declares', () => {
     expect(accessProblems(contract)).toEqual([]);
   });
 
   it('has one row for every route of the router, the hidden ones included, and no other', () => {
-    // Fastify answers HEAD on a GET route under its declaration.
-    const served = routes.flatMap(({ path, methods }) =>
-      methods
-        .filter((method) => method !== 'HEAD' || !methods.includes('GET'))
-        .map((method) => `${method} ${path.replaceAll(/:(\w+)/gu, '{$1}')}`),
-    );
+    const served = declaredRoutes(routes);
     expect(ACCESS_ROWS.map(({ route }) => route).sort()).toEqual(served.sort());
     const described = new Set(
       Object.entries(contract.paths).flatMap(([path, methods]) =>

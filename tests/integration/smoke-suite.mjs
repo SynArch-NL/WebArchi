@@ -2988,21 +2988,28 @@ await step(
       return skip('no session');
     }
     const authorization = `Bearer ${SESSION.token}`;
-    const ended = await fetch(`${APP_API_URL}/api/session/end-all`, {
-      method: 'POST',
-      headers: { accept: 'application/json', authorization },
-      signal: AbortSignal.timeout(READ_BUDGET_MS),
-    });
-    assert(ended.status === 204, `end-all answered HTTP ${ended.status}`);
-    const after = await fetch(`${APP_API_URL}/api/session`, {
-      headers: { accept: 'application/json', authorization },
-      signal: AbortSignal.timeout(READ_BUDGET_MS),
-    });
-    assert(after.status === 401, `the ended token still answered HTTP ${after.status}`);
-    SESSION.token = undefined;
-    // The suite's own session was the same user's: it signs in again for the steps that follow.
-    await APP_API_SESSION.renew();
-    return 'the credential version moved on; the suite signed in again';
+    return withCleanUp(
+      async () => {
+        const ended = await fetch(`${APP_API_URL}/api/session/end-all`, {
+          method: 'POST',
+          headers: { accept: 'application/json', authorization },
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        });
+        assert(ended.status === 204, `end-all answered HTTP ${ended.status}`);
+        const after = await fetch(`${APP_API_URL}/api/session`, {
+          headers: { accept: 'application/json', authorization },
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        });
+        assert(after.status === 401, `the ended token still answered HTTP ${after.status}`);
+        return 'the credential version moved on; the suite signed in again';
+      },
+      async () => {
+        // The suite's own session was the same user's, and may have ended whatever the call
+        // answered: it signs in again for the steps that follow.
+        SESSION.token = undefined;
+        await APP_API_SESSION.renew();
+      },
+    );
   },
 );
 
