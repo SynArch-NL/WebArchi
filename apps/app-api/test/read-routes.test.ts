@@ -364,9 +364,9 @@ describe('the read routes', () => {
 
 describe('a read route while Trilibre is unreachable', () => {
   /** The app whose owner is looked up already, and whose Trilibre fails every call after that. */
-  async function unreachable(message: string): Promise<AppInstance> {
+  async function unreachable(message: string): Promise<OperationsApp> {
     let failing = false;
-    const { app } = await operationsApp([['m1', createModel('Small')]], {
+    const built = await operationsApp([['m1', createModel('Small')]], {
       instead: () => {
         if (failing) {
           throw new TypeError(message);
@@ -374,21 +374,24 @@ describe('a read route while Trilibre is unreachable', () => {
         return undefined;
       },
     });
-    await lookUpOwner(app);
+    await lookUpOwner(built.app);
     failing = true;
-    return app;
+    return built;
   }
 
   it('answers 503 StorageUnavailable', async () => {
-    const app = await unreachable('fetch failed');
+    const { app, handled } = await unreachable('fetch failed');
+    const handledBefore = handled.length;
     const response = await app.inject({ method: 'GET', url: '/api/models/m1/tree' });
+    // The route fails, and not a hook before it, which would answer its own failure alike.
+    expect(handled.slice(handledBefore)).toEqual(['GET /api/models/:modelId/tree']);
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({ code: 'StorageUnavailable' });
     await app.close();
   });
 
   it('reports no calls for a route that makes none', async () => {
-    const app = await unreachable('Trilibre was called');
+    const { app } = await unreachable('Trilibre was called');
     const response = await app.inject({ method: 'GET', url: '/api/models/m1/search' });
     expect(reportedCalls(response.headers['server-timing'])).toBe(0);
     await app.close();

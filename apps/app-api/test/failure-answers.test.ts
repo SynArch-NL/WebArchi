@@ -806,9 +806,9 @@ describe('a failure of the storage, with end users', () => {
         isWrite,
       );
 
-      expectStorageFailure(user, name, statusCode, code);
+      expectRouteFailure(user, name, statusCode, code);
       expect(user.of.filter((line) => line.raw.includes(`noor-${index}@example.org`))).toEqual([]);
-      expectStorageFailure(grant, name, statusCode, code);
+      expectRouteFailure(grant, name, statusCode, code);
     });
 
     it('the sign-in fails without the address it asked for (session.ts)', async () => {
@@ -818,7 +818,7 @@ describe('a failure of the storage, with end users', () => {
         payload: { email: ADMIN_EMAIL, password: PASSWORD },
       });
 
-      expectStorageFailure(answered, name, 503, 'StorageUnavailable');
+      expectRouteFailure(answered, name, 503, 'StorageUnavailable');
       // Before, the answer named the user that could not be read by the address.
       expect(answered.response.body).not.toContain(ADMIN_EMAIL);
       expect(answered.response.headers['set-cookie']).toBeUndefined();
@@ -833,7 +833,7 @@ describe('a failure of the storage, with end users', () => {
         payload: { email: ADMIN_EMAIL, code: '123456' },
       });
 
-      expectStorageFailure(answered, name, 503, 'StorageUnavailable');
+      expectRouteFailure(answered, name, 503, 'StorageUnavailable');
       expect(answered.response.body).not.toContain(ADMIN_EMAIL);
       expect(answered.of.filter((line) => line.raw.includes(ADMIN_EMAIL))).toEqual([]);
     });
