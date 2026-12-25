@@ -11,20 +11,23 @@
 //   "Default".
 // SWT's colour and font dialogs are platform widgets; the browser's colour picker and the dialog of
 // FontDialog.tsx take their place. `FormatControlView` draws a control of the style that both shells
-// share (`views/styleControls.ts`) with these.
+// share (`views/styleControls.ts`) with these; the rules of the colour picker and of the number
+// field are both shells' too (`model/colourPicker.ts`, `model/numberField.ts`, #305).
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { MenuAction, MenuEntry } from '../../menu/ContextMenu.tsx';
 import { MenuButton } from '../../menu/MenuButton.tsx';
+import { NO_COLOUR, useColourPicker } from '../../model/colourPicker.ts';
+import { useNumberField } from '../../model/numberField.ts';
 import type { StyleControl } from '../../views/styleControls.ts';
 import styles from './PropertiesPanel.module.css';
 import { Field } from './sections.tsx';
 
 /**
  * A colour (ColorChooser): the swatch opens the browser's colour picker, whose choice applies when
- * it differs from the colour shown. `value` is the stored colour, `null` for the default, which
+ * it is another colour. `value` is the stored colour, `null` for the default, which
  * shows as `shown`; without `shown` the swatch is blank.
  */
 export function ColourControl({
@@ -52,35 +55,8 @@ export function ColourControl({
   onExtra?: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const picker = useRef<HTMLInputElement>(null);
   const colour = value ?? shown;
-  // The picker reports a choice when it closes; React's onChange would report every move.
-  const current = useRef({ colour, onColour });
-  current.current = { colour, onColour };
-  useEffect(() => {
-    const element = picker.current;
-    if (element === null) {
-      return;
-    }
-    const changed = () => {
-      const chosen = element.value.toLowerCase();
-      if (chosen !== current.current.colour?.toLowerCase()) {
-        current.current.onColour(chosen);
-      }
-    };
-    element.addEventListener('change', changed);
-    return () => {
-      element.removeEventListener('change', changed);
-    };
-  }, []);
-  // The picker is not a controlled input: React would set a controlled value back on every input
-  // event while the picker is open, before its change event reports the choice. The colour shown
-  // follows the stored one when that changes.
-  useEffect(() => {
-    if (picker.current !== null) {
-      picker.current.value = colour ?? '#000000';
-    }
-  }, [colour]);
+  const picker = useColourPicker(colour, onColour);
   const entries: MenuEntry[] = [
     ...(defaultItem
       ? [
@@ -105,7 +81,7 @@ export function ColourControl({
           data-blank={colour === undefined ? 'true' : undefined}
           aria-label={t('properties.component.chooseColour', { label: label.replace(/:$/, '') })}
           disabled={disabled}
-          defaultValue={colour ?? '#000000'}
+          defaultValue={colour ?? NO_COLOUR}
         />
         <span className={styles.colourText}>
           {text ?? value ?? t('properties.component.default')}
@@ -130,8 +106,9 @@ export function ColourControl({
 
 /**
  * A whole number within bounds (an SWT spinner). A value applies when the field loses the focus,
- * on Enter, or from the arrows; one out of range takes the nearest bound. `onDraft` tells when a
- * new value begins, at the first key or arrow, so that the edit can take the versions shown then.
+ * on Enter, or from the arrows; one out of range takes the nearest bound, and a text that is no
+ * whole number shows the value again. `onDraft` tells when a new value begins, at the first key or
+ * arrow, so that the edit can take the versions shown then.
  */
 export function SpinnerControl({
   label,
@@ -147,33 +124,18 @@ export function SpinnerControl({
   min: number;
   max: number;
   step?: number;
-  onDraft?: () => void;
+  onDraft?: (() => void) | undefined;
   onValue: (value: number) => void;
 }) {
-  const [text, setText] = useState(String(value));
-  const drafting = useRef(false);
+  const { text, change, commit, leave } = useNumberField(value, {
+    min,
+    max,
+    onStart: onDraft,
+    onValue,
+  });
   const field = useRef<HTMLInputElement>(null);
-  // The value applied last, so that Enter and the change event that may follow apply it once.
-  const sent = useRef(value);
-  useEffect(() => {
-    setText(String(value));
-    sent.current = value;
-  }, [value]);
-  const commit = useRef<(entered: string) => void>(() => undefined);
-  commit.current = (entered: string) => {
-    drafting.current = false;
-    const number = Math.round(Number(entered));
-    if (entered.trim() === '' || !Number.isFinite(number)) {
-      setText(String(value));
-      return;
-    }
-    const bounded = Math.min(max, Math.max(min, number));
-    setText(String(bounded));
-    if (bounded !== sent.current) {
-      sent.current = bounded;
-      onValue(bounded);
-    }
-  };
+  const latest = useRef(commit);
+  latest.current = commit;
   // A value applies on the field's change event: from the arrows, on Enter, and when it loses the
   // focus after typing; React's onChange reports every key.
   useEffect(() => {
@@ -182,7 +144,7 @@ export function SpinnerControl({
       return;
     }
     const changed = () => {
-      commit.current(element.value);
+      latest.current(element.value);
     };
     element.addEventListener('change', changed);
     return () => {
@@ -201,16 +163,16 @@ export function SpinnerControl({
         step={step}
         value={text}
         onChange={(event) => {
-          if (!drafting.current) {
-            drafting.current = true;
-            onDraft?.();
-          }
-          setText(event.currentTarget.value);
+          change(event.currentTarget.value);
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
-            commit.current(event.currentTarget.value);
+            commit(event.currentTarget.value);
           }
+        }}
+        // A number typed back to what it was gives no change event, and ends the typing here.
+        onBlur={(event) => {
+          leave(event.currentTarget.value);
         }}
       />
     </Field>

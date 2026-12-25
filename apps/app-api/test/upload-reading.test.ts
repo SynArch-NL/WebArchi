@@ -108,7 +108,7 @@ beforeAll(async () => {
   roomy = await operationsApp([['m1', createModel('Target')]]);
   // Building an app loads the app-api's modules and fills its store, which takes seconds on a
   // loaded machine; the timeout guards only against a build that never ends.
-}, 30_000);
+});
 
 afterAll(async () => {
   await context?.app.close();
@@ -221,7 +221,7 @@ describe('the work of reading an uploaded archive (#358)', { timeout: 60_000 }, 
 
 // Each test reads files of up to the file limit, on every route, in a reading process, and the
 // last three to their end in the app with the app-api's own budget (5 s): on a loaded machine that
-// takes seconds, past the default timeout of 5 s, while the code is correct (issue #460). Their
+// takes long while the code is correct (issue #460). Their
 // timeouts of 60 s guard only against a reading that never ends; the budget of each reading bounds
 // its work, and the readings of a test take less than a minute at their budgets.
 describe('the reading of an uploaded file off the thread of the requests (#358)', () => {

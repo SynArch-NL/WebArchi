@@ -15,6 +15,7 @@ import { Dialog, Heading, Input, Modal, ModalOverlay, SearchField } from 'react-
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../icons.tsx';
+import { useRowKeys } from '../model/rowKeys.ts';
 import { BackLayer } from './BackLayer.tsx';
 import { useModelSearch } from './modelSearch.ts';
 import { recentViews } from './recentViews.ts';
@@ -31,6 +32,7 @@ const VIEW_KINDS = ['view'] as const;
 /** The height of a row before it is measured: a target of 44 px and its border. */
 const ROW_HEIGHT = 48;
 const estimateRow = () => ROW_HEIGHT;
+const idOf = (view: ViewItem) => view.id;
 
 /**
  * The rows of all views, as a list of which only the rows in sight of `scroller` and a few beside
@@ -90,7 +92,7 @@ function AllViewRows({
     },
     [focused, places],
   );
-  const getItemKey = useCallback((index: number) => views[index]?.id ?? index, [views]);
+  const getItemKey = useRowKeys(views, idOf);
   const virtual = useVirtualizer({
     count: views.length,
     getScrollElement: () => scroller,

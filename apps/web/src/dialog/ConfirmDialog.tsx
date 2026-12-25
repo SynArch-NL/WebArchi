@@ -2,11 +2,11 @@
 // Yes and No, with Yes in focus. Escape answers No. The content may add more below the question,
 // such as what a delete takes along.
 
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import styles from './ConfirmDialog.module.css';
+import { useModalDialog } from './useModalDialog.ts';
 
 export interface ConfirmDialogProps {
   readonly title: string;
@@ -37,31 +37,10 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
-  useDialogBackLayer(dialog);
   const confirm = useRef<HTMLButtonElement>(null);
+  useModalDialog(dialog, confirm);
   const titleId = useId();
   const questionId = useId();
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (element === null) {
-      return;
-    }
-    const opener = document.activeElement;
-    if (!element.open) {
-      if (typeof element.showModal === 'function') {
-        element.showModal();
-      } else {
-        element.setAttribute('open', '');
-      }
-    }
-    confirm.current?.focus();
-    return () => {
-      if (opener instanceof HTMLElement) {
-        opener.focus();
-      }
-    };
-  }, []);
 
   return (
     <dialog

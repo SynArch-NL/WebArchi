@@ -133,7 +133,7 @@ beforeAll(async () => {
       ...storedTriples(REFUSALS, { [ACTOR]: '.' }),
     ],
   });
-}, 30_000);
+});
 
 afterAll(async () => {
   await context?.app.close();

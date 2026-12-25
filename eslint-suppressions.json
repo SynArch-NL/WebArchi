@@ -133,27 +133,16 @@
       "count": 1
     }
   },
-  "apps/web/src/dialog/ConfirmDialog.tsx": {
-    "webarchi/show-modal-in-dialog-hook": {
-      "count": 1
-    }
-  },
   "apps/web/src/dialog/FindReplaceDialog.tsx": {
     "max-lines-per-function": {
       "count": 1
     }
   },
   "apps/web/src/dialog/FontDialog.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    },
     "webarchi/no-translate-cast": {
       "count": 1
     },
     "webarchi/no-unknown-cast": {
-      "count": 1
-    },
-    "webarchi/show-modal-in-dialog-hook": {
       "count": 1
     }
   },
@@ -166,9 +155,6 @@
     },
     "webarchi/no-unknown-cast": {
       "count": 1
-    },
-    "webarchi/show-modal-in-dialog-hook": {
-      "count": 1
     }
   },
   "apps/web/src/dialog/PropertiesManager.tsx": {
@@ -180,9 +166,6 @@
     },
     "webarchi/no-unknown-cast": {
       "count": 1
-    },
-    "webarchi/show-modal-in-dialog-hook": {
-      "count": 1
     }
   },
   "apps/web/src/dialog/SpecializationsManager.tsx": {
@@ -193,9 +176,6 @@
       "count": 1
     },
     "webarchi/no-unknown-cast": {
-      "count": 1
-    },
-    "webarchi/show-modal-in-dialog-hook": {
       "count": 1
     }
   },
@@ -260,9 +240,6 @@
   "apps/web/src/templates/NewModelFromTemplateDialog.tsx": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "webarchi/show-modal-in-dialog-hook": {
-      "count": 1
     }
   },
   "apps/web/src/templates/SaveAsTemplateDialog.tsx": {
@@ -275,9 +252,6 @@
       "count": 1
     },
     "webarchi/fetch-in-one-module": {
-      "count": 1
-    },
-    "webarchi/show-modal-in-dialog-hook": {
       "count": 1
     }
   },
@@ -438,9 +412,6 @@
   },
   "apps/web/src/workbench/properties/PropertiesTab.tsx": {
     "max-lines-per-function": {
-      "count": 1
-    },
-    "webarchi/show-modal-in-dialog-hook": {
       "count": 1
     }
   },

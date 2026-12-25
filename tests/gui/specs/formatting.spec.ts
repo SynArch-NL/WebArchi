@@ -14,8 +14,10 @@ import {
   exportPassesTheChecker,
   figure,
   importArchisurance,
+  keepsTheStoredStyle,
   MUTATION_HEADERS,
   openModel,
+  rulesRead,
   treeRow,
   viewCanvas,
 } from '../support.ts';
@@ -76,6 +78,11 @@ test('formats an object in the Appearance tab, drawn at once and undone', async 
 }) => {
   await figure(page, LAYERED, 'Client').click();
   const properties = await appearance(page);
+
+  await keepsTheStoredStyle(page, {
+    opacity: properties.getByRole('spinbutton', { name: 'Fill Opacity' }),
+    colour: properties.getByLabel('Choose Fill Colour'),
+  });
 
   // The fill colour, from the colour picker: the figure is drawn in it.
   await properties.getByLabel('Choose Fill Colour').fill('#123456');
@@ -164,6 +171,7 @@ test('formats every selected object as one command', async ({ page, request }) =
 });
 
 test('formats a connection in the Appearance tab', async ({ page, request }) => {
+  await rulesRead(page, LAYERED, 'Client');
   // A new association from Client to Archisurance, selected once it is drawn.
   const tool = page
     .getByRole('complementary', { name: 'Palette' })

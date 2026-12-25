@@ -50,7 +50,7 @@ beforeAll(async () => {
     readingLimits: { budgetMs: BUDGET_MS },
   });
   roomy = await operationsApp([['m1', createModel('Target')]]);
-}, 30_000);
+});
 
 afterAll(async () => {
   await context?.app.close();

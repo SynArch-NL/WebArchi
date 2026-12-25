@@ -79,7 +79,7 @@ async function specializationsOf(app: AppInstance): Promise<string[]> {
   return details.specializations.map((specialization) => specialization.id);
 }
 
-describe('specializations', { timeout: 20_000 }, () => {
+describe('specializations', () => {
   it('gives a concept a specialization of its class, and the inverse takes it away', async () => {
     const { app } = await operationsApp([['m1', model]]);
     const before = await versionOf(app, actor);

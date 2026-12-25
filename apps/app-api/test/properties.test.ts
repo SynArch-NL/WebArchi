@@ -73,7 +73,7 @@ const add =
       expected,
     }) as const;
 
-describe('properties', { timeout: 20_000 }, () => {
+describe('properties', () => {
   it('adds properties at the end and at an index, and keys may repeat', async () => {
     const { app } = await operationsApp([['m1', archisurance]]);
     const before = await propertiesOf(app, concept);

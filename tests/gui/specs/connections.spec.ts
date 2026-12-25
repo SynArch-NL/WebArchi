@@ -15,6 +15,7 @@ import {
   figure,
   importArchisurance,
   openModel,
+  rulesRead,
   treeRow,
   viewCanvas,
 } from '../support.ts';
@@ -28,6 +29,7 @@ test.beforeEach(async ({ page, request }) => {
   await openModel(page, modelId);
   await treeRow(page, 'Layered View', 3).dblclick();
   await expect(figure(page, LAYERED, 'Client')).toBeVisible();
+  await rulesRead(page, LAYERED, 'Client');
 });
 
 test.afterEach(async ({ request }) => {
