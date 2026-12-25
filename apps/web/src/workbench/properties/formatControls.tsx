@@ -11,13 +11,17 @@
 //   "Default".
 // SWT's colour and font dialogs are platform widgets; the browser's colour picker and the dialog of
 // FontDialog.tsx take their place. `FormatControlView` draws a control of the style that both shells
-// share (`views/styleControls.ts`) with these.
+// share (`views/styleControls.ts`) with these; the rules of the colour picker and of the whole
+// number are both shells' too (`model/colourPicker.ts`, `model/wholeNumber.ts`, #305).
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useEditingRevision } from '../../editing/EditingContext.tsx';
 import type { MenuAction, MenuEntry } from '../../menu/ContextMenu.tsx';
 import { MenuButton } from '../../menu/MenuButton.tsx';
+import { NO_COLOUR, useColourPicker } from '../../model/colourPicker.ts';
+import { wholeNumberWithin } from '../../model/wholeNumber.ts';
 import type { StyleControl } from '../../views/styleControls.ts';
 import styles from './PropertiesPanel.module.css';
 import { Field } from './sections.tsx';
@@ -52,35 +56,8 @@ export function ColourControl({
   onExtra?: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const picker = useRef<HTMLInputElement>(null);
   const colour = value ?? shown;
-  // The picker reports a choice when it closes; React's onChange would report every move.
-  const current = useRef({ colour, onColour });
-  current.current = { colour, onColour };
-  useEffect(() => {
-    const element = picker.current;
-    if (element === null) {
-      return;
-    }
-    const changed = () => {
-      const chosen = element.value.toLowerCase();
-      if (chosen !== current.current.colour?.toLowerCase()) {
-        current.current.onColour(chosen);
-      }
-    };
-    element.addEventListener('change', changed);
-    return () => {
-      element.removeEventListener('change', changed);
-    };
-  }, []);
-  // The picker is not a controlled input: React would set a controlled value back on every input
-  // event while the picker is open, before its change event reports the choice. The colour shown
-  // follows the stored one when that changes.
-  useEffect(() => {
-    if (picker.current !== null) {
-      picker.current.value = colour ?? '#000000';
-    }
-  }, [colour]);
+  const picker = useColourPicker(colour, onColour);
   const entries: MenuEntry[] = [
     ...(defaultItem
       ? [
@@ -105,7 +82,7 @@ export function ColourControl({
           data-blank={colour === undefined ? 'true' : undefined}
           aria-label={t('properties.component.chooseColour', { label: label.replace(/:$/, '') })}
           disabled={disabled}
-          defaultValue={colour ?? '#000000'}
+          defaultValue={colour ?? NO_COLOUR}
         />
         <span className={styles.colourText}>
           {text ?? value ?? t('properties.component.default')}
@@ -130,8 +107,10 @@ export function ColourControl({
 
 /**
  * A whole number within bounds (an SWT spinner). A value applies when the field loses the focus,
- * on Enter, or from the arrows; one out of range takes the nearest bound. `onDraft` tells when a
- * new value begins, at the first key or arrow, so that the edit can take the versions shown then.
+ * on Enter, or from the arrows; one out of range takes the nearest bound, and a text that is no
+ * whole number, or a value whose edit came to nothing, shows the stored value again. `onDraft` tells
+ * when a new value begins, at the first key or arrow, so that the edit can take the versions shown
+ * then.
  */
 export function SpinnerControl({
   label,
@@ -150,6 +129,7 @@ export function SpinnerControl({
   onDraft?: () => void;
   onValue: (value: number) => void;
 }) {
+  const { takenBack } = useEditingRevision();
   const [text, setText] = useState(String(value));
   const drafting = useRef(false);
   const field = useRef<HTMLInputElement>(null);
@@ -159,15 +139,22 @@ export function SpinnerControl({
     setText(String(value));
     sent.current = value;
   }, [value]);
+  const stored = useRef(value);
+  stored.current = value;
+  useEffect(() => {
+    if (!drafting.current) {
+      setText(String(stored.current));
+      sent.current = stored.current;
+    }
+  }, [takenBack]);
   const commit = useRef<(entered: string) => void>(() => undefined);
   commit.current = (entered: string) => {
     drafting.current = false;
-    const number = Math.round(Number(entered));
-    if (entered.trim() === '' || !Number.isFinite(number)) {
+    const bounded = wholeNumberWithin(entered, min, max);
+    if (bounded === undefined) {
       setText(String(value));
       return;
     }
-    const bounded = Math.min(max, Math.max(min, number));
     setText(String(bounded));
     if (bounded !== sent.current) {
       sent.current = bounded;

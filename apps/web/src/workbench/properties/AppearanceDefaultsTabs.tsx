@@ -15,7 +15,7 @@
 // (`model/appearanceDefaults.ts`).
 
 import { DEFAULT_NAMES, FIGURE_CLASSES, type AppearanceDefaults } from '@webarchi/core';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -28,6 +28,7 @@ import {
   withDefaultColour,
   withDefaultFigure,
 } from '../../model/appearanceDefaults.ts';
+import { NO_COLOUR, useColourPicker } from '../../model/colourPicker.ts';
 import { useEditSelection } from '../../model/propertyEdits.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import { figurePreview } from '../../views/figurePreview.ts';
@@ -56,36 +57,21 @@ export function ColoursTab({
   const translate = t as unknown as (key: string) => string;
   const set = useSetDefaults(version);
   const [chosen, setChosen] = useState<string | undefined>(undefined);
-  const picker = useRef<HTMLInputElement>(null);
 
   const colourOf = (item: string) => defaultColourOf(defaults, item);
   const withColour = (item: string, colour: string | null) =>
     withDefaultColour(defaults, item, colour);
   const labelOf = (item: string) => defaultColourLabel(item, t);
 
-  // The picker reports a choice when it closes, for the chosen item.
-  const latest = useRef({ chosen, colourOf, withColour, set });
-  latest.current = { chosen, colourOf, withColour, set };
-  useEffect(() => {
-    const element = picker.current;
-    if (element === null) {
-      return;
-    }
-    const changed = () => {
-      const { chosen: item, colourOf: current, withColour: next, set: apply } = latest.current;
-      if (item === undefined) {
-        return;
+  // One picker, hidden, for the chosen item.
+  const picker = useColourPicker(
+    chosen === undefined ? undefined : colourOf(chosen).colour,
+    (colour) => {
+      if (chosen !== undefined) {
+        set(withColour(chosen, colour));
       }
-      const colour = element.value.toLowerCase();
-      if (colour !== current(item).colour.toLowerCase()) {
-        apply(next(item, colour));
-      }
-    };
-    element.addEventListener('change', changed);
-    return () => {
-      element.removeEventListener('change', changed);
-    };
-  }, []);
+    },
+  );
   const editChosen = (item: string) => {
     const element = picker.current;
     if (element === null) {
@@ -181,7 +167,7 @@ export function ColoursTab({
         aria-label={t('properties.colours.choose', {
           label: chosen === undefined ? '' : labelOf(chosen),
         })}
-        defaultValue="#000000"
+        defaultValue={NO_COLOUR}
       />
       <label className={styles.armFlag}>
         <input

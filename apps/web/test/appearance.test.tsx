@@ -201,6 +201,72 @@ describe('the Appearance tab of an object', () => {
     expect(await lastSent(sent, 5)).toEqual(setFormat('4071', { lineStyle: 2 }));
   });
 
+  it('takes whole numbers only, and shows the stored opacity again for another text (#305)', async () => {
+    const sent = editingRoutes();
+    await openAppearance([client]);
+    const opacity = await screen.findByRole<HTMLInputElement>('spinbutton', {
+      name: 'Fill Opacity',
+    });
+    for (const text of ['1.9', '1e2']) {
+      fireEvent.input(opacity, { target: { value: text } });
+      fireEvent.keyDown(opacity, { key: 'Enter' });
+      expect(opacity.value).toBe('255');
+    }
+    // The next number that is one is the first that is sent.
+    fireEvent.input(opacity, { target: { value: '100' } });
+    fireEvent.keyDown(opacity, { key: 'Enter' });
+    expect(await lastSent(sent)).toEqual(setFormat('4071', { alpha: 100 }));
+  });
+
+  it('shows the stored colour and opacity again after an edit that was refused (#305)', async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json(recorded.conflictError, { status: 409 });
+      }),
+    );
+    await openAppearance([client]);
+    const picker = await screen.findByLabelText<HTMLInputElement>('Choose Fill Colour');
+    const stored = picker.value;
+    picker.value = '#123456';
+    fireEvent.change(picker);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+      expect(picker.value).toBe(stored);
+    });
+    const opacity = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Fill Opacity' });
+    for (const count of [2, 3]) {
+      // The same number again is an edit again, as it was not stored.
+      fireEvent.input(opacity, { target: { value: '100' } });
+      fireEvent.keyDown(opacity, { key: 'Enter' });
+      await waitFor(() => {
+        expect(sent).toHaveLength(count);
+        expect(opacity.value).toBe('255');
+      });
+    }
+  });
+
+  it('keeps the chosen colour while the view is read again after the edit (#305)', async () => {
+    const sent = editingRoutes();
+    await openAppearance([client]);
+    const picker = await screen.findByLabelText<HTMLInputElement>('Choose Fill Colour');
+    let reads = 0;
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => {
+        reads += 1;
+        return new Promise<never>(() => undefined);
+      }),
+    );
+    picker.value = '#123456';
+    fireEvent.change(picker);
+    await lastSent(sent);
+    await waitFor(() => {
+      expect(reads).toBe(1);
+    });
+    expect(picker.value).toBe('#123456');
+  });
+
   it('turns the derived line colour off from the line colour’s menu', async () => {
     const sent = editingRoutes();
     await openAppearance([client]);

@@ -1,6 +1,7 @@
-// A dialog shown as a modal when it mounts, with the focus given back to its opener after; the
-// dialogs of the access and the administration share it (ConfirmDialog keeps its own, older copy).
-// In the touch shell, back cancels it as Escape does (#220).
+// A dialog shown as a modal when it mounts, with the focus on its first control or on `first`, and
+// given back to its opener after. It is the one way that a modal `<dialog>` opens, in both shells: a
+// lint rule refuses `showModal()` elsewhere (#305). In the touch shell, back cancels it as Escape
+// does (#220).
 
 import { useEffect, type RefObject } from 'react';
 

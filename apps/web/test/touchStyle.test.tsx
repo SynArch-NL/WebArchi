@@ -15,6 +15,7 @@ import { clearCopy, heldCopy } from '../src/views/clipboard.ts';
 import { setPainterSource } from '../src/views/formatPainter.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
+import * as recorded from './fixtures/operations.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 
@@ -277,6 +278,86 @@ describe("the touch shell's style, arrangement, and clipboard", () => {
     // The Details tab shows the concept again.
     fireEvent.click(within(sheet).getByRole('button', { name: 'Details' }));
     expect(within(sheet).queryByLabelText('Fill Colour')).toBeNull();
+  });
+
+  /** The Style tab of Client's details sheet, whose label preview answers. */
+  async function styleOfClient(): Promise<HTMLElement> {
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId/label-preview', () =>
+        HttpResponse.json({ text: 'Client', object: { id: CLIENT, name: 'Client' } }),
+      ),
+    );
+    const svg = await showLayered();
+    rightClick(svg, pointOf(svg, CLIENT));
+    await choose('Client', 'Style');
+    return screen.getByRole('complementary', { name: 'Details' });
+  }
+
+  it('takes whole numbers only, and shows the stored opacity again for another text (#305)', async () => {
+    withRole('editor');
+    const sent = recordOperations();
+    const sheet = await styleOfClient();
+    const opacity = within(sheet).getByLabelText<HTMLInputElement>('Fill Opacity');
+    for (const text of ['1.9', '1e2']) {
+      fireEvent.input(opacity, { target: { value: text } });
+      fireEvent.keyDown(opacity, { key: 'Enter' });
+      expect(opacity.value).toBe('255');
+    }
+    // The next number that is one is the first that is sent.
+    fireEvent.input(opacity, { target: { value: '100' } });
+    fireEvent.keyDown(opacity, { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({ formats: { alpha: 100 } });
+  });
+
+  it('shows the stored colour and opacity again after an edit that was refused (#305)', async () => {
+    withRole('editor');
+    const sent: unknown[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json(recorded.conflictError, { status: 409 });
+      }),
+    );
+    const sheet = await styleOfClient();
+    const fill = within(sheet).getByLabelText<HTMLInputElement>('Fill Colour');
+    const stored = fill.value;
+    fireEvent.change(fill, { target: { value: '#123456' } });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+      expect(fill.value).toBe(stored);
+    });
+    const opacity = within(sheet).getByLabelText<HTMLInputElement>('Fill Opacity');
+    for (const count of [2, 3]) {
+      fireEvent.input(opacity, { target: { value: '100' } });
+      fireEvent.keyDown(opacity, { key: 'Enter' });
+      await waitFor(() => {
+        expect(sent).toHaveLength(count);
+        expect(opacity.value).toBe('255');
+      });
+    }
+  });
+
+  it('keeps the chosen colour while the view is read again after the edit (#305)', async () => {
+    withRole('editor');
+    const sent = recordOperations();
+    const sheet = await styleOfClient();
+    const fill = within(sheet).getByLabelText<HTMLInputElement>('Fill Colour');
+    let reads = 0;
+    server.use(
+      http.get(`*/api/models/${MODEL}/views/${LAYERED}`, () => {
+        reads += 1;
+        return new Promise<never>(() => undefined);
+      }),
+    );
+    fireEvent.change(fill, { target: { value: '#123456' } });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+      expect(reads).toBe(1);
+    });
+    expect(fill.value).toBe('#123456');
   });
 
   it('copies the style of one object and pastes it on another, as one Paste Style', async () => {

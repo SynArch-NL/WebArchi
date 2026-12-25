@@ -115,6 +115,37 @@ export async function selectClient(page: Page): Promise<void> {
   ).toBeVisible();
 }
 
+/**
+ * The two rules of the style's controls that both shells hold (#305), on an object with Archi's
+ * default opacity: the opacity takes whole numbers only, and a colour whose edit is refused gives
+ * the stored colour back to its swatch. Neither changes the model.
+ */
+export async function keepsTheStoredStyle(
+  page: Page,
+  { opacity, colour }: { readonly opacity: Locator; readonly colour: Locator },
+): Promise<void> {
+  for (const text of ['1.9', '1e2']) {
+    await opacity.fill(text);
+    await opacity.press('Enter');
+    await expect(opacity).toHaveValue('255');
+  }
+  const stored = await colour.inputValue();
+  const operations = (url: URL) => url.pathname.endsWith('/operations');
+  await page.route(operations, (route) =>
+    route.fulfill({
+      status: 409,
+      json: { statusCode: 409, code: 'ConflictingChange', message: 'changed since it was read' },
+    }),
+  );
+  await colour.fill('#654321');
+  const notice = page.getByRole('region', { name: 'Messages' }).getByRole('alert');
+  await expect(notice).toContainText('was not done');
+  await expect(colour).toHaveValue(stored);
+  await notice.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(notice).toHaveCount(0);
+  await page.unroute(operations);
+}
+
 /** The SVG of an open view. */
 export function viewCanvas(page: Page, viewId: string): Locator {
   return page.locator(`[data-view="${viewId}"] > div > svg`);

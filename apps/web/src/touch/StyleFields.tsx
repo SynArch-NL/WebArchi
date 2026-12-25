@@ -12,14 +12,15 @@
 // Each control applies its edit to every selected component that has it, as one command; a typed
 // number or the font dialog applies at the versions shown when it began.
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { ViewContent } from '@webarchi/app-api-client';
 import { imageUrl } from '../api/queries.ts';
 import { FontDialog } from '../dialog/FontDialog.tsx';
 import { ImageGalleryDialog } from '../dialog/ImageGalleryDialog.tsx';
-import { useEditingActions, useEditingRevision } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
+import { NO_COLOUR, useColourPicker } from '../model/colourPicker.ts';
 import { expressionOf } from '../model/labelPreview.ts';
 import { formatSelection } from '../views/componentEdits.ts';
 import { figurePreview } from '../views/figurePreview.ts';
@@ -48,37 +49,9 @@ const plain = (text: string) => text.replace(/:$/, '');
  */
 function ColourField({ control, readOnly }: { control: ColourStyle; readOnly: boolean }) {
   const { t } = useTranslation();
-  const { revision } = useEditingRevision();
   const id = useId();
-  const picker = useRef<HTMLInputElement>(null);
   const colour = control.value ?? control.shown;
-  // The picker reports a choice when it closes; React's onChange would report every move.
-  const current = useRef({ colour, onColour: control.onColour });
-  current.current = { colour, onColour: control.onColour };
-  useEffect(() => {
-    const element = picker.current;
-    if (element === null) {
-      return;
-    }
-    const changed = () => {
-      const chosen = element.value.toLowerCase();
-      if (chosen !== current.current.colour?.toLowerCase()) {
-        current.current.onColour(chosen);
-      }
-    };
-    element.addEventListener('change', changed);
-    return () => {
-      element.removeEventListener('change', changed);
-    };
-  }, []);
-  // Not a controlled input, as React would set its value back while the picker is open; the
-  // colour shown follows the stored one when that changes, and after an edit that was not made,
-  // which leaves it as it was.
-  useEffect(() => {
-    if (picker.current !== null) {
-      picker.current.value = colour ?? '#000000';
-    }
-  }, [colour, revision]);
+  const picker = useColourPicker(colour, control.onColour);
   const label = plain(control.label);
   return (
     <Field label={label} htmlFor={id}>
@@ -90,7 +63,7 @@ function ColourField({ control, readOnly }: { control: ColourStyle; readOnly: bo
           className={cls('swatch')}
           data-blank={colour === undefined ? 'true' : undefined}
           disabled={readOnly || control.disabled}
-          defaultValue={colour ?? '#000000'}
+          defaultValue={colour ?? NO_COLOUR}
         />
         <span className={cls('rowText')}>
           {control.text ?? control.value ?? t('properties.component.default')}

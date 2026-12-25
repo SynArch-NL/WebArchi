@@ -50,7 +50,7 @@ The design, the issues, the agent's further choices, and the risks are in [touch
 
 ## Consequences
 
-- `apps/web` holds two shells: the classic one as it is, and `src/touch/`. Rules of dependency-cruiser keep them from importing each other's components; what both need is shared, and logic that the touch shell needs moves out of a classic component when it is first needed.
+- `apps/web` holds two shells: the classic one as it is, and `src/touch/`. Rules of dependency-cruiser keep them from importing each other's components; what both need is shared, and logic that the touch shell needs moves out of a classic component when it is first needed. So is the rule of a control, such as what a number field takes, when a colour picker applies its choice, or which options a filter has (issue #305, 2026-12-25): it is one module in `apps/web/src/model/`, which each shell draws with its own markup, so that a fix reaches both.
 - The editing state of an open model moves from the classic workbench to a provider above both shells.
 - The engine gets the pinch, two fingers, the long press, the double tap, hit areas by the type of pointer, and the `⊕` handle; the classic shell turns on the pinch and the two fingers and keeps the rest of its behaviour.
 - React Aria Components is a new dependency of the web app.

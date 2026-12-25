@@ -1,10 +1,10 @@
 // The search over the model of the touch shell (touch-shell-plan §2.6, #173): `🔍` opens it. It
-// has the filters of the classic shell's tree search (Archi's SearchWidget, as
-// `workbench/tree/SearchBar.tsx` shows them): the name, the documentation, and the property values
-// to find the text in; property keys; specializations; concept types by layer; views; all folders;
-// match case; and regular expressions, with Archi's reset. The `search` route applies them, as for
-// the classic tree (`searchParams` of `@webarchi/editing`). The text applies once typing rests, or
-// at once with Enter. A match opens its details; a view opens. A sheet that a match opens comes
+// has the filters of the classic shell's tree search (Archi's SearchWidget), which both shells take
+// from `model/searchFilter.ts`: the name, the documentation, and the property values to find the
+// text in; property keys; specializations; concept types by layer; views; all folders; match case;
+// and regular expressions, with Archi's reset. The `search` route applies them, as for the classic
+// tree (`searchParams` of `@webarchi/editing`). The text applies once typing rests, or at once with
+// Enter. A match opens its details; a view opens. A sheet that a match opens comes
 // over the search, which stays as it was beneath it. The folder view and `New Element` have buttons
 // of their own in the bar (#191).
 //
@@ -13,64 +13,29 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 import type { SearchNode, SearchResponse, TreeNode } from '@webarchi/app-api-client';
-import { compareLabels, isRelationshipType } from '@webarchi/core';
-import {
-  isFiltering,
-  NO_FILTER,
-  searchParams,
-  toggled,
-  TYPE_MENUS,
-  typeName,
-  type TreeFilter,
-} from '@webarchi/editing';
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { isFiltering, NO_FILTER, searchParams, type TreeFilter } from '@webarchi/editing';
+import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Dialog, Heading, Input, Modal, ModalOverlay, SearchField } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
-import { propertyKeysQuery, searchQuery, useModel } from '../api/queries.ts';
+import { searchQuery } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
+import { useRowKeys } from '../model/rowKeys.ts';
+import {
+  filterOptions,
+  filtersChosen,
+  usePropertyKeyOptions,
+  useRestedText,
+  useSpecializationOptions,
+  type FilterOption,
+  type FilterProps,
+} from '../model/searchFilter.ts';
 import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
 import { Check } from './ObjectFields.tsx';
 
 const NO_MATCHES: readonly SearchNode[] = [];
-
-/** How long typing rests before the text applies, as the classic tree search waits. */
-export const TEXT_DELAY_MS = 600;
-
-/** The options that are switched on or off. */
-type FlagKey =
-  'name' | 'documentation' | 'propertyValues' | 'views' | 'allFolders' | 'matchCase' | 'regex';
-
-/** Archi's reset: the name only, and no keys, types, specializations, or views. */
-export function resetFilter(filter: TreeFilter): TreeFilter {
-  return {
-    ...filter,
-    name: true,
-    documentation: false,
-    propertyValues: false,
-    propertyKeys: [],
-    types: [],
-    specializations: [],
-    views: false,
-  };
-}
-
-/** How many choices of the filter narrow the search beyond the text in the name. */
-export function filtersChosen(filter: TreeFilter): number {
-  return (
-    (filter.name ? 0 : 1) +
-    (filter.documentation ? 1 : 0) +
-    (filter.propertyValues ? 1 : 0) +
-    filter.propertyKeys.length +
-    filter.types.length +
-    filter.specializations.length +
-    (filter.views ? 1 : 0) +
-    (filter.allFolders ? 1 : 0) +
-    (filter.matchCase ? 1 : 0) +
-    (filter.regex ? 1 : 0)
-  );
-}
+const idOf = (match: SearchNode) => match.id;
 
 /** What the search hands to the shell. */
 interface SearchActions {
@@ -115,17 +80,9 @@ function SearchContent({
 }: SearchActions & { readonly close: () => void }) {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<TreeFilter>(NO_FILTER);
-  const [text, setText] = useState('');
-  const [showFilters, setShowFilters] = useState(false);
   // The text applies once typing rests; Enter applies it at once.
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setText(filter.text);
-    }, TEXT_DELAY_MS);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [filter.text]);
+  const { text, apply } = useRestedText(filter.text);
+  const [showFilters, setShowFilters] = useState(false);
   const applied = useMemo(() => ({ ...filter, text }), [filter, text]);
   const filtering = isFiltering(applied);
   const search = useQuery({
@@ -141,11 +98,12 @@ function SearchContent({
   const chosen = filtersChosen(filter);
 
   const body = useRef<HTMLDivElement>(null);
+  const getItemKey = useRowKeys(matches, idOf);
   const virtual = useVirtualizer({
     count: matches.length,
     getScrollElement: () => body.current,
     estimateSize: () => 56,
-    getItemKey: (index) => matches[index]?.id ?? index,
+    getItemKey,
     overscan: 10,
   });
 
@@ -168,7 +126,7 @@ function SearchContent({
         modelId={modelId}
         filter={filter}
         setFilter={setFilter}
-        setText={setText}
+        onApply={apply}
         showFilters={showFilters}
         setShowFilters={setShowFilters}
         chosen={chosen}
@@ -189,7 +147,7 @@ function SearchPane({
   modelId,
   filter,
   setFilter,
-  setText,
+  onApply,
   showFilters,
   setShowFilters,
   chosen,
@@ -204,7 +162,8 @@ function SearchPane({
   modelId: string;
   filter: TreeFilter;
   setFilter: (filter: TreeFilter) => void;
-  setText: (text: string) => void;
+  /** Applies the text at once. */
+  onApply: (text: string) => void;
   showFilters: boolean;
   setShowFilters: (show: boolean) => void;
   chosen: number;
@@ -227,7 +186,7 @@ function SearchPane({
           setFilter({ ...filter, text: value });
         }}
         onSubmit={() => {
-          setText(filter.text);
+          onApply(filter.text);
         }}
         autoFocus
       >
@@ -320,145 +279,68 @@ function SearchPane({
 }
 
 /** The options of the filter, in the order of the classic shell's menu, as rows for a finger. */
-function FilterOptions({
-  modelId,
-  filter,
-  onChange,
-}: {
-  modelId: string;
-  filter: TreeFilter;
-  onChange: (filter: TreeFilter) => void;
-}) {
+function FilterOptions({ modelId, ...props }: FilterProps & { modelId: string }) {
   const { t } = useTranslation();
-  const set = (change: Partial<TreeFilter>) => {
-    onChange({ ...filter, ...change });
-  };
-  const check = (label: string, key: FlagKey) => (
-    <Check
-      label={label}
-      checked={filter[key]}
-      onChange={(checked) => {
-        set({ [key]: checked });
-      }}
-    />
-  );
+  const options = filterOptions(props, t);
   return (
     <div className={cls('filters')} role="group" aria-label={t('workbench.search.options')}>
       <Group title={t('touch.search.in')} open>
-        {check(t('workbench.search.name'), 'name')}
-        {check(t('workbench.search.documentation'), 'documentation')}
-        {check(t('workbench.search.propertyValues'), 'propertyValues')}
+        <Checks options={options.fields} />
       </Group>
-      <PropertyKeys modelId={modelId} filter={filter} onChange={onChange} />
-      <Specializations modelId={modelId} filter={filter} onChange={onChange} />
-      {TYPE_MENUS.map((menu) => (
-        <Group
-          key={menu.id}
-          title={t(`workbench.search.menus.${menu.id}` as 'workbench.search.menus.strategy')}
-        >
-          {menu.groups.flat().map((type) => (
-            <Check
-              key={type}
-              label={typeName(type)}
-              icon={type}
-              checked={filter.types.includes(type)}
-              onChange={() => {
-                set({ types: toggled(filter.types, type) });
-              }}
-            />
-          ))}
+      <PropertyKeys modelId={modelId} {...props} />
+      <Specializations modelId={modelId} {...props} />
+      {options.types.map((menu) => (
+        <Group key={menu.id} title={menu.title}>
+          <Checks options={menu.groups.flat()} />
         </Group>
       ))}
       <Group title={t('touch.search.more')} open>
-        {check(t('workbench.search.views'), 'views')}
-        {check(t('workbench.search.allFolders'), 'allFolders')}
-        {check(t('workbench.search.matchCase'), 'matchCase')}
-        {check(t('workbench.search.regex'), 'regex')}
+        <Checks options={[options.views, ...options.ways]} />
       </Group>
-      <button
-        type="button"
-        className={cls('row', 'moreRow')}
-        onClick={() => {
-          onChange(resetFilter(filter));
-        }}
-      >
+      <button type="button" className={cls('row', 'moreRow')} onClick={options.reset}>
         <span className={cls('rowText')}>{t('workbench.search.reset')}</span>
       </button>
     </div>
   );
 }
 
+/** Options of the filter as rows, each with its check box and icon. */
+function Checks({ options }: { options: readonly FilterOption[] }) {
+  return options.map(({ id, ...option }) => <Check key={id} {...option} />);
+}
+
 /** "Properties...": the keys of the model's properties, read when the group opens. */
-function PropertyKeys({
-  modelId,
-  filter,
-  onChange,
-}: {
-  modelId: string;
-  filter: TreeFilter;
-  onChange: (filter: TreeFilter) => void;
-}) {
+function PropertyKeys({ modelId, ...props }: FilterProps & { modelId: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const keys = useQuery({ ...propertyKeysQuery(modelId), enabled: open });
+  const keys = usePropertyKeyOptions(modelId, props, open);
   return (
     <Group title={t('workbench.search.properties')} onToggle={setOpen}>
-      {keys.data === undefined ? (
+      {keys.status === 'failed' ? (
+        <p role="alert" className={cls('error', 'pickerNote')}>
+          {keys.message}
+        </p>
+      ) : keys.status === 'reading' ? (
         <p className={cls('muted', 'pickerNote')}>{t('workbench.search.searching')}</p>
-      ) : keys.data.keys.length === 0 ? (
+      ) : keys.options.length === 0 ? (
         <p className={cls('muted', 'pickerNote')}>{t('workbench.search.noProperties')}</p>
       ) : (
-        keys.data.keys.map((key) => (
-          <Check
-            key={key}
-            label={key}
-            checked={filter.propertyKeys.includes(key)}
-            onChange={() => {
-              onChange({ ...filter, propertyKeys: toggled(filter.propertyKeys, key) });
-            }}
-          />
-        ))
+        <Checks options={keys.options} />
       )}
     </Group>
   );
 }
 
-/** The model's specializations: those of elements first, then of relationships, each by name. */
-function Specializations({
-  modelId,
-  filter,
-  onChange,
-}: {
-  modelId: string;
-  filter: TreeFilter;
-  onChange: (filter: TreeFilter) => void;
-}) {
+/** The model's specializations. */
+function Specializations({ modelId, ...props }: FilterProps & { modelId: string }) {
   const { t } = useTranslation();
-  const model = useModel(modelId);
-  const profiles = [...(model.data?.profiles ?? [])].sort(
-    (a, b) =>
-      Number(isRelationshipType(a.conceptType)) - Number(isRelationshipType(b.conceptType)) ||
-      compareLabels(a.name, b.name),
-  );
+  const options = useSpecializationOptions(modelId, props);
   return (
     <Group title={t('workbench.search.specializations')}>
-      {profiles.length === 0 ? (
+      {options.length === 0 ? (
         <p className={cls('muted', 'pickerNote')}>{t('workbench.search.noSpecializations')}</p>
       ) : (
-        profiles.map((profile) => (
-          <Check
-            key={profile.id}
-            label={profile.name}
-            icon={profile.conceptType}
-            checked={filter.specializations.includes(profile.id)}
-            onChange={() => {
-              onChange({
-                ...filter,
-                specializations: toggled(filter.specializations, profile.id),
-              });
-            }}
-          />
-        ))
+        <Checks options={options} />
       )}
     </Group>
   );

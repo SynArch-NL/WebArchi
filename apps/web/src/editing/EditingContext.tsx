@@ -79,7 +79,7 @@ export interface Notice {
 // - the functions (`EditingActions`, `useEditingActions`) never change while the model is open;
 // - the labels of Undo and Redo (`HistoryLabels`, `useHistoryLabels`) change with the history;
 // - the revision and the stale reads (`EditingRevision`, `useEditingRevision`) change with the
-//   reads after the edits;
+//   reads after the edits, and with an edit that came to nothing;
 // - the stack's state, with its busy flag, and the notices (`EditingStatus`, `useEditingStatus`)
 //   change with every step of every edit.
 // A component takes the parts it shows, so that the busy flag renders only what shows it.
@@ -169,13 +169,20 @@ export interface EditingActions {
   readonly report: (label: string, error: unknown) => void;
 }
 
-/** What changes with the reads after the edits. */
+/** What changes with the reads after the edits, and with an edit that came to nothing. */
 export interface EditingRevision {
   /**
    * Grows each time the reads after the edits are marked stale, also after a refused edit that
    * found the model changed: what resets on an edit, such as a text field, follows it.
    */
   readonly revision: number;
+  /**
+   * Grows each time an edit came to nothing: it was not made, for whatever reason, or Undo took it
+   * back. A control that shows a choice before the read that brings it, such as the swatch of a
+   * colour, follows it and shows the stored value again (#305). `revision` also grows after an
+   * edit that was made, before its read, when the stored value that a control has is still the old.
+   */
+  readonly takenBack: number;
   /**
    * How many times each kind of read was marked stale (`readsChangedBy`): what holds reads of
    * its own, such as the model tree, reads them again when the count of a kind it shows grew
@@ -477,6 +484,7 @@ export function EditingProvider({
   const { t } = useTranslation();
   const client = useQueryClient();
   const [revision, setRevision] = useState(0);
+  const [takenBack, setTakenBack] = useState(0);
   const [staleCounts, setStaleCounts] = useState<Readonly<Record<ReadKind, number>>>(noStale);
   const [notices, setNotices] = useState<readonly Notice[]>([]);
   const serial = useRef(0);
@@ -836,6 +844,12 @@ export function EditingProvider({
     },
     [life],
   );
+  /** An edit came to nothing: what shows its choice shows the stored value again (`takenBack`). */
+  const takeBack = useCallback(() => {
+    if (!life.ended()) {
+      setTakenBack((count) => count + 1);
+    }
+  }, [life]);
   const dismiss = useCallback((id: number) => {
     setNotices((current) => current.filter((notice) => notice.id !== id));
   }, []);
@@ -850,6 +864,7 @@ export function EditingProvider({
       shown?: readonly string[],
     ) => {
       if (!canEdit) {
+        takeBack();
         notify(translate.current('workbench.readOnly'));
         return undefined;
       }
@@ -859,23 +874,27 @@ export function EditingProvider({
       try {
         return await stack.run(label, operation, hooks, group);
       } catch (error: unknown) {
+        takeBack();
         if (refused?.(error) !== true) {
           notify(failureText(label, error, translate.current));
         }
         return undefined;
       }
     },
-    [stack, notify, canEdit],
+    [stack, notify, takeBack, canEdit],
   );
   const step = useCallback(
     async (which: 'undo' | 'redo') => {
       try {
         await (which === 'undo' ? stack.undo() : stack.redo());
+        if (which === 'undo') {
+          takeBack();
+        }
       } catch (error: unknown) {
         notify(failureText('', error, translate.current));
       }
     },
-    [stack, notify],
+    [stack, notify, takeBack],
   );
   const report = useCallback(
     (label: string, error: unknown) => {
@@ -883,9 +902,10 @@ export function EditingProvider({
       if (origin === 'before' && rereadsBefore(error)) {
         reread();
       }
+      takeBack();
       notify(failureText(label, error, translate.current, origin));
     },
-    [notify, reread],
+    [notify, takeBack, reread],
   );
   const settled = useCallback(() => stack.settled(), [stack]);
   const takeDropped = useCallback((group: string) => {
@@ -934,8 +954,8 @@ export function EditingProvider({
     [state.undo, state.redo],
   );
   const reads = useMemo<EditingRevision>(
-    () => ({ revision, stale: staleCounts }),
-    [revision, staleCounts],
+    () => ({ revision, takenBack, stale: staleCounts }),
+    [revision, takenBack, staleCounts],
   );
   return (
     <EditingModelContext.Provider value={modelId}>

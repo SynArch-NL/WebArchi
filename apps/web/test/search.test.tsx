@@ -327,6 +327,22 @@ describe('the search of the model tree', () => {
     expect(searched).toBe('?propertyKeys=status');
   });
 
+  it('says why the property keys could not be read (#305)', async () => {
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}/property-keys`, () =>
+        HttpResponse.json(
+          { statusCode: 500, error: 'Internal Server Error', message: 'The keys are away.' },
+          { status: 500 },
+        ),
+      ),
+    );
+    renderPanel();
+    await openSearch();
+    const options = openOptions();
+    fireEvent.click(within(options).getByText('Properties', { selector: 'summary' }));
+    expect((await within(options).findByRole('alert')).textContent).toBe('The keys are away.');
+  });
+
   it('says why a search was refused, and when the matches were cut off', async () => {
     server.use(
       http.get(`*/api/models/${fixtures.MODEL_ID}/search`, ({ request }) => {

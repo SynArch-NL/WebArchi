@@ -11,8 +11,8 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
+import { filtersChosen, resetFilter } from '../src/model/searchFilter.ts';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
-import { filtersChosen, resetFilter } from '../src/touch/ModelSearch.tsx';
 import { NO_FILTER } from '@webarchi/editing';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
@@ -151,6 +151,31 @@ describe('the search over the model in the touch shell', () => {
     await waitFor(() => {
       expect(searched).toEqual(['?text=Client']);
     });
+  });
+
+  it('says why the property keys could not be read, and reads them when the group opens again (#305)', async () => {
+    let away = true;
+    server.use(
+      http.get(`*/api/models/${MODEL}/property-keys`, () =>
+        away
+          ? HttpResponse.json(
+              { statusCode: 500, error: 'Internal Server Error', message: 'The keys are away.' },
+              { status: 500 },
+            )
+          : HttpResponse.json({ keys: ['owner', 'status'] }),
+      ),
+    );
+    const search = await openSearch();
+    fireEvent.click(within(search).getByRole('button', { name: 'Filters' }));
+    const group = within(search).getByRole('button', { name: 'Properties' });
+    fireEvent.click(group);
+    expect((await within(search).findByRole('alert')).textContent).toBe('The keys are away.');
+    expect(within(search).queryByText('Searching…')).toBeNull();
+    away = false;
+    fireEvent.click(group);
+    fireEvent.click(group);
+    expect(await within(search).findByRole('checkbox', { name: 'status' })).toBeTruthy();
+    expect(within(search).queryByRole('alert')).toBeNull();
   });
 
   it('finds an element by a filter, shows it, and adds it to the view', async () => {
