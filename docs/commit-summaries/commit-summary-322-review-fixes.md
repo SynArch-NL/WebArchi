@@ -4,7 +4,7 @@ Refs #322, pull request #557. It builds on `docs/commit-summaries/commit-summary
 
 ## Scope
 
-The findings of the agent's own review of pull request #557: twelve candidates, of which none was refuted and two were one finding, so eleven findings (four P2, seven P3). All eleven are fixed. No declaration of a route changes, and nothing of the app-api's behaviour.
+The findings of the agent's own review of pull request #557: twelve candidates, of which none was refuted and two were one finding, so eleven findings (three P2, eight P3). All eleven are fixed. No declaration of a route changes, and nothing of the app-api's behaviour.
 
 `main` was merged into the branch first, which brings pnpm 12.30.1 (#552).
 
@@ -22,7 +22,7 @@ The tests:
 
 - **The roles of a group against its declaration** (P2, two candidates): `apps/app-api/test/route-table.test.ts` lists what each of the seven roles is answered under each of the ten declarations. The list is written by hand from section 2.2 of the authentication plan. The test that did so before went with the old oracle.
 - **A HEAD route of its own and a route with a constraint** (P3): the comparison of the router's routes with the table left out any HEAD beside a GET, and passed over a printed line that it could not read. It now leaves out only the HEAD that Fastify adds to a GET, and stops at such a line. A test reads both from an app of its own.
-- **What the permitted calls make is taken away** (P3): `scripts/lib/access-matrix.test.mjs` expects right behind each call that makes something the call that deletes it, by the same role, and no permitted delete of the matrix's own model or template.
+- **What the permitted calls make is taken away** (P3): `scripts/lib/access-matrix.test.mjs` expects right behind each of the five calls that name how to undo what they make the call that deletes it, by the same role, and no permitted delete of the matrix's own model or template.
 
 The smoke suite:
 
@@ -48,7 +48,7 @@ Nothing ported.
 
 ## Findings not fixed
 
-None. Two of them leave a question that only the owner can decide, each now an issue.
+None. Three of them leave a question that only the owner can decide: the import and the download of a template in #560, and the own password of an admin in #561.
 
 ## Known limitations and follow-up
 

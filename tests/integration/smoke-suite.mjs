@@ -1599,8 +1599,12 @@ function deleteIdentity(userId, index) {
 /**
  * The role user's new token after its sessions ended, as the steps after it call with it: an unlink
  * of an identity ends every session of its user (#327), and so do two calls of the access matrix.
+ * Nothing for a user that is no role of the suite, or that this run did not make.
  */
 async function signRoleInAgain(userId) {
+  if (userId === undefined) {
+    return;
+  }
   const role = Object.keys(ROLES).find((name) => name !== 'admin' && ROLE_IDS[name] === userId);
   if (role === undefined) {
     return;
@@ -1615,8 +1619,9 @@ async function signRoleInAgain(userId) {
 }
 
 /**
- * Links an identity of the mock provider to a user, as the admin, and answers how to unlink it;
- * an unlink that took the identity away signs a role user of the suite in again.
+ * Links an identity of the mock provider to a user, as the admin, and answers how to unlink it. The
+ * unlink signs a role user of the suite in again, also when it fails or gives no answer, as it may
+ * have ended the sessions all the same; only one that found no identity (404) ended none.
  */
 async function linkIdentity(userId, subject) {
   const { response, json: identity } = await postIdentity(userId, {
@@ -1629,12 +1634,20 @@ async function linkIdentity(userId, subject) {
   );
   return {
     identity,
-    unlink: async () => {
-      const response = await deleteIdentity(userId, identity.index);
-      if (response.status === 204) {
-        await signRoleInAgain(userId);
-      }
-      return response;
+    unlink: () => {
+      let status;
+      return withCleanUp(
+        async () => {
+          const response = await deleteIdentity(userId, identity.index);
+          status = response.status;
+          return response;
+        },
+        async () => {
+          if (status !== 404) {
+            await signRoleInAgain(userId);
+          }
+        },
+      );
     },
   };
 }
@@ -1809,7 +1822,8 @@ await step(
       },
       async () => {
         // Again after a failure above; a second unlink finds nothing (404) and changes nothing.
-        await unlink();
+        const { status } = await unlink();
+        assert(status === 204 || status === 404, `the unlink answered HTTP ${status}`);
       },
     );
   },
@@ -1863,7 +1877,8 @@ await step(
         return 'kept (?sso=unlinked), listed with its address, linked, signed in as the editor';
       },
       async () => {
-        await unlink();
+        const { status } = await unlink();
+        assert(status === 204, `the unlink answered HTTP ${status}`);
       },
     );
   },
@@ -1901,7 +1916,8 @@ await step(
         return refusals.map(([name]) => name).join(', ');
       },
       async () => {
-        await unlink();
+        const { status } = await unlink();
+        assert(status === 204, `the unlink answered HTTP ${status}`);
       },
     );
   },
