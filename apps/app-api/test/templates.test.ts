@@ -50,7 +50,7 @@ beforeAll(async () => {
     now: () => new Date('2026-10-18T10:00:00.000Z'),
     grantedButGone: ['nothing'],
   });
-}, 30_000);
+});
 
 afterAll(async () => {
   await context?.app.close();

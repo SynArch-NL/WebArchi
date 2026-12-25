@@ -26,6 +26,7 @@ import {
 } from '../../packages/core/src/index.ts';
 import { modelToTriples } from '../../packages/model-rdf/src/index.ts';
 import { markdownText } from '../../apps/app-api/src/models/markdown-text.ts';
+import { withinBudget } from '../../scripts/lib/smoke-runner.mjs';
 import { openEventStream } from './model-events-smoke.mjs';
 
 /** The calls of the check of a read against the model's last change: before and after (ADR-0011). */
@@ -349,16 +350,17 @@ export async function readSmoke({
 }) {
   const access = { dispatcher: healthyDataDispatcher };
   async function read(path) {
-    const started = performance.now();
-    const response = await fetch(`${appApiUrl}${path}`, {
-      headers: { accept: 'application/json' },
-      signal: AbortSignal.timeout(readBudgetMs),
+    return withinBudget(`GET ${path}`, readBudgetMs, async (signal) => {
+      const started = performance.now();
+      const response = await fetch(`${appApiUrl}${path}`, {
+        headers: { accept: 'application/json' },
+        signal,
+      });
+      const durationMs = performance.now() - started;
+      const json = await response.json();
+      assert(response.ok, `GET ${path} answered HTTP ${response.status}: ${json.code ?? ''}`);
+      return { json, calls: reportedCalls(response), durationMs };
     });
-    const durationMs = performance.now() - started;
-    const json = await response.json();
-    assert(response.ok, `GET ${path} answered HTTP ${response.status}: ${json.code ?? ''}`);
-    assert(durationMs <= readBudgetMs, `GET ${path} took ${Math.round(durationMs)} ms`);
-    return { json, calls: reportedCalls(response), durationMs };
   }
 
   let before;
@@ -658,19 +660,25 @@ export async function readSmoke({
       let slowest = 0;
       let maxCalls = 0;
       await mapLimit(views, 4, async (view) => {
-        const started = performance.now();
-        const response = await fetch(
-          `${appApiUrl}/api/models/${id}/views/${encodeURIComponent(view.id)}/image`,
-          { signal: AbortSignal.timeout(readBudgetMs) },
+        const { response, durationMs, markup } = await withinBudget(
+          `the image of view ${view.name}`,
+          readBudgetMs,
+          async (signal) => {
+            const started = performance.now();
+            const response = await fetch(
+              `${appApiUrl}/api/models/${id}/views/${encodeURIComponent(view.id)}/image`,
+              { signal },
+            );
+            const durationMs = performance.now() - started;
+            return { response, durationMs, markup: await response.text() };
+          },
         );
-        const durationMs = performance.now() - started;
         assert(response.ok, `the image of view ${view.name} answered HTTP ${response.status}`);
         const type = response.headers.get('content-type') ?? '';
         assert(
           type.startsWith('image/svg+xml'),
           `the image of view ${view.name} is served as ${type}`,
         );
-        const markup = await response.text();
         assert(
           markup.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<svg ') &&
             markup.endsWith('</svg>'),
@@ -692,10 +700,6 @@ export async function readSmoke({
             `the image of view ${view.name} refers outside: ${href}`,
           );
         }
-        assert(
-          durationMs <= readBudgetMs,
-          `the image of view ${view.name} took ${Math.round(durationMs)} ms`,
-        );
         const calls = reportedCalls(response);
         slowest = Math.max(slowest, durationMs);
         maxCalls = Math.max(maxCalls, calls);

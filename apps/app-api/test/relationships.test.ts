@@ -99,7 +99,7 @@ function expectRejected(
   expect(response.json<OperationErrorResponse>().code).toBe(code);
 }
 
-describe('creating relationships', { timeout: 20_000 }, () => {
+describe('creating relationships', () => {
   it('creates a relationship without a name at the end of the Relations folder', async () => {
     const { app } = await operationsApp([['m1', archisurance]]);
     const actor = await element(app, 'BusinessActor');
@@ -323,7 +323,7 @@ describe('creating relationships', { timeout: 20_000 }, () => {
   });
 });
 
-describe('relationship attributes', { timeout: 20_000 }, () => {
+describe('relationship attributes', () => {
   async function setUp() {
     const setup = await operationsApp([['m1', archisurance]]);
     const { app } = setup;

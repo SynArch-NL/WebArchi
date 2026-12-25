@@ -12,14 +12,14 @@
 // as the Specializations Manager, opens the gallery without it.
 
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import { imageUrl, modelImagesQuery, useModel, useModels } from '../api/queries.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import type { ImageChoice } from '../editing/imageChoice.ts';
 import styles from './ConfirmDialog.module.css';
+import { useModalDialog } from './useModalDialog.ts';
 
 /** The files that Archi's dialog offers (ImageManagerDialog.handleOpenAction). */
 const IMAGE_FILES = '.png,.jpg,.jpeg,.gif,.tif,.tiff,.bmp,.ico,.svg';
@@ -44,7 +44,7 @@ export function ImageGalleryDialog({
   const { t } = useTranslation();
   const { run } = useEditingActions();
   const dialog = useRef<HTMLDialogElement>(null);
-  useDialogBackLayer(dialog);
+  useModalDialog(dialog);
   const file = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const models = useModels();
@@ -53,26 +53,6 @@ export function ImageGalleryDialog({
   const images = useQuery(modelImagesQuery(source));
   const [chosen, setChosen] = useState<string | null>(current);
   const [size, setSize] = useState(120);
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (element === null) {
-      return;
-    }
-    const opener = document.activeElement;
-    if (!element.open) {
-      if (typeof element.showModal === 'function') {
-        element.showModal();
-      } else {
-        element.setAttribute('open', '');
-      }
-    }
-    return () => {
-      if (opener instanceof HTMLElement) {
-        opener.focus();
-      }
-    };
-  }, []);
 
   const c = (key: string, values?: Record<string, string>) =>
     (t as unknown as (key: string, values?: Record<string, string>) => string)(

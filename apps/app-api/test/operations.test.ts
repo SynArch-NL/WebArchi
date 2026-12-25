@@ -98,7 +98,7 @@ async function versionOf(app: AppInstance, target: Target): Promise<string> {
 
 // Every test builds an app over Archisurance, which takes a few seconds under the load of the full
 // check.
-describe('the operations route', { timeout: 20_000 }, () => {
+describe('the operations route', () => {
   const actorTarget: Target = { kind: 'concept', id: idOf(actor) };
 
   it('renames a concept: a new version, the inverse, and the last change of the model', async () => {

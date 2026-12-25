@@ -42,7 +42,7 @@ function app() {
 
 beforeAll(async () => {
   context = await operationsApp([['m1', load(ARCHISURANCE)]]);
-}, 30_000);
+});
 
 afterAll(async () => {
   await context?.app.close();

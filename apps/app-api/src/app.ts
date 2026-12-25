@@ -200,16 +200,16 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   });
   // The authorization runs once the body is parsed, as a declaration may name the model in the
   // body (`body.modelId`), and before the body and the parameters are validated: a signed-in
-  // caller without the right is refused before the schema looks at the request, so the 401/403
-  // matrix of the smoke suite can call every route without a body. Such a caller's body is read
-  // and parsed first, within the route's limit; a malformed one answers 400. A body may take a
-  // while to arrive, so the session is confirmed first. A request whose user the authentication
-  // left for after the body is authenticated now. Any other is authenticated again when its token
-  // has expired, the user read at the headers is older than the cache keeps one, or the
-  // authentication has forgotten a user (after a change such as signing out everywhere or a
-  // disabled user) or seen a write of users and grants fail meanwhile, so that a session that
-  // ended still stops it, as when the authentication ran here alone. Otherwise no user is looked
-  // up a second time.
+  // caller without the right is refused before the schema looks at the request, so the access
+  // matrix of the smoke suite can call a route as a role that is refused with nothing but the
+  // model it names, in the path or in the body. Such a caller's body is read and parsed first,
+  // within the route's limit; a malformed one answers 400. A body may take a while to arrive, so
+  // the session is confirmed first. A request whose user the authentication left for after the
+  // body is authenticated now. Any other is authenticated again when its token has expired, the
+  // user read at the headers is older than the cache keeps one, or the authentication has
+  // forgotten a user (after a change such as signing out everywhere or a disabled user) or seen a
+  // write of users and grants fail meanwhile, so that a session that ended still stops it, as when
+  // the authentication ran here alone. Otherwise no user is looked up a second time.
   app.addHook('preValidation', async (request, reply) => {
     await authentication.confirm(request, reply);
     if (!reply.sent) {

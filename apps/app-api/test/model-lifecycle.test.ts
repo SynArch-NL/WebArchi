@@ -20,7 +20,7 @@ const ARCHISURANCE = new URL(
 );
 const archisurance = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
 
-describe('creating a model', { timeout: 20_000 }, () => {
+describe('creating a model', () => {
   it('creates a model with the nine top-level folders and "Default View", as Archi does', async () => {
     const { app } = await operationsApp([]);
     const response = await app.inject({ method: 'POST', url: '/api/models', payload: {} });
@@ -95,7 +95,7 @@ describe('creating a model', { timeout: 20_000 }, () => {
   });
 });
 
-describe('deleting a model', { timeout: 20_000 }, () => {
+describe('deleting a model', () => {
   it('deletes a model with everything it holds, and leaves the other models', async () => {
     const { app, healthyData } = await operationsApp([
       ['m1', archisurance],

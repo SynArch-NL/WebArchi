@@ -49,6 +49,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ClassIcon, IMAGE_ICON, MenuIcon } from '../icons.tsx';
 import { focusIsFree, focusNow } from '../focusMoves.ts';
+import { useRowKeys } from '../model/rowKeys.ts';
 import { BackLayer } from './BackLayer.tsx';
 import { useModelSearch } from './modelSearch.ts';
 import {
@@ -108,6 +109,8 @@ type Row =
       /** Whether what it opens is being read, so that it waits. */
       readonly busy?: boolean;
     };
+
+const rowKeyOf = (row: Row) => row.key;
 
 /** The picker of `⊕`: the targets that the rules allow from its source. */
 export interface ConnectMode {
@@ -410,11 +413,12 @@ function PickerContent({
   }
 
   const body = useRef<HTMLDivElement>(null);
+  const getItemKey = useRowKeys(rows, rowKeyOf);
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => body.current,
     estimateSize: (index) => (rows[index]?.kind === 'heading' ? 36 : 48),
-    getItemKey: (index) => rows[index]?.key ?? index,
+    getItemKey,
     overscan: 10,
   });
 

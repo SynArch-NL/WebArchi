@@ -15,6 +15,7 @@ import { ClassIcon } from '../icons.tsx';
 import { useDraft } from '../model/draft.ts';
 import { markdownQuery, savedPreview, savePreview } from '../model/markdownPreview.ts';
 import { PreviewCut } from '../model/PreviewCut.tsx';
+import { useNumberField } from '../model/numberField.ts';
 import { isField } from '../focusMoves.ts';
 import { cls } from './classes.ts';
 
@@ -228,26 +229,16 @@ export function TextArea<Version>({
 }
 
 /**
- * The whole number that a text holds, or nothing for any other text: an empty one, a fraction such
- * as 1.9, or the exponent that a number field takes, such as 1e2, which no count of rows means.
- */
-export function wholeNumberOf(text: string): number | undefined {
-  const trimmed = text.trim();
-  return /^[-+]?\d+$/.test(trimmed) ? Number(trimmed) : undefined;
-}
-
-/**
  * A whole number within limits, such as a legend's rows per column: Enter or leaving the field
- * applies it when it changed, kept within the limits; a text that is no whole number, or one that
- * keeps the value, shows the stored value again.
+ * applies it when it changed, kept within the limits; a text that is no whole number shows the value
+ * again (`model/numberField.ts`, both shells' rules).
  */
-export function NumberInput<Version>({
+export function NumberInput({
   label,
   value,
   min,
   max,
   step = 1,
-  version,
   readOnly = false,
   onStart,
   onCommit,
@@ -258,39 +249,18 @@ export function NumberInput<Version>({
   max: number;
   /** The step of the field's arrows, such as 5 for an opacity; any whole number may be typed. */
   step?: number;
-  version: Version;
   readOnly?: boolean;
-  /** Tells that a typing began, so that an edit can take what was shown then. */
+  /** Tells that a typing began, so that an edit can take the versions shown then. */
   onStart?: () => void;
-  onCommit: (value: number, version: Version) => void;
+  onCommit: (value: number) => void;
 }) {
   const id = useId();
-  /** Whether a typing is under way, which `onStart` told. */
-  const started = useRef(false);
-  // A text that the commit took and that changes nothing: the field shows the value again.
-  const refused = useRef(false);
-  const { draft, change, commit, leave, reset } = useDraft(
-    String(value),
-    version,
-    (text, typedAt) => {
-      const typed = wholeNumberOf(text);
-      const kept = typed === undefined ? value : Math.min(max, Math.max(min, typed));
-      if (kept === value) {
-        refused.current = true;
-      } else {
-        onCommit(kept, typedAt);
-      }
-    },
-  );
-  /** Ends a typing; a text that changes nothing shows the stored value again. */
-  const settle = (end: () => void) => {
-    started.current = false;
-    end();
-    if (refused.current) {
-      refused.current = false;
-      reset();
-    }
-  };
+  const { text, change, commit, leave } = useNumberField(value, {
+    min,
+    max,
+    onStart,
+    onValue: onCommit,
+  });
   return (
     <Field label={label} htmlFor={id}>
       <input
@@ -302,24 +272,20 @@ export function NumberInput<Version>({
         min={min}
         max={max}
         step={step}
-        value={draft}
+        value={text}
         readOnly={readOnly}
         enterKeyHint="done"
         onChange={(event) => {
-          if (!started.current) {
-            started.current = true;
-            onStart?.();
-          }
           change(event.currentTarget.value);
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
             event.preventDefault();
-            settle(commit);
+            commit(event.currentTarget.value);
           }
         }}
-        onBlur={() => {
-          settle(leave);
+        onBlur={(event) => {
+          leave(event.currentTarget.value);
         }}
       />
     </Field>

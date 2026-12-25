@@ -41,7 +41,7 @@ function reportedCalls(header: unknown): number {
   return match === null ? Number.NaN : Number(match[1]);
 }
 
-describe('the validation route', { timeout: 20_000 }, () => {
+describe('the validation route', () => {
   it("answers the issues of Archi's Validator, as the checks find them in the model", async () => {
     const at = new Date('2026-10-17T10:00:00.000Z');
     const { app } = await operationsApp([['m1', archisurance]], { now: () => at });

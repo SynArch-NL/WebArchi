@@ -127,6 +127,17 @@ export function readAgain(client: QueryClient, filters: QueryFilters): Promise<v
   });
 }
 
+/**
+ * Answers once the reads of `filters` that are under way now have ended, whether they answered or
+ * failed, such as those that `readAgain` set off or started again. A read that a newer one of the
+ * same query replaces meanwhile ends with that one.
+ */
+export async function readsEnded(client: QueryClient, filters: QueryFilters): Promise<void> {
+  const reads = client.getQueryCache().findAll({ ...filters, fetchStatus: 'fetching' });
+  // The fetch of a query that is being read already starts nothing, and answers with that read.
+  await Promise.allSettled(reads.map((query) => query.fetch()));
+}
+
 export const queryKeys = {
   metamodel: ['metamodel'] as const,
   models: ['models'] as const,

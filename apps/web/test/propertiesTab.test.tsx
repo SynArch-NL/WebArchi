@@ -426,11 +426,17 @@ describe('the Properties tab', () => {
     );
     renderTab([asSelected(client)]);
     await screen.findByRole('table', { name: 'User properties' });
-    fireEvent.click(screen.getByRole('button', { name: 'New Multiple...' }));
+    const opener = screen.getByRole('button', { name: 'New Multiple...' });
+    opener.focus();
+    fireEvent.click(opener);
     const dialog = await screen.findByRole('dialog', { name: 'Add Multiple Properties' });
     await within(dialog).findByRole('checkbox', { name: 'priority' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Select All' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add Unique' }));
+    const add = within(dialog).getByRole('button', { name: 'Add Unique' });
+    add.focus();
+    fireEvent.click(add);
+    // The focus goes back to what opened the dialog, as from every other one (#305).
+    expect(document.activeElement).toBe(opener);
     await waitFor(() => {
       expect(sent).toHaveLength(1);
     });

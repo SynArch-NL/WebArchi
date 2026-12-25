@@ -67,7 +67,7 @@ async function viewpointOf(app: AppInstance): Promise<unknown> {
     .viewpoint;
 }
 
-describe('the viewpoint of a view', { timeout: 20_000 }, () => {
+describe('the viewpoint of a view', () => {
   it('sets a viewpoint and none, each undone by its inverse', async () => {
     const { app, healthyData } = await operationsApp([['m1', model]]);
     const start = await viewpointOf(app);

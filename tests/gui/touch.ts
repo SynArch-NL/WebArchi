@@ -103,3 +103,26 @@ export async function longPress(page: Page, at: ScreenPoint): Promise<void> {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await cdp.detach();
 }
+
+/**
+ * Waits, with the menu of an element open, until the touch shell has the relationship rules, as
+ * `rulesRead` of `support.ts` waits in the classic shell (#565). Until then ARM asks nothing, and an
+ * element that is selected shows no connect handle (`⊕`), also not once the rules come, until the
+ * selection changes. The menu shows them, also when they come while it is open: it offers
+ * `Connect…` where a connection may start. It stays open.
+ */
+export async function connectOffered(page: Page): Promise<void> {
+  await expect(page.getByRole('menuitem', { name: 'Connect…', exact: true })).toBeVisible();
+}
+
+/**
+ * Waits for the relationship rules as `connectOffered`, in the menu of a long press on an element,
+ * which it closes again. The element stays selected, so the flow presses here another one than
+ * that whose connect handle it uses next.
+ */
+export async function rulesReadByTouch(page: Page, onElement: ScreenPoint): Promise<void> {
+  await longPress(page, onElement);
+  await connectOffered(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+}

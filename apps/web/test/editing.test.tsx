@@ -25,6 +25,7 @@ import {
   CONFIRMING_READ_QUIET_MS,
   EditingProvider,
   useEditingActions,
+  useEditingRest,
   useUndoKeys,
 } from '../src/editing/EditingContext.tsx';
 import { ConfirmDialog } from '../src/dialog/ConfirmDialog.tsx';
@@ -34,6 +35,7 @@ import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
+import { gate } from './gate.ts';
 import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
@@ -323,6 +325,64 @@ describe('editing a model', () => {
     await waitFor(() => {
       expect(modelReads).toBeGreaterThan(before);
     });
+  });
+});
+
+// What a control that shows a choice before its read follows (`model/appliedValue.ts`).
+describe('the rest of the editing (#305)', () => {
+  it('comes once an edit is answered and what it changed is read again', async () => {
+    const answer = gate();
+    const read = gate();
+    let reads = 0;
+    server.use(
+      http.post('*/api/models/:modelId/operations', async () => {
+        await answer.passed;
+        return HttpResponse.json(recorded.renameResult);
+      }),
+      http.get('*/api/models/:modelId', async () => {
+        reads += 1;
+        await (reads === 1 ? undefined : read.passed);
+        return HttpResponse.json(fixtures.model);
+      }),
+    );
+    const seen = { rests: 0, atRest: () => false };
+    function Probe() {
+      seen.rests = useEditingRest();
+      const { atRest, notice } = useEditingActions();
+      seen.atRest = atRest;
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            notice('Something');
+          }}
+        >
+          Tell something
+        </button>
+      );
+    }
+    renderHarness(<Probe />);
+    await waitFor(() => {
+      expect(screen.getByLabelText('model').textContent).toBe(fixtures.model.name);
+    });
+    expect(seen.atRest()).toBe(true);
+    const { rests } = seen;
+    fireEvent.click(button('Rename Client'));
+    expect(seen.atRest()).toBe(false);
+    // A message looks whether the editing is at rest, which it is not while an edit is under way.
+    fireEvent.click(button('Tell something'));
+    expect(seen.rests).toBe(rests);
+    answer.open();
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    expect(seen.atRest()).toBe(false);
+    expect(seen.rests).toBe(rests);
+    read.open();
+    await waitFor(() => {
+      expect(seen.rests).toBe(rests + 1);
+    });
+    expect(seen.atRest()).toBe(true);
   });
 });
 

@@ -120,6 +120,7 @@ run() {
   rm -rf "$CERT_DIR"/.acme.*
   log "ACME at $(server_url), DNS-01 through ${ACME_DNS_PROVIDER:-desec}; lego's state in $LEGO_PATH"
   sleeper=""
+  stopping=""
   trap 'stop' TERM INT
 
   if have_certificate; then
@@ -134,10 +135,7 @@ run() {
     # once): a failed validation is retried after RETRY_DELAY seconds, until a certificate comes.
     until lego_run run --run-hook "/bin/sh $SELF install"; do
       log "could not obtain a certificate for $ACME_DOMAIN; the next attempt is in $RETRY_DELAY s"
-      sleep "$RETRY_DELAY" &
-      sleeper=$!
-      wait "$sleeper" || true
-      sleeper=""
+      pause "$RETRY_DELAY"
     done
     have_certificate || fail "lego reported success but wrote no certificate"
     [ -s "$CRT" ] || install
@@ -145,20 +143,32 @@ run() {
   touch "$READY_MARKER"
 
   while :; do
-    sleep 86400 &
-    sleeper=$!
-    wait "$sleeper" || true
-    sleeper=""
+    pause 86400
     if ! lego_run renew --days "$RENEW_DAYS" --renew-hook "/bin/sh $SELF install"; then
       log "the renewal failed; the next attempt is in a day"
     fi
   done
 }
 
+# Sleeps for a number of seconds, in the background so that a stop signal ends it at once. A signal
+# that comes between the start of the sleeper and the note of its process ID is kept until the ID is
+# known: a stop that knows no sleeper would wait until it ends, up to a day (#62).
+pause() {
+  trap 'stopping=1' TERM INT
+  sleep "$1" &
+  sleeper=$!
+  trap 'stop' TERM INT
+  [ -z "$stopping" ] || stop
+  wait "$sleeper" || true
+  sleeper=""
+}
+
 # Ends the sleeper and waits for it, so that nothing is left behind (a test runs this on a host).
+# With SIGKILL: a sleeper that has only just been forked still has this shell's handler, and would
+# lose a SIGTERM.
 stop() {
   log "stopping"
-  [ -z "$sleeper" ] || kill "$sleeper" 2>/dev/null || true
+  [ -z "$sleeper" ] || kill -KILL "$sleeper" 2>/dev/null || true
   wait
   exit 0
 }

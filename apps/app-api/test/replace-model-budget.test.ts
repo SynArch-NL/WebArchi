@@ -144,7 +144,7 @@ beforeAll(async () => {
     tripleBudget: ROOMY_BUDGET,
     restoreKeys: HELD_KEYS,
   });
-}, 30_000);
+});
 
 afterAll(async () => {
   await context?.app.close();

@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 
 import { MAX_IMAGE_BYTES } from '../../packages/core/src/index.ts';
+import { withCleanUp } from '../../scripts/lib/smoke-runner.mjs';
 import { reportedCalls } from './read-smoke.mjs';
 
 /** An image of Archi's tests (26 KB), and an SVG image, for the image steps. */
@@ -1984,6 +1985,7 @@ export async function operationsSmoke({
     'app-api adds an image of the largest size, finds its bytes again, serves them, and deletes it',
     async () => {
       const path = 'images/_smokeLargestSmokeLargestS.png';
+      /** @type {string[]} */
       const timings = [];
       const largest = new Uint8Array(MAX_IMAGE_BYTES);
       for (let index = 0; index < largest.length; index++) {
@@ -2003,45 +2005,47 @@ export async function operationsSmoke({
       const added = await ok({ type: 'addImage', path, data: base64(largest) });
       assert(added.changed && added.image === path, 'addImage did not add the largest image');
       // The inverse runs after a failed check too, so that the later steps meet the model as it was.
-      let removed;
-      try {
-        const again = await ok(
-          {
+      await withCleanUp(
+        async () => {
+          const again = await ok(
+            {
+              type: 'addImage',
+              path: 'images/_smokeLargestSmokeLargestT.png',
+              data: base64(largest),
+            },
+            true,
+          );
+          assert(
+            !again.changed && again.image === path,
+            'a dry run of the same bytes did not answer the path they have',
+          );
+          const served = await fetch(`${base}/image?path=${encodeURIComponent(path)}`, {
+            signal: AbortSignal.timeout(writeBudgetMs),
+          });
+          assert(
+            served.ok &&
+              Buffer.compare(Buffer.from(await served.arrayBuffer()), Buffer.from(largest)) === 0,
+            `the largest image is not served as it was added (HTTP ${served.status})`,
+          );
+          const tooLarge = await operate({
             type: 'addImage',
-            path: 'images/_smokeLargestSmokeLargestT.png',
-            data: base64(largest),
-          },
-          true,
-        );
-        assert(
-          !again.changed && again.image === path,
-          'a dry run of the same bytes did not answer the path they have',
-        );
-        const served = await fetch(`${base}/image?path=${encodeURIComponent(path)}`, {
-          signal: AbortSignal.timeout(writeBudgetMs),
-        });
-        assert(
-          served.ok &&
-            Buffer.compare(Buffer.from(await served.arrayBuffer()), Buffer.from(largest)) === 0,
-          `the largest image is not served as it was added (HTTP ${served.status})`,
-        );
-        const tooLarge = await operate({
-          type: 'addImage',
-          path: 'images/_smokeLargestSmokeLargestU.png',
-          data: base64(new Uint8Array(MAX_IMAGE_BYTES + 1).fill(0x89)),
-        });
-        assert(
-          tooLarge.response.status === 413 && tooLarge.json.code === 'ImageTooLarge',
-          `an image of one byte more answered HTTP ${tooLarge.response.status} ${tooLarge.json.code ?? ''}`,
-        );
-      } finally {
-        removed = await operate(added.inverse);
-      }
-      assert(
-        removed.response.status === 200,
-        `the inverse answered HTTP ${removed.response.status} ${removed.json.code ?? ''}`,
+            path: 'images/_smokeLargestSmokeLargestU.png',
+            data: base64(new Uint8Array(MAX_IMAGE_BYTES + 1).fill(0x89)),
+          });
+          assert(
+            tooLarge.response.status === 413 && tooLarge.json.code === 'ImageTooLarge',
+            `an image of one byte more answered HTTP ${tooLarge.response.status} ${tooLarge.json.code ?? ''}`,
+          );
+        },
+        async () => {
+          const removed = await operate(added.inverse);
+          assert(
+            removed.response.status === 200,
+            `the inverse answered HTTP ${removed.response.status} ${removed.json.code ?? ''}`,
+          );
+          timings.push(`deleteImage ${Math.round(removed.durationMs)} ms`);
+        },
       );
-      timings.push(`deleteImage ${Math.round(removed.durationMs)} ms`);
       const left = (await readJson(`${base}/images`)).items;
       assert(left.length === 0, `images are left after the inverse: ${JSON.stringify(left)}`);
       return timings.join(', ');

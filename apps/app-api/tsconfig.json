@@ -5,5 +5,10 @@
     "rewriteRelativeImportExtensions": true,
     "noEmit": true
   },
-  "include": ["src", "test", "../../packages/semantic-install/testing/rdfjs-modules.d.ts"]
+  "include": [
+    "src",
+    "test",
+    "vitest.config.ts",
+    "../../packages/semantic-install/testing/rdfjs-modules.d.ts"
+  ]
 }

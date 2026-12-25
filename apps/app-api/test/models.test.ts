@@ -103,7 +103,7 @@ beforeAll(async () => {
     grantedButGone: ['no-such-model', 'broken'],
   });
   await context.app.ready();
-}, 30_000);
+});
 
 afterAll(async () => {
   await context?.app.close();

@@ -16,6 +16,7 @@ import {
   exportPassesTheChecker,
   figure,
   importArchisurance,
+  keepsTheStoredStyle,
   MUTATION_HEADERS,
   viewCanvas,
 } from '../support.ts';
@@ -141,6 +142,10 @@ test('colours an element, copies its style to another, aligns them, and orders t
     .tap();
   const sheet = page.getByRole('complementary', { name: 'Details' });
   await expect(sheet.getByRole('button', { name: 'Style', pressed: true })).toBeVisible();
+  await keepsTheStoredStyle(page, {
+    opacity: sheet.getByLabel('Fill Opacity', { exact: true }),
+    colour: sheet.getByLabel('Fill Colour', { exact: true }),
+  });
   await sheet.getByLabel('Fill Colour', { exact: true }).fill('#ff8800');
   await expect
     .poll(async () => (await objectNamed(request, VIEW, 'Client'))?.fillColor)

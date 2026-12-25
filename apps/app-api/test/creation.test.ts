@@ -55,7 +55,7 @@ async function create(
   return response.json<OperationResult>();
 }
 
-describe('creating', { timeout: 20_000 }, () => {
+describe('creating', () => {
   it("creates an element with Archi's default name at the end of its folder", async () => {
     const { app, healthyData } = await setUp();
     const business = topFolder('business');

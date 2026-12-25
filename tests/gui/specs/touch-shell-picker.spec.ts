@@ -18,7 +18,7 @@ import {
   MUTATION_HEADERS,
   viewCanvas,
 } from '../support.ts';
-import { doubleTap, tap } from '../touch.ts';
+import { doubleTap, rulesReadByTouch, tap } from '../touch.ts';
 
 const VIEW = 'id-touch-picker-view';
 const LAYERED = '4056';
@@ -134,6 +134,12 @@ test('offers New Element no views, and the picker of ⊕ neither relations nor v
   await expect(page.getByRole('listbox')).toBeHidden();
   await creating.getByRole('button', { name: 'Close' }).tap();
   await expect(creating).toBeHidden();
+
+  const insurer = await boxOf(figure(page, LAYERED, 'Insurer'));
+  await rulesReadByTouch(page, {
+    x: insurer.x + insurer.width / 2,
+    y: insurer.y + insurer.height / 2,
+  });
 
   // Beside the line through Client's middle, so that the tap selects Client itself.
   const box = await boxOf(client);

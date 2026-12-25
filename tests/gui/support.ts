@@ -115,6 +115,37 @@ export async function selectClient(page: Page): Promise<void> {
   ).toBeVisible();
 }
 
+/**
+ * The two rules of the style's controls that both shells hold (#305), on an object with Archi's
+ * default opacity: the opacity takes whole numbers only, and a colour whose edit is refused gives
+ * the stored colour back to its swatch. Neither changes the model.
+ */
+export async function keepsTheStoredStyle(
+  page: Page,
+  { opacity, colour }: { readonly opacity: Locator; readonly colour: Locator },
+): Promise<void> {
+  for (const text of ['1.9', '1e2']) {
+    await opacity.fill(text);
+    await opacity.press('Enter');
+    await expect(opacity).toHaveValue('255');
+  }
+  const stored = await colour.inputValue();
+  const operations = (url: URL) => url.pathname.endsWith('/operations');
+  await page.route(operations, (route) =>
+    route.fulfill({
+      status: 409,
+      json: { statusCode: 409, code: 'ConflictingChange', message: 'changed since it was read' },
+    }),
+  );
+  await colour.fill('#654321');
+  const notice = page.getByRole('region', { name: 'Messages' }).getByRole('alert');
+  await expect(notice).toContainText('was not done');
+  await expect(colour).toHaveValue(stored);
+  await notice.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(notice).toHaveCount(0);
+  await page.unroute(operations);
+}
+
 /** The SVG of an open view. */
 export function viewCanvas(page: Page, viewId: string): Locator {
   return page.locator(`[data-view="${viewId}"] > div > svg`);
@@ -244,6 +275,47 @@ export async function fromHandleClaim(
   return items
     .filter((item) => item.source.id === HANDLE_CLAIM)
     .map((item) => item.relationship.type);
+}
+
+/**
+ * Waits until the view editor of the classic shell has the relationship rules (`/api/metamodel`),
+ * which the page reads when its first view opens (#565). Until then a connection tool starts
+ * nothing, an end of a connection moves nowhere, its menu does not offer to invert it, and a
+ * nesting in an element asks no question of ARM: all without a word, so a flow that comes first,
+ * as on a busy machine, fails at a later check while the code is correct. Once read, the rules
+ * stay for every view of the page.
+ *
+ * It waits for what a user sees of them: with the Magic Connector in hand, the pointer is "not
+ * allowed" over a concept, and a crosshair once a connection may start there. The tool shows a
+ * crosshair by itself too, from when it is taken until the pointer moves over the view: so the
+ * pointer first goes to a place without a figure, where it is always "not allowed". That place is
+ * at the top of the canvas, above the first group of Archisurance's Layered View. The pointer's
+ * shape changes only when it moves, so every look moves it by a pixel. Afterwards the selection
+ * tool is in hand again, as when the view opened.
+ */
+export async function rulesRead(page: Page, viewId: string, concept: string): Promise<void> {
+  const tool = (name: string) =>
+    page.getByRole('complementary', { name: 'Palette' }).getByRole('button', { name, exact: true });
+  const canvas = viewCanvas(page, viewId);
+  await tool('Magic Connector').click();
+  await expect(tool('Magic Connector')).toHaveAttribute('aria-pressed', 'true');
+  const box = await boxOf(canvas);
+  await page.mouse.move(box.x + box.width - 140, box.y + 4);
+  await expect(canvas).toHaveCSS('cursor', 'not-allowed');
+  const over = await middleOf(figure(page, viewId, concept));
+  let aside = 0;
+  await expect
+    .poll(
+      async () => {
+        aside = 1 - aside;
+        await page.mouse.move(over.x + aside, over.y);
+        return canvas.evaluate((svg) => getComputedStyle(svg).cursor);
+      },
+      { message: `the relationship rules, by the pointer of a connection tool over ${concept}` },
+    )
+    .toBe('crosshair');
+  await tool('Select').click();
+  await expect(tool('Select')).toHaveAttribute('aria-pressed', 'true');
 }
 
 /** Drags a figure by its middle to a point, in steps. */

@@ -16,8 +16,8 @@ function appUnderTest(): AppInstance {
   return app;
 }
 
-// Building Fastify with swagger is the slow, cold part. Do it once per file within a generous
-// hook timeout instead of inside every test's 5 s budget, which timed out under machine load.
+// Building Fastify with swagger is the slow, cold part. Do it once per file in a
+// hook, which has more time than a test, instead of inside every test.
 beforeAll(async () => {
   const built = await operationsApp([], {
     access: {},
@@ -29,7 +29,7 @@ beforeAll(async () => {
   vi.spyOn(built.client, 'probeHealth').mockImplementation(() => Promise.resolve(probe));
   ({ app } = built);
   await app.ready();
-}, 30_000);
+});
 
 // Guarded: when beforeAll failed, app is undefined and closing it must not mask the real error.
 afterAll(async () => {

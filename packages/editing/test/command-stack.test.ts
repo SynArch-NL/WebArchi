@@ -252,6 +252,20 @@ describe('the command stack', () => {
     expect(states.at(-1)?.busy).toBe(false);
   });
 
+  it('counts what was asked of it at once, whatever becomes of it (#305)', async () => {
+    const store = new FakeStore();
+    const stack = new CommandStack<SetOperation, SetResult>(store.apply);
+    expect(stack.asked()).toBe(0);
+    const made = stack.run('Set', set(store, 'a', '1'));
+    const refused = stack.run('Set', { key: 'a', value: '2', expected: 'outdated' });
+    const undone = stack.undo();
+    const nothing = stack.redo();
+    expect(stack.asked()).toBe(4);
+    await expect(refused).rejects.toBeInstanceOf(Conflict);
+    await Promise.all([made, undone, nothing]);
+    expect(stack.asked()).toBe(4);
+  });
+
   it('answers nothing to an undo or redo without history', async () => {
     const store = new FakeStore();
     const stack = new CommandStack(store.apply);

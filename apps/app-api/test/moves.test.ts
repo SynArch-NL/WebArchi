@@ -86,7 +86,7 @@ async function itemsOf(app: AppInstance, folder: string): Promise<string[]> {
   return response.json<FolderResponse>().items.map((item) => item.id);
 }
 
-describe('moving', { timeout: 20_000 }, () => {
+describe('moving', () => {
   it('moves elements to the end of another folder in the order of the selection', async () => {
     const { app, healthyData } = await operationsApp([['m1', archisurance]]);
     const business = topFolder('business');

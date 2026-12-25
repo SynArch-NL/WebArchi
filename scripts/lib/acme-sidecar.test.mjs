@@ -84,7 +84,10 @@ function waitFor(predicate, timeoutMs = WAIT_MS) {
 describe('the ACME sidecar', { timeout: SIDECAR_TEST_MS }, () => {
   let dir;
   let env;
+  /** The process groups of the sidecars that the test started. */
+  let groups;
   beforeEach(() => {
+    groups = [];
     dir = mkdtempSync(join(tmpdir(), 'webarchi-acme-'));
     mkdirSync(join(dir, 'bin'));
     mkdirSync(join(dir, 'certs'));
@@ -110,15 +113,16 @@ describe('the ACME sidecar', { timeout: SIDECAR_TEST_MS }, () => {
    * Runs the sidecar until the predicate holds, then stops it and checks it ended cleanly. Answers
    * its process group's id.
    */
-  async function withSidecar(until, check) {
+  async function withSidecar(until, check, script = SCRIPT) {
     // In a process group of its own, which its children stay in, so that what it leaves behind can
     // be told from the processes of another sidecar on this machine. Only the sidecar itself gets
     // the signal below: its children have to end by its own doing.
-    const sidecar = spawn('sh', [SCRIPT], {
+    const sidecar = spawn('sh', [script], {
       env,
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    groups.push(sidecar.pid);
     let stderr = '';
     sidecar.stderr.on('data', (chunk) => {
       stderr += String(chunk);
@@ -133,7 +137,27 @@ describe('the ACME sidecar', { timeout: SIDECAR_TEST_MS }, () => {
     }
     return sidecar.pid;
   }
+  /**
+   * The sleepers left in a sidecar's process group, empty when its sleeper went with it. Only the
+   * group counts: the preview's sidecar, a container on the same machine, sleeps as well, and in
+   * rootless Docker under this same user.
+   */
+  function sleepersOf(group, seconds) {
+    return spawnSync('pgrep', ['-g', String(group), '-f', `^sleep ${String(seconds)}$`], {
+      encoding: 'utf8',
+    }).stdout.trim();
+  }
   afterEach(() => {
+    // A sidecar that did not stop, which its test reports by its timeout, and what it started.
+    for (const group of groups) {
+      try {
+        process.kill(-group, 'SIGKILL');
+      } catch (error) {
+        if (error.code !== 'ESRCH') {
+          throw error;
+        }
+      }
+    }
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -164,14 +188,7 @@ describe('the ACME sidecar', { timeout: SIDECAR_TEST_MS }, () => {
         expect(stderr()).not.toContain('a-desec-token');
       },
     );
-    // Nothing of the sidecar is left behind: its sleeper went with it. Only its own process group
-    // counts: the preview's sidecar, a container on the same machine, sleeps as well, and in
-    // rootless Docker under this same user.
-    expect(
-      spawnSync('pgrep', ['-g', String(group), '-f', `^sleep 86400$`], {
-        encoding: 'utf8',
-      }).stdout.trim(),
-    ).toBe('');
+    expect(sleepersOf(group, 86400)).toBe('');
   });
 
   it('renews when a certificate of the same ACME server exists and installs the current one again', async () => {
@@ -262,6 +279,56 @@ describe('the ACME sidecar', { timeout: SIDECAR_TEST_MS }, () => {
         await waitFor(() => stderr().includes('the next attempt is in 600 s'));
       },
     );
+  });
+
+  // A signal that comes in between the fork of the sleeper and the note of its process ID (#62): a
+  // copy of the script sends it to itself right there, which the shell handles before its next
+  // command. A sidecar that misses it waits for the sleeper, and the test ends by its timeout.
+  it.each([
+    ['for the next attempt', { STUB_FAIL_RUNS: '99', ACME_RETRY_DELAY: '600' }, 600],
+    ['until the next renewal', {}, 86400],
+  ])(
+    'stops at once on a signal that comes while it starts to wait %s',
+    async (_wait, settings, seconds) => {
+      env = { ...env, ...settings };
+      const script = join(dir, 'signalled.sh');
+      let places = 0;
+      writeFileSync(
+        script,
+        readFileSync(SCRIPT, 'utf8').replaceAll(/^ *sleep .*&$/gm, (line) => {
+          places += 1;
+          return `${line}\nkill -TERM $$`;
+        }),
+      );
+      expect(places).toBeGreaterThan(0);
+
+      const group = await withSidecar(
+        () => existsSync(join(dir, 'lego.log')),
+        async (stderr) => {
+          await waitFor(() => stderr().includes('stopping'));
+        },
+        script,
+      );
+      expect(sleepersOf(group, seconds)).toBe('');
+    },
+  );
+
+  // A sleeper that has only just been forked still has the shell's own handler and loses a SIGTERM
+  // (#62). This one ignores it for good, so that only a signal that cannot be lost ends it.
+  it('stops at once when its sleeper does not hear a SIGTERM', async () => {
+    const sleep = spawnSync('sh', ['-c', 'command -v sleep'], { encoding: 'utf8' }).stdout.trim();
+    const deaf = join(dir, 'deaf');
+    writeFileSync(
+      join(dir, 'bin', 'sleep'),
+      `#!/bin/sh\ntrap '' TERM\n: > '${deaf}'\nexec '${sleep}' "$@"\n`,
+    );
+    chmodSync(join(dir, 'bin', 'sleep'), 0o755);
+
+    const group = await withSidecar(
+      () => existsSync(deaf),
+      async () => {},
+    );
+    expect(sleepersOf(group, 86400)).toBe('');
   });
 });
 

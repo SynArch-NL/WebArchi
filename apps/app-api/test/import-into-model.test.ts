@@ -72,7 +72,7 @@ beforeAll(async () => {
     ],
     { stored: storedWithControlCharacter('m4'), grantedButGone: ['nope'] },
   );
-}, 30_000);
+});
 
 afterAll(async () => {
   await context?.app.close();
