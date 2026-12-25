@@ -88,6 +88,7 @@ import {
   tryAsRole,
 } from '../../scripts/lib/healthydata-database.mjs';
 import { operationsSmoke } from './operations-smoke.mjs';
+import { MATRIX_IMAGE, MATRIX_OBJECTS, matrixModelFile } from './access-calls.mjs';
 import { accessMatrix } from './access-matrix.mjs';
 import { modelEventsSmoke } from './model-events-smoke.mjs';
 import { readSmoke } from './read-smoke.mjs';
@@ -103,7 +104,14 @@ import {
 } from '../../scripts/lib/app-api-secrets.mjs';
 import { anonymous, installSession } from '../../scripts/lib/app-api-session.mjs';
 import { codeFor, mailMark, mailsTo } from '../../scripts/lib/mailpit.mjs';
-import { assert, createRunner, skip, verdict } from '../../scripts/lib/smoke-runner.mjs';
+import {
+  assert,
+  createRunner,
+  skip,
+  verdict,
+  withCleanUp,
+  withinBudget,
+} from '../../scripts/lib/smoke-runner.mjs';
 import { REPO_ROOT, checkStack, serviceContainer } from '../../scripts/lib/healthydata.mjs';
 import {
   OPENAPI_SNAPSHOT_PATH,
@@ -146,23 +154,20 @@ const READ_BUDGET_MS = 10_000;
  * The floor of passed steps (scripts/lib/smoke-runner.mjs): a run on the smoke stack skips no step
  * and passes every one, so a run below it left steps out. Raise it when the suite grows.
  */
-const MINIMUM_PASSED_STEPS = 153;
+const MINIMUM_PASSED_STEPS = 154;
 const { results, step } = createRunner();
 
 async function get(url, { accept = 'application/json', authorization, dispatcher } = {}) {
-  const started = performance.now();
-  const response = await fetch(url, {
-    headers: { accept, ...(authorization === undefined ? {} : { authorization }) },
-    ...(dispatcher === undefined ? {} : { dispatcher }),
-    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  const { response, body } = await withinBudget(`GET ${url}`, READ_BUDGET_MS, async (signal) => {
+    const response = await fetch(url, {
+      headers: { accept, ...(authorization === undefined ? {} : { authorization }) },
+      ...(dispatcher === undefined ? {} : { dispatcher }),
+      signal,
+    });
+    return { response, body: await response.text() };
   });
-  const body = await response.text();
-  const durationMs = performance.now() - started;
   if (!response.ok) {
     throw new Error(`GET ${url} answered HTTP ${response.status}`);
-  }
-  if (durationMs > READ_BUDGET_MS) {
-    throw new Error(`GET ${url} took ${Math.round(durationMs)} ms (budget ${READ_BUDGET_MS} ms)`);
   }
   return { response, body };
 }
@@ -938,14 +943,16 @@ await step(
 
 async function exportExchange(id) {
   const started = performance.now();
-  const response = await fetch(
-    `${APP_API_URL}/api/models/${id}/export?format=exchange&language=en`,
-    { signal: AbortSignal.timeout(READ_BUDGET_MS) },
-  );
-  assert(response.ok, `the exchange export of ${id} answered HTTP ${response.status}`);
-  const contentType = response.headers.get('content-type') ?? '';
-  assert(contentType.startsWith('application/xml'), `the export is ${contentType}`);
-  return { text: await response.text(), durationMs: performance.now() - started };
+  return withinBudget(`the exchange export of ${id}`, READ_BUDGET_MS, async (signal) => {
+    const response = await fetch(
+      `${APP_API_URL}/api/models/${id}/export?format=exchange&language=en`,
+      { signal },
+    );
+    assert(response.ok, `the exchange export of ${id} answered HTTP ${response.status}`);
+    const contentType = response.headers.get('content-type') ?? '';
+    assert(contentType.startsWith('application/xml'), `the export is ${contentType}`);
+    return { text: await response.text(), durationMs: performance.now() - started };
+  });
 }
 
 await step('app-api exports the demo model as a valid exchange file', async () => {
@@ -954,7 +961,6 @@ await step('app-api exports the demo model as a valid exchange file', async () =
     text.includes('<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/"'),
     'the export is no exchange file',
   );
-  assert(durationMs < READ_BUDGET_MS, `the export took ${Math.round(durationMs)} ms`);
   return `${text.length} characters in ${Math.round(durationMs)} ms`;
 });
 
@@ -1436,50 +1442,53 @@ await step(
     });
     const created = await imported.json();
     assert(imported.status === 201, `import answered HTTP ${imported.status}: ${created.code}`);
-    try {
-      const generate = async (elements) => {
-        const response = await fetch(`${APP_API_URL}/api/models/${created.id}/operations`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', accept: 'application/json' },
-          body: JSON.stringify({
-            dryRun: true,
-            operation: {
-              type: 'generateView',
-              elements,
-              viewpoint: '',
-              name: 'Smoke slow layout',
-              allConnections: true,
-            },
-          }),
+    return withCleanUp(
+      async () => {
+        const generate = async (elements) => {
+          const response = await fetch(`${APP_API_URL}/api/models/${created.id}/operations`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', accept: 'application/json' },
+            body: JSON.stringify({
+              dryRun: true,
+              operation: {
+                type: 'generateView',
+                elements,
+                viewpoint: '',
+                name: 'Smoke slow layout',
+                allConnections: true,
+              },
+            }),
+            signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+          });
+          return { response, json: await response.json() };
+        };
+        const started = Date.now();
+        const refused = await generate(Array.from({ length: count }, (_, index) => actor(index)));
+        const took = Date.now() - started;
+        assert(
+          refused.response.status === 503 &&
+            ['LayoutOutOfMemory', 'LayoutTimeout'].includes(refused.json.code),
+          `the large view answered HTTP ${refused.response.status}: ${refused.json.code ?? ''}`,
+        );
+        assert(
+          refused.json.message.startsWith('The view would hold 500 objects and 1000 connections'),
+          `the refusal says: ${refused.json.message}`,
+        );
+        const next = await generate([actor(0)]);
+        assert(
+          next.response.status === 200,
+          `the next view answered HTTP ${next.response.status}: ${next.json.code ?? ''}`,
+        );
+        return `${refused.json.code} after ${took} ms`;
+      },
+      async () => {
+        const deleted = await fetch(`${APP_API_URL}/api/models/${created.id}`, {
+          method: 'DELETE',
           signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
         });
-        return { response, json: await response.json() };
-      };
-      const started = Date.now();
-      const refused = await generate(Array.from({ length: count }, (_, index) => actor(index)));
-      const took = Date.now() - started;
-      assert(
-        refused.response.status === 503 &&
-          ['LayoutOutOfMemory', 'LayoutTimeout'].includes(refused.json.code),
-        `the large view answered HTTP ${refused.response.status}: ${refused.json.code ?? ''}`,
-      );
-      assert(
-        refused.json.message.startsWith('The view would hold 500 objects and 1000 connections'),
-        `the refusal says: ${refused.json.message}`,
-      );
-      const next = await generate([actor(0)]);
-      assert(
-        next.response.status === 200,
-        `the next view answered HTTP ${next.response.status}: ${next.json.code ?? ''}`,
-      );
-      return `${refused.json.code} after ${took} ms`;
-    } finally {
-      const deleted = await fetch(`${APP_API_URL}/api/models/${created.id}`, {
-        method: 'DELETE',
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-      assert(deleted.status === 204, `deleting the model answered HTTP ${deleted.status}`);
-    }
+        assert(deleted.status === 204, `deleting the model answered HTTP ${deleted.status}`);
+      },
+    );
   },
 );
 
@@ -1497,8 +1506,11 @@ await step('app-api answers an unknown model with 404', async () => {
 // smoke runs as the reader and the operations smoke as the editor; the access matrix calls every
 // route as every role. The tokens take the admin's place in the suite's own session where a step
 // runs as a role.
+/** @type {Record<string, string | undefined>} */
 const ROLES = { anonymous: undefined };
+/** @type {Record<string, string>} */
 const ROLE_IDS = {};
+/** @type {Record<string, string>} */
 const ROLE_IRIS = {};
 await step('app-api has the role users of the suite, created once and signed in', async () => {
   for (const name of SMOKE_ROLE_USERS) {
@@ -1585,10 +1597,14 @@ function deleteIdentity(userId, index) {
 }
 
 /**
- * The role user's new token after an unlink: unlinking an identity ends every session of its user
- * (#327), the token of the suite's role included, which the steps after it call with.
+ * The role user's new token after its sessions ended, as the steps after it call with it: an unlink
+ * of an identity ends every session of its user (#327), and so do two calls of the access matrix.
+ * Nothing for a user that is no role of the suite, or that this run did not make.
  */
 async function signRoleInAgain(userId) {
+  if (userId === undefined) {
+    return;
+  }
   const role = Object.keys(ROLES).find((name) => name !== 'admin' && ROLE_IDS[name] === userId);
   if (role === undefined) {
     return;
@@ -1597,14 +1613,15 @@ async function signRoleInAgain(userId) {
   const login = await signInAs(email, SMOKE_ROLE_PASSWORD);
   assert(
     login.response.status === 200,
-    `the sign-in of ${email} after the unlink answered HTTP ${login.response.status}: ${login.json.code ?? ''}`,
+    `the new sign-in of ${email} answered HTTP ${login.response.status}: ${login.json.code ?? ''}`,
   );
   ROLES[role] = login.json.token;
 }
 
 /**
- * Links an identity of the mock provider to a user, as the admin, and answers how to unlink it;
- * an unlink that took the identity away signs a role user of the suite in again.
+ * Links an identity of the mock provider to a user, as the admin, and answers how to unlink it. The
+ * unlink signs a role user of the suite in again, also when it fails or gives no answer, as it may
+ * have ended the sessions all the same; only one that found no identity (404) ended none.
  */
 async function linkIdentity(userId, subject) {
   const { response, json: identity } = await postIdentity(userId, {
@@ -1617,12 +1634,20 @@ async function linkIdentity(userId, subject) {
   );
   return {
     identity,
-    unlink: async () => {
-      const response = await deleteIdentity(userId, identity.index);
-      if (response.status === 204) {
-        await signRoleInAgain(userId);
-      }
-      return response;
+    unlink: () => {
+      let status;
+      return withCleanUp(
+        async () => {
+          const response = await deleteIdentity(userId, identity.index);
+          status = response.status;
+          return response;
+        },
+        async () => {
+          if (status !== 404) {
+            await signRoleInAgain(userId);
+          }
+        },
+      );
     },
   };
 }
@@ -1761,42 +1786,46 @@ await step(
     }
     const subject = `smoke-sso-reader-${Date.now().toString(36)}`;
     const { identity, unlink } = await linkIdentity(ROLE_IDS.reader, subject);
-    try {
-      const { landed, session } = await signInThroughProvider({
-        subject,
-        claims: { email: smokeRoleEmail('smoke-reader') },
-        returnTo: '#/models',
-      });
-      assert(landed === `${WEB_URL}/#/models`, `the browser lands on ${landed}`);
-      assert(session !== undefined, 'the callback set no session cookie');
-      const me = await sessionOf(session);
-      assert(
-        me.response.status === 200 && me.json.user?.id === ROLE_IDS.reader,
-        `the session is ${me.json.user?.email ?? `HTTP ${me.response.status}`}`,
-      );
-      // The unlink ends the session that began through the identity, at once (#327); the
-      // reader's password still signs in (`signRoleInAgain`).
-      const before = ROLES.reader;
-      const unlinked = await unlink();
-      assert(unlinked.status === 204, `the unlink answered HTTP ${unlinked.status}`);
-      const ended = await sessionOf(session);
-      assert(
-        ended.response.status === 401 && ended.json.code === 'Unauthenticated',
-        `after the unlink the session answered HTTP ${ended.response.status} ${ended.json.code ?? ''}`,
-      );
-      const earlier = await fetch(`${APP_API_URL}/api/session`, {
-        headers: { accept: 'application/json', authorization: `Bearer ${before}` },
-        signal: AbortSignal.timeout(READ_BUDGET_MS),
-      });
-      assert(
-        earlier.status === 401 && ROLES.reader !== before,
-        `the reader's token of before the unlink answered HTTP ${earlier.status}`,
-      );
-      return `identity ${identity.index} of the reader; the session is the reader's, and ends at the unlink`;
-    } finally {
-      // Again after a failure above; a second unlink finds nothing (404) and changes nothing.
-      await unlink();
-    }
+    return withCleanUp(
+      async () => {
+        const { landed, session } = await signInThroughProvider({
+          subject,
+          claims: { email: smokeRoleEmail('smoke-reader') },
+          returnTo: '#/models',
+        });
+        assert(landed === `${WEB_URL}/#/models`, `the browser lands on ${landed}`);
+        assert(session !== undefined, 'the callback set no session cookie');
+        const me = await sessionOf(session);
+        assert(
+          me.response.status === 200 && me.json.user?.id === ROLE_IDS.reader,
+          `the session is ${me.json.user?.email ?? `HTTP ${me.response.status}`}`,
+        );
+        // The unlink ends the session that began through the identity, at once (#327); the
+        // reader's password still signs in (`signRoleInAgain`).
+        const before = ROLES.reader;
+        const unlinked = await unlink();
+        assert(unlinked.status === 204, `the unlink answered HTTP ${unlinked.status}`);
+        const ended = await sessionOf(session);
+        assert(
+          ended.response.status === 401 && ended.json.code === 'Unauthenticated',
+          `after the unlink the session answered HTTP ${ended.response.status} ${ended.json.code ?? ''}`,
+        );
+        const earlier = await fetch(`${APP_API_URL}/api/session`, {
+          headers: { accept: 'application/json', authorization: `Bearer ${before}` },
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        });
+        assert(
+          earlier.status === 401 && ROLES.reader !== before,
+          `the reader's token of before the unlink answered HTTP ${earlier.status}`,
+        );
+        return `identity ${identity.index} of the reader; the session is the reader's, and ends at the unlink`;
+      },
+      async () => {
+        // Again after a failure above; a second unlink finds nothing (404) and changes nothing.
+        const { status } = await unlink();
+        assert(status === 204 || status === 404, `the unlink answered HTTP ${status}`);
+      },
+    );
   },
 );
 
@@ -1828,26 +1857,30 @@ await step(
       `the attempt is ${JSON.stringify(attempt)}`,
     );
     const { unlink } = await linkIdentity(ROLE_IDS.editor, subject);
-    try {
-      const { json: after } = await attempts();
-      assert(
-        !after.items.some((each) => each.subject === subject),
-        'the attempt is still listed after the link',
-      );
-      const second = await signInThroughProvider({ subject, claims: { email } });
-      assert(
-        second.landed === `${WEB_URL}/#/` && second.session !== undefined,
-        `the second sign-in landed on ${second.landed}`,
-      );
-      const me = await sessionOf(second.session);
-      assert(
-        me.json.user?.id === ROLE_IDS.editor,
-        `the session is ${me.json.user?.email ?? `HTTP ${me.response.status}`}`,
-      );
-      return 'kept (?sso=unlinked), listed with its address, linked, signed in as the editor';
-    } finally {
-      await unlink();
-    }
+    return withCleanUp(
+      async () => {
+        const { json: after } = await attempts();
+        assert(
+          !after.items.some((each) => each.subject === subject),
+          'the attempt is still listed after the link',
+        );
+        const second = await signInThroughProvider({ subject, claims: { email } });
+        assert(
+          second.landed === `${WEB_URL}/#/` && second.session !== undefined,
+          `the second sign-in landed on ${second.landed}`,
+        );
+        const me = await sessionOf(second.session);
+        assert(
+          me.json.user?.id === ROLE_IDS.editor,
+          `the session is ${me.json.user?.email ?? `HTTP ${me.response.status}`}`,
+        );
+        return 'kept (?sso=unlinked), listed with its address, linked, signed in as the editor';
+      },
+      async () => {
+        const { status } = await unlink();
+        assert(status === 204, `the unlink answered HTTP ${status}`);
+      },
+    );
   },
 );
 
@@ -1859,30 +1892,34 @@ await step(
     }
     const subject = `smoke-sso-refused-${Date.now().toString(36)}`;
     const { unlink } = await linkIdentity(ROLE_IDS.reader, subject);
-    try {
-      const failed = `${WEB_URL}/#/?sso=failed`;
-      const refusals = [
-        ['a wrong state', { tamper: (query) => query.set('state', 'another') }],
-        ['a wrong nonce', { claims: { nonce_override: 'another' } }],
-        ['no cookie', { withoutCookie: true }],
-      ];
-      for (const [name, options] of refusals) {
-        const { landed, session } = await signInThroughProvider({ subject, ...options });
+    return withCleanUp(
+      async () => {
+        const failed = `${WEB_URL}/#/?sso=failed`;
+        const refusals = [
+          ['a wrong state', { tamper: (query) => query.set('state', 'another') }],
+          ['a wrong nonce', { claims: { nonce_override: 'another' } }],
+          ['no cookie', { withoutCookie: true }],
+        ];
+        for (const [name, options] of refusals) {
+          const { landed, session } = await signInThroughProvider({ subject, ...options });
+          assert(
+            landed === failed && session === undefined,
+            `${name} landed on ${landed}${session === undefined ? '' : ' with a session'}`,
+          );
+        }
+        // The identity itself is fine: the flow untouched signs the reader in.
+        const { landed, session } = await signInThroughProvider({ subject });
         assert(
-          landed === failed && session === undefined,
-          `${name} landed on ${landed}${session === undefined ? '' : ' with a session'}`,
+          landed === `${WEB_URL}/#/` && session !== undefined,
+          `the flow untouched landed on ${landed}`,
         );
-      }
-      // The identity itself is fine: the flow untouched signs the reader in.
-      const { landed, session } = await signInThroughProvider({ subject });
-      assert(
-        landed === `${WEB_URL}/#/` && session !== undefined,
-        `the flow untouched landed on ${landed}`,
-      );
-      return refusals.map(([name]) => name).join(', ');
-    } finally {
-      await unlink();
-    }
+        return refusals.map(([name]) => name).join(', ');
+      },
+      async () => {
+        const { status } = await unlink();
+        assert(status === 204, `the unlink answered HTTP ${status}`);
+      },
+    );
   },
 );
 
@@ -1910,34 +1947,37 @@ await step(
       `the create of the user answered HTTP ${created.status}: ${createdJson.code ?? ''}`,
     );
     const base = `${APP_API_URL}/api/users/${createdJson.user.id}`;
-    try {
-      await linkIdentity(createdJson.user.id, subject);
-      const disabled = await fetch(base, {
-        method: 'PATCH',
-        headers: JSON_HEADERS,
-        body: JSON.stringify({ enabled: false }),
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-      const disabledJson = await disabled.json();
-      assert(
-        disabled.status === 200 && disabledJson.enabled === false,
-        `the disable answered HTTP ${disabled.status}: ${disabledJson.code ?? ''}`,
-      );
-      const { landed, session } = await signInThroughProvider({ subject, claims: { email } });
-      assert(
-        landed === `${WEB_URL}/#/?sso=disabled` && session === undefined,
-        `the disabled user landed on ${landed}${session === undefined ? '' : ' with a session'}`,
-      );
-      return `${email}: ?sso=disabled`;
-    } finally {
-      // The tombstone (204): the identity goes with the user.
-      const deleted = await fetch(base, {
-        method: 'DELETE',
-        headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-      assert(deleted.status === 204, `the delete of the user answered HTTP ${deleted.status}`);
-    }
+    return withCleanUp(
+      async () => {
+        await linkIdentity(createdJson.user.id, subject);
+        const disabled = await fetch(base, {
+          method: 'PATCH',
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ enabled: false }),
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        const disabledJson = await disabled.json();
+        assert(
+          disabled.status === 200 && disabledJson.enabled === false,
+          `the disable answered HTTP ${disabled.status}: ${disabledJson.code ?? ''}`,
+        );
+        const { landed, session } = await signInThroughProvider({ subject, claims: { email } });
+        assert(
+          landed === `${WEB_URL}/#/?sso=disabled` && session === undefined,
+          `the disabled user landed on ${landed}${session === undefined ? '' : ' with a session'}`,
+        );
+        return `${email}: ?sso=disabled`;
+      },
+      async () => {
+        // The tombstone (204): the identity goes with the user.
+        const deleted = await fetch(base, {
+          method: 'DELETE',
+          headers: { accept: 'application/json' },
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        assert(deleted.status === 204, `the delete of the user answered HTTP ${deleted.status}`);
+      },
+    );
   },
 );
 
@@ -2687,54 +2727,57 @@ await step(
       response.status === 201,
       `the create answered HTTP ${response.status}: ${created.code ?? ''}`,
     );
-    try {
-      // A new model carries its creator as provenance; the last change comes with the first edit.
-      const { json: model } = await getJson(`${APP_API_URL}/api/models/${created.id}`, {
-        authorization,
-      });
-      const renamed = await fetch(`${APP_API_URL}/api/models/${created.id}/operations`, {
-        method: 'POST',
-        headers: { ...JSON_HEADERS, authorization },
-        body: JSON.stringify({
-          operation: {
-            type: 'rename',
-            target: { kind: 'model' },
-            name: 'Smoke model of the admin, renamed',
-            expected: model.version,
-          },
-        }),
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-      const renamedJson = await renamed.json();
-      assert(
-        renamed.status === 200 && renamedJson.lastChange?.by === SESSION.user.iri,
-        `the rename answered HTTP ${renamed.status}; the model was last changed by ${renamedJson.lastChange?.by}, not by the admin`,
-      );
-      const applies = clientCertificatesApply();
-      if (applies !== true) {
-        return `the model names the actor; the audit log is not checked: ${applies}`;
-      }
-      const entries = parseAuditLines(readHealthyDataLog('test')).filter(
-        (entry) =>
-          entry.event === 'request' &&
-          entry.client === 'webarchi-app-api' &&
-          (entry.time === undefined || entry.time >= stepStarted - 1_000),
-      );
-      assert(
-        entries.some((entry) => entry.onBehalfOf === SESSION.user.iri),
-        `no audit line of the app-api since this step names ${SESSION.user.iri} as onBehalfOf`,
-      );
-      return 'the model and the audit log name the actor; the create without a session answered 401';
-    } finally {
-      const deleted = await fetch(`${APP_API_URL}/api/models/${created.id}`, {
-        method: 'DELETE',
-        headers: { authorization },
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-      if (deleted.status !== 204) {
-        console.warn(`warning: the delete of ${created.id} answered HTTP ${deleted.status}`);
-      }
-    }
+    return withCleanUp(
+      async () => {
+        // A new model carries its creator as provenance; the last change comes with the first edit.
+        const { json: model } = await getJson(`${APP_API_URL}/api/models/${created.id}`, {
+          authorization,
+        });
+        const renamed = await fetch(`${APP_API_URL}/api/models/${created.id}/operations`, {
+          method: 'POST',
+          headers: { ...JSON_HEADERS, authorization },
+          body: JSON.stringify({
+            operation: {
+              type: 'rename',
+              target: { kind: 'model' },
+              name: 'Smoke model of the admin, renamed',
+              expected: model.version,
+            },
+          }),
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        const renamedJson = await renamed.json();
+        assert(
+          renamed.status === 200 && renamedJson.lastChange?.by === SESSION.user.iri,
+          `the rename answered HTTP ${renamed.status}; the model was last changed by ${renamedJson.lastChange?.by}, not by the admin`,
+        );
+        const applies = clientCertificatesApply();
+        if (applies !== true) {
+          return `the model names the actor; the audit log is not checked: ${applies}`;
+        }
+        const entries = parseAuditLines(readHealthyDataLog('test')).filter(
+          (entry) =>
+            entry.event === 'request' &&
+            entry.client === 'webarchi-app-api' &&
+            (entry.time === undefined || entry.time >= stepStarted - 1_000),
+        );
+        assert(
+          entries.some((entry) => entry.onBehalfOf === SESSION.user.iri),
+          `no audit line of the app-api since this step names ${SESSION.user.iri} as onBehalfOf`,
+        );
+        return 'the model and the audit log name the actor; the create without a session answered 401';
+      },
+      async () => {
+        const deleted = await fetch(`${APP_API_URL}/api/models/${created.id}`, {
+          method: 'DELETE',
+          headers: { authorization },
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        if (deleted.status !== 204) {
+          console.warn(`warning: the delete of ${created.id} answered HTTP ${deleted.status}`);
+        }
+      },
+    );
   },
 );
 
@@ -2961,21 +3004,28 @@ await step(
       return skip('no session');
     }
     const authorization = `Bearer ${SESSION.token}`;
-    const ended = await fetch(`${APP_API_URL}/api/session/end-all`, {
-      method: 'POST',
-      headers: { accept: 'application/json', authorization },
-      signal: AbortSignal.timeout(READ_BUDGET_MS),
-    });
-    assert(ended.status === 204, `end-all answered HTTP ${ended.status}`);
-    const after = await fetch(`${APP_API_URL}/api/session`, {
-      headers: { accept: 'application/json', authorization },
-      signal: AbortSignal.timeout(READ_BUDGET_MS),
-    });
-    assert(after.status === 401, `the ended token still answered HTTP ${after.status}`);
-    SESSION.token = undefined;
-    // The suite's own session was the same user's: it signs in again for the steps that follow.
-    await APP_API_SESSION.renew();
-    return 'the credential version moved on; the suite signed in again';
+    return withCleanUp(
+      async () => {
+        const ended = await fetch(`${APP_API_URL}/api/session/end-all`, {
+          method: 'POST',
+          headers: { accept: 'application/json', authorization },
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        });
+        assert(ended.status === 204, `end-all answered HTTP ${ended.status}`);
+        const after = await fetch(`${APP_API_URL}/api/session`, {
+          headers: { accept: 'application/json', authorization },
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        });
+        assert(after.status === 401, `the ended token still answered HTTP ${after.status}`);
+        return 'the credential version moved on; the suite signed in again';
+      },
+      async () => {
+        // The suite's own session was the same user's, and may have ended whatever the call
+        // answered: it signs in again for the steps that follow.
+        SESSION.token = undefined;
+        await APP_API_SESSION.renew();
+      },
+    );
   },
 );
 
@@ -3062,43 +3112,46 @@ await step(
       model.status === 201,
       `the create of a model by the user answered HTTP ${model.status}: ${modelJson.code ?? ''}`,
     );
-    try {
-      const { json: stored } = await getJson(`${APP_API_URL}/api/models/${modelJson.id}`, {
-        authorization,
-      });
-      assert(
-        stored.access.role === 'owner' && stored.access.manage === true,
-        `the user's model is theirs as ${JSON.stringify(stored.access)}`,
-      );
-      const renamed = await fetch(`${APP_API_URL}/api/models/${modelJson.id}/operations`, {
-        method: 'POST',
-        headers: { ...JSON_HEADERS, authorization },
-        body: JSON.stringify({
-          operation: {
-            type: 'rename',
-            target: { kind: 'model' },
-            name: 'Smoke model of the user, renamed',
-            expected: stored.version,
-          },
-        }),
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-      const renamedJson = await renamed.json();
-      assert(
-        renamed.status === 200 && renamedJson.lastChange?.by === login.json.user.iri,
-        `the rename answered HTTP ${renamed.status}; the user's model was last changed by ${renamedJson.lastChange?.by}`,
-      );
-    } finally {
-      const deleted = await fetch(`${APP_API_URL}/api/models/${modelJson.id}`, {
-        method: 'DELETE',
-        headers: { authorization },
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-      assert(
-        deleted.status === 204,
-        `the delete of the user's model answered HTTP ${deleted.status}`,
-      );
-    }
+    await withCleanUp(
+      async () => {
+        const { json: stored } = await getJson(`${APP_API_URL}/api/models/${modelJson.id}`, {
+          authorization,
+        });
+        assert(
+          stored.access.role === 'owner' && stored.access.manage === true,
+          `the user's model is theirs as ${JSON.stringify(stored.access)}`,
+        );
+        const renamed = await fetch(`${APP_API_URL}/api/models/${modelJson.id}/operations`, {
+          method: 'POST',
+          headers: { ...JSON_HEADERS, authorization },
+          body: JSON.stringify({
+            operation: {
+              type: 'rename',
+              target: { kind: 'model' },
+              name: 'Smoke model of the user, renamed',
+              expected: stored.version,
+            },
+          }),
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        const renamedJson = await renamed.json();
+        assert(
+          renamed.status === 200 && renamedJson.lastChange?.by === login.json.user.iri,
+          `the rename answered HTTP ${renamed.status}; the user's model was last changed by ${renamedJson.lastChange?.by}`,
+        );
+      },
+      async () => {
+        const deleted = await fetch(`${APP_API_URL}/api/models/${modelJson.id}`, {
+          method: 'DELETE',
+          headers: { authorization },
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        assert(
+          deleted.status === 204,
+          `the delete of the user's model answered HTTP ${deleted.status}`,
+        );
+      },
+    );
     return `${email} created, verified at the first sign-in, refused as an admin, and owner of a change`;
   },
 );
@@ -3340,132 +3393,138 @@ await step(
       `the create of the user answered HTTP ${created.status}: ${createdJson.code ?? ''}`,
     );
     const userId = createdJson.user.id;
-    try {
-      const login = await signInAs(email, password);
-      assert(login.response.status === 200, `the sign-in answered HTTP ${login.response.status}`);
-      const authorization = `Bearer ${login.json.token}`;
-      const model = await fetch(`${APP_API_URL}/api/models`, {
-        method: 'POST',
-        headers: { ...JSON_HEADERS, authorization },
-        body: JSON.stringify({ name: 'Smoke model with grants' }),
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-      const modelJson = await model.json();
-      assert(
-        model.status === 201,
-        `the create of the model answered HTTP ${model.status}: ${modelJson.code ?? ''}`,
-      );
-      const modelId = modelJson.id;
-      const accessUrl = `${APP_API_URL}/api/models/${modelId}/access`;
-      try {
-        const { json: grants } = await getJson(accessUrl, { authorization });
+    return withCleanUp(
+      async () => {
+        const login = await signInAs(email, password);
+        assert(login.response.status === 200, `the sign-in answered HTTP ${login.response.status}`);
+        const authorization = `Bearer ${login.json.token}`;
+        const model = await fetch(`${APP_API_URL}/api/models`, {
+          method: 'POST',
+          headers: { ...JSON_HEADERS, authorization },
+          body: JSON.stringify({ name: 'Smoke model with grants' }),
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        const modelJson = await model.json();
         assert(
-          grants.items.length === 1 &&
-            grants.items[0].role === 'owner' &&
-            grants.items[0].user.id === userId &&
-            grants.items[0].grantedBy === login.json.user.iri,
-          `the new model's grants are ${JSON.stringify(grants.items)}`,
+          model.status === 201,
+          `the create of the model answered HTTP ${model.status}: ${modelJson.code ?? ''}`,
         );
-        // The admin (the suite's own session) sees the model without a role, and not its content.
-        const { json: list } = await getJson(`${APP_API_URL}/api/models`);
-        const listed = list.items.find((item) => item.id === modelId);
-        assert(
-          listed?.access.role === null && listed.access.manage === true,
-          `the admin's list shows the model as ${JSON.stringify(listed?.access)}`,
+        const modelId = modelJson.id;
+        const accessUrl = `${APP_API_URL}/api/models/${modelId}/access`;
+        await withCleanUp(
+          async () => {
+            const { json: grants } = await getJson(accessUrl, { authorization });
+            assert(
+              grants.items.length === 1 &&
+                grants.items[0].role === 'owner' &&
+                grants.items[0].user.id === userId &&
+                grants.items[0].grantedBy === login.json.user.iri,
+              `the new model's grants are ${JSON.stringify(grants.items)}`,
+            );
+            // The admin (the suite's own session) sees the model without a role, and not its content.
+            const { json: list } = await getJson(`${APP_API_URL}/api/models`);
+            const listed = list.items.find((item) => item.id === modelId);
+            assert(
+              listed?.access.role === null && listed.access.manage === true,
+              `the admin's list shows the model as ${JSON.stringify(listed?.access)}`,
+            );
+            const refused = await fetch(`${APP_API_URL}/api/models/${modelId}`, {
+              headers: { accept: 'application/json' },
+              signal: AbortSignal.timeout(READ_BUDGET_MS),
+            });
+            const refusedJson = await refused.json();
+            assert(
+              refused.status === 403 &&
+                refusedJson.code === 'Forbidden' &&
+                refusedJson.required?.role === 'reader',
+              `the admin's read answered HTTP ${refused.status} ${refusedJson.code ?? ''}`,
+            );
+            const lowered = await fetch(`${accessUrl}/${userId}`, {
+              method: 'PUT',
+              headers: JSON_HEADERS,
+              body: JSON.stringify({ role: 'reader' }),
+              signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+            });
+            const loweredJson = await lowered.json();
+            assert(
+              lowered.status === 400 && loweredJson.code === 'LastOwner',
+              `lowering the last owner answered HTTP ${lowered.status} ${loweredJson.code ?? ''}`,
+            );
+            const { json: me } = await getJson(`${APP_API_URL}/api/session`);
+            const self = await fetch(`${accessUrl}/${me.user.id}`, {
+              method: 'PUT',
+              headers: JSON_HEADERS,
+              body: JSON.stringify({ role: 'reader' }),
+              signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+            });
+            assert(self.status === 200, `the admin's own grant answered HTTP ${self.status}`);
+            const { json: read } = await getJson(`${APP_API_URL}/api/models/${modelId}`);
+            assert(
+              read.access.role === 'reader' && read.access.manage === true,
+              `the admin reads the model as ${JSON.stringify(read.access)}`,
+            );
+            const { json: after } = await getJson(accessUrl);
+            assert(
+              after.items.length === 2 &&
+                after.items.some(
+                  (item) =>
+                    item.user.id === me.user.id &&
+                    item.role === 'reader' &&
+                    item.grantedBy === me.user.iri,
+                ),
+              `the grants after the admin's own are ${JSON.stringify(after.items)}`,
+            );
+            const adminDelete = await fetch(`${APP_API_URL}/api/models/${modelId}`, {
+              method: 'DELETE',
+              headers: { accept: 'application/json' },
+              signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+            });
+            const adminDeleteJson = await adminDelete.json();
+            assert(
+              adminDelete.status === 403 && adminDeleteJson.required?.role === 'owner',
+              `the reader's delete answered HTTP ${adminDelete.status} ${adminDeleteJson.code ?? ''}`,
+            );
+          },
+          async () => {
+            const deleted = await fetch(`${APP_API_URL}/api/models/${modelId}`, {
+              method: 'DELETE',
+              headers: { authorization },
+              signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+            });
+            assert(deleted.status === 204, `the owner's delete answered HTTP ${deleted.status}`);
+          },
         );
-        const refused = await fetch(`${APP_API_URL}/api/models/${modelId}`, {
+        // The grants went with the model; the cleanup finds what else is orphaned, if anything.
+        const { json: gone } = await getJson(accessUrl);
+        assert(gone.items.length === 0, `the deleted model still has ${gone.items.length} grants`);
+        const cleanup = await fetch(`${APP_API_URL}/api/access/cleanup`, {
+          method: 'POST',
           headers: { accept: 'application/json' },
-          signal: AbortSignal.timeout(READ_BUDGET_MS),
-        });
-        const refusedJson = await refused.json();
-        assert(
-          refused.status === 403 &&
-            refusedJson.code === 'Forbidden' &&
-            refusedJson.required?.role === 'reader',
-          `the admin's read answered HTTP ${refused.status} ${refusedJson.code ?? ''}`,
-        );
-        const lowered = await fetch(`${accessUrl}/${userId}`, {
-          method: 'PUT',
-          headers: JSON_HEADERS,
-          body: JSON.stringify({ role: 'reader' }),
           signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
         });
-        const loweredJson = await lowered.json();
+        const cleanupJson = await cleanup.json();
         assert(
-          lowered.status === 400 && loweredJson.code === 'LastOwner',
-          `lowering the last owner answered HTTP ${lowered.status} ${loweredJson.code ?? ''}`,
+          cleanup.status === 200 && Number.isInteger(cleanupJson.removed),
+          `the cleanup answered HTTP ${cleanup.status}: ${cleanupJson.code ?? ''}`,
         );
-        const { json: me } = await getJson(`${APP_API_URL}/api/session`);
-        const self = await fetch(`${accessUrl}/${me.user.id}`, {
-          method: 'PUT',
-          headers: JSON_HEADERS,
-          body: JSON.stringify({ role: 'reader' }),
-          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-        });
-        assert(self.status === 200, `the admin's own grant answered HTTP ${self.status}`);
-        const { json: read } = await getJson(`${APP_API_URL}/api/models/${modelId}`);
-        assert(
-          read.access.role === 'reader' && read.access.manage === true,
-          `the admin reads the model as ${JSON.stringify(read.access)}`,
-        );
-        const { json: after } = await getJson(accessUrl);
-        assert(
-          after.items.length === 2 &&
-            after.items.some(
-              (item) =>
-                item.user.id === me.user.id &&
-                item.role === 'reader' &&
-                item.grantedBy === me.user.iri,
-            ),
-          `the grants after the admin's own are ${JSON.stringify(after.items)}`,
-        );
-        const adminDelete = await fetch(`${APP_API_URL}/api/models/${modelId}`, {
+        return `owner grant, the admin's list and 403 with required, 400 LastOwner, a visible self-grant, 403 on the delete, the grants gone; cleanup removed ${cleanupJson.removed}`;
+      },
+      async () => {
+        const removed = await fetch(`${APP_API_URL}/api/users/${userId}`, {
           method: 'DELETE',
           headers: { accept: 'application/json' },
           signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
         });
-        const adminDeleteJson = await adminDelete.json();
-        assert(
-          adminDelete.status === 403 && adminDeleteJson.required?.role === 'owner',
-          `the reader's delete answered HTTP ${adminDelete.status} ${adminDeleteJson.code ?? ''}`,
-        );
-      } finally {
-        const deleted = await fetch(`${APP_API_URL}/api/models/${modelId}`, {
-          method: 'DELETE',
-          headers: { authorization },
-          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-        });
-        assert(deleted.status === 204, `the owner's delete answered HTTP ${deleted.status}`);
-      }
-      // The grants went with the model; the cleanup finds what else is orphaned, if anything.
-      const { json: gone } = await getJson(accessUrl);
-      assert(gone.items.length === 0, `the deleted model still has ${gone.items.length} grants`);
-      const cleanup = await fetch(`${APP_API_URL}/api/access/cleanup`, {
-        method: 'POST',
-        headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-      const cleanupJson = await cleanup.json();
-      assert(
-        cleanup.status === 200 && Number.isInteger(cleanupJson.removed),
-        `the cleanup answered HTTP ${cleanup.status}: ${cleanupJson.code ?? ''}`,
-      );
-      return `owner grant, the admin's list and 403 with required, 400 LastOwner, a visible self-grant, 403 on the delete, the grants gone; cleanup removed ${cleanupJson.removed}`;
-    } finally {
-      const removed = await fetch(`${APP_API_URL}/api/users/${userId}`, {
-        method: 'DELETE',
-        headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-      if (removed.status !== 204) {
-        console.warn(`warning: the delete of ${email} answered HTTP ${removed.status}`);
-      }
-    }
+        if (removed.status !== 204) {
+          console.warn(`warning: the delete of ${email} answered HTTP ${removed.status}`);
+        }
+      },
+    );
   },
 );
 
 // The access matrix and the other checks of workset 6b: the owner's matrix model, shared with the
-// reader and the editor, and a template of it; every operation as every role; the list per role;
+// reader and the editor, and a template of it; every route as every role; the list per role;
 // the editor's provenance; the owner's grant of an import; two concurrent creates of one address;
 // the limit on failed logins, also behind a forged X-Forwarded-For; and the admin's takeover.
 const MATRIX = { modelId: undefined, templateId: undefined };
@@ -3481,11 +3540,13 @@ const roleFetch = (role, url, init = {}) =>
   });
 const roleJson = async (role, url, init) => {
   const response = await roleFetch(role, url, init);
-  return { response, json: response.status === 204 ? undefined : await response.json() };
+  /** @type {any} */
+  const json = response.status === 204 ? undefined : await response.json();
+  return { response, json };
 };
 
 await step(
-  'the owner of the suite creates the matrix model, shares it with the reader and the editor, and saves a template of it',
+  'the owner of the suite imports the matrix model, shares it with the reader and the editor, and saves a template of it',
   async () => {
     if (ROLES.owner === undefined) {
       return skip('no owner');
@@ -3493,13 +3554,33 @@ await step(
     // The admin's token of the roles step died with "sign out everywhere" above; the suite's own
     // session signed in again, and the matrix uses that token.
     ROLES.admin = (await APP_API_SESSION.current()).token;
-    const model = await roleJson('owner', `${APP_API_URL}/api/models`, {
-      method: 'POST',
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ name: 'Smoke matrix model' }),
-    });
-    assert(model.response.status === 201, `the create answered HTTP ${model.response.status}`);
+    const model = await roleJson(
+      'owner',
+      `${APP_API_URL}/api/models/import?fileName=SmokeMatrix.archimate`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream' },
+        body: matrixModelFile(),
+      },
+    );
+    assert(
+      model.response.status === 201,
+      `the import answered HTTP ${model.response.status}: ${model.json.code ?? ''}`,
+    );
     MATRIX.modelId = model.json.id;
+    const image = await roleJson(
+      'owner',
+      `${APP_API_URL}/api/models/${MATRIX.modelId}/operations`,
+      {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ operation: { type: 'addImage', ...MATRIX_IMAGE } }),
+      },
+    );
+    assert(
+      image.response.status === 200 && image.json.image === MATRIX_IMAGE.path,
+      `the image answered HTTP ${image.response.status} ${JSON.stringify(image.json)}`,
+    );
     for (const role of ['reader', 'editor']) {
       const given = await roleJson(
         'owner',
@@ -3514,7 +3595,11 @@ await step(
     const template = await roleJson('owner', `${APP_API_URL}/api/templates`, {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: JSON.stringify({ modelId: MATRIX.modelId, name: 'Smoke matrix template' }),
+      body: JSON.stringify({
+        modelId: MATRIX.modelId,
+        name: 'Smoke matrix template',
+        thumbnails: [{ number: 1, png: MATRIX_IMAGE.data }],
+      }),
     });
     assert(
       template.response.status === 201 && template.json.access.owner === true,
@@ -3530,10 +3615,26 @@ if (MATRIX.modelId !== undefined && MATRIX.templateId !== undefined) {
     step,
     assert,
     anonymous,
+    signInAgain: async (role) => {
+      if (role === 'admin') {
+        // The suite's own session is the admin's: it ended with the others.
+        ROLES.admin = (await APP_API_SESSION.renew()).token;
+      } else {
+        await signRoleInAgain(ROLE_IDS[role]);
+      }
+    },
     appApiUrl: APP_API_URL,
     readBudgetMs: READ_BUDGET_MS,
+    writeBudgetMs: IMPORT_BUDGET_MS,
     roles: ROLES,
-    ids: { modelId: MATRIX.modelId, templateId: MATRIX.templateId, userId: ROLE_IDS.nobody },
+    ids: {
+      ...MATRIX_OBJECTS,
+      modelId: MATRIX.modelId,
+      templateId: MATRIX.templateId,
+      number: '1',
+      userId: ROLE_IDS.nobody,
+      index: '0',
+    },
   });
 }
 
@@ -3606,59 +3707,66 @@ await step(
         body: JSON.stringify({ name: `Smoke paste target of ${role}` }),
       });
       assert(own.response.status === 201, `the create answered HTTP ${own.response.status}`);
-      try {
-        const search = await roleJson(
-          role,
-          `${APP_API_URL}/api/models/${own.json.id}/search?views=true`,
-        );
-        const view = search.json.matches?.find((match) => match.kind === 'view');
-        assert(view !== undefined, `the new model of ${role} shows no view`);
-        const pasted = await roleJson(role, `${APP_API_URL}/api/models/${own.json.id}/operations`, {
-          method: 'POST',
-          headers: JSON_HEADERS,
-          body: JSON.stringify({
-            operation: {
-              type: 'paste',
-              view: view.id,
-              snapshot: {
-                model: MATRIX.modelId,
-                viewClass: 'ArchimateDiagramModel',
-                objects: [
-                  {
-                    eClass: 'DiagramModelImage',
-                    id: 'smoke-paste',
-                    imagePath: path,
-                    bounds: { eClass: 'Bounds', x: 0, y: 0, width: 100, height: 100 },
-                  },
-                ],
-                connections: [],
-                concepts: [],
-                profiles: [],
-              },
-              offset: { x: 0, y: 0 },
-            },
-          }),
-        });
-        assert(
-          pasted.response.status === 200 && pasted.json.pasted?.length === 1,
-          `the paste as ${role} answered HTTP ${pasted.response.status} ${JSON.stringify(pasted.json)}`,
-        );
-        const image = await roleFetch(
-          role,
-          `${APP_API_URL}/api/models/${own.json.id}/image?path=${encodeURIComponent(path)}`,
-        );
-        seen[role] = image.status;
-        await image.arrayBuffer();
-      } finally {
-        const removed = await roleFetch(role, `${APP_API_URL}/api/models/${own.json.id}`, {
-          method: 'DELETE',
-        });
-        if (removed.status !== 204) {
-          console.warn(
-            `warning: the delete of the paste target of ${role} answered HTTP ${removed.status}`,
+      await withCleanUp(
+        async () => {
+          const search = await roleJson(
+            role,
+            `${APP_API_URL}/api/models/${own.json.id}/search?views=true`,
           );
-        }
-      }
+          const view = search.json.matches?.find((match) => match.kind === 'view');
+          assert(view !== undefined, `the new model of ${role} shows no view`);
+          const pasted = await roleJson(
+            role,
+            `${APP_API_URL}/api/models/${own.json.id}/operations`,
+            {
+              method: 'POST',
+              headers: JSON_HEADERS,
+              body: JSON.stringify({
+                operation: {
+                  type: 'paste',
+                  view: view.id,
+                  snapshot: {
+                    model: MATRIX.modelId,
+                    viewClass: 'ArchimateDiagramModel',
+                    objects: [
+                      {
+                        eClass: 'DiagramModelImage',
+                        id: 'smoke-paste',
+                        imagePath: path,
+                        bounds: { eClass: 'Bounds', x: 0, y: 0, width: 100, height: 100 },
+                      },
+                    ],
+                    connections: [],
+                    concepts: [],
+                    profiles: [],
+                  },
+                  offset: { x: 0, y: 0 },
+                },
+              }),
+            },
+          );
+          assert(
+            pasted.response.status === 200 && pasted.json.pasted?.length === 1,
+            `the paste as ${role} answered HTTP ${pasted.response.status} ${JSON.stringify(pasted.json)}`,
+          );
+          const image = await roleFetch(
+            role,
+            `${APP_API_URL}/api/models/${own.json.id}/image?path=${encodeURIComponent(path)}`,
+          );
+          seen[role] = image.status;
+          await image.arrayBuffer();
+        },
+        async () => {
+          const removed = await roleFetch(role, `${APP_API_URL}/api/models/${own.json.id}`, {
+            method: 'DELETE',
+          });
+          if (removed.status !== 204) {
+            console.warn(
+              `warning: the delete of the paste target of ${role} answered HTTP ${removed.status}`,
+            );
+          }
+        },
+      );
     }
     assert(
       seen.nobody === 404 && seen.reader === 404 && seen.editor === 200,
@@ -3747,23 +3855,26 @@ await step(
       imported.response.status === 201,
       `the import answered HTTP ${imported.response.status}`,
     );
-    try {
-      const { json: grants } = await roleJson(
-        'owner',
-        `${APP_API_URL}/api/models/${imported.json.id}/access`,
-      );
-      assert(
-        grants.items.length === 1 &&
-          grants.items[0].role === 'owner' &&
-          grants.items[0].user.id === ROLE_IDS.owner,
-        `the imported model's grants are ${JSON.stringify(grants.items)}`,
-      );
-    } finally {
-      const deleted = await roleFetch('owner', `${APP_API_URL}/api/models/${imported.json.id}`, {
-        method: 'DELETE',
-      });
-      assert(deleted.status === 204, `the owner's delete answered HTTP ${deleted.status}`);
-    }
+    await withCleanUp(
+      async () => {
+        const { json: grants } = await roleJson(
+          'owner',
+          `${APP_API_URL}/api/models/${imported.json.id}/access`,
+        );
+        assert(
+          grants.items.length === 1 &&
+            grants.items[0].role === 'owner' &&
+            grants.items[0].user.id === ROLE_IDS.owner,
+          `the imported model's grants are ${JSON.stringify(grants.items)}`,
+        );
+      },
+      async () => {
+        const deleted = await roleFetch('owner', `${APP_API_URL}/api/models/${imported.json.id}`, {
+          method: 'DELETE',
+        });
+        assert(deleted.status === 204, `the owner's delete answered HTTP ${deleted.status}`);
+      },
+    );
     return 'one owner grant, by and to the importer';
   },
 );
@@ -3865,41 +3976,44 @@ await step('the admin takes over the models a deleted user owned alone', async (
   });
   const modelJson = await model.json();
   assert(model.status === 201, `the create of the model answered HTTP ${model.status}`);
-  try {
-    const { json: owned } = await getJson(`${APP_API_URL}/api/users/${createdJson.user.id}`);
-    assert(
-      owned.ownedModels?.some((item) => item.id === modelJson.id) === true,
-      `the user's owned models are ${JSON.stringify(owned.ownedModels)}`,
-    );
-    const deleted = await fetch(`${APP_API_URL}/api/users/${createdJson.user.id}`, {
-      method: 'DELETE',
-      headers: { accept: 'application/json' },
-      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-    });
-    assert(deleted.status === 204, `the delete of the user answered HTTP ${deleted.status}`);
-    const { json: grants } = await getJson(`${APP_API_URL}/api/models/${modelJson.id}/access`);
-    assert(
-      grants.items.length === 1 &&
-        grants.items[0].user.id === ROLE_IDS.admin &&
-        grants.items[0].role === 'owner' &&
-        grants.items[0].grantedBy === ROLE_IRIS.admin,
-      `the grants after the deletion are ${JSON.stringify(grants.items)}`,
-    );
-    const { json: read } = await getJson(`${APP_API_URL}/api/models/${modelJson.id}`);
-    assert(
-      read.access.role === 'owner',
-      `the admin reads the model as ${JSON.stringify(read.access)}`,
-    );
-  } finally {
-    const removed = await fetch(`${APP_API_URL}/api/models/${modelJson.id}`, {
-      method: 'DELETE',
-      headers: { accept: 'application/json' },
-      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-    });
-    if (removed.status !== 204) {
-      console.warn(`warning: the delete of ${modelJson.id} answered HTTP ${removed.status}`);
-    }
-  }
+  await withCleanUp(
+    async () => {
+      const { json: owned } = await getJson(`${APP_API_URL}/api/users/${createdJson.user.id}`);
+      assert(
+        owned.ownedModels?.some((item) => item.id === modelJson.id) === true,
+        `the user's owned models are ${JSON.stringify(owned.ownedModels)}`,
+      );
+      const deleted = await fetch(`${APP_API_URL}/api/users/${createdJson.user.id}`, {
+        method: 'DELETE',
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      assert(deleted.status === 204, `the delete of the user answered HTTP ${deleted.status}`);
+      const { json: grants } = await getJson(`${APP_API_URL}/api/models/${modelJson.id}/access`);
+      assert(
+        grants.items.length === 1 &&
+          grants.items[0].user.id === ROLE_IDS.admin &&
+          grants.items[0].role === 'owner' &&
+          grants.items[0].grantedBy === ROLE_IRIS.admin,
+        `the grants after the deletion are ${JSON.stringify(grants.items)}`,
+      );
+      const { json: read } = await getJson(`${APP_API_URL}/api/models/${modelJson.id}`);
+      assert(
+        read.access.role === 'owner',
+        `the admin reads the model as ${JSON.stringify(read.access)}`,
+      );
+    },
+    async () => {
+      const removed = await fetch(`${APP_API_URL}/api/models/${modelJson.id}`, {
+        method: 'DELETE',
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      if (removed.status !== 204) {
+        console.warn(`warning: the delete of ${modelJson.id} answered HTTP ${removed.status}`);
+      }
+    },
+  );
   return 'the admin owns the model, by their own grant';
 });
 
@@ -3971,84 +4085,90 @@ await step('app-api saves the demo model as a template and makes a new model fro
   const saveMs = performance.now() - started;
   const template = saved.json;
   const templates = [template.id];
-  try {
-    const { json: list } = await getJson(`${APP_API_URL}/api/templates`);
-    assert(
-      list.items.some((item) => item.id === template.id),
-      'the template is not listed',
-    );
-    const { json: models } = await getJson(`${APP_API_URL}/api/models`);
-    assert(
-      !models.items.some((item) => item.id === template.id),
-      'the template is listed as a model',
-    );
-    const { body: thumbnail } = await get(
-      `${APP_API_URL}/api/templates/${template.id}/thumbnails/1`,
-      {
-        accept: 'image/png',
-      },
-    );
-    assert(thumbnail.length > 0, 'the thumbnail is empty');
-
-    const download = await fetch(`${APP_API_URL}/api/templates/${template.id}/export`, {
-      signal: AbortSignal.timeout(READ_BUDGET_MS),
-    });
-    assert(download.ok, `the download answered HTTP ${download.status}`);
-    const bytes = new Uint8Array(await download.arrayBuffer());
-    const file = readTemplate(bytes);
-    assert(file.manifest.name === 'Smoke template', 'the manifest has another name');
-    assert(
-      loadArchimateFile(file.modelFile).modelCheck.length === 0,
-      "Archi's checker refuses the template's model",
-    );
-
-    const upload = await fetch(`${APP_API_URL}/api/templates/import?fileName=smoke.architemplate`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
-      body: bytes,
-      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-    });
-    const uploaded = await upload.json();
-    assert(
-      upload.status === 201,
-      `the upload answered HTTP ${upload.status}: ${uploaded.code ?? ''}`,
-    );
-    templates.push(uploaded.id);
-
-    const renamed = await json(`/api/templates/${uploaded.id}`, 'PATCH', { name: 'Renamed' });
-    assert(renamed.json.name === 'Renamed', 'the rename did not take');
-
-    const created = await json('/api/models', 'POST', { templateId: template.id });
-    assert(
-      created.response.status === 201,
-      `the new model answered HTTP ${created.response.status}`,
-    );
-    storedModels.push(created.json.id);
-    assert(
-      created.json.name === '(new) Archisurance',
-      `the new model is called ${created.json.name}`,
-    );
-    const { bytes: exported } = await exportModel(created.json.id);
-    assert(
-      loadArchimateFile(exported).modelCheck.length === 0,
-      "Archi's checker refuses the new model",
-    );
-
-    const opened = await importModel(bytes, 'smoke.architemplate');
-    assert(opened.response.status === 201, `the open answered HTTP ${opened.response.status}`);
-    assert(
-      opened.json.name === '(new) Archisurance',
-      `the opened model is called ${opened.json.name}`,
-    );
-  } finally {
-    for (const id of templates) {
-      const deleted = await json(`/api/templates/${id}`, 'DELETE');
+  await withCleanUp(
+    async () => {
+      const { json: list } = await getJson(`${APP_API_URL}/api/templates`);
       assert(
-        deleted.response.status === 204,
-        `the delete of template ${id} answered HTTP ${deleted.response.status}`,
+        list.items.some((item) => item.id === template.id),
+        'the template is not listed',
       );
-    }
-  }
+      const { json: models } = await getJson(`${APP_API_URL}/api/models`);
+      assert(
+        !models.items.some((item) => item.id === template.id),
+        'the template is listed as a model',
+      );
+      const { body: thumbnail } = await get(
+        `${APP_API_URL}/api/templates/${template.id}/thumbnails/1`,
+        {
+          accept: 'image/png',
+        },
+      );
+      assert(thumbnail.length > 0, 'the thumbnail is empty');
+
+      const download = await fetch(`${APP_API_URL}/api/templates/${template.id}/export`, {
+        signal: AbortSignal.timeout(READ_BUDGET_MS),
+      });
+      assert(download.ok, `the download answered HTTP ${download.status}`);
+      const bytes = new Uint8Array(await download.arrayBuffer());
+      const file = readTemplate(bytes);
+      assert(file.manifest.name === 'Smoke template', 'the manifest has another name');
+      assert(
+        loadArchimateFile(file.modelFile).modelCheck.length === 0,
+        "Archi's checker refuses the template's model",
+      );
+
+      const upload = await fetch(
+        `${APP_API_URL}/api/templates/import?fileName=smoke.architemplate`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+          body: bytes,
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        },
+      );
+      const uploaded = await upload.json();
+      assert(
+        upload.status === 201,
+        `the upload answered HTTP ${upload.status}: ${uploaded.code ?? ''}`,
+      );
+      templates.push(uploaded.id);
+
+      const renamed = await json(`/api/templates/${uploaded.id}`, 'PATCH', { name: 'Renamed' });
+      assert(renamed.json.name === 'Renamed', 'the rename did not take');
+
+      const created = await json('/api/models', 'POST', { templateId: template.id });
+      assert(
+        created.response.status === 201,
+        `the new model answered HTTP ${created.response.status}`,
+      );
+      storedModels.push(created.json.id);
+      assert(
+        created.json.name === '(new) Archisurance',
+        `the new model is called ${created.json.name}`,
+      );
+      const { bytes: exported } = await exportModel(created.json.id);
+      assert(
+        loadArchimateFile(exported).modelCheck.length === 0,
+        "Archi's checker refuses the new model",
+      );
+
+      const opened = await importModel(bytes, 'smoke.architemplate');
+      assert(opened.response.status === 201, `the open answered HTTP ${opened.response.status}`);
+      assert(
+        opened.json.name === '(new) Archisurance',
+        `the opened model is called ${opened.json.name}`,
+      );
+    },
+    async () => {
+      for (const id of templates) {
+        const deleted = await json(`/api/templates/${id}`, 'DELETE');
+        assert(
+          deleted.response.status === 204,
+          `the delete of template ${id} answered HTTP ${deleted.response.status}`,
+        );
+      }
+    },
+  );
   const { json: after } = await getJson(`${APP_API_URL}/api/templates`);
   assert(
     !after.items.some((item) => templates.includes(item.id)),
