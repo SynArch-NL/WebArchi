@@ -25,7 +25,19 @@ const VISIBLE = /(?![\p{Default_Ignorable_Code_Point}\u2800])[\p{L}\p{N}\p{P}\p{
  * White space at an end of a name, with the zero-width spaces (a zero-width space, a word joiner,
  * a byte order mark) that would otherwise shield a space beside them from the trim.
  */
-const ENDS = /^[\s\u200B\u2060\uFEFF]+|[\s\u200B\u2060\uFEFF]+$/gu;
+const AT_AN_END = /[\s\u200B\u2060\uFEFF]/u;
+
+function withoutEnds(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && AT_AN_END.test(text.charAt(start))) {
+    start += 1;
+  }
+  while (end > start && AT_AN_END.test(text.charAt(end - 1))) {
+    end -= 1;
+  }
+  return text.slice(start, end);
+}
 
 /**
  * The name on one line: the direction controls are left out, every run of white space and control
@@ -35,9 +47,6 @@ const ENDS = /^[\s\u200B\u2060\uFEFF]+|[\s\u200B\u2060\uFEFF]+$/gu;
  * tags that end a flag: it may be part of what shows.
  */
 export function oneLineName(raw: string): string | undefined {
-  const name = raw
-    .replace(DIRECTION_CONTROLS, '')
-    .replace(/[\s\p{Cc}]+/gu, ' ')
-    .replace(ENDS, '');
+  const name = withoutEnds(raw.replace(DIRECTION_CONTROLS, '').replace(/[\s\p{Cc}]+/gu, ' '));
   return VISIBLE.test(name) ? name : undefined;
 }

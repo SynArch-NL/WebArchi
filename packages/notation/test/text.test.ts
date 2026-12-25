@@ -94,6 +94,15 @@ describe('wrapping a long word (#474)', () => {
     return { measure, counted };
   }
 
+  /** Whole numbers below a limit, the same on every run, from the high bits of a 32-bit generator. */
+  function pseudoRandom(start: number): (limit: number) => number {
+    let seed = start;
+    return (limit) => {
+      seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+      return (seed >>> 16) % limit;
+    };
+  }
+
   /** The wrapping before #474: the longest piece found by trying ever shorter ones. */
   function wrapByShorterPieces(text: string, maxWidth: number, measure: TextMeasure): string[] {
     const lines: string[] = [];
@@ -169,13 +178,36 @@ describe('wrapping a long word (#474)', () => {
     );
   });
 
+  it('puts many words on a line, or on many lines, with work that grows with the text', () => {
+    const words = 'ab '.repeat(20_000);
+    for (const [width, lines] of [
+      [1_000_000, 1],
+      [300, 200],
+      [3, 20_000],
+    ] as const) {
+      const { measure } = countingMeasure(MONO, { calls: 200_000, characters: 2_000_000 });
+      expect(wrapText(words, width, DEFAULT_FONT, measure), String(width)).toHaveLength(lines);
+    }
+  });
+
+  it('puts the words on the lines that adding them one after the other gave, spaces included', () => {
+    const next = pseudoRandom(569);
+    const seen = new Set<string>();
+    const parts = ['a', 'bc', 'defgh', 'ijklmnopqrstu', ' ', ' ', ' ', '  ', '\n'];
+    for (let sample = 0; sample < 3_000; sample += 1) {
+      const text = Array.from({ length: next(16) }, () => parts[next(parts.length)]).join('');
+      const width = next(14);
+      seen.add(text);
+      expect(wrapText(text, width, DEFAULT_FONT, MONO), JSON.stringify([text, width])).toEqual(
+        wrapByShorterPieces(text, width, MONO),
+      );
+    }
+    expect(seen.size).toBeGreaterThan(2_000);
+  });
+
   it('gives the lines that trying ever shorter pieces gave', () => {
     // A pseudo-random sample of texts and widths, the same on every run.
-    let seed = 474;
-    const next = (limit: number) => {
-      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return seed % limit;
-    };
+    const next = pseudoRandom(474);
     const characters = 'iIlWMm w.-\n';
     for (let sample = 0; sample < 500; sample += 1) {
       const text = Array.from(

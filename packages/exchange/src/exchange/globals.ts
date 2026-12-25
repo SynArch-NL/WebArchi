@@ -3,6 +3,8 @@
 //   org.opengroup.archimate.xmlexchange/…/IXMLExchangeGlobals.java   namespaces and names
 //   org.opengroup.archimate.xmlexchange/…/XMLTypeMapper.java         concept and viewpoint names
 
+import { xmlRootStart } from '@webarchi/core';
+
 /** The namespace of the exchange format; version 3.1 of the format keeps the one of 3.0. */
 export const ARCHIMATE3_NAMESPACE = 'http://www.opengroup.org/xsd/archimate/3.0/';
 export const ARCHIMATE3_SCHEMA_LOCATION =
@@ -185,21 +187,29 @@ export function viewpointIdOf(name: string): string {
   return VIEWPOINT_OF_NAME.get(name) ?? '';
 }
 
+/** An attribute of a start tag: its name, and its value in double or in single quotes. */
+const ATTRIBUTE = /\s([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
 /**
  * Whether XML text is an exchange file: its root element is `model` in the namespace of the
  * format, with or without a prefix. Only the start of the text is read.
  */
 export function isExchangeXml(text: string): boolean {
-  // Skip the declaration, comments, processing instructions, and white space before the root.
-  const start = /^\uFEFF?(?:\s|<\?[\s\S]*?\?>|<!--[\s\S]*?-->)*<([\w.-]+:)?model[\s/>]/.exec(
-    text.slice(0, 64 * 1024),
-  );
+  const head = text.slice(0, 64 * 1024);
+  // Behind the declaration, comments, processing instructions, and white space.
+  const root = xmlRootStart(head);
+  const start = /^<([\w.-]+:)?model[\s/>]/.exec(head.slice(root));
   if (start === null) {
     return false;
   }
-  const tagEnd = text.indexOf('>', start.index + start[0].length - 1);
-  const tag = text.slice(start.index, tagEnd < 0 ? undefined : tagEnd);
+  const tagEnd = text.indexOf('>', root + start[0].length - 1);
+  const tag = text.slice(root, tagEnd < 0 ? undefined : tagEnd);
   const prefix = start[1]?.slice(0, -1);
   const declaration = prefix === undefined ? 'xmlns' : `xmlns:${prefix}`;
-  return new RegExp(`\\s${declaration}\\s*=\\s*["']${ARCHIMATE3_NAMESPACE}["']`).test(tag);
+  for (const [, name, double, single] of tag.matchAll(ATTRIBUTE)) {
+    if (name === declaration) {
+      return (double ?? single) === ARCHIMATE3_NAMESPACE;
+    }
+  }
+  return false;
 }

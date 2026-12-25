@@ -32,7 +32,20 @@ const NOT_XML =
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 /* eslint-enable no-control-regex */
 
-const XML_WHITE_SPACE = /^[ \t\n\r]+|[ \t\n\r]+$/g;
+const XML_WHITE_SPACE = ' \t\n\r';
+
+/** A text without XML's white space at its ends, which leaves the white space inside unread. */
+function trimXmlSpace(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && XML_WHITE_SPACE.includes(text.charAt(start))) {
+    start += 1;
+  }
+  while (end > start && XML_WHITE_SPACE.includes(text.charAt(end - 1))) {
+    end -= 1;
+  }
+  return text.slice(start, end);
+}
 
 function codePointReference(pair: string): string {
   return `&#x${(pair.codePointAt(0) ?? 0).toString(16)};`;
@@ -95,7 +108,7 @@ function writeElement(lines: string[], out: XmlOut, depth: number, lineSeparator
     lines.push(`${indent}</${out.name}>`);
     return;
   }
-  const text = (out.text ?? '').replace(NOT_XML, '').replace(XML_WHITE_SPACE, '');
+  const text = trimXmlSpace((out.text ?? '').replace(NOT_XML, ''));
   lines.push(
     text === '' ? `${start} />` : `${start}>${escapeText(text, lineSeparator)}</${out.name}>`,
   );

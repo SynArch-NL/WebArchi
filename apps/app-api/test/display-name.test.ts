@@ -48,6 +48,14 @@ describe('a display name on one line', () => {
     }
   });
 
+  it('trims a long name in one pass', () => {
+    // It takes some milliseconds. The limit is far above that, for a busy machine.
+    const name = `a${'\u200B'.repeat(60_000)}b`;
+    const started = performance.now();
+    expect(oneLineName(name)).toBe(name);
+    expect(performance.now() - started).toBeLessThan(2_500);
+  });
+
   it('leaves the controls of the direction of text out', () => {
     // A right-to-left override would turn round what follows the name on its line.
     expect(oneLineName('Mila\u202Egnp.exe')).toBe('Milagnp.exe');

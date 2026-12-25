@@ -110,4 +110,28 @@ describe('isExchangeXml', () => {
       false,
     );
   });
+
+  it('reads the namespace of the root alone, behind every kind of part that may come before it', () => {
+    const model = '<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/"/>';
+    expect(isExchangeXml(`\uFEFF<?xml version="1.0"?><?a b>c?><!-- <d> -->\n${model}`)).toBe(true);
+    expect(isExchangeXml(`<!-- ${model} --><model xmlns="urn:other"/>`)).toBe(false);
+    // The name of the declaration is the root's own prefix, letter by letter, and a value that
+    // reads like a declaration is none.
+    const namespace = 'http://www.opengroup.org/xsd/archimate/3.0/';
+    expect(isExchangeXml(`<a.b:model xmlns:a.b='${namespace}'/>`)).toBe(true);
+    expect(isExchangeXml(`<a.b:model xmlns:aXb="${namespace}"/>`)).toBe(false);
+    expect(isExchangeXml(`<model name=' xmlns="${namespace}"'/>`)).toBe(false);
+    // Another root that holds a model of the format.
+    expect(isExchangeXml(`<!-- a --><b><!-- c -->${model}</b>`)).toBe(false);
+    // The format has no document type declaration.
+    expect(isExchangeXml(`<!DOCTYPE model>${model}`)).toBe(false);
+  });
+
+  it('walks once over the parts before the root, and over its start tag', () => {
+    // Both take some milliseconds. The limit is far above that, for a busy machine.
+    const started = performance.now();
+    expect(isExchangeXml(`${'<?x?>'.repeat(28)}<other/>`)).toBe(false);
+    expect(isExchangeXml(`<${'.'.repeat(20_000)}:model${' xmlns:'.repeat(300_000)}>`)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
 });
