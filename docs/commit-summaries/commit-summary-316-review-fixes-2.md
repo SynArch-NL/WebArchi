@@ -21,7 +21,7 @@ Nothing ported.
 
 ## Validation
 
-- `pnpm check`, with `main` merged in: CHECK_RESULT
+- `pnpm check`, with `main` at `57994084` merged in (#322, #305, and #565 among it): passed, with 5,992 unit tests (2 skipped) and 32 performance tests. The merge took the hooks of `exchange-routes.test.ts`, `models.test.ts`, and `trust-proxy.test.ts` without a limit of their own, as #565 has it.
 - Not run: the smoke suite, which runs in the pull request's CI. No Trilibre commit was tested in this round (`main` was `0c7ab0c`).
 
 ## Findings not fixed
