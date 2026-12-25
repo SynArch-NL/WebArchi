@@ -914,7 +914,7 @@ describe('the health route and the metamodel route, which name no reason', () =>
       throw new HealthyDataError('Trilibre GET /triples: fetch failed: connect ECONNREFUSED');
     });
     await app.ready();
-  }, 30_000);
+  });
 
   afterAll(async () => {
     await app.close();

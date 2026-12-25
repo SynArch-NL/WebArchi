@@ -209,7 +209,7 @@ beforeAll(async () => {
       ...STORED_IN_A_VIEW.flatMap(([, modelId, id]) => storedViewTriples(modelId, id)),
     ],
   });
-}, 30_000);
+});
 
 afterAll(async () => {
   await context?.app.close();

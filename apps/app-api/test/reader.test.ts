@@ -376,7 +376,7 @@ describe('the read models over Archisurance', () => {
       });
       expect(calls, id).toBeLessThanOrEqual(3 + READ_CHECK_CALLS);
     }
-  }, 20_000);
+  });
 
   // A read per concept of Archisurance: as slow as the test above under the load of the full check.
   it('reads the relations of every concept, as Archi collects them', async () => {
@@ -405,7 +405,7 @@ describe('the read models over Archisurance', () => {
       // views; or, without relationships, whether the concept exists.
       expect(calls, id).toBeLessThanOrEqual(4 + READ_CHECK_CALLS);
     }
-  }, 20_000);
+  });
 
   it('tells where every folder, concept, and view is in the tree', async () => {
     const objects = [...index.byId.values()].filter(
@@ -429,7 +429,7 @@ describe('the read models over Archisurance', () => {
     await expect(reader.treePath('nope', 'x')).rejects.toMatchObject({ code: 'ModelNotFound' });
   });
 
-  // One read per concept of Archisurance: more than the default 5 seconds under load.
+  // One read per concept of Archisurance.
   it('reads the views that use every concept, as Archi finds them', async () => {
     for (const concept of concepts) {
       const id = str(concept, 'id');
@@ -455,7 +455,7 @@ describe('the read models over Archisurance', () => {
       );
       expect(calls, id).toBeLessThanOrEqual(3 + index.depth + 2 * folderLevels + READ_CHECK_CALLS);
     }
-  }, 20_000);
+  });
 
   /** The levels below the first one that the read of a view searches, from the stored triples. */
   function furtherLevels(model: string, viewId: string): number {
@@ -1474,8 +1474,8 @@ describe('the labels of components with a label expression', () => {
     const found = matches.filter((match) => match.kind !== 'folder').map((match) => match.text);
     expect(found).toEqual(Array<string>(count).fill(start));
     // The view spends the read's budget, some 2 s, and the tree and the search convert each
-    // documentation again: more than the default timeout on a loaded machine.
-  }, 20_000);
+    // documentation again: about 30 s on a machine under a load of 70, so this test has twice that.
+  }, 60_000);
 });
 
 describe('the label expressions of folders in the model tree', () => {

@@ -58,7 +58,7 @@ const rename = async (
   expected: await versionOf(app, target),
 });
 
-describe('compound operations', { timeout: 20_000 }, () => {
+describe('compound operations', () => {
   it('applies several operations in one edit, with one last change', async () => {
     const { app, healthyData } = await operationsApp([['m1', archisurance]]);
     const result = await apply(app, {
@@ -192,7 +192,7 @@ describe('compound operations', { timeout: 20_000 }, () => {
   });
 });
 
-describe('concurrent edits', { timeout: 20_000 }, () => {
+describe('concurrent edits', () => {
   it('lets one of two edits of the same version through, and answers the other 409', async () => {
     const { app } = await operationsApp([['m1', archisurance]], { latencyMs: 5 });
     const expected = await versionOf(app, first);

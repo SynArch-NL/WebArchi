@@ -55,7 +55,7 @@ function built(app: AppInstance | undefined): AppInstance {
 beforeAll(async () => {
   trusting = await appWith([NGINX]);
   plain = await appWith(undefined);
-}, 30_000);
+});
 
 // Closed only when built, so that a failing beforeAll is reported on its own.
 afterAll(async () => {
