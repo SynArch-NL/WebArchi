@@ -15,7 +15,7 @@ WebArchi is a monorepo with several apps and (from iteration 2) isomorphic packa
 
 ## Decision
 
-Option 2, with pnpm 12 through corepack (`packageManager: pnpm@12.9.1`).
+Option 2, with pnpm 12 through corepack (`packageManager: pnpm@12.30.1`).
 
 ## Consequences
 
