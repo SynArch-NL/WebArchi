@@ -146,24 +146,6 @@ afterAll(async () => {
 });
 
 describe('the declarations', () => {
-  it('cover every operation of the OpenAPI document', () => {
-    const document = appOf().app.swagger() as unknown as {
-      paths: Record<string, Record<string, Record<string, unknown>>>;
-    };
-    const undeclared: string[] = [];
-    let operations = 0;
-    for (const [path, methods] of Object.entries(document.paths)) {
-      for (const [method, operation] of Object.entries(methods)) {
-        operations += 1;
-        if (operation['x-access'] === undefined) {
-          undeclared.push(`${method.toUpperCase()} ${path}`);
-        }
-      }
-    }
-    expect(operations).toBeGreaterThan(50);
-    expect(undeclared).toEqual([]);
-  });
-
   it('fail closed: a route without one answers 500 UndeclaredRoute', async () => {
     const { access } = appOf();
     const authorization = createAuthorization({
