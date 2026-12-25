@@ -93,7 +93,7 @@ async function cleanCalls(): Promise<number> {
   return clean.calls();
 }
 
-describe('the check of a read against the last change', { timeout: 20_000 }, () => {
+describe('the check of a read against the last change', () => {
   it('repeats a read whose missing endpoint was caused by a concurrent delete', async () => {
     const empty = addDefaultFolders(createObject('ArchimateModel'));
     const model = {

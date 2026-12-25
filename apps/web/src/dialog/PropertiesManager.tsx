@@ -15,11 +15,11 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import { propertyKeyUsageQuery, useModel } from '../api/queries.ts';
 import dialogStyles from './ConfirmDialog.module.css';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import styles from './Managers.module.css';
+import { useModalDialog } from './useModalDialog.ts';
 
 interface KeyRow {
   readonly key: string;
@@ -50,7 +50,7 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
   // The table starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...propertyKeyUsageQuery(modelId), refetchOnMount: 'always' });
   const dialog = useRef<HTMLDialogElement>(null);
-  useDialogBackLayer(dialog);
+  useModalDialog(dialog);
   const titleId = useId();
   const [rows, setRows] = useState<KeyRow[] | undefined>(undefined);
   const [deleted, setDeleted] = useState<readonly string[]>([]);
@@ -64,27 +64,6 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
       `managers.properties.${key}`,
       values,
     );
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (element === null) {
-      return;
-    }
-    // The focus goes back to what opened the manager when it closes, as in the other dialogs.
-    const opener = document.activeElement;
-    if (!element.open) {
-      if (typeof element.showModal === 'function') {
-        element.showModal();
-      } else {
-        element.setAttribute('open', '');
-      }
-    }
-    return () => {
-      if (opener instanceof HTMLElement) {
-        opener.focus();
-      }
-    };
-  }, []);
 
   useEffect(() => {
     if (rows === undefined && read.data !== undefined && read.isFetchedAfterMount) {

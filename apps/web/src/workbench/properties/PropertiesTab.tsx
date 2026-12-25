@@ -44,6 +44,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { propertyKeysQuery, propertyValuesQuery } from '../../api/queries.ts';
+import { useModalDialog } from '../../dialog/useModalDialog.ts';
 import { useEditingActions } from '../../editing/EditingContext.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { openPropertiesManager } from '../../model/managers.ts';
@@ -569,18 +570,9 @@ function AddMultipleDialog({
 }) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
+  useModalDialog(dialog);
   const titleId = useId();
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    const element = dialog.current;
-    if (element !== null && !element.open) {
-      if (typeof element.showModal === 'function') {
-        element.showModal();
-      } else {
-        element.setAttribute('open', '');
-      }
-    }
-  }, []);
   const chosen = keys.filter((key) => checked.has(key));
   return (
     <dialog

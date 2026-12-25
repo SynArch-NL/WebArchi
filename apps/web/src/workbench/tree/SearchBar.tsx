@@ -1,27 +1,22 @@
 // The search bar of the model tree, rebuilt after Archi's SearchWidget
 // (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/views/tree/search/): a text
-// field and the filter options in the order of its drop-down menu. The submenus of Archi are
-// groups that open in place; the dialog of "Properties..." is such a group too.
+// field and the filter options in the order of its drop-down menu, which both shells offer
+// (`model/searchFilter.ts`). The submenus of Archi are groups that open in place; the dialog of
+// "Properties..." is such a group too.
 
-import { useQuery } from '@tanstack/react-query';
-import { compareLabels, isRelationshipType } from '@webarchi/core';
-import { toggled, TYPE_MENUS, typeName, type TreeFilter } from '@webarchi/editing';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { propertyKeysQuery, useModel } from '../../api/queries.ts';
 import { ClassIcon } from '../../icons.tsx';
+import {
+  filterOptions,
+  usePropertyKeyOptions,
+  useSpecializationOptions,
+  type FilterOption,
+  type FilterProps,
+} from '../../model/searchFilter.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './TreePanel.module.css';
-
-/** The options that are switched on or off. */
-type FlagKey =
-  'name' | 'documentation' | 'propertyValues' | 'views' | 'allFolders' | 'matchCase' | 'regex';
-
-interface FilterProps {
-  readonly filter: TreeFilter;
-  readonly onChange: (filter: TreeFilter) => void;
-}
 
 export function SearchBar({ filter, onChange, onApply }: FilterProps & { onApply: () => void }) {
   const { t } = useTranslation();
@@ -78,18 +73,7 @@ function FilterOptions({ filter, onChange }: FilterProps) {
     };
   }, [open]);
 
-  const set = (change: Partial<TreeFilter>) => {
-    onChange({ ...filter, ...change });
-  };
-  const check = (label: string, key: FlagKey) => (
-    <Check
-      label={label}
-      checked={filter[key]}
-      onChange={(checked) => {
-        set({ [key]: checked });
-      }}
-    />
-  );
+  const options = filterOptions({ filter, onChange }, t);
 
   return (
     <div ref={container} className={styles.options}>
@@ -113,57 +97,25 @@ function FilterOptions({ filter, onChange }: FilterProps) {
           aria-label={t('workbench.search.options')}
           className={styles.menu}
         >
-          {check(t('workbench.search.name'), 'name')}
-          {check(t('workbench.search.documentation'), 'documentation')}
-          {check(t('workbench.search.propertyValues'), 'propertyValues')}
+          <Checks options={options.fields} />
           <PropertyKeys filter={filter} onChange={onChange} />
           <hr />
           <Specializations filter={filter} onChange={onChange} />
-          {TYPE_MENUS.map((menu) => (
-            <Group
-              key={menu.id}
-              title={t(`workbench.search.menus.${menu.id}` as 'workbench.search.menus.strategy')}
-            >
+          {options.types.map((menu) => (
+            <Group key={menu.id} title={menu.title}>
               {menu.groups.map((types, index) => (
-                <Fragment key={types[0] ?? index}>
+                <Fragment key={types[0]?.id ?? index}>
                   {index > 0 ? <hr /> : null}
-                  {types.map((type) => (
-                    <Check
-                      key={type}
-                      label={typeName(type)}
-                      icon={type}
-                      checked={filter.types.includes(type)}
-                      onChange={() => {
-                        set({ types: toggled(filter.types, type) });
-                      }}
-                    />
-                  ))}
+                  <Checks options={types} />
                 </Fragment>
               ))}
             </Group>
           ))}
-          {check(t('workbench.search.views'), 'views')}
+          <Checks options={[options.views]} />
           <hr />
-          {check(t('workbench.search.allFolders'), 'allFolders')}
-          {check(t('workbench.search.matchCase'), 'matchCase')}
-          {check(t('workbench.search.regex'), 'regex')}
+          <Checks options={options.ways} />
           <hr />
-          <button
-            type="button"
-            className={styles.reset}
-            onClick={() => {
-              // Archi's reset: the name only, and no keys, types, specializations, or views.
-              set({
-                name: true,
-                documentation: false,
-                propertyValues: false,
-                propertyKeys: [],
-                types: [],
-                specializations: [],
-                views: false,
-              });
-            }}
-          >
+          <button type="button" className={styles.reset} onClick={options.reset}>
             {t('workbench.search.reset')}
           </button>
         </div>
@@ -173,11 +125,11 @@ function FilterOptions({ filter, onChange }: FilterProps) {
 }
 
 /** "Properties...": the keys of the model's properties, read when the group opens. */
-function PropertyKeys({ filter, onChange }: FilterProps) {
+function PropertyKeys(props: FilterProps) {
   const { t } = useTranslation();
   const { modelId } = useWorkbench();
-  const [opened, setOpened] = useState(filter.propertyKeys.length > 0);
-  const keys = useQuery({ ...propertyKeysQuery(modelId), enabled: opened });
+  const [opened, setOpened] = useState(props.filter.propertyKeys.length > 0);
+  const { options, error } = usePropertyKeyOptions(modelId, props, opened);
   return (
     <Group
       title={t('workbench.search.properties')}
@@ -186,61 +138,33 @@ function PropertyKeys({ filter, onChange }: FilterProps) {
         setOpened(true);
       }}
     >
-      {keys.isSuccess ? (
-        keys.data.keys.length === 0 ? (
-          <p className={styles.empty}>{t('workbench.search.noProperties')}</p>
-        ) : (
-          keys.data.keys.map((key) => (
-            <Check
-              key={key}
-              label={key}
-              checked={filter.propertyKeys.includes(key)}
-              onChange={() => {
-                onChange({ ...filter, propertyKeys: toggled(filter.propertyKeys, key) });
-              }}
-            />
-          ))
-        )
-      ) : keys.isError ? (
+      {error === undefined ? null : (
         <p role="alert" className={styles.empty}>
-          {keys.error.message}
+          {error}
         </p>
-      ) : (
-        <p className={styles.empty}>{t('workbench.tree.loading')}</p>
       )}
+      {options !== undefined && options.length > 0 ? (
+        <Checks options={options} />
+      ) : error === undefined ? (
+        <p className={styles.empty}>
+          {t(options === undefined ? 'workbench.tree.loading' : 'workbench.search.noProperties')}
+        </p>
+      ) : null}
     </Group>
   );
 }
 
-/** The specializations of the model: elements first, then relationships, by name, as Archi. */
-function Specializations({ filter, onChange }: FilterProps) {
+/** The specializations of the model. */
+function Specializations(props: FilterProps) {
   const { t } = useTranslation();
   const { modelId } = useWorkbench();
-  const model = useModel(modelId);
-  const profiles = [...(model.data?.profiles ?? [])].sort(
-    (a, b) =>
-      Number(isRelationshipType(a.conceptType)) - Number(isRelationshipType(b.conceptType)) ||
-      compareLabels(a.name, b.name),
-  );
+  const options = useSpecializationOptions(modelId, props);
   return (
     <Group title={t('workbench.search.specializations')}>
-      {profiles.length === 0 ? (
+      {options.length === 0 ? (
         <p className={styles.empty}>{t('workbench.search.noSpecializations')}</p>
       ) : (
-        profiles.map((profile) => (
-          <Check
-            key={profile.id}
-            label={profile.name}
-            icon={profile.conceptType}
-            checked={filter.specializations.includes(profile.id)}
-            onChange={() => {
-              onChange({
-                ...filter,
-                specializations: toggled(filter.specializations, profile.id),
-              });
-            }}
-          />
-        ))
+        <Checks options={options} />
       )}
     </Group>
   );
@@ -273,19 +197,10 @@ function Group({
   );
 }
 
-function Check({
-  label,
-  checked,
-  icon,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  icon?: string;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label className={styles.check}>
+/** Options of the filter as lines of the menu, each with its check box and icon. */
+function Checks({ options }: { options: readonly FilterOption[] }) {
+  return options.map(({ id, label, icon, checked, onChange }) => (
+    <label key={id} className={styles.check}>
       <input
         type="checkbox"
         checked={checked}
@@ -296,7 +211,7 @@ function Check({
       {icon === undefined ? null : <ClassIcon type={icon} />}
       <span>{label}</span>
     </label>
-  );
+  ));
 }
 
 function FilterIcon() {

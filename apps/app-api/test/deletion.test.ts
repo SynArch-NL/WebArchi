@@ -185,7 +185,7 @@ function contentOf(healthyData: MemoryHealthyData, modelIriOf = M1): string[] {
     .sort();
 }
 
-describe('deleting from the model, as DeleteCommandHandlerTests', { timeout: 20_000 }, () => {
+describe('deleting from the model, as DeleteCommandHandlerTests', () => {
   it('deletes elements with what shows them, and one restore brings everything back', async () => {
     const { app, healthyData } = await setUp();
     const before = contentOf(healthyData);

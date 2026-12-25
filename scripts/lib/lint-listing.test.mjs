@@ -27,8 +27,8 @@ const SUPPRESSIONS = 'eslint-suppressions.json';
 const LISTED = {
   // #318: the web calls the app-api through its generated client, and bytes through one module.
   'webarchi/fetch-in-one-module': 7,
-  // #305: the dialogs call useModalDialog.
-  'webarchi/show-modal-in-dialog-hook': 8,
+  // None since #305: every dialog calls useModalDialog.
+  'webarchi/show-modal-in-dialog-hook': 0,
   // #314 (the read model and the scene), #315 (the editor of the app-api), and #318.
   'webarchi/no-unknown-cast': 171,
   // #318: typed prefix helpers for the keys that are built.
@@ -36,7 +36,7 @@ const LISTED = {
   // #330: written as escapes.
   'webarchi/no-invisible-characters': 10,
   // #306 (the web's view editors), #315 (the app-api's editor and reader), #317 (the engine).
-  'max-lines-per-function': 81,
+  'max-lines-per-function': 80,
 };
 
 /**

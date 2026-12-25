@@ -85,7 +85,7 @@ async function remove(app: AppInstance, id: string): Promise<Operation> {
   return response.json<OperationResult>().inverse;
 }
 
-describe('restoring at the stored places', { timeout: 20_000 }, () => {
+describe('restoring at the stored places', () => {
   it('undoes two deletes in reverse order back to the same places', async () => {
     const { app, healthyData } = await operationsApp([['m1', archisurance]]);
     const before = stateOf(healthyData);

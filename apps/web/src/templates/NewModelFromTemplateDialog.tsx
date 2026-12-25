@@ -12,11 +12,11 @@
 // without Archi's categories and its installed template, so "My Templates" holds All only; the
 // model opens in its workbench, which renames it at once, as Archi edits its name in the tree.
 
-import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
+import { useId, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import styles from '../dialog/ConfirmDialog.module.css';
+import { useModalDialog } from '../dialog/useModalDialog.ts';
 import own from './TemplateDialogs.module.css';
 import { thumbnailUrl, useTemplates } from './templatesApi.ts';
 
@@ -42,7 +42,7 @@ export function NewModelFromTemplateDialog({
 }: NewModelFromTemplateDialogProps) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
-  useDialogBackLayer(dialog);
+  useModalDialog(dialog);
   const file = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const templates = useTemplates();
@@ -50,26 +50,6 @@ export function NewModelFromTemplateDialog({
   const [size, setSize] = useState(120);
   /** The thumbnail that the pointer shows of a template, and where it was last. */
   const [scrub, setScrub] = useState<{ id: string; index: number; x: number } | undefined>();
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (element === null) {
-      return;
-    }
-    const opener = document.activeElement;
-    if (!element.open) {
-      if (typeof element.showModal === 'function') {
-        element.showModal();
-      } else {
-        element.setAttribute('open', '');
-      }
-    }
-    return () => {
-      if (opener instanceof HTMLElement) {
-        opener.focus();
-      }
-    };
-  }, []);
 
   const items = templates.data?.items ?? [];
   // The first template is chosen to begin with (updateGallery).

@@ -7,8 +7,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import styles from './ConfirmDialog.module.css';
+import { useModalDialog } from './useModalDialog.ts';
 
 /** The fonts offered in the list; any other installed font can be typed. */
 const FONT_NAMES = [
@@ -47,8 +47,8 @@ export interface FontDialogProps {
 export function FontDialog({ font, onChoose, onCancel }: FontDialogProps) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
-  useDialogBackLayer(dialog);
   const first = useRef<HTMLInputElement>(null);
+  useModalDialog(dialog, first);
   const titleId = useId();
   const listId = useId();
   const [name, setName] = useState(font.name);
@@ -59,26 +59,9 @@ export function FontDialog({ font, onChoose, onCancel }: FontDialogProps) {
   const size = Number(height);
   const valid = name.trim() !== '' && !name.includes('|') && Number.isFinite(size) && size > 0;
 
+  // The font's name takes the focus with its text chosen, to type over it.
   useEffect(() => {
-    const element = dialog.current;
-    if (element === null) {
-      return;
-    }
-    const opener = document.activeElement;
-    if (!element.open) {
-      if (typeof element.showModal === 'function') {
-        element.showModal();
-      } else {
-        element.setAttribute('open', '');
-      }
-    }
-    first.current?.focus();
     first.current?.select();
-    return () => {
-      if (opener instanceof HTMLElement) {
-        opener.focus();
-      }
-    };
   }, []);
 
   // The keys of the dialog's texts are built from their names.

@@ -13,6 +13,7 @@ import {
   figure,
   importArchisurance,
   openModel,
+  rulesRead,
   treeRow,
   viewCanvas,
 } from '../support.ts';
@@ -99,6 +100,7 @@ test('adds the chosen entry into the element under the pointer, with the questio
   page,
   request,
 }) => {
+  await rulesRead(page, LAYERED, 'Client');
   const handleClaim = await boxOf(figure(page, LAYERED, 'Handle Claim'));
   const popup = await quickAddAt(page, { x: handleClaim.x + 30, y: handleClaim.y + 10 });
   const filter = popup.getByRole('textbox', { name: 'Filter' });

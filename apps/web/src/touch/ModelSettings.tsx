@@ -17,7 +17,7 @@ import {
   type ArmSettings,
   type RelationshipType,
 } from '@webarchi/core';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -38,6 +38,7 @@ import {
   type ArmFlag,
   type ArmTypeList,
 } from '../model/armSettings.ts';
+import { useColourPicker } from '../model/colourPicker.ts';
 import type { BuildEdit } from '../model/propertyEdits.ts';
 import { figurePreview } from '../views/figurePreview.ts';
 import { cls } from './classes.ts';
@@ -122,35 +123,11 @@ function DefaultColour({
 }) {
   const { t } = useTranslation();
   const id = useId();
-  const picker = useRef<HTMLInputElement>(null);
   const { colour, own } = defaultColourOf(defaults, item);
   const label = defaultColourLabel(item, t);
-  // The picker reports a choice when it closes; React's onChange would report every move.
-  const latest = useRef({ colour, defaults, onDefaults });
-  latest.current = { colour, defaults, onDefaults };
-  useEffect(() => {
-    const element = picker.current;
-    if (element === null) {
-      return;
-    }
-    const changed = () => {
-      const chosen = element.value.toLowerCase();
-      const now = latest.current;
-      if (chosen !== now.colour.toLowerCase()) {
-        now.onDefaults(withDefaultColour(now.defaults, item, chosen));
-      }
-    };
-    element.addEventListener('change', changed);
-    return () => {
-      element.removeEventListener('change', changed);
-    };
-  }, [item]);
-  // Not a controlled input, as React would set its value back while the picker is open.
-  useEffect(() => {
-    if (picker.current !== null) {
-      picker.current.value = colour;
-    }
-  }, [colour]);
+  const picker = useColourPicker(colour, (chosen) => {
+    onDefaults(withDefaultColour(defaults, item, chosen));
+  });
   return (
     <div className={cls('colourRow', 'defaultColour')}>
       <input
