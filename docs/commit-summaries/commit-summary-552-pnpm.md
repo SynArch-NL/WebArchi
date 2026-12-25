@@ -23,8 +23,8 @@ Nothing ported.
 - `pnpm audit:dependencies`: no advisory from moderate against a production dependency. The advisories of the development dependencies that it warns of (`js-yaml`, `cross-spawn`, `semver`, `domutils`) are on `main` too, and are not part of this change.
 - `pnpm install --frozen-lockfile` with the new lockfile.
 - `pnpm check`: generation, types, lint, format, dependency rules, unit tests (5,836 passed, 2 skipped) and performance tests (32), all passed.
-- Not run locally: the smoke suite and the GUI tests, and the build of the images with the new version; the CI run of the pull request does both.
+- Not run locally: the smoke suite and the GUI tests, and the build of the images with the new version; the CI run of the pull request does both. No stack was run for this change, so no Trilibre commit was tested with; Trilibre `main` was at `0c7ab0c`.
 
 ## Known limitations and follow-up
 
-- The audit does not run in a pull request, only in the daily run, so the pull request's CI does not show that the advisory is gone; the run above does.
+- The audit job runs in the daily run and in a run started by hand, not in a pull request's run, so the pull request's CI does not show that the advisory is gone; the local run above does.
