@@ -57,7 +57,7 @@ No Archi source was ported, and no drawing changed.
 - **The GUI specs of drags, connections, resizing, keys, a reader's view, and touch** on the same stack (`diagram-editing`, `connections`, `quick-edits`, `read-only`, `redraw`, `select-actions`, `touch`, `touch-shell`, `touch-shell-edits`, `touch-shell-connect`): 56 passed, 1 failed, 4 skipped.
   - The failure was the Magic Connector's test in `connections.spec.ts`. It clicked with the tool before the relationship rules had loaded. The view then lets no connection start, says nothing, and keeps the tool in hand.
   - In a second run on a new stack, a temporary test held the rules back by 4 seconds. It ended in the same state each of five times, and the same clicks opened the menu once the rules were there. The rules came 0.1 to 0.4 seconds before the click otherwise. All of `connections.spec.ts` passed five times over.
-  - The test does not wait for the rules, and this change does not touch that. It is reported as work of its own.
+  - The test does not wait for the rules, and this change does not touch that. It is work of its own: #565.
 - Not run: `pnpm measure:drag` and `pnpm compare:archi`. No figure, route, or label is drawn differently, and the frozen drawings are unchanged.
 
 ## Known limitations and follow-up
@@ -65,3 +65,4 @@ No Archi source was ported, and no drawing changed.
 - **The split** (item 3) and **the helpers** (item 4) follow under #317. ADR-0012 holds the plan of the split.
 - The index of the decisions still says that a decision is not rewritten. That sentence, and the other ADRs, are #311's.
 - `showSelection` and `mountDiagram` stay on the list of long functions until the split.
+- The Magic Connector's test that does not wait for the rules is #565.

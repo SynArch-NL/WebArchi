@@ -757,14 +757,15 @@ describe('the pointer moves of a drag (E1)', () => {
   });
 
   it('drops the waiting moves when it is destroyed', () => {
-    const { diagram, changes } = mount();
-    diagram.select(['r2']);
-    fire(diagram, 'pointerdown', 560, 60);
-    fire(diagram, 'pointermove', 600, 100);
+    const viewports: Viewport[] = [];
+    const { diagram } = mount({}, { touch: { panOnDrag: true }, viewports });
+    // A finger's move of the view, which the host would hear of in its frame.
+    fire(diagram, 'pointerdown', 700, 500, 'touch');
+    fire(diagram, 'pointermove', 600, 400, 'touch');
     diagram.destroy();
     mounted = undefined;
     frame();
-    expect(changes).toHaveLength(0);
+    expect(viewports).toHaveLength(0);
   });
 });
 
@@ -834,6 +835,26 @@ describe('the handles of the selection (E5)', () => {
     expect(after[0]?.getAttribute('y')).toBe('60');
     expect(after[1]?.getAttribute('x')).toBe('527');
     fire(diagram, 'pointerup', 590, 80);
+  });
+
+  it('moves the connect handle with its component, without making it again', () => {
+    const { diagram, selection } = mount(
+      {},
+      {
+        touch: { onConnectHandle: () => undefined },
+        connectRules: { canStart: () => true, canConnect: () => false },
+      },
+    );
+    diagram.select(['r2']);
+    const handle = () => selection?.querySelector('[data-connect-handle]');
+    const before = handle();
+    // 20 pixels beside and above the top right corner of r2, which is at (620, 40).
+    expect(before?.getAttribute('transform')).toBe('translate(640 20)');
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 590, 80);
+    frame();
+    expect(handle()).toBe(before);
+    expect(before?.getAttribute('transform')).toBe('translate(670 40)');
   });
 
   it('draws them again when the object changes more than its place', () => {

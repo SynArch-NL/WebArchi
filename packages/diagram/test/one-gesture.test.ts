@@ -149,6 +149,11 @@ function mount(options: Partial<DiagramOptions> = {}, touch: TouchOptions = {}) 
     ...options,
   });
   mounted = diagram;
+  /** The pointers whose capture the diagram asked for: their moves and release come to it. */
+  const captured: number[] = [];
+  diagram.svg.setPointerCapture = (id) => {
+    captured.push(id);
+  };
   const send = (
     type: string,
     to: Point,
@@ -172,7 +177,7 @@ function mount(options: Partial<DiagramOptions> = {}, touch: TouchOptions = {}) 
       }),
     );
   const feedback = diagram.svg.firstElementChild?.children[2];
-  return { diagram, host, counts, changes, underWay, feedback, send };
+  return { diagram, host, counts, changes, underWay, captured, feedback, send };
 }
 type Mounted = ReturnType<typeof mount>;
 type Counts = Mounted['counts'];
@@ -200,6 +205,8 @@ interface GestureCase {
   readonly movesView?: true;
   /** The cursor that a cancel leaves; none without it. */
   readonly cursor?: string;
+  /** Its press leaves the pointer to the browser: a release outside the diagram never comes. */
+  readonly noCapture?: true;
   /** The selection after the release, when that is not the one before the press. */
   readonly selected?: readonly string[];
 }
@@ -326,6 +333,7 @@ const GESTURES: readonly GestureCase[] = [
     name: 'a click on a selected object',
     ...from('mouse', point(510, 90), point(510, 90), point(510, 90)),
     select: ['s', 'r'],
+    // A press on an object begins a drag, which captures its pointer; without a move it is a click.
     result: { selections: 1 },
     selected: ['r'],
   },
@@ -336,6 +344,7 @@ const GESTURES: readonly GestureCase[] = [
     select: ['r', 'c'],
     result: { selections: 1 },
     selected: ['c'],
+    noCapture: true,
   },
   {
     name: "a viewer's click on the background",
@@ -343,6 +352,7 @@ const GESTURES: readonly GestureCase[] = [
     options: (counts) => ({ readOnly: true, onSelect: () => (counts().selects += 1) }),
     select: ['r', 's'],
     result: { selects: 1 },
+    noCapture: true,
   },
 ];
 
@@ -376,8 +386,10 @@ function under(gesture: GestureCase): Mounted {
 
 describe('a press begins one gesture (#317)', () => {
   it.each(GESTURES)('reports only the result of $name', (gesture) => {
-    const { diagram, counts, underWay, feedback, send } = under(gesture);
+    const { diagram, counts, underWay, captured, feedback, send } = under(gesture);
     expect(diagram.scene() !== scene).toBe(gesture.changesScene === true);
+    // The pointer is the diagram's wherever it goes; a click leaves it to the browser.
+    expect(captured.length > 0).toBe(gesture.noCapture !== true);
     gesture.end(send);
     const { views, ...reported } = counts;
     expect({ ...reported, views: 0 }).toEqual({ ...NOTHING, ...gesture.result });
@@ -386,6 +398,7 @@ describe('a press begins one gesture (#317)', () => {
       [...(gesture.selected ?? gesture.select ?? [])].sort(),
     );
     expect(feedback?.children).toHaveLength(0);
+    expect(diagram.svg.style.cursor).toBe(gesture.cursor ?? '');
     // What began is over, and each gesture that changes the scene began and ended once.
     expect(underWay).toEqual(underWay.length === 0 ? [] : [true, false]);
   });
@@ -396,6 +409,33 @@ describe('a press begins one gesture (#317)', () => {
     send('pointerdown', point(560, 240));
     send('pointermove', point(620, 95));
     expect(diagram.svg.style.cursor).toBe('nwse-resize');
+  });
+
+  // The release of a click may come over another panel, which the diagram never hears.
+  it.each([
+    { by: 'the middle button', how: { button: 1 } },
+    { by: 'the right button', how: { button: 2 } },
+    { by: 'the space bar held', how: {}, space: true },
+  ])('forgets a click without its release at the next press, with $by', ({ how, space }) => {
+    const { diagram, host, counts, send } = mount();
+    diagram.select(['r', 'c']);
+    send('pointerdown', point(560, 240));
+    if (space === true) {
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    }
+    send('pointerdown', point(100, 400), how);
+    send('pointerup', point(140, 420), how);
+    expect(diagram.selection().ids).toEqual(['r', 'c']);
+    expect(counts.selections).toBe(0);
+  });
+
+  it("forgets a viewer's press on the background without its release in the same way", () => {
+    let selects = 0;
+    const { send } = mount({ readOnly: true, onSelect: () => (selects += 1) });
+    send('pointerdown', point(700, 500));
+    send('pointerdown', point(701, 500), { button: 2 });
+    send('pointerup', point(701, 500), { button: 2 });
+    expect(selects).toBe(0);
   });
 
   it('selects nothing more when a finger moves the view of a frozen diagram', () => {
@@ -500,6 +540,32 @@ describe.each(ENDS)('$way leaves nothing of a gesture (#317)', ({ end, setsCurso
   });
 });
 
+describe('a long press leaves nothing of a gesture (#317)', () => {
+  it.each([
+    { name: 'a drag of a selected object', select: ['s'], at: point(510, 310) },
+    { name: 'a marquee', select: [], at: point(700, 500) },
+  ])('$name', ({ select, at: press }) => {
+    vi.useFakeTimers();
+    const { diagram, counts, underWay, feedback, send } = mount();
+    diagram.select(select);
+    send('pointerdown', press, { kind: 'touch' });
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(counts.longPresses).toBe(1);
+    expect(underWay.at(-1) ?? false).toBe(false);
+    expect(feedback?.children).toHaveLength(0);
+    // No gesture holds a scene from the host any more, and the finger, still down, does nothing.
+    const next = moveObject(scene, 'a', 0, 60);
+    diagram.update(next);
+    expect(diagram.scene()).toBe(next);
+    Object.assign(counts, NOTHING);
+    send('pointermove', point(480, 20), { kind: 'touch' });
+    send('pointerup', point(480, 20), { kind: 'touch' });
+    expect(counts).toEqual(NOTHING);
+    expect(diagram.scene()).toBe(next);
+    expect(diagram.selection().ids).toEqual(select);
+  });
+});
+
 describe('a gesture and a scene from outside (#317)', () => {
   const lines = GESTURES.filter(
     ({ result }) => result.connected ?? result.reconnected ?? result.handles,
@@ -508,7 +574,10 @@ describe('a gesture and a scene from outside (#317)', () => {
     const { diagram, feedback } = under(gesture);
     const start = () => {
       const line = feedback?.querySelector('[data-connect-line]');
-      return point(Number(line?.getAttribute('x1')), Number(line?.getAttribute('y1')));
+      if (!line) {
+        throw new Error('no line is drawn');
+      }
+      return point(Number(line.getAttribute('x1')), Number(line.getAttribute('y1')));
     };
     const before = start();
     // The service, where each of the lines starts, 60 lower.
@@ -588,6 +657,73 @@ describe('a gesture and another pointer (#317)', () => {
     expect(counts.changes).toBe(0);
   });
 
+  it("goes on with a pen's drag and a pen's click while the middle button moves the view", () => {
+    const { diagram, counts, changes, send } = mount();
+    const middleButton = () => {
+      send('pointerdown', point(100, 500), { button: 1 });
+      send('pointerup', point(160, 520), { button: 1 });
+    };
+    send('pointerdown', point(560, 60), OTHER);
+    send('pointermove', point(600, 60), OTHER);
+    middleButton();
+    send('pointerup', point(600, 60), OTHER);
+    expect(changes).toHaveLength(1);
+    diagram.select(['s', 'c']);
+    counts.selections = 0;
+    // Off the middle and the ends of the moved line from the service to the role.
+    const [start, end] = diagram.scene().connections[0]?.points ?? [];
+    if (start === undefined || end === undefined) {
+      throw new Error('c has no route');
+    }
+    const quarter = point((3 * start.x + end.x) / 4, (3 * start.y + end.y) / 4);
+    send('pointerdown', quarter, OTHER);
+    middleButton();
+    expect(diagram.selection().ids).toEqual(['s', 'c']);
+    send('pointerup', quarter, OTHER);
+    expect(diagram.selection().ids).toEqual(['c']);
+    expect(counts.selections).toBe(1);
+  });
+
+  it('keeps the long press of a pen whose press ends the gesture of a mouse', () => {
+    vi.useFakeTimers();
+    const { counts, send } = mount();
+    send('pointerdown', point(700, 500));
+    send('pointermove', point(650, 450));
+    send('pointerdown', point(560, 60), OTHER);
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(counts.longPresses).toBe(1);
+  });
+
+  it('keeps the long press of a finger while a mouse moves, or the browser takes a pen away', () => {
+    vi.useFakeTimers();
+    const { counts, send } = mount();
+    // On the connection, which it selects: a press that begins no gesture.
+    send('pointerdown', point(560, 240), { kind: 'touch' });
+    send('pointermove', point(20, 180), { kind: 'mouse', id: 8 });
+    send('pointercancel', point(20, 180), OTHER);
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(counts.longPresses).toBe(1);
+  });
+
+  it('forgets the long press and the tap of a pen that is gone beside the gesture of a mouse', () => {
+    vi.useFakeTimers();
+    const { counts, feedback, send } = mount();
+    // With Ctrl the press only selects, and begins no gesture that would end with the pen.
+    send('pointerdown', point(560, 240), { ...OTHER, ctrlKey: true });
+    send('pointerdown', point(700, 500));
+    send('pointermove', point(650, 450));
+    send('pointercancel', point(560, 240), OTHER);
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(counts.longPresses).toBe(0);
+    // The marquee of the mouse goes on.
+    expect(feedback?.children).toHaveLength(1);
+    // Nor is the press a tap any more: the next one is the first of a double tap, not the second.
+    send('pointerup', point(560, 240), OTHER);
+    send('pointerdown', point(560, 240), OTHER);
+    send('pointerup', point(560, 240), OTHER);
+    expect(counts.taps).toBe(0);
+  });
+
   it('keeps a connection between its two clicks while the middle button moves the view', () => {
     const { diagram, counts, feedback, send } = mount();
     diagram.setMode('connect');
@@ -606,6 +742,8 @@ describe('a gesture and another pointer (#317)', () => {
     diagram.setMode('connect');
     send('pointerdown', point(560, 320), { kind: 'touch', id: 1 });
     send('pointerup', point(560, 320), { kind: 'touch', id: 1 });
+    // The browser reports the capture as lost after each release: that ends nothing.
+    send('lostpointercapture', point(560, 320), { kind: 'touch', id: 1 });
     expect(counts.connected).toBe(0);
     send('pointerdown', point(560, 60), { kind: 'touch', id: 2 });
     send('pointerup', point(560, 60), { kind: 'touch', id: 2 });

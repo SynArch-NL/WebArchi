@@ -320,8 +320,9 @@ export interface DiagramOptions {
    * Called when a gesture that can change the scene begins (a press on an object, a resize, a
    * bendpoint drag, or a move by the keys) and when it ends, with or without a change, so that
    * the editor can hold the reads after its edits meanwhile (performance plan, phase C). It is
-   * true exactly while `update` holds a scene: a gesture cancelled while moves by the keys wait to
-   * rest ends only once they are reported (#448).
+   * true while `update` holds a scene, and until the result was reported: a scene given in a
+   * callback of that report is taken at once, and one that waited is dropped, as it is older. A
+   * gesture cancelled while moves by the keys wait to rest ends only once they are reported (#448).
    */
   readonly onGesture?: (underWay: boolean) => void;
   /**
@@ -769,7 +770,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   /**
    * The gesture under way, at most one (#317). A press begins it (`begin`), which ends one that
    * another pointer began; it ends at its release, or without a result (`cancelGesture`). What a
-   * gesture knows is in here and nowhere else, so nothing of it is left once it is over.
+   * gesture knows is in here and nowhere else. What it changed outside it, `cancelGesture` puts
+   * back: the scene, the cursor, and the tap and the long press of its press. What the press
+   * selected stays selected; only a pinch undoes that (`undoFirstTouch`).
    */
   let gesture: Gesture | undefined;
   /** The scene before the moves by the keys that are not reported yet, with their timer. */
@@ -1915,6 +1918,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return;
     }
     lastPointerType = event.pointerType;
+    // A click on what is selected, and a viewer's press on the background, take no capture: a
+    // release outside the diagram never comes here. A second press of the same pointer shows that,
+    // also one that begins nothing of its own, whose release would give the click its result.
+    if ((gesture?.kind === 'click' || gesture?.kind === 'background') && follows(gesture, event)) {
+      gesture = undefined;
+    }
     if (event.button !== 0 || (spaceDown && !viewer())) {
       return;
     }
@@ -2820,8 +2829,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
   };
   /**
-   * A pointer is gone without its release: what it began ends without its result, and so does a
-   * pinch, also with the loss of a third finger. The gesture of another pointer goes on.
+   * A pointer is gone without its release: what it began ends without its result, with its tap and
+   * its long press, and so does a pinch, also with the loss of a third finger. The gesture of
+   * another pointer goes on, and so does the long press that waits for another one.
    */
   const pointerGone = (event: PointerEvent) => {
     touches.delete(event.pointerId);
@@ -2830,7 +2840,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if (longPressed === event.pointerId) {
       longPressed = undefined;
     }
-    if (gesture === undefined || gesture.kind === 'pinch' || follows(gesture, event)) {
+    if (longPress?.pointerId === event.pointerId) {
+      clearLongPress();
+    }
+    if (press?.pointerId === event.pointerId) {
+      press = undefined;
+    }
+    if (gesture !== undefined && (gesture.kind === 'pinch' || follows(gesture, event))) {
       cancelGesture();
     }
   };
@@ -3079,6 +3095,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         heldScene = nextScene;
         return;
       }
+      // Newer than a scene that waited: in a callback of a release the gesture is over already, and
+      // its end would take the older one after this (`endGesture`).
+      heldScene = undefined;
       takeScene(nextScene);
     },
     setMode(nextMode) {

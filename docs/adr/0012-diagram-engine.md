@@ -8,25 +8,49 @@
 
 ## The decision
 
-**WebArchi draws and edits its views with an SVG engine of its own, `packages/diagram`, on the notation package.** The engine draws a view in the browser, and turns what the pointer and the keys do into changes of what it draws. It is plain TypeScript, without React, and both shells use it.
+**WebArchi draws and edits its views with an SVG engine of its own, `packages/diagram`.** SVG is the browser's way to show drawings made of shapes, lines, and texts. The engine draws a view with it, and turns what the pointer and the keys do into changes of what it draws. It is plain TypeScript, without React, and both shells use it: the classic workbench and the touch shell.
 
-The other candidate was JointJS core. A spike in iteration 6 built both on the same geometry ([measurements](../measurements/iteration06-engines.md)). The reasons for the own engine:
+The engine stands on the notation package, `packages/notation`. That package knows Archi's geometry: where each object and line of a view lies, and what it looks like.
 
-- **One model instead of two.** JointJS keeps a graph of its own. Most of that prototype's code, and its subtle behaviour, came from keeping the graph and the view in step.
-- **The same fidelity.** Both drew Archi's geometry exactly, because both took it from the notation package. JointJS's own anchors and routers cannot be Archi's, so they were bypassed.
-- **No commercial edition.** Selection, snapping, and undo are in JointJS+, not in the free core. The core is under the MPL-2.0, which asks to publish changes to its files.
+The other candidate was JointJS core, a library for diagrams. A spike in iteration 6 built both on the notation package ([measurements](../measurements/iteration06-engines.md)). The reasons for the own engine:
+
+- **One model instead of two.** JointJS keeps a model of the diagram of its own. Most of that prototype's code, and its subtle behaviour, came from keeping the two models in step.
+- **The same fidelity.** Both drew Archi's geometry exactly, because both took it from the notation package. JointJS's own ways to route a line cannot be Archi's, so they were bypassed.
+- **No commercial edition.** Selection, snapping, and undo are in the paid JointJS+, not in the free core. The core's licence, the MPL-2.0, asks to publish changes to its files.
 - **Smaller, and testable without a browser.** JointJS added 428 kB to the build.
-- **Somewhat faster.** With 500 objects, the first drawing took 25 ms against 117 ms. Both dragged at the display's rate, so speed alone did not decide.
+- **Somewhat faster.** With 500 objects, the first drawing took 25 ms against 117 ms. A drag was equally smooth in both, so speed alone did not decide.
 
 The price is that WebArchi builds and maintains the engine itself. React Flow, GLSP, yFiles, and GoJS were ruled out before the spike ([technology-choices.md](../technology-choices.md) §3).
 
 ## The words
 
-- **The view** is a diagram of the model, as Archi has them.
+What there is to see:
+
+- **The view** is a diagram of the model, as Archi has them. **A component** of it is an object or a connection.
 - **The scene** is a view worked out for drawing: every object with its place, its figure, and its label, and every connection with its route. A scene never changes. An edit makes a new one, which shares every part that stayed the same.
 - **The viewport** is the part of the view that the screen shows: a place and a scale.
-- **The host** is the shell that mounts the engine (`mountDiagram`): the classic workbench or the touch shell. It gives the engine scenes, answers which connections the rules allow, and hears of changes. The engine stores nothing and calls no server.
-- **A gesture** is what a press of a pointer begins, such as a drag, a resize, or a marquee.
+- **A node** is one element of the drawing in the browser, such as a rectangle or a text. Making one takes time, so the engine keeps the nodes and changes them where it can.
+- **A frame** is one picture of the screen. A usual screen shows 60 a second.
+
+What the user works with:
+
+- **A pointer** is a mouse, a pen, or one finger.
+- **A gesture** is what a press of a pointer begins in the engine, such as a drag or a resize. Its release gives the result. A gesture that is cancelled, such as by Escape, ends without a result.
+- **A tap, a double tap, and a long press** are what a finger or pen does without moving. A long press lasts half a second.
+- **A pinch** is what two fingers do to move and zoom the view.
+- **A marquee** is the rectangle that a drag on the background draws, to select what lies within it.
+- **The primary selection** is the component that was selected last. Its handles are dark, and those of the other selected ones light.
+- **A handle** is a small mark on what is selected, to drag it by. An object has them to be resized. A connection has them at its two ends, at each bendpoint (a corner of its line), and in the middle of each segment, where a drag adds a bendpoint.
+- **The connect handle**, `⊕`, is a round handle beside the one component that is selected, where the rules let a connection start from it. A drag or a tap of it begins the connection. Only the touch shell shows it.
+- **Large targets** are handles that are drawn larger, and that a finger or pen meets within an area of 44 pixels across. Only the touch shell asks for them.
+- **Snapping** puts a dragged object on the grid, or level with another object. **The guides** are the lines that show the latter during the drag.
+- **The drop target** is the container that takes the object when it is let go there. It gets a blue border.
+
+Who else has a part:
+
+- **The host** is the shell that uses the engine, the classic workbench or the touch shell. It gives the engine scenes, answers which connections the rules allow, and hears of changes. The engine stores nothing and calls no server.
+- **A viewer** is a diagram for a reader in which the host decides what a press selects. The touch shell uses it.
+- **d3-zoom** is a small library (ISC licence) that moves and zooms the view. It listens to the wheel and the mouse itself, keeps the scale within its limits, and tells the engine the new viewport. With `d3-selection`, which it needs, it is all that the engine uses from outside this repository.
 
 ## The parts
 
@@ -37,21 +61,21 @@ The price is that WebArchi builds and maintains the engine itself. React Flow, G
 | `packages/diagram/src/touch.ts` | the calculations and limits of touch: the viewport of a pinch, a double tap, the size of a handle | points and times |
 | `packages/diagram/src/viewport.ts` | from the screen to the model and back, and the viewport that fits a view | a viewport |
 | `packages/diagram/src/svgPatch.ts` | writes a new drawing into the nodes of an old one | a node and a drawing |
-| `packages/diagram/src/dom.ts` | binds it all: the SVG elements, the events, the state, and the calls of the host | the scenes and calls of the host, and the events of the browser |
+| `packages/diagram/src/dom.ts` | binds it all: the nodes, the events of the browser, the state, and the calls of the host | the scenes and calls of the host, and the events of the browser |
 
-The state of a diagram is in `dom.ts` only, in the one large function `mountDiagram`. "The split" below is the plan to cut it.
+Only `dom.ts` remembers anything between two events. What it remembers, the state, is in its one large function `mountDiagram`. "The split" below is the plan to cut that function.
 
 ## What is on the screen
 
 From the outside in:
 
 1. **The host's element,** which the shell gives.
-2. **The stage,** a `div` of the engine. A pinch of a large view moves and scales it as a picture.
+2. **The stage,** an element of the engine around the drawing. A pinch of a large view moves and scales it as a picture ("The pinch").
 3. **The SVG element.** The grid is its background.
-4. **The root group,** whose transform is the viewport.
-5. **Four layers in it,** from back to front: the objects, the connections, the feedback of the gesture, and the selection with its handles.
+4. **The root group.** It holds everything that is drawn, and moves and scales it by the viewport.
+5. **Four layers in it,** from back to front: the objects, the connections, the feedback of the gesture (such as the guides and the marquee), and the selection with its handles.
 
-The engine finds what lies under the pointer from the scene, not from the elements on the screen. It looks through the connections first and then the objects, each from front to back.
+The engine finds what lies under the pointer from the scene, not from the nodes on the screen. It looks through the connections first and then the objects, each from front to back.
 
 ## Who writes what
 
@@ -59,45 +83,52 @@ Each part of the state has few writers. Whatever else wants to change it goes th
 
 | State | Written by |
 | --- | --- |
-| **The scene** (`scene`) | a drag, a resize, and a bendpoint, at every move, and a drop into a container (`gestureRules`); a move by the keys (`nudge`); a scene from the host (`takeScene`); an end without a result, which puts back the scene of the start (`cancelGesture`, `setReadOnly`) |
-| **The viewport that is set** (`viewport`) | one place: the listener of d3's zoom. The wheel, the middle button, the space bar, and a viewer's drag reach it through d3. A finger's move of the view, a pinch, and the host's `fit`, `zoomTo`, `panTo`, and `reveal` reach it through `setViewport` |
-| **The viewport that a pinch shows** (`shown`) | `showViewport`, and `unshow`, which ends it |
+| **The scene** (`scene`) | a drag, a resize, and the move of a bendpoint, at every move, and a drop into a container; the arrow keys (`nudge`); a scene from the host (`takeScene`); an end without a result, which puts back the scene of the start (`cancelGesture`, `setReadOnly`) |
+| **The viewport that is set** (`viewport`) | one place: the function that d3-zoom calls with a new viewport. The wheel and the mouse reach it through d3-zoom itself. A finger's move of the view, a pinch, and the host's `fit`, `zoomTo`, `panTo`, and `reveal` reach it through `setViewport` |
+| **The viewport that a pinch shows** (`shown`) | `showViewport`, and `unshow`, which ends it ("The pinch") |
 | **The gesture** (`gesture`) | a press begins it; its release, or an end without a result, ends it |
-| **The selection** (`selected`) | `changeSelection`, for the user and for a scene that lacks what was selected, which the host hears of; `select` and `selectAll`, for the host, which it does not |
+| **The selection** (`selected`) | `changeSelection`, for the user and for a scene that lacks what was selected; the host hears of both. `select` and `selectAll`, for the host, which hears nothing back |
 
-The host hears of a changed scene once, when the gesture ends (`onChange`), with the scene that the gesture began on. The host sends the edit, and gives the engine a scene again after the next read.
+The host hears of a changed scene once, when the gesture ends (`onChange`), with the scene that the gesture began on. The host sends the edit to the server, and gives the engine a scene again after the next read.
 
 ## From a move of the pointer to the screen
 
-1. **The pointer moves.** The engine keeps the last move of each pointer and asks for one frame, since a pointer reports more moves than the screen shows frames.
-2. **What only the way tells is noted at once:** that a finger went too far for a tap or a long press, and that a gesture went beyond its slop, the distance that it needs to start.
-3. **The frame comes.** The gesture takes the last move and works out the new scene from the scene that it began on, not from its own last step. So nothing adds up, and an end without a result has a scene to go back to.
+1. **The pointer moves.** A pointer reports more moves than the screen shows frames. So the engine keeps only the last move of each pointer, and asks the browser for one frame. Until then, that move waits.
+2. **What only the way tells is noted at once:** that a finger went too far for a tap or a long press, and that the pointer went far enough for its gesture to start.
+3. **The frame comes.** The gesture takes the last move and works out the new scene from the scene that it began on, not from its own last step. So small errors do not add up, and an end without a result has a scene to go back to.
 4. **The new scene is drawn.** Only the nodes of what changed are touched.
 5. **The feedback is drawn again:** the drop target and the guides, the marquee, or the line of a connection.
 
-**Everything else that reaches the engine handles the waiting moves first.** A release ends a gesture where the last move took it, and a zoom starts from where the moves left the viewport. This holds by the way things come in:
+**Whatever else the engine is told, it handles the waiting moves first.** So a release ends a gesture where the last move took it, and a zoom starts from where the moves left the viewport. This holds by the way that things come in:
 
-- **Events** are registered with `listen`, which handles the waiting moves before each. The exceptions are the move itself, and three events that only let go of the space bar: the focus leaves the diagram, the window loses it, or the tab is hidden.
-- **Calls of the host** that change the diagram pass through `eachAfter`, which does the same. A call that only reads takes the diagram as the last frame left it, and `destroy` drops the waiting moves. A new call handles the moves first unless it is named among the reads; the type check asks for one of the two.
+- **Events of the browser** are registered with `listen`, which handles the waiting moves before each. The exceptions are the move itself, and three events that only let go of the space bar: the focus leaves the diagram, the window loses it, or the tab is hidden.
+- **Calls of the host** that change the diagram pass through `eachAfter`, which does the same. A call that only reads takes the diagram as the last frame left it, and `destroy`, which removes the diagram, drops the waiting moves. A new call has to be put with the reads or with the changes, or the type check refuses it.
+
+Two things come another way:
+
+- **A move of the view by the mouse** (the middle button, the space bar, or a drag in a viewer) is d3-zoom's. It listens to the mouse itself, and sets the viewport at every move, without waiting for a frame.
+- **The engine's own waits** act when their time has come: for a long press, for the rest of the arrow keys, and for the rest of a pinch. Moves that wait at that moment are handled in the next frame.
 
 ## What is kept, and until when
 
+The engine keeps what is slow to make. Each kept thing has a key: what has to stay the same for it to be used again.
+
 | Kept | Its key | When the key is the same | Otherwise |
 | --- | --- | --- | --- |
-| The node of an object | the object's ID | the same object in the new scene: untouched. The same figure, label, and style: only its place is set | a new node; removed when the object is gone |
-| The node of a connection | the connection's ID | the same connection: untouched. A drawing of the same shape: its values are written into the node | a new node, such as when a label comes; removed when it is hidden or gone |
-| A connection's drawing that did not fit its node (`unpatched`) | the connection | the new node takes it, so that nothing is drawn twice | dropped as it is used |
-| The border and handles of a selected object (`objectMarks`) | the object's ID, with its size, the scale, whether it is the primary one, whether it can be resized, and large targets | only moved, with the object | made again; dropped when it is not selected |
-| The connect handle `⊕` (`plusMark`) | its component and the scale | only moved | made again; dropped when none shows |
-| What a drag works out once (`fixed`): what moves along, and the bounds of the rest for the guides | the drag | used for every move | gone with the drag |
-| The scene that a drag showed last (`shown` of the drag) | the distance in whole units, and the scene | no new scene is built | a new scene |
-| The diagram's place on the screen (`place`) | the pinch | used in every frame, since reading it would lay the page out | gone with the pinch |
-| The viewport that the host heard of last (`reported`) | its place and scale | the host is not told again | the host is told |
+| **The node of an object** | the object's ID | the same object in the new scene: untouched. The same figure, label, and style: only its place is set | a new node; removed when the object is gone |
+| **The node of a connection** | the connection's ID | the same connection: untouched. A new drawing with the same parts: its values are written into the node | a new node, such as when a label comes; removed when the connection is hidden or gone |
+| **The new drawing of a connection that could not be written into its old node** (`unpatched`) | the connection | the new node is made from it, so that it is not worked out twice | dropped once the node is made |
+| **The border and handles of a selected object** (`objectMarks`) | the object's ID, its size, the scale, whether it is the primary selection, whether it can be resized, and whether targets are large | moved with the object | made again; dropped when the object is not selected any more |
+| **The connect handle** (`plusMark`) | its component and the scale | moved with the component | made again; dropped when none shows |
+| **What a drag works out once** (`fixed`): what moves along, and where everything else lies, for the guides | the drag | used for every move | gone with the drag |
+| **The scene that a drag showed last** (kept in the drag itself; not the `shown` of the viewport) | the distance of the drag in whole units, and that nothing else changed the scene | no new scene is built | a new scene |
+| **The diagram's place on the screen** (`place`) | the pinch | used in every frame, since asking the browser for it takes too long | gone with the pinch |
+| **The viewport that the host heard of last** (`reported`) | its place and scale | the host is not told again | the host is told |
 
 Three things outside the engine decide how much this helps:
 
-- **The host's scenes keep what a read did not change.** `apps/web/src/views/keepScene.ts` puts the earlier object in the place of an equal new one. Without it, every node would be drawn again after every edit.
-- **The scene edits do the same,** and work out only the lines that a change can touch (`drawnLines` in the notation).
+- **The host's scenes keep what a read did not change.** `apps/web/src/views/keepScene.ts` puts the earlier object in the place of an equal new one. Without it, every node would be made again after every edit.
+- **The edits of a scene do the same,** and work out only the lines that a change can touch (`drawnLines` in the notation).
 - **The widths of texts are kept** in `apps/web/src/views/textMeasure.ts`, until fonts load or the session ends.
 
 ## The states
@@ -106,57 +137,108 @@ At any moment the engine has one value of each of these. They are separate from 
 
 | State | Values |
 | --- | --- |
-| **The tool** (`mode`) | select, marquee, connect, or create. The host sets it. In a read-only diagram, connect and create act as select |
-| **What the user may do** (`editable`, `frozen`, `readOnly`) | edit; frozen, while the outcome of an edit is unknown: a press selects and nothing changes; read-only, for a reader: the same, and a double click only opens; or a viewer: read-only, with the presses reported to the host (`onSelect`) |
+| **The tool** (`mode`) | select, marquee, connect, or create. The host sets it. In a diagram that is read-only, connect and create act as select |
+| **What the user may do** (`readOnly`, `frozen`) | one of the four below |
 | **The gesture** (`gesture`) | none, or one of the next section |
-| **The keys** (`nudgeBase`) | at rest, or moves by the arrow keys that wait for 400 ms of rest to be reported as one change |
-| **A scene that waits** (`heldScene`) | none, or the last scene that the host gave while a gesture or the keys changed the scene |
-| **The fingers** (`touches`, `touchSpent`) | which are down, and whether they are spent: they then start nothing until all are lifted |
+| **The arrow keys** (`nudgeBase`) | at rest, or moves that wait. They are reported as one change once the keys rest for 400 ms |
+| **The space bar** (`spaceDown`) | up, or held. A press then begins no gesture, and the main button of the mouse moves the view from an empty spot. In a viewer it changes only the cursor |
+| **A scene that waits** (`heldScene`) | none, or the last scene that the host gave while a gesture or the arrow keys changed the scene |
+| **The fingers** (`touches`, `touchSpent`) | which are down, and whether they are spent: the fingers of a pinch start nothing else until all are lifted |
 | **The press of a finger or pen** (`press`, `longPress`, `longPressed`) | it can still be a tap; it can still be a long press; its long press was reported, and the rest of it does nothing |
 | **The viewport** (`shown`) | set, or shown by a pinch as a picture |
 
-**A scene that waits** is dropped when the gesture changed something, because a newer scene follows the edit. When the gesture changed nothing, the scene is taken into use at its end. `onGesture` is true for exactly as long as a scene would wait, so that the host can hold its reads.
+**What the user may do** is one of these:
+
+- **Edit.**
+- **Frozen,** while the outcome of an edit is unknown. A press selects, the view still moves, and nothing else begins.
+- **Read-only,** for a reader. Everything that selects works, also the marquee, and nothing changes the scene. A double click opens, and never edits a label.
+- **A viewer:** read-only, and the presses go to the host (`onSelect`).
+
+**A scene that waits** is dropped when the gesture changed something, because a newer scene follows the edit. When the gesture changed nothing, the scene is taken into use at its end.
+
+**The host waits with reading the view again meanwhile.** `onGesture` tells it when a gesture or the arrow keys begin to change the scene, and when that is over and its result was reported. A scene that the host gives while the engine reports that result does not wait any more: it is shown at once, and one that waited is dropped, as it is older.
 
 ## The gestures
 
-One variable, `gesture`, is empty or holds one gesture with everything that the gesture knows. So two gestures cannot exist at once, and once it is emptied, nothing of the gesture is left.
+One variable, `gesture`, is empty or holds one gesture with everything that the gesture knows. So there is never more than one of these:
 
 | Gesture | A press begins it | Its release gives |
 | --- | --- | --- |
-| `drag` * | on an object | the scene with the selection moved, in another container when it was dropped there; without a move, a click: the object alone selected, and on its label the question to edit it |
-| `resize` * | on a handle of a selected object | the scene with the object resized |
-| `bend` * | on a bendpoint of a selected connection, or on the middle of a segment | the scene with the bendpoint moved or added, or gone when it lies in line |
+| `drag` \* | on an object | the scene with the selection moved, in another container when it was dropped there. Without a move it is a click, described below |
+| `resize` \* | on a handle of a selected object | the scene with the object resized |
+| `bend` \* | on a bendpoint of a selected connection, or on the middle of a segment | the scene with the bendpoint moved or added, or gone when it lies in line |
 | `reconnect` | on an end of a selected connection | the component that the end goes to, where the rules allow it |
-| `connectHandle` | on the connect handle `⊕` | its tap, or where its drag ended |
-| `connect` | on a component, with a tool that connects | a connection, or none; for a click, the next press gives it |
-| `marquee` | on the background | the selection of what lies within |
+| `connectHandle` | on the connect handle `⊕` | to the host: that it was a tap, or where its drag ended |
+| `connect` | on a component, with a tool that connects | a connection, or none. After a click instead of a drag, the next press gives it |
+| `marquee` | on the background | the selection of what lies within; without a move, nothing selected |
 | `create` | anywhere, with a tool that creates | the place, the size, and the container of a new object |
-| `pan` | of a finger or pen that moves the view, where the host asks for it (`panOnDrag`) | nothing more, as the viewport followed it; without a move, a tap, which selects |
+| `pan` | of a finger or pen, on the background or on what is not selected, where it moves the view | nothing more, as the viewport followed it. Without a move it is a tap, which selects |
 | `pinch` | of a second finger | nothing more |
-| `click` | on what is selected already and cannot be dragged, such as a connection | that alone selected |
-| `background` | in a viewer, on the background | nothing selected, unless it moved: d3 then moved the viewport |
+| `click` | on what is selected already and cannot be dragged: a connection, or an object in a reader's diagram | that alone selected |
+| `background` | in a viewer, on the background | nothing selected, unless it moved: d3-zoom then moved the view |
 
 **The three with a \* change the scene while they last.** Each holds the scene that it began on, as `base`. That is how the engine knows them: a scene from the host waits, the arrow keys do nothing, and an end without a result puts `base` back.
 
-**What a kind does is in one table,** `gestureRules`: its moves, its release, its feedback, what a scene from the host does to it, and what else its end without a result puts back. A new gesture is a kind in `PointerGestures` with its entry in that table, and the type check refuses one without the other. The press that begins it is a line in one of the functions that `onPointerDown` calls.
+**A press can also begin nothing.** On a connection that is not selected, or on any component with Ctrl or Shift, it only changes the selection.
 
-**A gesture belongs to the pointer that began it.** What another pointer does, does not reach it. A press of another pointer ends it without its result, and then begins its own. Two gestures differ:
+**A click on an object** depends on whether the object was selected before the press:
+
+- If not, the press selected it, and the click does nothing more.
+- If it was, the click selects it alone. On its label, it also asks the host to edit the label. A finger in the touch shell does that by a double tap instead.
+- While a finger selects several, the click takes a selected object out of the selection.
+
+**One movement stands outside the table:** the mouse's move of the view. It is a drag with the middle button, or from an empty spot with the space bar held. In a viewer it is every drag from an empty spot. d3-zoom follows the mouse for it. It changes the viewport only, so it can go on beside a gesture of a pen or a finger.
+
+### What a finger does in each shell
+
+Without an option of the host, a finger does what the left mouse button does. The shells turn on:
+
+| Option | Classic | Touch |
+| --- | --- | --- |
+| Two fingers move and zoom the view (`pinch`) | yes | yes |
+| A finger moves the view (`panOnDrag`) | no | yes |
+| Large targets (`largeTargets`) | no | yes |
+| A long press and a double tap are reported (`onLongPress`, `onDoubleTap`) | no | yes |
+| The connect handle (`onConnectHandle`) | no | yes |
+| A tap adds to the selection or takes out of it (`multiSelect`) | no | while the user selects several |
+
+### Where a gesture is in the code
+
+**What a kind does is in one table,** `gestureRules`: its moves, its release, its feedback, what a scene from the host does to it, and what its end without a result puts back beside the scene. A new gesture is a kind in `PointerGestures` with its entry in that table, and the type check refuses one without the other. The press that begins it is a line in one of the functions that `onPointerDown` calls.
+
+**The pinch is the exception.** It has two pointers, its moves are taken together, and its release gives no result. So it has functions of its own, `pinchTo` and `endPinch`, and no entry in the table.
+
+### Whose a gesture is
+
+**A gesture belongs to the pointer that began it.** The moves and the release of another pointer do not reach it. The press of another pointer (a finger, a pen, or the main button of the mouse) ends it without its result. The second press wins, because a hand that rests on the screen would otherwise keep the pen from working. So a finger no longer moves the view while a pen drags.
+
+Two gestures differ:
 
 - **A connection being drawn** takes the press of any pointer as its second click. Between its two clicks it belongs to no pointer.
-- **A pinch** belongs to its two fingers. A third finger does nothing, but when the browser takes any of them away, the pinch ends.
+- **A pinch** belongs to its two fingers. A third finger does nothing, but when the browser takes any of the three away, the pinch ends.
 
-**A gesture ends without its result** through `cancelGesture`:
+**A gesture captures its pointer.** From then on the browser sends the moves and the release of that pointer to the diagram, also when the pointer is outside it. The browser can take the capture away, for example when the system takes the pointer for something else. The diagram then hears no release, and the gesture ends without its result.
 
-- by the host: `cancel`, which the classic shell calls for Escape and before its own edits, `setFrozen`, `setReadOnly`, and `setMode`;
-- by the browser: it takes the pointer away, or the diagram loses the pointer's capture;
-- by the user: a long press, a second finger that pinches, or a press of another pointer;
-- by a fault: a move of the gesture that fails.
+`click` and `background` do not capture. When their release comes outside the diagram, the engine never hears it. So the next press of the same pointer forgets them, whatever its button.
+
+### An end without a result
+
+A gesture ends without its result, through `cancelGesture`:
+
+- **by the host:** `setFrozen`, `setReadOnly`, `setMode`, and `cancel`. Both shells call `cancel` when an edit is refused and when the editing of a label begins. The classic shell also calls it for Escape, for the actions of its menu, and for most of its keys;
+- **by the browser:** it takes the pointer or its capture away;
+- **by the user:** a long press, a second finger that pinches, or a press of another pointer;
+- **by a fault:** a move of the gesture that fails.
+
+After it, no gesture is under way. `cancelGesture` also puts back what lies outside the variable: the scene, the cursor, and the tap and the long press that the press could have become. What the press selected stays selected; only a pinch undoes that.
 
 The line of a connection also ends when the host's new scene lacks what it started from.
 
 ## The pinch
 
-A change of the scale makes the browser lay out every label again, which takes longer than a frame in a large view. So in a view of 110 objects or more, a pinch moves and scales the drawing as a picture, and sets the viewport only now and then. In a smaller view it sets the viewport in every frame. The numbers are constants in `packages/diagram/src/touch.ts`, and the [measurements](../measurements/iteration23-touch-gestures.md) give the reasons.
+When the scale changes, the browser works out every label again. In a large view that takes longer than a frame. So in a view of 110 objects or more, a pinch moves and scales the drawing as a picture, and sets the viewport only now and then. In a smaller view it sets the viewport in every frame.
+
+The numbers are constants in `packages/diagram/src/touch.ts`, and the [measurements](../measurements/iteration23-touch-gestures.md) give the reasons. In a large view, a pinch goes between two states:
 
 ```mermaid
 stateDiagram-v2
@@ -170,58 +252,61 @@ stateDiagram-v2
 
 | State | On the screen | What leaves it |
 | --- | --- | --- |
-| **Set** | the drawing, laid out for the viewport of the pinch | the fingers move beyond their jitter, which is 1 pixel or 1% of the scale. When the picture would not cover the screen, the viewport is set at once and the pinch stays in Set |
-| **Shown** | the drawing as it was laid out last, moved and scaled as a picture, with labels a little blurred | the fingers rest for 100 ms; 300 ms passed since the picture began to move; the picture no longer covers the screen; the wheel, or a call of the host that changes the viewport. Each sets the viewport first |
+| **Set** | the drawing as worked out for the viewport of the pinch: sharp | the fingers move on, by more than the small moves that a finger held still reports: 1 pixel, or 1% of the scale. When the picture would not cover the screen, the viewport is set at once and the pinch stays in Set |
+| **Shown** | the last drawing, moved and scaled as a picture: the labels a little blurred | the fingers rest for 100 ms; 300 ms passed since the picture began to move; the picture no longer covers the screen; the wheel, or a call of the host that changes the viewport. Each of these sets the viewport |
 
-- **The picture is larger than the screen.** From the first time in Shown until the pinch ends, the SVG element reaches half the screen beyond it on every side (`layer`). So the picture still covers the screen at half the scale.
+- **The picture is larger than the screen.** From the first time in Shown until the pinch ends, the drawing reaches half the screen beyond it on every side (`layer`). So the picture still covers the screen at half the scale.
 - **The pinch ends** when one of its fingers lifts, when the host turns the pinch off, or as any gesture ends without its result. The viewport stays where the pinch took it, and the stage and the host's element are as they were before. A finger that is still down is spent.
 - **What the first finger began** ends without its result when the second one presses, and what it selected is undone.
 
 ## What always holds
 
-Each rule names the test that fails when it is broken. The files are in `packages/diagram/test/`. Mutants, one-line changes that break a rule on purpose, show that the tests notice (`pnpm mutants`, those whose name begins with `gesture-` or `moves-first-`; [testing.md](../testing.md)).
+Each rule names tests that fail when it is broken. That was tried for every rule when this was written: the rule was broken in one line, and only the tests named with it were run. The files are in `packages/diagram/test/`. Some of those one-line changes are kept as a list that `pnpm mutants` runs again, those whose name begins with `gesture-` or `moves-first-` ([testing.md](../testing.md)).
 
 | Rule | Test |
 | --- | --- |
-| A press begins one gesture, and its release gives one result | `one-gesture.test.ts`, "a press begins one gesture" |
-| An end without a result leaves nothing: no change, no feedback, no cursor, no tap, and nothing for the moves and the release that follow | `one-gesture.test.ts`, "leaves nothing of a gesture", for each way to end it and each gesture; `dom.test.ts`, "without its result when the capture is lost" |
+| A press begins one gesture, which captures its pointer, and its release gives one result | `one-gesture.test.ts`, "a press begins one gesture" |
+| A click whose release never came is forgotten at the next press of its pointer | `one-gesture.test.ts`, "without its release" |
+| An end without a result leaves nothing but the selection: no change, no feedback, no cursor, no tap, and nothing for the moves and the release that follow | `one-gesture.test.ts`, "leaves nothing of a gesture": each gesture with each call of the host and with the loss of its pointer, and a long press; `dom.test.ts`, "without its result when the capture is lost" |
 | A gesture is one pointer's, and another pointer's press ends it | `one-gesture.test.ts`, "a gesture and another pointer" |
-| The waiting moves come before every other event and every call that changes the diagram | `one-gesture.test.ts`, "the pointer moves that wait for their frame come first" |
-| A change is reported once, against the scene that the host knows | `dom.test.ts`, "lets a drag go on with the scene it started on"; `one-gesture.test.ts`, "starts a drag from the scene without what the drag of another pointer showed" |
-| `onGesture` is true exactly while a scene from the host waits | `dom.test.ts`, "holds the scene and the gesture through a cancel, a freeze, or a change of mode" |
-| The keys move nothing during a gesture that changes the scene | `dom.test.ts`, "takes no move by the keys during" |
-| The line of a connection follows its start in a scene from the host, and ends without it | `one-gesture.test.ts`, "a gesture and a scene from outside"; `dom.test.ts`, "goes on drawing over a scene from outside" |
+| The waiting moves come before every other event that the engine listens to, and before every call that changes the diagram | `one-gesture.test.ts`, "the pointer moves that wait for their frame come first" |
+| A change is reported once, against the scene that the host knows, and a press that changed nothing reports none | `dom.test.ts`, "lets a drag go on with the scene it started on" and "reports nothing for a click on a resize handle"; `one-gesture.test.ts`, "starts a drag from the scene without what the drag of another pointer showed" |
+| A scene from the host waits while a gesture or the arrow keys change the scene, `onGesture` says so, and an older scene never takes the place of a newer one | `dom.test.ts`, "a scene from outside during a gesture", "reports when a gesture that can change the scene begins and ends", and "holds the scene and the gesture through a cancel, a freeze, or a change of mode" |
+| The arrow keys move nothing during a gesture that changes the scene | `dom.test.ts`, "takes no move by the keys during" |
+| The line of a connection follows its start in a scene from the host, and ends without it | `one-gesture.test.ts`, "a gesture and a scene from outside"; `dom.test.ts`, "goes on drawing over a scene from outside" and "ends without a change once its connection is gone"; `touch.test.ts`, "ends a press on the connect handle without a report when its source goes" |
 | Read-only, nothing changes the scene, with any tool and any key | `dom.test.ts`, "the own engine, read-only with the selection tool" |
 | A frame takes all moves together, and the same place builds no new scene | `frames.test.ts`, "the pointer moves of a drag" and "the same snapped place" |
 | What did not change keeps its node | `dom.test.ts`, "the DOM of the own engine"; `frames.test.ts`, "the handles of the selection" |
-| A pinch sets and shows the viewport as the table above says, and leaves the host's element as it was | `frames.test.ts`, "the moves of a pinch" |
-| Of overlapping handles the nearest wins, and the cursor shows the one that a press takes | `touch.test.ts`, "the nearest handle" |
+| A pinch sets and shows the viewport as "The pinch" says, and leaves the host's element as it was | `frames.test.ts`, "the moves of a pinch"; `touch.test.ts`, "ends a pinch when the browser takes one of its fingers or a third one away" |
+| Of handles that overlap, a press takes the nearest, and the cursor shows which | `touch.test.ts`, "the nearest handle" |
 | A move that fails ends its gesture, and its error is reported | `frames.test.ts`, "ends a gesture whose move fails without its result" and "reports a move that fails" |
-| `destroy` leaves no listener, no wait, and no element | `dom.test.ts`, "listens to the window, the document, and its host no longer"; `frames.test.ts`, "end with the host as it was" and "drops the waiting moves when it is destroyed" |
-| Two diagrams on one page share no SVG ID | `dom.test.ts`, "the SVG IDs of a diagram" |
+| `destroy` leaves no listener, no wait, and no element | `dom.test.ts`, "its host no longer once it is destroyed" and "reports the moves by the keys when it is destroyed"; `touch.test.ts`, "forgets the long press of a finger that is gone, or of a diagram that is"; `frames.test.ts`, "end with the host as it was when" and "drops the waiting moves when it is destroyed" |
+| Two diagrams on one page do not mix up their parts: the names by which a drawing refers to a part of itself (SVG IDs) are its own | `dom.test.ts`, "the SVG IDs of a diagram" |
 
 What a figure and a view look like is not the engine's. The notation draws them, and its frozen drawings guard them ([testing.md](../testing.md)).
 
 ## The split
 
-This is the plan for the next pull requests of issue #317, not the present state. `mountDiagram` is one function of about 2,000 lines. It is cut along four parts that the sections above describe:
+This is the plan for the next pull requests of issue #317, not the present state. `mountDiagram` is one function of about 2,400 lines, comments included. It is cut into four parts:
 
 | Part | Takes with it | Needs from the others |
 | --- | --- | --- |
-| **The viewport presenter** | the viewport, set and shown; the stage and the margin; the waits of a pinch; d3's zoom | how many objects the scene has, and whether a press of the mouse may move the viewport |
-| **The renderer** | the layers; the nodes and handles that are kept; the grid; the drawing of the feedback | the scene, the selection, and the scale |
-| **The touch recogniser** | the fingers; the tap, the double tap, and the long press | whether a gesture has started |
-| **The gesture controller** | the gesture and its table; the scene and the selection; the keys; the scene that waits; the waiting moves | all three |
+| **The viewport presenter** shows the right part of the view | the viewport, set and shown; the stage, and how far the drawing reaches beyond the screen; d3-zoom; from a point of the screen to the model and back; for a pinch, whether its viewport is set or shown as a picture, and its waits | how many objects the scene has; whether a press of the mouse may move the view, which depends on the button, the space bar, what lies under the pointer, and whether the diagram is a viewer |
+| **The renderer** draws | the layers; the nodes and handles that are kept; the grid; the drawing of the feedback | the scene, the selection, and what the gesture shows; the scale, for the handles; the place of the viewport and how far the drawing reaches, for the grid |
+| **The touch recogniser** says what fingers and pens mean | which fingers are down, where, and whether they are spent; the tap, the double tap, and the long press | what lies under the finger; and of the gesture: that it started, that it was cancelled, and whether it is the connect handle's. Each of these means no tap or no long press |
+| **The gesture controller** decides what happens | the gesture and its table; the scene and the selection; the scene that waits; the waiting moves; the arrow keys and the space bar; the cursor; what lies under a point | all three; from the renderer also where it drew the connect handle, since a press takes what is drawn |
 
+- **What the host set stays with `mountDiagram`,** which gives it to the parts that read it. The tool, for example, decides for the renderer whether the connect handle shows, for the recogniser whether a long press exists, and for the controller what a press begins. What the user may do, the touch options, the grid, and the rules for connections are read by more than one part too.
+- **The pinch is shared by three.** It is a gesture, so the controller holds it and ends it, and undoes what the first finger selected. The recogniser says which two fingers pinch and where they are. The presenter works out the viewport from them, and sets it or shows it.
+- **Who calls whom:** the controller calls the presenter and the renderer. The presenter only reports that the viewport changed, after which the renderer draws the handles for the new scale and the grid for the new place. The recogniser reports to the controller.
 - **The order** is that of the table. The presenter has the fewest ties to the rest, and the controller is what is left in the end. `mountDiagram` puts the four together and answers the host.
-- **Who calls whom:** the controller calls the presenter and the renderer. The presenter only reports that the viewport changed, after which the renderer draws the handles and the grid for the new scale. The recogniser reports what the fingers mean.
 - **No step changes behaviour.** The tests above use the engine from the outside, so they stay as they are.
 
 ## Limits
 
-- **There is no index for what lies under the pointer.** Every press and every move without a gesture looks through the whole scene. `rbush` is the index that [technology-choices.md](../technology-choices.md) §3 names, for when a measurement asks for it.
-- **Undo is not the engine's.** It is the command stack's, in `packages/editing`, which the host uses.
-- **Assistive technology hears nothing of the drawing.** The engine gives its SVG elements no roles and no labels.
+- **There is no index for what lies under the pointer.** Every press, every move without a gesture, and every frame of a drag or of a connection's line looks through the whole scene. `rbush` is the index that [technology-choices.md](../technology-choices.md) §3 names, for when a measurement asks for it.
+- **Undo is not the engine's.** It is in `packages/editing`, which the host uses.
+- **Assistive technology, such as a screen reader, hears nothing of the drawing.** The engine gives it no roles and no names to read.
 
 ## Changes
 
@@ -230,7 +315,8 @@ This is the plan for the next pull requests of issue #317, not the present state
 | 2026-10-10 | Accepted after the spike of iteration 6. In iteration 7 JointJS left the web app, and the workbench showed its views with the engine, read-only |
 | 2026-10-14 | Iteration 11: selecting, moving, resizing, nesting, creating, and editing labels. A gesture goes on when the view is read again, and the new scene waits |
 | 2026-10-15 | Iteration 12: drawing connections, the Magic Connector, bendpoints, and reconnecting |
-| 2026-11-11 | `onGesture`, by which the host holds its reads during a gesture (#71) |
+| 2026-11-10 | A diagram can be frozen: after an edit whose outcome is not known, it takes no change until a read shows what is stored (#69) |
+| 2026-11-11 | `onGesture`, by which the host waits with its reads during a gesture (#71) |
 | 2026-11-23 | The touch gestures, as options of the host (#169, #171) |
 | 2026-11-24 | The moves of a frame are taken together, the same place builds no scene, and handles move with their object (#74) |
 | 2026-11-26 | What a read did not change keeps its node (#210), and a connection's new drawing is written into its node (#211) |
