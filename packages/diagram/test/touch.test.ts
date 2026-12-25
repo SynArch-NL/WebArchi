@@ -681,6 +681,21 @@ describe('the touch gestures after the external review of #181', () => {
     expect(diagram.viewport()).toEqual(pinched);
   });
 
+  it('takes no tap on the connect handle as a tap of a double tap', () => {
+    const taps: DiagramPress[] = [];
+    const gestures: ConnectHandleGesture[] = [];
+    const { diagram } = mount({
+      onDoubleTap: (press) => taps.push(press),
+      onConnectHandle: (gesture) => gestures.push(gesture),
+    });
+    diagram.select(['s']);
+    const plus = connectHandlePosition(scene, 's', 1) ?? { x: 0, y: 0 };
+    tap(diagram, plus.x, plus.y);
+    tap(diagram, plus.x, plus.y);
+    expect(gestures).toHaveLength(2);
+    expect(taps).toHaveLength(0);
+  });
+
   it('takes no drag that moved an object as a tap of a double tap', () => {
     vi.useFakeTimers();
     const taps: DiagramPress[] = [];

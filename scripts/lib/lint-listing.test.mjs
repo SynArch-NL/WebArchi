@@ -36,7 +36,7 @@ const LISTED = {
   // #330: written as escapes.
   'webarchi/no-invisible-characters': 10,
   // #306 (the web's view editors), #315 (the app-api's editor and reader), #317 (the engine).
-  'max-lines-per-function': 81,
+  'max-lines-per-function': 78,
 };
 
 /**

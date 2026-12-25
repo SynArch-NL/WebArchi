@@ -565,7 +565,7 @@
   },
   "packages/diagram/src/dom.ts": {
     "max-lines-per-function": {
-      "count": 5
+      "count": 2
     }
   },
   "packages/editing/src/copy-paste.ts": {

@@ -621,6 +621,16 @@ describe('the pointer moves of a drag (E1)', () => {
     expect(diagram.selection()).toEqual({ ids: ['r2', 's'], primary: 'r2' });
   });
 
+  it("takes a finger's move of the view that came back before its frame as no tap", () => {
+    const { diagram } = mount({}, { touch: { panOnDrag: true } });
+    diagram.select(['s']);
+    fire(diagram, 'pointerdown', 560, 60, 'touch');
+    fire(diagram, 'pointermove', 600, 60, 'touch');
+    fire(diagram, 'pointermove', 560, 60, 'touch');
+    fire(diagram, 'pointerup', 560, 60, 'touch');
+    expect(diagram.selection().ids).toEqual(['s']);
+  });
+
   it('weighs the passed moves by the grid: one that moves the objects is no click', () => {
     const { diagram } = mount({ snap: true, size: 12 });
     diagram.select(['a', 's'], 's');

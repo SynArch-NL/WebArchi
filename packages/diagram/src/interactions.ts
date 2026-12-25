@@ -139,7 +139,6 @@ export function keptSelection(scene: Scene, selection: Selection): Selection {
   return { ids, primary };
 }
 
-/** The topmost object at a point: the last in paint order whose bounds hold it. */
 /**
  * The box around the lines of an object's label, absolute (Archi's `didClickTextControl` asks
  * the text figure); without lines, a line's height across the top of the object, where an empty
@@ -185,6 +184,7 @@ export function clickedLabel(scene: Scene, object: SceneObject, at: Point, room 
   );
 }
 
+/** The topmost object at a point: the last in paint order whose bounds hold it. */
 export function objectAt(scene: Scene, at: Point): SceneObject | undefined {
   for (let index = scene.objects.length - 1; index >= 0; index--) {
     const object = scene.objects[index];
