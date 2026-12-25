@@ -407,7 +407,6 @@ describe('the read models over Archisurance', () => {
     }
   }, 20_000);
 
-  // A read per folder, concept, and view of Archisurance: as the tests around it (issue #565).
   it('tells where every folder, concept, and view is in the tree', async () => {
     const objects = [...index.byId.values()].filter(
       (object) =>
@@ -428,7 +427,7 @@ describe('the read models over Archisurance', () => {
     }
     await expect(reader.treePath('m1', 'nope')).rejects.toMatchObject({ code: 'ObjectNotFound' });
     await expect(reader.treePath('nope', 'x')).rejects.toMatchObject({ code: 'ModelNotFound' });
-  }, 20_000);
+  });
 
   // One read per concept of Archisurance: more than the default 5 seconds under load.
   it('reads the views that use every concept, as Archi finds them', async () => {

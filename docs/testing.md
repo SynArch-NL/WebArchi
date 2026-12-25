@@ -96,7 +96,9 @@ The same models make round trips through the stored form in `packages/model-rdf`
 
 The additional iteration 9 review regressions cover undo and redo of moves that reverse folder nesting, restores whose relationship endpoints or diagram concepts disappeared, and missing references in connections, view references, and specializations. Compound restores follow the same checks. The operations smoke checks the nested move and the refused restore against real Trilibre, then checks that export still works. The read-check tests also interrupt a relation read with a deletion: reconstruction errors trigger the same bounded consistency retry, while genuinely invalid stored data still reports its error.
 
-Route tests for the app-api build the Fastify instance once per file in `beforeAll` (with an explicit hook timeout), not inside each test: a cold start of Fastify with swagger can exceed the 5 s test timeout on a loaded machine. `afterAll` closes the instance only if it was built (`app?.close()`), so a failing `beforeAll` is reported on its own instead of being masked by a teardown error.
+Route tests for the app-api build the Fastify instance once per file in `beforeAll` (with an explicit hook timeout), not inside each test: a cold start of Fastify with swagger takes seconds on a loaded machine. `afterAll` closes the instance only if it was built (`app?.close()`), so a failing `beforeAll` is reported on its own instead of being masked by a teardown error.
+
+A test of the app-api without a time limit of its own has 30 s, and a hook 60 s (`apps/app-api/vitest.config.ts`): the limit only ends a test that hangs, and a busy machine does not reach it (#565). A limit in a test says why it differs; a test that guards what its code costs counts the work, or measures its own time.
 
 ### Tests of an access rule
 
