@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 
 // At most one gesture exists, an end without a result leaves nothing of it, and the pointer moves
-// that wait for their frame are handled before anything else (issue #317): the rules that hold for
-// every gesture and every way into the engine, each checked for all of them from one table. What a
-// single gesture does has its tests in dom.test.ts, touch.test.ts, and frames.test.ts.
+// that wait for their frame come first (issue #317): the rules that hold for every gesture and
+// every way into the engine, each checked for all of them from one table. What a single gesture
+// does has its tests in dom.test.ts, touch.test.ts, and frames.test.ts.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -311,6 +311,15 @@ const GESTURES: readonly GestureCase[] = [
     movesView: true,
   },
   {
+    // Its press alone captures a pen; a finger is captured before its press begins anything.
+    name: "a pen's move of the view",
+    ...from('pen', point(700, 500), point(650, 470), point(600, 440)),
+    touch: { panOnDrag: true },
+    select: ['r', 's'],
+    result: {},
+    movesView: true,
+  },
+  {
     name: 'a pinch',
     kind: 'touch',
     touch: { pinch: true },
@@ -497,6 +506,7 @@ describe.each(ENDS)('$way leaves nothing of a gesture (#317)', ({ end, setsCurso
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const mountedCase = under(gesture);
     const { diagram, counts, underWay, feedback, send } = mountedCase;
+    const view = diagram.viewport();
     end(mountedCase, gesture);
     const ended = () => ({
       scene: diagram.scene() === scene,
@@ -505,8 +515,9 @@ describe.each(ENDS)('$way leaves nothing of a gesture (#317)', ({ end, setsCurso
     });
     expect(ended()).toEqual({ scene: true, feedback: 0, underWay: false });
     expect(diagram.svg.style.cursor).toBe(setsCursor === true ? '' : (gesture.cursor ?? ''));
+    // The view stays where the gesture took it.
+    expect(diagram.viewport()).toEqual(view);
     // The pointer is still down: its moves, its release, and the time it is held do nothing.
-    const view = diagram.viewport();
     Object.assign(counts, NOTHING);
     (gesture.rest ?? gesture.end)(send);
     vi.advanceTimersByTime(LONG_PRESS_MS * 2);
@@ -878,6 +889,14 @@ describe('the pointer moves that wait for their frame come first (#317)', () => 
   ];
   it.each(events)('before a %s event', (_type, enter) => {
     expect(handledBy(enter)).toBe(true);
+  });
+
+  it.each([
+    ['focusout', ({ host }: Mounted) => host.dispatchEvent(new FocusEvent('focusout'))],
+    ['blur', () => window.dispatchEvent(new FocusEvent('blur'))],
+    ['visibilitychange', () => document.dispatchEvent(new Event('visibilitychange'))],
+  ] as const)('but not before a %s event, which only lets go of the space bar', (_type, enter) => {
+    expect(handledBy(enter)).toBe(false);
   });
 
   it('at the view they were made in, before a call of the host changes it', () => {

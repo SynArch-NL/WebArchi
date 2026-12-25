@@ -1410,8 +1410,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    */
   const endGesture = (changed: boolean) => {
     // Moves by the keys that have not rested yet still hold the scene: their own end
-    // (`flushNudge`) takes or drops it and reports the end, so `onGesture` stays true exactly
-    // while `update` holds a scene, also after a cancel, a freeze, or a change of mode (#448).
+    // (`flushNudge`) takes or drops it and reports the end, so `onGesture` stays true until then,
+    // also after a cancel, a freeze, or a change of mode (#448).
     if (nudgeBase !== undefined) {
       return;
     }

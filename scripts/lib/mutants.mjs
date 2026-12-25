@@ -794,7 +794,7 @@ export const MUTANTS = [
   },
   {
     id: 'moves-first-events',
-    rule: 'Every event but a move handles the waiting moves of the pointer first',
+    rule: 'Every event that is registered with `listen` handles the waiting moves first',
     file: DIAGRAM,
     find: '        handleMoves();\n        handler(event);',
     replace: '        handler(event);',

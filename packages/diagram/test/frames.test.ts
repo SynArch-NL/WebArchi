@@ -511,6 +511,24 @@ describe('the moves of a pinch (#267)', () => {
     expect(host.style.overflow).toBe('');
   });
 
+  it('set the shown view before the host moves it to a point, or to an object', () => {
+    const { diagram, stage } = pinchStarted();
+    spread(diagram, 100);
+    // At the scale that the pinch shows, not the one from before it: 2.
+    diagram.panTo({ x: 500, y: 300 });
+    expect(diagram.viewport()).toEqual({ x: 200 - 500 * 2, y: 150 - 300 * 2, k: 2 });
+    expect(stage.style.transform).toBe('');
+    diagram.destroy();
+    mounted = undefined;
+
+    const second = pinchStarted();
+    spread(second.diagram, 100);
+    // The actor fills the view from before the pinch, and lies outside the one that it shows.
+    second.diagram.reveal('a');
+    expect(second.diagram.viewport()).toEqual({ x: 200 - 150 * 2, y: 150 - 100 * 2, k: 2 });
+    expect(second.stage.style.transform).toBe('');
+  });
+
   it('end by cancel() and setMode() with the view shown set, and the host as it was', () => {
     const first = pinchStarted('auto');
     spread(first.diagram, 100);

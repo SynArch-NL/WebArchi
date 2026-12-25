@@ -2146,6 +2146,17 @@ describe('a scene from outside during a gesture', () => {
     expect(diagram.selection().ids).toEqual(['a']);
   });
 
+  it('shows the last of the scenes that came during one press', () => {
+    const { diagram, shown } = mountWatched();
+    const last = moveObject(scene, 's', 0, 20);
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    diagram.update(outside);
+    diagram.update(last);
+    fire(diagram.svg, 'pointerup', 200, 150);
+    expect(shown).toEqual([last]);
+    expect(diagram.scene()).toBe(last);
+  });
+
   it('lets a resize go on, and shows the scene from outside when the resize is cancelled', () => {
     const { diagram, changes, shown } = mountWatched();
     diagram.select(['s']);

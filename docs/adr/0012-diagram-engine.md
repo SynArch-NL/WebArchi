@@ -27,6 +27,7 @@ The price is that WebArchi builds and maintains the engine itself. React Flow, G
 What there is to see:
 
 - **The view** is a diagram of the model, as Archi has them. **A component** of it is an object or a connection.
+- **A container** is what can hold objects: the view itself, or an object in it, such as a group or an element.
 - **The scene** is a view worked out for drawing: every object with its place, its figure, and its label, and every connection with its route. A scene never changes. An edit makes a new one, which shares every part that stayed the same.
 - **The viewport** is the part of the view that the screen shows: a place and a scale.
 - **A node** is one element of the drawing in the browser, such as a rectangle or a text. Making one takes time, so the engine keeps the nodes and changes them where it can.
@@ -38,7 +39,7 @@ What the user works with:
 - **A gesture** is what a press of a pointer begins in the engine, such as a drag or a resize. Its release gives the result. A gesture that is cancelled, such as by Escape, ends without a result.
 - **A tap, a double tap, and a long press** are what a finger or pen does without moving. A long press lasts half a second.
 - **A pinch** is what two fingers do to move and zoom the view.
-- **A marquee** is the rectangle that a drag on the background draws, to select what lies within it.
+- **A marquee** is the rectangle that a drag on the background draws, to select what lies within it. With the select tool it selects objects only, and with the marquee tool also the connections that lie wholly within it.
 - **The primary selection** is the component that was selected last. Its handles are dark, and those of the other selected ones light.
 - **A handle** is a small mark on what is selected, to drag it by. An object has them to be resized. A connection has them at its two ends, at each bendpoint (a corner of its line), and in the middle of each segment, where a drag adds a bendpoint.
 - **The connect handle**, `⊕`, is a round handle beside the one component that is selected, where the rules let a connection start from it. A drag or a tap of it begins the connection. Only the touch shell shows it.
@@ -94,7 +95,7 @@ The host hears of a changed scene once, when the gesture ends (`onChange`), with
 ## From a move of the pointer to the screen
 
 1. **The pointer moves.** A pointer reports more moves than the screen shows frames. So the engine keeps only the last move of each pointer, and asks the browser for one frame. Until then, that move waits.
-2. **What only the way tells is noted at once:** that a finger went too far for a tap or a long press, and that the pointer went far enough for its gesture to start.
+2. **How far the pointer went is noted at every move,** as it may be back by the time of the frame: that a finger went too far for a tap or a long press, and that the pointer went far enough for its gesture to start.
 3. **The frame comes.** The gesture takes the last move and works out the new scene from the scene that it began on, not from its own last step. So small errors do not add up, and an end without a result has a scene to go back to.
 4. **The new scene is drawn.** Only the nodes of what changed are touched.
 5. **The feedback is drawn again:** the drop target and the guides, the marquee, or the line of a connection.
@@ -169,7 +170,7 @@ One variable, `gesture`, is empty or holds one gesture with everything that the 
 | `bend` \* | on a bendpoint of a selected connection, or on the middle of a segment | the scene with the bendpoint moved or added, or gone when it lies in line |
 | `reconnect` | on an end of a selected connection | the component that the end goes to, where the rules allow it |
 | `connectHandle` | on the connect handle `⊕` | to the host: that it was a tap, or where its drag ended |
-| `connect` | on a component, with a tool that connects | a connection, or none. After a click instead of a drag, the next press gives it |
+| `connect` | on a component, with a tool that connects | a connection, or none. After a click instead of a drag, the next press gives it. With the Magic Connector, where no component takes the line, such as on an empty spot, the host hears the place, and offers there what to make |
 | `marquee` | on the background | the selection of what lies within; without a move, nothing selected |
 | `create` | anywhere, with a tool that creates | the place, the size, and the container of a new object |
 | `pan` | of a finger or pen, on the background or on what is not selected, where it moves the view | nothing more, as the viewport followed it. Without a move it is a tap, which selects |
@@ -230,7 +231,7 @@ A gesture ends without its result, through `cancelGesture`:
 - **by the user:** a long press, a second finger that pinches, or a press of another pointer;
 - **by a fault:** a move of the gesture that fails.
 
-After it, no gesture is under way. `cancelGesture` also puts back what lies outside the variable: the scene, the cursor, and the tap and the long press that the press could have become. What the press selected stays selected; only a pinch undoes that.
+After it, no gesture is under way. `cancelGesture` also puts back what lies outside the variable: the scene, the cursor, and the tap and the long press that the press could have become. Two things stay. What the press selected stays selected; only a pinch undoes that. And the viewport stays where a finger's move of the view, or a pinch, took it.
 
 The line of a connection also ends when the host's new scene lacks what it started from.
 
@@ -267,9 +268,9 @@ Each rule names tests that fail when it is broken. That was tried for every rule
 | --- | --- |
 | A press begins one gesture, which captures its pointer, and its release gives one result | `one-gesture.test.ts`, "a press begins one gesture" |
 | A click whose release never came is forgotten at the next press of its pointer | `one-gesture.test.ts`, "without its release" |
-| An end without a result leaves nothing but the selection: no change, no feedback, no cursor, no tap, and nothing for the moves and the release that follow | `one-gesture.test.ts`, "leaves nothing of a gesture": each gesture with each call of the host and with the loss of its pointer, and a long press; `dom.test.ts`, "without its result when the capture is lost" |
+| An end without a result leaves nothing but the selection, and the viewport where the gesture took it: no change, no feedback, no cursor, no tap, and nothing for the moves and the release that follow | `one-gesture.test.ts`, "leaves nothing of a gesture": each gesture with each call of the host and with the loss of its pointer, and a long press; `dom.test.ts`, "without its result when the capture is lost" |
 | A gesture is one pointer's, and another pointer's press ends it | `one-gesture.test.ts`, "a gesture and another pointer" |
-| The waiting moves come before every other event that the engine listens to, and before every call that changes the diagram | `one-gesture.test.ts`, "the pointer moves that wait for their frame come first" |
+| The waiting moves come before every other event that the engine listens to, but the three that only let go of the space bar, and before every call that changes the diagram | `one-gesture.test.ts`, "the pointer moves that wait for their frame come first" |
 | A change is reported once, against the scene that the host knows, and a press that changed nothing reports none | `dom.test.ts`, "lets a drag go on with the scene it started on" and "reports nothing for a click on a resize handle"; `one-gesture.test.ts`, "starts a drag from the scene without what the drag of another pointer showed" |
 | A scene from the host waits while a gesture or the arrow keys change the scene, `onGesture` says so, and an older scene never takes the place of a newer one | `dom.test.ts`, "a scene from outside during a gesture", "reports when a gesture that can change the scene begins and ends", and "holds the scene and the gesture through a cancel, a freeze, or a change of mode" |
 | The arrow keys move nothing during a gesture that changes the scene | `dom.test.ts`, "takes no move by the keys during" |
@@ -294,7 +295,7 @@ This is the plan for the next pull requests of issue #317, not the present state
 | **The viewport presenter** shows the right part of the view | the viewport, set and shown; the stage, and how far the drawing reaches beyond the screen; d3-zoom; from a point of the screen to the model and back; for a pinch, whether its viewport is set or shown as a picture, and its waits | how many objects the scene has; whether a press of the mouse may move the view, which depends on the button, the space bar, what lies under the pointer, and whether the diagram is a viewer |
 | **The renderer** draws | the layers; the nodes and handles that are kept; the grid; the drawing of the feedback | the scene, the selection, and what the gesture shows; the scale, for the handles; the place of the viewport and how far the drawing reaches, for the grid |
 | **The touch recogniser** says what fingers and pens mean | which fingers are down, where, and whether they are spent; the tap, the double tap, and the long press | what lies under the finger; and of the gesture: that it started, that it was cancelled, and whether it is the connect handle's. Each of these means no tap or no long press |
-| **The gesture controller** decides what happens | the gesture and its table; the scene and the selection; the scene that waits; the waiting moves; the arrow keys and the space bar; the cursor; what lies under a point | all three; from the renderer also where it drew the connect handle, since a press takes what is drawn |
+| **The gesture controller** decides what happens | the gesture and its table; the scene and the selection; the scene that waits; the waiting moves; the arrow keys and the space bar; the cursor; what lies under a point | all three; from the renderer also where it drew the connect handle: a press goes by the handle that the user sees, also when the host's rules changed after it was drawn |
 
 - **What the host set stays with `mountDiagram`,** which gives it to the parts that read it. The tool, for example, decides for the renderer whether the connect handle shows, for the recogniser whether a long press exists, and for the controller what a press begins. What the user may do, the touch options, the grid, and the rules for connections are read by more than one part too.
 - **The pinch is shared by three.** It is a gesture, so the controller holds it and ends it, and undoes what the first finger selected. The recogniser says which two fingers pinch and where they are. The presenter works out the viewport from them, and sets it or shows it.
@@ -306,7 +307,7 @@ This is the plan for the next pull requests of issue #317, not the present state
 
 - **There is no index for what lies under the pointer.** Every press, every move without a gesture, and every frame of a drag or of a connection's line looks through the whole scene. `rbush` is the index that [technology-choices.md](../technology-choices.md) §3 names, for when a measurement asks for it.
 - **Undo is not the engine's.** It is in `packages/editing`, which the host uses.
-- **Assistive technology, such as a screen reader, hears nothing of the drawing.** The engine gives it no roles and no names to read.
+- **Assistive technology, such as a screen reader, gets at most the texts of the labels.** The engine adds no roles and no names. So nothing tells what a label belongs to, what is selected, or what a line connects. The classic shell presents the whole drawing as one image with a name, and the touch shell does not.
 
 ## Changes
 
