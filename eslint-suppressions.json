@@ -410,7 +410,7 @@
   },
   "apps/web/src/views/viewScene.ts": {
     "webarchi/no-unknown-cast": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/web/src/views/viewSelection.ts": {

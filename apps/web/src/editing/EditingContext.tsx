@@ -13,6 +13,12 @@
 // Another tab's change comes through the model's event stream (ADR-0019) and is read the same way:
 // what its operations can have changed is marked stale and read once the user's own edits and
 // gestures leave the reads free, so that an edit under way keeps its place on the screen.
+//
+// The command stack runs the edits in the order they reach it. A gesture of a view that waits for
+// the view's new objects (ADR-0014, #476) reaches it later than it was asked for; so while one
+// waits, every edit, Undo, and Redo asked for elsewhere in the model takes a turn behind it in the
+// order of its view (`queueBehind`, #510), and the stack holds them in the order asked for, as Archi's
+// does.
 
 import { useQueryClient, type QueryClient, type QueryFilters } from '@tanstack/react-query';
 import {
@@ -74,6 +80,16 @@ export interface Notice {
   readonly text: string;
 }
 
+/**
+ * The turn of an edit, Undo, or Redo in the order of a view in which a gesture waits (#510): `come`
+ * resolves once what was asked for before it is handed over to the command stack, and never
+ * rejects; what is asked for after it waits until `end`, once it is handed over itself.
+ */
+export interface Turn {
+  readonly come: Promise<void>;
+  readonly end: () => void;
+}
+
 // The editing of a model is split by how often its parts change (performance plan D3, #212), so
 // that what uses a part renders only when that part changes:
 // - the functions (`EditingActions`, `useEditingActions`) never change while the model is open;
@@ -113,7 +129,10 @@ export interface EditingActions {
     hooks?: CommandHooks<OperationResult>,
     /** Handles a refusal itself; when it answers true, no notice shows. */
     refused?: (error: unknown) => boolean,
-    /** What the edit belongs to, such as the view it was made in, for `drop`. */
+    /**
+     * What the edit belongs to, such as the view it was made in, for `drop`. The edits of a group
+     * keep the order asked for themselves, also behind another view's gesture (`turnBehind`).
+     */
     group?: string,
     /**
      * The connections whose new ends the view that made the edit shows at once (#448): a gesture
@@ -144,8 +163,25 @@ export interface EditingActions {
    * the first. A read of the group's view that began earlier is older than that edit (ADR-0008).
    */
   readonly lastAnswerAt: (group: string) => number | undefined;
+  /**
+   * Undoes the last edit of the history; asked for while a gesture of a view waits for new objects,
+   * in its turn behind it (`queueBehind`), so that it undoes the edit asked for last. `redo` redoes
+   * the last undone edit in the same way.
+   */
   readonly undo: () => Promise<void>;
   readonly redo: () => Promise<void>;
+  /**
+   * Lets what is asked for in the model from now on come after a gesture of the view `owner` that
+   * waits before its edit reaches the command stack (#510): every edit without a group, Undo, and
+   * Redo takes a turn with `take`, and so do the edits of the other views (`turnBehind`). The view
+   * `owner` orders its own edits itself. The answer ends it, once.
+   */
+  readonly queueBehind: (owner: object, take: () => Turn) => () => void;
+  /**
+   * The turn of an edit asked for now behind the gestures that wait in the views other than `owner`
+   * (`queueBehind`); nothing when none waits. Whoever takes one ends it, whatever comes of the edit.
+   */
+  readonly turnBehind: (owner?: object) => Turn | undefined;
   /**
    * Waits until the edits handed over so far are done, as a read that must see them does, such as
    * the snapshot of a copy.
@@ -840,6 +876,47 @@ export function EditingProvider({
     setNotices((current) => current.filter((notice) => notice.id !== id));
   }, []);
 
+  /** The gestures of views that wait before their edit reaches the stack (`queueBehind`). */
+  const waits = useRef(new Set<{ readonly owner: object; readonly take: () => Turn }>());
+  const queueBehind = useCallback((owner: object, take: () => Turn) => {
+    const wait = { owner, take };
+    waits.current.add(wait);
+    return () => {
+      waits.current.delete(wait);
+    };
+  }, []);
+  const turnBehind = useCallback((owner?: object): Turn | undefined => {
+    // One turn in each view, however many gestures wait there.
+    const views = new Map([...waits.current].map((wait) => [wait.owner, wait.take]));
+    const turns = [...views].flatMap(([view, take]) => (view === owner ? [] : [take()]));
+    return turns.length === 0
+      ? undefined
+      : {
+          come: Promise.all(turns.map((turn) => turn.come)).then(() => undefined),
+          end: () => {
+            for (const turn of turns) {
+              turn.end();
+            }
+          },
+        };
+  }, []);
+  /** Hands a step over to the stack: at once, or in its turn behind the gestures that wait. */
+  const inTurn = useCallback(
+    <T,>(start: () => Promise<T>): Promise<T> => {
+      const turn = turnBehind();
+      return turn === undefined
+        ? start()
+        : turn.come.then(() => {
+            try {
+              return start();
+            } finally {
+              turn.end();
+            }
+          });
+    },
+    [turnBehind],
+  );
+
   const run = useCallback(
     async (
       label: string,
@@ -857,7 +934,8 @@ export function EditingProvider({
         shownBy.current.set(operation, shown);
       }
       try {
-        return await stack.run(label, operation, hooks, group);
+        const start = () => stack.run(label, operation, hooks, group);
+        return await (group === undefined ? inTurn(start) : start());
       } catch (error: unknown) {
         if (refused?.(error) !== true) {
           notify(failureText(label, error, translate.current));
@@ -865,17 +943,17 @@ export function EditingProvider({
         return undefined;
       }
     },
-    [stack, notify, canEdit],
+    [stack, notify, canEdit, inTurn],
   );
   const step = useCallback(
     async (which: 'undo' | 'redo') => {
       try {
-        await (which === 'undo' ? stack.undo() : stack.redo());
+        await inTurn(() => (which === 'undo' ? stack.undo() : stack.redo()));
       } catch (error: unknown) {
         notify(failureText('', error, translate.current));
       }
     },
-    [stack, notify],
+    [stack, notify, inTurn],
   );
   const report = useCallback(
     (label: string, error: unknown) => {
@@ -907,6 +985,8 @@ export function EditingProvider({
       lastAnswerAt,
       undo,
       redo,
+      queueBehind,
+      turnBehind,
       settled,
       hold,
       notice: notify,
@@ -921,6 +1001,8 @@ export function EditingProvider({
       lastAnswerAt,
       undo,
       redo,
+      queueBehind,
+      turnBehind,
       settled,
       hold,
       notify,

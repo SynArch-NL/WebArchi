@@ -30,7 +30,7 @@ const LISTED = {
   // #305: the dialogs call useModalDialog.
   'webarchi/show-modal-in-dialog-hook': 8,
   // #314 (the read model and the scene), #315 (the editor of the app-api), and #318.
-  'webarchi/no-unknown-cast': 172,
+  'webarchi/no-unknown-cast': 171,
   // #318: typed prefix helpers for the keys that are built.
   'webarchi/no-translate-cast': 10,
   // #330: written as escapes.
