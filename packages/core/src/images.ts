@@ -13,6 +13,7 @@
 
 import { randomUuid } from './ids.ts';
 import { visitModel } from './model.ts';
+import { xmlRootStart } from './xml-prolog.ts';
 import type { ArchimateModel } from './generated/model-types.ts';
 
 /** The TextDecoder of browsers and Node (no DOM or Node types in this package). */
@@ -116,8 +117,6 @@ export const IMAGE_MEDIA_TYPES: Readonly<Record<ImageFormat, string>> = {
   svg: 'image/svg+xml',
 };
 
-/** What may come before the root element of an XML document: its declaration, comments, a DTD. */
-const XML_PROLOG = /^(?:\s+|<\?xml[^>]*\?>|<!--[\s\S]*?-->|<!DOCTYPE[^[>]*(?:\[[\s\S]*?\])?\s*>)*/;
 /** The start of an `svg` root element, with or without a prefix. */
 const SVG_ROOT = /^<(?:[A-Za-z_][\w.-]*:)?svg[\s/>]/;
 
@@ -132,8 +131,7 @@ function isSvg(bytes: Uint8Array): boolean {
   } catch {
     return false;
   }
-  const prolog = XML_PROLOG.exec(text)?.[0] ?? '';
-  return SVG_ROOT.test(text.slice(prolog.length));
+  return SVG_ROOT.test(text.slice(xmlRootStart(text, { doctype: true })));
 }
 
 /** The format of an image by its first bytes or as SVG text, or `undefined` if it is none. */
@@ -295,7 +293,7 @@ const CSS_UNITS: Readonly<Record<string, number>> = {
  * relative unit, which a browser resolves against a context that an image has not.
  */
 function pixels(value: string | undefined): number | undefined {
-  const match = /^\s*([0-9]*\.?[0-9]+)\s*([a-z%]*)\s*$/i.exec(value ?? '');
+  const match = /^([0-9]+(?:\.[0-9]+)?|\.[0-9]+)\s*([a-z%]*)$/i.exec((value ?? '').trim());
   if (match === null) {
     return undefined;
   }
@@ -310,8 +308,8 @@ function pixels(value: string | undefined): number | undefined {
  */
 function svgSize(bytes: Uint8Array): ImageSize | undefined {
   const text = new TextDecoder('utf-8').decode(bytes);
-  const prolog = XML_PROLOG.exec(text)?.[0] ?? '';
-  const startTag = /^<(?:[A-Za-z_][\w.-]*:)?svg\b([^>]*)>/.exec(text.slice(prolog.length))?.[1];
+  const root = text.slice(xmlRootStart(text, { doctype: true }));
+  const startTag = /^<(?:[A-Za-z_][\w.-]*:)?svg\b([^>]*)>/.exec(root)?.[1];
   if (startTag === undefined) {
     return undefined;
   }

@@ -356,6 +356,23 @@ describe('the natural size of an image (imageSize)', () => {
     ).toBeUndefined();
   });
 
+  it.each([
+    ['16', 16],
+    [' 16 ', 16],
+    ['16.4', 16],
+    ['.6', 1],
+    ['016', 16],
+    ['1.5 IN', 144],
+    ['16.', undefined],
+    ['1.2.3', undefined],
+    ['1 6', undefined],
+    ['-16', undefined],
+    ['1e2', undefined],
+    ['', undefined],
+  ])('reads the length %j of an SVG image as %j pixels', (width, pixels) => {
+    expect(imageSize(text(`<svg width="${width}" height="8"/>`))?.width).toBe(pixels);
+  });
+
   it('gives no size for the other formats, for bytes that are no image, and for an empty size', () => {
     expect(imageSize(Uint8Array.from([0x00, 0x00, 0x01, 0x00, 1, 0]))).toBeUndefined();
     expect(imageSize(Uint8Array.from([1, 2, 3]))).toBeUndefined();

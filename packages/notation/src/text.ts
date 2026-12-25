@@ -125,7 +125,9 @@ function estimatedMetrics(font: Font): LineMetrics {
  * found by doubling and halving its length in characters (#474), then checked a little further
  * (`longestFittingPiece`) by at most a fixed number of measurements, so a word costs measurements
  * in proportion to its length and the logarithm of a line's length, also when it holds no letters
- * but marks or format characters.
+ * but marks or format characters. The words that a line takes are found by doubling and halving
+ * their number in the same way (#569): a line takes words that fit together, and the next word does
+ * not fit behind them. A line costs measurements in proportion to the logarithm of its words.
  */
 export function wrapText(
   text: string,
@@ -157,17 +159,37 @@ export function wrapText(
     return word.slice(start);
   };
   for (const paragraph of text.split(/\r\n|\r|\n/)) {
+    const words = paragraph.split(' ');
+    // Where each word ends in the paragraph. A line is a part of the paragraph, as the words of a
+    // line stand behind each other with their spaces.
+    let end = -1;
+    const ends = words.map((word) => (end += 1 + word.length));
     let line = '';
-    for (const word of paragraph.split(' ')) {
-      const candidate = line === '' ? word : `${line} ${word}`;
-      if (fits(candidate)) {
-        line = candidate;
+    let next = 0;
+    while (next < words.length) {
+      const word = words[next] ?? '';
+      const wordEnd = ends[next] ?? paragraph.length;
+      if (line === '' && word === '') {
+        // A space at the start of a line leaves nothing on it.
+        next += 1;
+        continue;
+      }
+      // The line, or the word that begins one, with as many of the words behind it as fit.
+      const start = wordEnd - word.length - (line === '' ? 0 : line.length + 1);
+      const first = next;
+      const count = longestFitting(words.length - first, (taken) =>
+        fits(paragraph.slice(start, ends[first + taken - 1])),
+      );
+      if (count > 0) {
+        next += count;
+        line = paragraph.slice(start, ends[next - 1]);
         continue;
       }
       if (line !== '') {
         lines.push(line);
       }
       line = breakWord(word);
+      next += 1;
     }
     lines.push(line);
   }
