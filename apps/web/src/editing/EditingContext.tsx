@@ -19,7 +19,8 @@
 // later than they were asked for; so while one waits, Undo, Redo, and the edits that belong to no
 // view's group (the Properties, the model tree, the dialogs) take a turn behind it in the order of its
 // view (`queueBehind`, #510), and the stack holds them in the order asked for, as Archi's does. The
-// edits of another open view take none: they come as they reach the stack.
+// edits of another open view take none: they come as they reach the stack, so an Undo right after one
+// of them undoes the gesture that waited.
 
 import { useQueryClient, type QueryClient, type QueryFilters } from '@tanstack/react-query';
 import {
@@ -167,7 +168,7 @@ export interface EditingActions {
   /**
    * Undoes the last edit of the history; asked for while a gesture of a view waits before its edit
    * reaches the stack, in its turn behind it (`queueBehind`), so that it undoes the edit asked for
-   * last. `redo` redoes the last undone edit in the same way.
+   * last in that view. `redo` redoes the last undone edit in the same way.
    */
   readonly undo: () => Promise<void>;
   readonly redo: () => Promise<void>;

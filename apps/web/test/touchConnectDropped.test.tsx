@@ -5,7 +5,8 @@
 // closes, nothing is sent after the refusal, and the view is read again. And `⊕`'s gesture holds
 // its place in the view's order from the moment it is made: a drag while it reads the
 // relationships is sent after its connection (#498). And its picker or question ends with the view
-// (#510): once nobody can answer it any more, the edits behind it go on without its connection.
+// (#510): once nobody can answer it any more, the edits behind it go on without its connection; and
+// the questions of two gestures come one after the other.
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
@@ -73,19 +74,33 @@ async function showLayered() {
   return svg as unknown as SVGSVGElement;
 }
 
-/** The point of the window on a figure's label, through the viewport of the view. */
-function onFigure(svg: SVGSVGElement, text: string) {
-  const figure = [...svg.querySelectorAll(':scope > g > g:first-child > g')].find(
-    (node) => node.textContent === text,
-  );
-  const place = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+/** The point of the window beside where a node of the drawing is, through the viewport of the view. */
+function windowPoint(svg: SVGSVGElement, node: Element | null | undefined, dx: number, dy: number) {
+  const place = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(node?.getAttribute('transform') ?? '');
   const viewport = /translate\(([-\d.e]+),([-\d.e]+)\) scale\(([-\d.e]+)\)/.exec(
     svg.querySelector(':scope > g')?.getAttribute('transform') ?? '',
   );
-  const [dx, dy, k] = [1, 2, 3].map((index) => Number(viewport?.[index] ?? (index === 3 ? 1 : 0)));
-  const model = { x: Number(place?.[1] ?? 0) + 20, y: Number(place?.[2] ?? 0) + 8 };
-  return { clientX: model.x * (k ?? 1) + (dx ?? 0), clientY: model.y * (k ?? 1) + (dy ?? 0) };
+  const [left, top, k] = [1, 2, 3].map((index) =>
+    Number(viewport?.[index] ?? (index === 3 ? 1 : 0)),
+  );
+  const model = { x: Number(place?.[1] ?? 0) + dx, y: Number(place?.[2] ?? 0) + dy };
+  return { clientX: model.x * (k ?? 1) + (left ?? 0), clientY: model.y * (k ?? 1) + (top ?? 0) };
 }
+
+/** The point of the window on a figure's label. */
+const onFigure = (svg: SVGSVGElement, text: string) =>
+  windowPoint(
+    svg,
+    [...svg.querySelectorAll(':scope > g > g:first-child > g')].find(
+      (node) => node.textContent === text,
+    ),
+    20,
+    8,
+  );
+
+/** The point of the window on the connect handle (`⊕`) of the selection. */
+const onHandle = (svg: SVGSVGElement) =>
+  windowPoint(svg, svg.querySelector('[data-connect-handle]'), 0, 0);
 
 /** The menu of a figure, opened by a right click of the mouse on it. */
 async function menuOf(svg: SVGSVGElement, text: string) {
@@ -381,11 +396,14 @@ describe("a refusal while `⊕`'s gesture is open in the touch shell (#457)", ()
   });
 });
 
-/** Drags Insurant with the mouse, the user's own edit of the view. */
-function dragInsurant(svg: SVGSVGElement) {
-  const from = onFigure(svg, 'Insurant');
-  const to = { clientX: from.clientX + 40, clientY: from.clientY + 20 };
-  const mouse = (type: string, at: { clientX: number; clientY: number }) => {
+interface WindowPoint {
+  readonly clientX: number;
+  readonly clientY: number;
+}
+
+/** Drags with the mouse from a point of the window to another. */
+function dragMouse(svg: SVGSVGElement, from: WindowPoint, to: WindowPoint) {
+  const mouse = (type: string, at: WindowPoint) => {
     svg.dispatchEvent(
       new PointerEvent(type, {
         bubbles: true,
@@ -401,6 +419,12 @@ function dragInsurant(svg: SVGSVGElement) {
     mouse('pointermove', to);
     mouse('pointerup', to);
   });
+}
+
+/** Drags Insurant with the mouse, the user's own edit of the view. */
+function dragInsurant(svg: SVGSVGElement) {
+  const from = onFigure(svg, 'Insurant');
+  dragMouse(svg, from, { clientX: from.clientX + 40, clientY: from.clientY + 20 });
 }
 
 /** The engine's SVG of the Layered View that is shown. */
@@ -662,5 +686,47 @@ describe("a question of `⊕`'s gesture when the view closes in the touch shell 
       expect(held.sent.map((each) => each.operation.type)).toEqual(['setBounds']);
     });
     expect(screen.queryByRole('dialog', { name: 'Connect from Client' })).toBeNull();
+  });
+});
+
+describe("the questions of two of `⊕`'s gestures in the touch shell (#510)", () => {
+  it('come one after the other, and both connections are made before the drag behind them', async () => {
+    const held = heldRelations({ existing: true });
+    try {
+      const svg = await showLayered();
+      const client = onFigure(svg, 'Client');
+      dragMouse(svg, client, client);
+      // `⊕` of the selected Client onto Archisurance, twice, before the relationships are read.
+      dragMouse(svg, onHandle(svg), onFigure(svg, 'Archisurance'));
+      dragMouse(svg, onHandle(svg), onFigure(svg, 'Archisurance'));
+      await waitFor(() => {
+        expect(held.relationsAsked.count).toBeGreaterThan(0);
+      });
+      dragInsurant(svg);
+      held.releaseRelations();
+      const answer = async (question: string, choice: string) => {
+        fireEvent.click(
+          within(await screen.findByRole('dialog', { name: question })).getByRole('button', {
+            name: choice,
+          }),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      };
+      // Which relationship, of each gesture; then whether to reference the one that exists.
+      await answer('Connect Client to Archisurance', 'Associated to');
+      await answer('Connect Client to Archisurance', 'Associated to');
+      await answer('New Connection', 'Reference Association relation');
+      expect(held.sent.map((each) => each.operation.type)).toEqual(['addComponents']);
+      await answer('New Connection', 'New relationship');
+      await waitFor(() => {
+        expect(held.sent.map((each) => each.operation.type)).toEqual([
+          'addComponents',
+          'compound',
+          'setBounds',
+        ]);
+      });
+    } finally {
+      held.releaseRelations();
+    }
   });
 });

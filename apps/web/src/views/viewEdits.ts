@@ -400,6 +400,13 @@ export interface ViewEditsInput {
   readonly closeViews: (ids: readonly string[]) => void;
 }
 
+/**
+ * The kinds of the questions of a view's edits (`ViewEdits.ask`): `connection`, those of a connection
+ * drawn, of the Magic Connector, and of the touch shell's `⊕` (which relationship, and Archi's New
+ * Connection question); `picker`, the touch shell's picker; `arm`; and `reconnect`.
+ */
+export type QuestionKind = 'connection' | 'picker' | 'arm' | 'reconnect';
+
 /** The edits of a view, as `useViewEdits` offers them to its shell. */
 export interface ViewEdits {
   /**
@@ -408,8 +415,10 @@ export interface ViewEdits {
    * when the view closes before the user answers, and at once when it has closed already, also when
    * the other shell takes the view over: nobody can answer the question then, and the edits behind
    * it, with the Undo, Redo, and direct edits that take a turn there, would wait for ever (#510).
+   * So would they behind a question whose place on the screen another one takes: a question is
+   * asked only once the one before it of its `kind` is answered or ended.
    */
-  readonly ask: <T>(question: () => Promise<T>, none: T) => Promise<T>;
+  readonly ask: <T>(kind: QuestionKind, question: () => Promise<T>, none: T) => Promise<T>;
   /** Runs an edit of the view in turn, under its guard; nothing when it was dropped or not started. */
   readonly runEdit: (
     label: string,
@@ -581,22 +590,36 @@ function useAsk(): ViewEdits['ask'] {
       life.current.abort();
     };
   }, []);
-  return (question, none) => {
+  /** The question of each kind asked for last, until it is answered or ended. */
+  const last = useRef(new Map<QuestionKind, Promise<unknown>>());
+  return <T>(kind: QuestionKind, question: () => Promise<T>, none: T): Promise<T> => {
     const { signal } = life.current;
-    if (signal.aborted) {
-      return Promise.resolve(none);
-    }
-    return new Promise((resolve, reject) => {
-      const closed = () => {
-        resolve(none);
-      };
-      signal.addEventListener('abort', closed, { once: true });
-      void question()
-        .then(resolve, reject)
-        .finally(() => {
-          signal.removeEventListener('abort', closed);
-        });
+    const askNow = (): Promise<T> => {
+      if (signal.aborted) {
+        return Promise.resolve(none);
+      }
+      return new Promise((resolve, reject) => {
+        const closed = () => {
+          resolve(none);
+        };
+        signal.addEventListener('abort', closed, { once: true });
+        void question()
+          .then(resolve, reject)
+          .finally(() => {
+            signal.removeEventListener('abort', closed);
+          });
+      });
+    };
+    // With none of its kind open it is asked at once, in this task: a refusal that drops the edit
+    // right after this closes it (`dropWaiting`).
+    const before = last.current.get(kind);
+    const answer = (before === undefined ? askNow() : before.then(askNow, askNow)).finally(() => {
+      if (last.current.get(kind) === answer) {
+        last.current.delete(kind);
+      }
     });
+    last.current.set(kind, answer);
+    return answer;
   };
 }
 
@@ -901,12 +924,21 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   };
   /**
    * Lets Undo, Redo, and the direct edits asked for from now on come after the gesture that took its
-   * place in the view's order last, until it, and what is asked for in the view meanwhile, is handed
-   * over (#510).
+   * place in the view's order last, until nothing waits in that order any more (#510): one of them
+   * that waits there still, behind an edit asked for after the gesture, would else be overtaken by the
+   * next, and of two formats of one object the older would stay.
    */
   const queueStackBehind = () => {
     const release = editing.queueBehind(order, takeTurn);
-    void order.current.then(() => order.current).then(release);
+    const releaseAtEnd = async () => {
+      let last: Promise<unknown>;
+      do {
+        last = order.current;
+        await last;
+      } while (order.current !== last);
+      release();
+    };
+    void releaseAtEnd();
   };
   /**
    * Prepares an edit in turn, under its guard from now on: the edits after it wait until it has
@@ -1373,6 +1405,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       plan.rows.length === 0
         ? new Map<string, NestedRelationshipOption>()
         : await ask<ReadonlyMap<string, NestedRelationshipOption>>(
+            'arm',
             () =>
               new Promise((resolve) => {
                 armOpen.current = resolve;

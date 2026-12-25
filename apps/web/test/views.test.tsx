@@ -7084,6 +7084,29 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     },
   );
 
+  const actor = (id: string, name: string) => ({
+    id,
+    kind: 'element',
+    type: 'BusinessActor',
+    name,
+    label: name,
+  });
+  /** An association between Client and ArchiSurance, as the relations of Client answer it. */
+  const CLIENT_ASSOCIATION = {
+    relationship: {
+      id: 'existing-association',
+      kind: 'relationship',
+      type: 'AssociationRelationship',
+      name: '',
+      label: 'Association relation',
+      text: 'Association relation (Client - ArchiSurance)',
+      usedInViews: false,
+    },
+    source: actor('1337', 'Client'),
+    target: actor('275', 'ArchiSurance'),
+    direction: 'outgoing',
+  };
+
   it.each(
     closings.flatMap(([when, open]) => [
       ["Archi's New Connection question", when, 'Association relation', open] as const,
@@ -7091,35 +7114,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     ]),
   )('%s, %s, makes nothing and holds nothing back (#510)', async (_question, _when, tool, open) => {
     await openLayeredView();
-    const end = (id: string, name: string) => ({
-      id,
-      kind: 'element',
-      type: 'BusinessActor',
-      name,
-      label: name,
-    });
     // An association exists already between Client and ArchiSurance, for Archi's question.
-    const read = relationsHeld(
-      '1337',
-      tool === 'Magic Connector'
-        ? []
-        : [
-            {
-              relationship: {
-                id: 'existing-association',
-                kind: 'relationship',
-                type: 'AssociationRelationship',
-                name: '',
-                label: 'Association relation',
-                text: 'Association relation (Client - ArchiSurance)',
-                usedInViews: false,
-              },
-              source: end('1337', 'Client'),
-              target: end('275', 'ArchiSurance'),
-              direction: 'outgoing',
-            },
-          ],
-    );
+    const read = relationsHeld('1337', tool === 'Magic Connector' ? [] : [CLIENT_ASSOCIATION]);
     const route = versionedRoute();
     createNoteAt(620, 230);
     await waitFor(() => {
@@ -7145,6 +7141,132 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     expect(magicQuestions).toEqual(
       open && tool === 'Magic Connector' ? [{ settled: true, choice: undefined }] : [],
     );
+  });
+
+  /** The relationships that an edit creates, and those that its connections show, by their type or ID. */
+  const relationshipsIn = (body: OperationRequest | undefined) => {
+    const operations =
+      body?.operation.type === 'compound' ? body.operation.operations : [body?.operation];
+    return operations.flatMap((each) =>
+      each?.type === 'createRelationship'
+        ? [each.relationshipType]
+        : each?.type === 'addComponents' && operations.length === 1
+          ? each.components.map(({ object }) => object.archimateRelationship)
+          : [],
+    );
+  };
+
+  // The shell shows one question of the connections at a time: a second one that took its place
+  // would leave the first, and all that waits behind it, without an answer.
+  it("asks Archi's New Connection question of two connections one after the other, and makes both (#510)", async () => {
+    await openLayeredView();
+    const read = relationsHeld('1337', [CLIENT_ASSOCIATION]);
+    const route = versionedRoute();
+    route.release();
+    // Both are drawn before the relationships of the first are read.
+    withTool('Association relation', [435, 83], [659, 413]);
+    withTool('Association relation', [435, 83], [659, 413]);
+    await nextTask();
+    dragComponent(componentShowing('1214').id, 12, 12);
+    await nextTask();
+    read();
+    const question = () => screen.findByRole('dialog', { name: 'New Connection' });
+    fireEvent.click(within(await question()).getByRole('button', { name: 'Select' }));
+    await nextTask();
+    fireEvent.click(within(await question()).getByRole('button', { name: 'New' }));
+    await allMade(route, 3);
+    expect(types(route.sent)).toEqual(['addComponents', 'compound', 'setBounds']);
+    expect(route.sent.flatMap(relationshipsIn)).toEqual([
+      'existing-association',
+      'AssociationRelationship',
+    ]);
+    expect(screen.queryByRole('dialog', { name: 'New Connection' })).toBeNull();
+  });
+
+  it('asks the questions of two Magic Connectors one after the other, and makes both connections (#510)', async () => {
+    await openLayeredView();
+    const read = relationsHeld('1337', [CLIENT_ASSOCIATION]);
+    const route = versionedRoute();
+    route.release();
+    withTool('Magic Connector', [435, 83], [659, 413]);
+    withTool('Magic Connector', [435, 83], [659, 413]);
+    await nextTask();
+    read();
+    const chooseInMenu = async (name: string) => {
+      fireEvent.click(
+        within(await screen.findByRole('menu', { name: 'Magic Connector' })).getByRole('menuitem', {
+          name,
+        }),
+      );
+      await nextTask();
+      await nextTask();
+    };
+    await chooseInMenu('Associated to');
+    // The second menu, and not yet the first one's New Connection question, whose dialog would
+    // close the menu at a press in it.
+    expect(screen.queryByRole('dialog', { name: 'New Connection' })).toBeNull();
+    await chooseInMenu('Serves');
+    expect(magicQuestions.map(({ settled, choice }) => [settled, choice !== undefined])).toEqual([
+      [true, true],
+      [true, true],
+    ]);
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'New Connection' })).getByRole('button', {
+        name: 'Select',
+      }),
+    );
+    await allMade(route, 2);
+    expect(route.sent.flatMap(relationshipsIn)).toEqual([
+      'existing-association',
+      'ServingRelationship',
+    ]);
+  });
+
+  it('of two formats of one object, asked for while a connection drawn after Order ▸ still waits, the last one is stored last (#510)', async () => {
+    await openLayeredView();
+    // The relationships of both ends are read when the test lets them.
+    relationsHeld('')();
+    const [client, archisurance] = ['1337', '275'].map((id) => {
+      let read: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        read = resolve;
+      });
+      server.use(
+        http.get(`*/api/models/:modelId/concepts/${id}/relations`, async () => {
+          await held;
+          return HttpResponse.json({ items: [] });
+        }),
+      );
+      return read;
+    });
+    const route = await orderWaiting();
+    withTool('Association relation', [435, 83], [659, 413]);
+    await nextTask();
+    route.release();
+    await allMade(route, 2);
+    // The new note is shown, and selected with it.
+    await waitFor(() => {
+      expect(heading()).toBe('Note');
+    });
+    // Behind the first connection, once the Order is stored: a second one, whose relationships are
+    // read later, and a format behind that.
+    withTool('Association relation', [659, 413], [435, 83]);
+    await nextTask();
+    await setLineWidth('External Application Services');
+    client?.();
+    await allMade(route, 3);
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Line Width' }), {
+      target: { value: '2' },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(route.sent).toHaveLength(3);
+    archisurance?.();
+    await allMade(route, 6);
+    expect(types(route.sent).slice(2)).toEqual(['compound', 'compound', 'setFormat', 'setFormat']);
+    expect(route.sent.slice(4).map((body) => JSON.stringify(body.operation))).toEqual([
+      expect.stringContaining('"lineWidth":3'),
+      expect.stringContaining('"lineWidth":2'),
+    ]);
   });
 
   it.each(closings)(

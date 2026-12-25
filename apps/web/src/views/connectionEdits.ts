@@ -416,6 +416,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
         existing.length === 0
           ? undefined
           : await edits.ask<string | undefined | null>(
+              'connection',
               () =>
                 shell.current.askExisting(
                   {
@@ -654,6 +655,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       return;
     }
     const choice = await edits.ask(
+      'connection',
       () => shell.current.askChoice(entries, drawn.client, gesture.dropped),
       undefined,
     );
@@ -753,7 +755,11 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
               return;
             }
             if ((dryRun.affectedViews ?? []).length > 0) {
-              const proceed = await edits.ask(() => shell.current.askReconnect(), false);
+              const proceed = await edits.ask(
+                'reconnect',
+                () => shell.current.askReconnect(),
+                false,
+              );
               if (!proceed) {
                 return;
               }

@@ -298,6 +298,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       return undefined;
     }
     const option = await edits.ask(
+      'connection',
       () => questions.askRelationship(nameOf(source), nameOf(target, targetName), options, dropped),
       undefined,
     );
@@ -399,7 +400,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     });
     // The picker is a question too: it goes with the view, and its gesture then ends.
     void edits
-      .ask(() => picked, undefined)
+      .ask('picker', () => picked, undefined)
       .then(() => {
         endPicker(gesture);
       });
@@ -525,6 +526,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       existing.length === 0
         ? undefined
         : await edits.ask<string | undefined | null>(
+            'connection',
             () =>
               questions.askExisting(
                 {
@@ -614,6 +616,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
   ) => {
     const { dropped } = opened.gesture;
     const option = await edits.ask(
+      'connection',
       () =>
         questions.askRelationship(
           nameOf(opened.source),
