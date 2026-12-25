@@ -71,13 +71,17 @@ export function ColoursTab({
         set(withColour(chosen, colour));
       }
     },
+    chosen,
   );
   const editChosen = (item: string) => {
     const element = picker.current;
     if (element === null) {
       return;
     }
-    element.value = colourOf(item).colour;
+    // The picker shows the chosen item; another one is only being chosen.
+    if (item !== chosen) {
+      element.value = colourOf(item).colour;
+    }
     if (typeof element.showPicker === 'function') {
       try {
         element.showPicker();

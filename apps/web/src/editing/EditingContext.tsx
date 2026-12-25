@@ -14,7 +14,12 @@
 // what its operations can have changed is marked stale and read once the user's own edits and
 // gestures leave the reads free, so that an edit under way keeps its place on the screen.
 
-import { useQueryClient, type QueryClient, type QueryFilters } from '@tanstack/react-query';
+import {
+  notifyManager,
+  useQueryClient,
+  type QueryClient,
+  type QueryFilters,
+} from '@tanstack/react-query';
 import {
   AppApiError,
   type ModelDetails,
@@ -61,6 +66,7 @@ import {
   queryKeys,
   readAgain,
   readKindOf,
+  readsEnded,
   startAgain,
   uncancelled,
   viewOfKey,
@@ -79,7 +85,9 @@ export interface Notice {
 // - the functions (`EditingActions`, `useEditingActions`) never change while the model is open;
 // - the labels of Undo and Redo (`HistoryLabels`, `useHistoryLabels`) change with the history;
 // - the revision and the stale reads (`EditingRevision`, `useEditingRevision`) change with the
-//   reads after the edits, and with an edit that came to nothing;
+//   reads after the edits;
+// - how often the editing came to rest (`useEditingRest`) changes once those reads are in, or when
+//   an edit came to nothing;
 // - the stack's state, with its busy flag, and the notices (`EditingStatus`, `useEditingStatus`)
 //   change with every step of every edit.
 // A component takes the parts it shows, so that the busy flag renders only what shows it.
@@ -103,6 +111,10 @@ export interface EditingActions {
    * menu as it opens.
    */
   readonly current: () => StackState;
+  /** How many edits, undos, and redos were handed over so far, whatever became of them. */
+  readonly asked: () => number;
+  /** Whether the editing is at rest now (`useEditingRest`), so that what is read is what is stored. */
+  readonly atRest: () => boolean;
   /**
    * Applies an edit under its label (Archi's command label) and keeps it for Undo. A refused edit
    * shows its reason as a notice and resolves to nothing.
@@ -169,20 +181,13 @@ export interface EditingActions {
   readonly report: (label: string, error: unknown) => void;
 }
 
-/** What changes with the reads after the edits, and with an edit that came to nothing. */
+/** What changes with the reads after the edits. */
 export interface EditingRevision {
   /**
    * Grows each time the reads after the edits are marked stale, also after a refused edit that
    * found the model changed: what resets on an edit, such as a text field, follows it.
    */
   readonly revision: number;
-  /**
-   * Grows each time an edit came to nothing: it was not made, for whatever reason, or Undo took it
-   * back. A control that shows a choice before the read that brings it, such as the swatch of a
-   * colour, follows it and shows the stored value again (#305). `revision` also grows after an
-   * edit that was made, before its read, when the stored value that a control has is still the old.
-   */
-  readonly takenBack: number;
   /**
    * How many times each kind of read was marked stale (`readsChangedBy`): what holds reads of
    * its own, such as the model tree, reads them again when the count of a kind it shows grew
@@ -468,6 +473,7 @@ const ActionsContext = createContext<EditingActions | undefined>(undefined);
 const StatusContext = createContext<EditingStatus | undefined>(undefined);
 const HistoryContext = createContext<HistoryLabels | undefined>(undefined);
 const RevisionContext = createContext<EditingRevision | undefined>(undefined);
+const RestContext = createContext<number | undefined>(undefined);
 /** The model whose editing the nearest provider holds. */
 const EditingModelContext = createContext<string | undefined>(undefined);
 
@@ -484,7 +490,7 @@ export function EditingProvider({
   const { t } = useTranslation();
   const client = useQueryClient();
   const [revision, setRevision] = useState(0);
-  const [takenBack, setTakenBack] = useState(0);
+  const [rested, setRested] = useState(0);
   const [staleCounts, setStaleCounts] = useState<Readonly<Record<ReadKind, number>>>(noStale);
   const [notices, setNotices] = useState<readonly Notice[]>([]);
   const serial = useRef(0);
@@ -517,7 +523,28 @@ export function EditingProvider({
      * (`reread`).
      */
     let ended = false;
+    /** How many times the model is being read again after edits, which `atRest` waits for. */
+    let reading = 0;
+    /**
+     * The editing is at rest (#305) unless an edit is under way or waits, or what the edits changed
+     * is still to be read again.
+     */
+    const atRest = () => !stack.getState().busy && stale === undefined && reading === 0;
+    const rest = () => {
+      if (!ended && atRest()) {
+        setRested((current) => current + 1);
+      }
+    };
+    /** Raises the stale counts for the reads just set off, after which the editing comes to rest. */
     const bump = (kinds: Iterable<ReadKind>) => {
+      reading += 1;
+      void readsEnded(client, { queryKey: queryKeys.model(modelId) }).then(() => {
+        // The query client tells what shows a read of its answer in a later task, before this one.
+        notifyManager.schedule(() => {
+          reading -= 1;
+          rest();
+        });
+      });
       setStaleCounts((current) => {
         const next = { ...current };
         for (const kind of kinds) {
@@ -697,7 +724,7 @@ export function EditingProvider({
       ended = false;
       tryFlush();
     };
-    const life = { begin, end, ended: () => ended };
+    const life = { begin, end, ended: () => ended, atRest, rest };
     const hold = () => {
       holds += 1;
       let released = false;
@@ -771,15 +798,17 @@ export function EditingProvider({
     return { stack, hold, tryFlush, remote, reread, takeLastChange, life, check };
   });
   const state = useSyncExternalStore(stack.subscribe, stack.getState);
-  // The reads after the edits start once the stack has nothing under way.
+  // The reads after the edits start once the stack has nothing under way; with nothing to read, as
+  // after an edit that was refused, the editing is at rest.
   useEffect(
     () =>
       stack.subscribe(() => {
         if (!stack.getState().busy) {
           tryFlush();
+          life.rest();
         }
       }),
-    [stack, tryFlush],
+    [stack, tryFlush, life],
   );
   // The provider leaves no timer and no read behind when it unmounts (#415).
   useEffect(() => {
@@ -838,18 +867,15 @@ export function EditingProvider({
       if (life.ended()) {
         return;
       }
+      // It may tell of an edit that never reached the stack, as one of a reader, or one whose dry run
+      // failed: the control that made it shows the stored value again (#305).
+      life.rest();
       serial.current += 1;
       const id = serial.current;
       setNotices((current) => [...current, { id, text }].slice(-MAX_NOTICES));
     },
     [life],
   );
-  /** An edit came to nothing: what shows its choice shows the stored value again (`takenBack`). */
-  const takeBack = useCallback(() => {
-    if (!life.ended()) {
-      setTakenBack((count) => count + 1);
-    }
-  }, [life]);
   const dismiss = useCallback((id: number) => {
     setNotices((current) => current.filter((notice) => notice.id !== id));
   }, []);
@@ -864,7 +890,6 @@ export function EditingProvider({
       shown?: readonly string[],
     ) => {
       if (!canEdit) {
-        takeBack();
         notify(translate.current('workbench.readOnly'));
         return undefined;
       }
@@ -874,27 +899,23 @@ export function EditingProvider({
       try {
         return await stack.run(label, operation, hooks, group);
       } catch (error: unknown) {
-        takeBack();
         if (refused?.(error) !== true) {
           notify(failureText(label, error, translate.current));
         }
         return undefined;
       }
     },
-    [stack, notify, takeBack, canEdit],
+    [stack, notify, canEdit],
   );
   const step = useCallback(
     async (which: 'undo' | 'redo') => {
       try {
         await (which === 'undo' ? stack.undo() : stack.redo());
-        if (which === 'undo') {
-          takeBack();
-        }
       } catch (error: unknown) {
         notify(failureText('', error, translate.current));
       }
     },
-    [stack, notify, takeBack],
+    [stack, notify],
   );
   const report = useCallback(
     (label: string, error: unknown) => {
@@ -902,10 +923,9 @@ export function EditingProvider({
       if (origin === 'before' && rereadsBefore(error)) {
         reread();
       }
-      takeBack();
       notify(failureText(label, error, translate.current, origin));
     },
-    [notify, takeBack, reread],
+    [notify, reread],
   );
   const settled = useCallback(() => stack.settled(), [stack]);
   const takeDropped = useCallback((group: string) => {
@@ -921,6 +941,8 @@ export function EditingProvider({
   const actions = useMemo<EditingActions>(
     () => ({
       current,
+      asked: stack.asked,
+      atRest: life.atRest,
       run,
       dryRun: check,
       takeDropped,
@@ -935,6 +957,8 @@ export function EditingProvider({
     }),
     [
       current,
+      stack,
+      life,
       run,
       check,
       takeDropped,
@@ -954,16 +978,18 @@ export function EditingProvider({
     [state.undo, state.redo],
   );
   const reads = useMemo<EditingRevision>(
-    () => ({ revision, takenBack, stale: staleCounts }),
-    [revision, takenBack, staleCounts],
+    () => ({ revision, stale: staleCounts }),
+    [revision, staleCounts],
   );
   return (
     <EditingModelContext.Provider value={modelId}>
       <ActionsContext.Provider value={actions}>
         <RevisionContext.Provider value={reads}>
-          <HistoryContext.Provider value={history}>
-            <StatusContext.Provider value={status}>{children}</StatusContext.Provider>
-          </HistoryContext.Provider>
+          <RestContext.Provider value={rested}>
+            <HistoryContext.Provider value={history}>
+              <StatusContext.Provider value={status}>{children}</StatusContext.Provider>
+            </HistoryContext.Provider>
+          </RestContext.Provider>
         </RevisionContext.Provider>
       </ActionsContext.Provider>
     </EditingModelContext.Provider>
@@ -1010,6 +1036,17 @@ export function useEditingActions(): EditingActions {
 /** The revision and the stale reads, which change with the reads after the edits. */
 export function useEditingRevision(): EditingRevision {
   return part(useContext(RevisionContext), 'useEditingRevision');
+}
+
+/**
+ * How many times the editing came to rest: nothing is under way in the command stack, and the reads
+ * after the edits are in; also when an edit was not made, for whatever reason, and nothing is read
+ * again. A control that shows what was chosen before the read that brings it follows it, and shows
+ * the stored value then (`model/appliedValue.ts`, #305). It is a part of its own, since it changes
+ * after every edit: what follows the revision or the stale reads does not render for it.
+ */
+export function useEditingRest(): number {
+  return part(useContext(RestContext), 'useEditingRest');
 }
 
 /** The labels of Undo and Redo, which change with the history and not with the busy flag. */

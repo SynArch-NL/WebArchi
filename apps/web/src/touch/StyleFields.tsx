@@ -44,8 +44,8 @@ import { Check, Choice, Field, NumberInput, Section } from './ObjectFields.tsx';
 const plain = (text: string) => text.replace(/:$/, '');
 
 /**
- * A colour: the swatch opens the device's colour picker, whose choice applies when it differs from
- * the colour shown; "Default" and the section's own choices below it.
+ * A colour: the swatch opens the device's colour picker, whose choice applies when it is another
+ * colour; "Default" and the section's own choices below it.
  */
 function ColourField({ control, readOnly }: { control: ColourStyle; readOnly: boolean }) {
   const { t } = useTranslation();
@@ -249,12 +249,9 @@ export function StyleField({
           min={control.min}
           max={control.max}
           step={control.step}
-          version={undefined}
           readOnly={readOnly}
           onStart={control.onDraft}
-          onCommit={(value) => {
-            control.onValue(value);
-          }}
+          onCommit={control.onValue}
         />
       );
     case 'check':

@@ -18,6 +18,7 @@ import {
   nextEventSequence,
   queryKeys,
   readAgain,
+  readsEnded,
   readKindOf,
   searchPagesQuery,
   uncancelled,
@@ -119,6 +120,34 @@ describe('reading again after a write', () => {
     const second = uncancelled(() => client.query(reading(model)));
     await expect(refetch).resolves.toBe('after');
     await expect(second).resolves.toBe('after');
+    client.clear();
+  });
+
+  it('waits for the reads under way, one started again and one that fails among them (#305)', async () => {
+    const client = new QueryClient();
+    const model = { state: 'first' };
+    const ended: string[] = [];
+    void uncancelled(() => client.query(reading(model))).then((state) => ended.push(state));
+    const failing = {
+      queryKey: ['models', 'm', 'tree', 'gone'],
+      queryFn: async () => {
+        await pause(10);
+        throw new Error('gone');
+      },
+    };
+    client.query(failing).catch(() => ended.push('failed'));
+    // A read of something else, which it does not wait for.
+    const other = { queryKey: ['users'], queryFn: () => pause(10_000) };
+    client.query(other).catch(() => undefined);
+    const waited = readsEnded(client, { queryKey: ['models', 'm'] });
+    await pause(5);
+    model.state = 'after';
+    void readAgain(client, { queryKey: folder });
+    await waited;
+    expect(ended).toEqual(['failed', 'after']);
+    // Nothing under way: it answers at once, and starts no read.
+    await readsEnded(client, { queryKey: ['models', 'm'] });
+    expect(client.isFetching({ queryKey: ['models', 'm'] })).toBe(0);
     client.clear();
   });
 

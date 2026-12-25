@@ -1,7 +1,6 @@
-// The rule of a number field in both shells (#305), after the spinners of Archi's property
-// sections: a field takes whole numbers within bounds, such as an opacity from 0 to 255 or a
-// legend's rows per column. Each shell draws the field and says when its text applies (the classic
-// shell's `SpinnerControl`, the touch shell's `NumberInput`).
+// What a number field takes in both shells (#305), after the spinners of Archi's property sections:
+// whole numbers within bounds, such as an opacity from 0 to 255 or a legend's rows per column. The
+// field itself is `model/numberField.ts`.
 
 /**
  * The whole number that a text holds, or nothing for any other text: an empty one, a fraction such
@@ -14,8 +13,8 @@ export function wholeNumberOf(text: string): number | undefined {
 
 /**
  * The number that a field applies for the text typed: its whole number, or the nearest bound when
- * it is out of range; nothing for a text that is no whole number, for which the field shows the
- * stored value again.
+ * it is out of range; nothing for a text that is no whole number, for which the field shows its
+ * value again.
  */
 export function wholeNumberWithin(text: string, min: number, max: number): number | undefined {
   const typed = wholeNumberOf(text);

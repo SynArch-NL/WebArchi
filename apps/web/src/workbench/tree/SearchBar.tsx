@@ -129,7 +129,7 @@ function PropertyKeys(props: FilterProps) {
   const { t } = useTranslation();
   const { modelId } = useWorkbench();
   const [opened, setOpened] = useState(props.filter.propertyKeys.length > 0);
-  const keys = usePropertyKeyOptions(modelId, props, opened);
+  const { options, error } = usePropertyKeyOptions(modelId, props, opened);
   return (
     <Group
       title={t('workbench.search.properties')}
@@ -138,17 +138,18 @@ function PropertyKeys(props: FilterProps) {
         setOpened(true);
       }}
     >
-      {keys.status === 'failed' ? (
+      {error === undefined ? null : (
         <p role="alert" className={styles.empty}>
-          {keys.message}
+          {error}
         </p>
-      ) : keys.status === 'reading' ? (
-        <p className={styles.empty}>{t('workbench.tree.loading')}</p>
-      ) : keys.options.length === 0 ? (
-        <p className={styles.empty}>{t('workbench.search.noProperties')}</p>
-      ) : (
-        <Checks options={keys.options} />
       )}
+      {options !== undefined && options.length > 0 ? (
+        <Checks options={options} />
+      ) : error === undefined ? (
+        <p className={styles.empty}>
+          {t(options === undefined ? 'workbench.tree.loading' : 'workbench.search.noProperties')}
+        </p>
+      ) : null}
     </Group>
   );
 }

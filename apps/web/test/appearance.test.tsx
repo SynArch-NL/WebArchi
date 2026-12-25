@@ -22,6 +22,7 @@ import {
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { styledView } from './styledView.ts';
 
 useFixtureServer();
 afterEach(() => {
@@ -67,7 +68,7 @@ function editingRoutes() {
   return sent;
 }
 
-function Choose({ selection }: { selection: readonly Selected[] }) {
+function Choose({ name, selection }: { name: string; selection: readonly Selected[] }) {
   const { select } = useWorkbench();
   return (
     <button
@@ -76,17 +77,19 @@ function Choose({ selection }: { selection: readonly Selected[] }) {
         select(selection);
       }}
     >
-      Choose
+      {name}
     </button>
   );
 }
 
 let queries: QueryClient | undefined;
 
-async function openAppearance(chosen: readonly Selected[]) {
+/** Opens the Appearance tab of what is chosen, with a button that chooses `other` instead. */
+async function openAppearance(chosen: readonly Selected[], other: readonly Selected[] = []) {
   ({ client: queries } = renderWithProviders(
     <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
-      <Choose selection={chosen} />
+      <Choose name="Choose" selection={chosen} />
+      <Choose name="Choose another" selection={other} />
       <PropertiesPanel />
     </WorkbenchProvider>,
   ));
@@ -113,6 +116,15 @@ async function lastSent(sent: OperationRequest[], count = 1) {
   });
   return sent[count - 1]?.operation;
 }
+
+/** Types a text in a number field, as input events tell it; no change event applies it yet. */
+const type = (field: HTMLElement, value: string) => {
+  fireEvent.input(field, { target: { value } });
+};
+const enter = (field: HTMLElement, value: string) => {
+  type(field, value);
+  fireEvent.keyDown(field, { key: 'Enter' });
+};
 
 const setFormat = (id: string, formats: Record<string, unknown>) => ({
   type: 'setFormat',
@@ -208,63 +220,127 @@ describe('the Appearance tab of an object', () => {
       name: 'Fill Opacity',
     });
     for (const text of ['1.9', '1e2']) {
-      fireEvent.input(opacity, { target: { value: text } });
-      fireEvent.keyDown(opacity, { key: 'Enter' });
+      enter(opacity, text);
       expect(opacity.value).toBe('255');
     }
     // The next number that is one is the first that is sent.
-    fireEvent.input(opacity, { target: { value: '100' } });
-    fireEvent.keyDown(opacity, { key: 'Enter' });
+    enter(opacity, '100');
     expect(await lastSent(sent)).toEqual(setFormat('4071', { alpha: 100 }));
   });
 
-  it('shows the stored colour and opacity again after an edit that was refused (#305)', async () => {
-    const sent: unknown[] = [];
-    server.use(
-      http.post('*/api/models/:modelId/operations', async ({ request }) => {
-        sent.push(await request.json());
-        return HttpResponse.json(recorded.conflictError, { status: 409 });
-      }),
-    );
-    await openAppearance([client]);
-    const picker = await screen.findByLabelText<HTMLInputElement>('Choose Fill Colour');
-    const stored = picker.value;
-    picker.value = '#123456';
-    fireEvent.change(picker);
-    await waitFor(() => {
-      expect(sent).toHaveLength(1);
-      expect(picker.value).toBe(stored);
-    });
-    const opacity = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Fill Opacity' });
-    for (const count of [2, 3]) {
-      // The same number again is an edit again, as it was not stored.
-      fireEvent.input(opacity, { target: { value: '100' } });
-      fireEvent.keyDown(opacity, { key: 'Enter' });
+  it.each([
+    { refusal: 'reads the view again', error: recorded.conflictError },
+    { refusal: 'reads nothing again', error: recorded.fixedFolderError },
+  ])(
+    'shows the stored colour and opacity again after a refusal that $refusal (#305)',
+    async ({ error }) => {
+      const sent: unknown[] = [];
+      server.use(
+        http.post('*/api/models/:modelId/operations', async ({ request }) => {
+          sent.push(await request.json());
+          return HttpResponse.json(error, { status: error.statusCode });
+        }),
+      );
+      await openAppearance([client]);
+      const picker = await screen.findByLabelText<HTMLInputElement>('Choose Fill Colour');
+      const stored = picker.value;
+      fireEvent.change(picker, { target: { value: '#123456' } });
       await waitFor(() => {
-        expect(sent).toHaveLength(count);
-        expect(opacity.value).toBe('255');
+        expect(sent).toHaveLength(1);
+        expect(picker.value).toBe(stored);
       });
+      const opacity = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Fill Opacity' });
+      for (const count of [2, 3]) {
+        // The same number again is an edit again, as it was not stored.
+        enter(opacity, '100');
+        await waitFor(() => {
+          expect(sent).toHaveLength(count);
+          expect(opacity.value).toBe('255');
+        });
+      }
+    },
+  );
+
+  it('shows another figure of the same concept its own style before the read after an edit (#305)', async () => {
+    const sent = editingRoutes();
+    const view = styledView();
+    // Insurant's figure as a second one of Client, which the panel does not tell apart by its key.
+    view.formats = { '4072': { archimateElement: client.id } };
+    await openAppearance([client], [{ ...client, component: { viewId: LAYERED, id: '4072' } }]);
+    const picker = await screen.findByLabelText<HTMLInputElement>('Choose Font Colour');
+    const stored = picker.value;
+    view.after = new Promise(() => undefined);
+    fireEvent.change(picker, { target: { value: '#123456' } });
+    enter(screen.getByRole('spinbutton', { name: 'Fill Opacity' }), '100');
+    await lastSent(sent, 2);
+    // A number that is typed stays with its object too.
+    type(screen.getByRole('spinbutton', { name: 'Line Opacity' }), '12');
+    expect(picker.value).toBe('#123456');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose another' }));
+    expect(screen.getByLabelText<HTMLInputElement>('Choose Font Colour').value).toBe(stored);
+    for (const name of ['Fill Opacity', 'Line Opacity']) {
+      expect(screen.getByRole<HTMLInputElement>('spinbutton', { name }).value).toBe('255');
     }
   });
 
-  it('keeps the chosen colour while the view is read again after the edit (#305)', async () => {
+  it("shows another user's style once it is read, but not over what is being typed or chosen (#305)", async () => {
     const sent = editingRoutes();
+    const view = styledView();
     await openAppearance([client]);
     const picker = await screen.findByLabelText<HTMLInputElement>('Choose Fill Colour');
-    let reads = 0;
-    server.use(
-      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => {
-        reads += 1;
-        return new Promise<never>(() => undefined);
-      }),
-    );
-    picker.value = '#123456';
+    const opacity = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Fill Opacity' });
+    const stored = async (fillColor: string, alpha: number) => {
+      view.formats = { '4071': { fillColor, alpha } };
+      void queries?.invalidateQueries(viewQuery(fixtures.MODEL_ID, LAYERED));
+      // The text beside the swatch is the stored colour.
+      await screen.findByText(fillColor);
+    };
+    await stored('#aabbcc', 100);
+    expect(picker.value).toBe('#aabbcc');
+    expect(opacity.value).toBe('100');
+    type(opacity, '12');
+    fireEvent.input(picker, { target: { value: '#00ff00' } });
+    await stored('#ddeeff', 200);
+    expect(opacity.value).toBe('12');
+    expect(picker.value).toBe('#00ff00');
     fireEvent.change(picker);
-    await lastSent(sent);
+    expect(await lastSent(sent)).toMatchObject({ formats: { fillColor: '#00ff00' } });
+    fireEvent.keyDown(opacity, { key: 'Enter' });
+    expect(await lastSent(sent, 2)).toMatchObject({ formats: { alpha: 12 } });
+  });
+
+  it('keeps the chosen colour and opacity while the view is read again after the edit (#305)', async () => {
+    const sent = editingRoutes();
+    const view = styledView();
+    await openAppearance([client]);
+    const picker = await screen.findByLabelText<HTMLInputElement>('Choose Fill Colour');
+    const opacity = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Fill Opacity' });
+    view.after = new Promise(() => undefined);
+    fireEvent.change(picker, { target: { value: '#123456' } });
+    enter(opacity, '100');
+    await lastSent(sent, 2);
     await waitFor(() => {
-      expect(reads).toBe(1);
+      expect(view.reads).toBeGreaterThan(1);
     });
     expect(picker.value).toBe('#123456');
+    expect(opacity.value).toBe('100');
+  });
+
+  it('follows the stored opacity again after a number typed back to what it was (#305)', async () => {
+    const view = styledView();
+    await openAppearance([client]);
+    const opacity = await screen.findByRole<HTMLInputElement>('spinbutton', {
+      name: 'Fill Opacity',
+    });
+    // The browser reports no change then, only that the field is left.
+    type(opacity, '25');
+    type(opacity, '255');
+    fireEvent.blur(opacity);
+    view.formats = { '4071': { alpha: 100 } };
+    void queries?.invalidateQueries(viewQuery(fixtures.MODEL_ID, LAYERED));
+    await waitFor(() => {
+      expect(opacity.value).toBe('100');
+    });
   });
 
   it('turns the derived line colour off from the line colour’s menu', async () => {

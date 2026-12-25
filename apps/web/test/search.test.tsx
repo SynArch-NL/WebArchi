@@ -7,6 +7,7 @@ import { http, HttpResponse } from 'msw';
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { propertyKeysQuery } from '../src/api/queries.ts';
 import { useEditingActions } from '../src/editing/EditingContext.tsx';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import { TreePanel } from '../src/workbench/tree/TreePanel.tsx';
@@ -341,6 +342,33 @@ describe('the search of the model tree', () => {
     const options = openOptions();
     fireEvent.click(within(options).getByText('Properties', { selector: 'summary' }));
     expect((await within(options).findByRole('alert')).textContent).toBe('The keys are away.');
+  });
+
+  it('keeps the property keys read before when a later read of them fails, below the reason (#305)', async () => {
+    let away = false;
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}/property-keys`, () =>
+        away
+          ? HttpResponse.json(
+              { statusCode: 500, error: 'Internal Server Error', message: 'The keys are away.' },
+              { status: 500 },
+            )
+          : HttpResponse.json({ keys: ['owner', 'status'] }),
+      ),
+    );
+    const { client } = renderPanel();
+    await openSearch();
+    const options = openOptions();
+    fireEvent.click(within(options).getByText('Properties', { selector: 'summary' }));
+    fireEvent.click(await within(options).findByRole('checkbox', { name: 'status' }));
+    away = true;
+    void client.invalidateQueries(propertyKeysQuery(fixtures.MODEL_ID));
+    expect((await within(options).findByRole('alert')).textContent).toBe('The keys are away.');
+    // The chosen key still filters the search, so it can still be taken away.
+    const status = within(options).getByRole<HTMLInputElement>('checkbox', { name: 'status' });
+    expect(status.checked).toBe(true);
+    fireEvent.click(status);
+    expect(status.checked).toBe(false);
   });
 
   it('says why a search was refused, and when the matches were cut off', async () => {

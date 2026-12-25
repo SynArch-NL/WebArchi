@@ -174,8 +174,26 @@ describe('the search over the model in the touch shell', () => {
     away = false;
     fireEvent.click(group);
     fireEvent.click(group);
-    expect(await within(search).findByRole('checkbox', { name: 'status' })).toBeTruthy();
+    const status = await within(search).findByRole<HTMLInputElement>('checkbox', {
+      name: 'status',
+    });
     expect(within(search).queryByRole('alert')).toBeNull();
+    // A later read that fails says so above the keys read before: the chosen one still filters the
+    // search, so it can still be taken away.
+    fireEvent.click(status);
+    away = true;
+    FakeEventSource.opened.at(-1)?.emit('change', {
+      lastChange: {
+        by: 'https://example.org/user/other',
+        at: '2026-12-13T10:00:00.000Z',
+        operation: 'setProperties',
+      },
+      operations: ['setProperties'],
+    });
+    expect((await within(search).findByRole('alert')).textContent).toBe('The keys are away.');
+    expect(status.isConnected && status.checked).toBe(true);
+    fireEvent.click(status);
+    expect(status.checked).toBe(false);
   });
 
   it('finds an element by a filter, shows it, and adds it to the view', async () => {

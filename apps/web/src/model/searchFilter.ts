@@ -142,15 +142,18 @@ export function filterOptions({ filter, onChange }: FilterProps, t: TFunction): 
   };
 }
 
-/** The property keys of the model as options, or what their read says instead. */
-export type PropertyKeyOptions =
-  | { readonly status: 'reading' }
-  | { readonly status: 'failed'; readonly message: string }
-  | { readonly status: 'read'; readonly options: readonly FilterOption[] };
+/** The property keys of the model as options, and what their read says; neither while it reads. */
+export interface PropertyKeyOptions {
+  /** The keys read last; none before the first read. */
+  readonly options: readonly FilterOption[] | undefined;
+  /** Why the last read failed, which a group shows above the keys that it has. */
+  readonly error: string | undefined;
+}
 
 /**
  * "Properties...": the keys of the model's properties, read once their group is `open`. A read that
- * failed says why, so that the group does not wait for ever.
+ * failed says why, so that the group does not wait for ever; the keys read before it stay, so that a
+ * chosen one, which still filters the search, can be taken away.
  */
 export function usePropertyKeyOptions(
   modelId: string,
@@ -158,15 +161,9 @@ export function usePropertyKeyOptions(
   open: boolean,
 ): PropertyKeyOptions {
   const keys = useQuery({ ...propertyKeysQuery(modelId), enabled: open });
-  if (keys.isError) {
-    return { status: 'failed', message: keys.error.message };
-  }
-  if (keys.data === undefined) {
-    return { status: 'reading' };
-  }
   return {
-    status: 'read',
-    options: keys.data.keys.map((key) => ({
+    error: keys.error?.message,
+    options: keys.data?.keys.map((key) => ({
       id: key,
       label: key,
       checked: filter.propertyKeys.includes(key),

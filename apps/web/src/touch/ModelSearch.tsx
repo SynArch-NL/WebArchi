@@ -313,20 +313,23 @@ function Checks({ options }: { options: readonly FilterOption[] }) {
 function PropertyKeys({ modelId, ...props }: FilterProps & { modelId: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const keys = usePropertyKeyOptions(modelId, props, open);
+  const { options, error } = usePropertyKeyOptions(modelId, props, open);
   return (
     <Group title={t('workbench.search.properties')} onToggle={setOpen}>
-      {keys.status === 'failed' ? (
+      {error === undefined ? null : (
         <p role="alert" className={cls('error', 'pickerNote')}>
-          {keys.message}
+          {error}
         </p>
-      ) : keys.status === 'reading' ? (
-        <p className={cls('muted', 'pickerNote')}>{t('workbench.search.searching')}</p>
-      ) : keys.options.length === 0 ? (
-        <p className={cls('muted', 'pickerNote')}>{t('workbench.search.noProperties')}</p>
-      ) : (
-        <Checks options={keys.options} />
       )}
+      {options !== undefined && options.length > 0 ? (
+        <Checks options={options} />
+      ) : error === undefined ? (
+        <p className={cls('muted', 'pickerNote')}>
+          {t(
+            options === undefined ? 'workbench.search.searching' : 'workbench.search.noProperties',
+          )}
+        </p>
+      ) : null}
     </Group>
   );
 }

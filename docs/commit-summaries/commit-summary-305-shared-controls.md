@@ -8,7 +8,7 @@ The classic and the touch shell share the editing logic, but each had its own co
 
 What the review found at `1d6aafd` still held on `main`, each shown by a test that failed first, with one correction: the two virtual lists had keys for their rows, but got a new function for them in every render, which is what the view picker's fix (#280) had removed there.
 
-Not included: the keys and menus of a view (#306), the touch shell's own matching and reading (#307), and the status block of the library, which the issue names without a defect and leaves out of its scope.
+Not included: the keys and menus of a view (#306), the touch shell's own matching and reading (#307), and the status block of the library, which the issue names without a defect and leaves out of its scope (#563).
 
 ## Changes
 
@@ -46,6 +46,6 @@ Nothing is ported anew. The modules keep the rules ported before from `ColorChoo
 
 ## Known limitations and follow-up
 
-- A text field and the touch shell's number field (`model/draft.ts`) still follow `revision`, so they show the old value for the moment between an edit that was made and its read, in both shells alike.
-- When the property keys cannot be read, New Multiple… says in both shells that the model has none.
+- A text field of both shells and the touch shell's number field (`model/draft.ts`) still follow `revision`, so they show the old value for the moment between an edit that was made and its read, and keep the text of an edit whose refusal reads nothing again. The classic number field does neither, so the two number fields still differ (corrected by the review of pull request #555, whose fixes remove the difference).
+- When the property keys cannot be read, New Multiple… says in both shells that the model has none (#562).
 - The focus of a row that scrolls out of sight in the search and the add picker is #282.
