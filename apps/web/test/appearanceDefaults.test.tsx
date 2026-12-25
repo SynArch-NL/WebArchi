@@ -144,6 +144,55 @@ describe('the Colours tab (ColoursPreferencePage)', () => {
     await screen.findByRole('button', { name: 'Undo Appearance Defaults' });
   });
 
+  it('shows each item its own colour before the read after an edit, and the one chosen (#305)', async () => {
+    const sent = routes();
+    await openTab('Colours');
+    fireEvent.click(await screen.findByRole('option', { name: 'Business Actor' }));
+    const picker = screen.getByLabelText<HTMLInputElement>(/^Choose the colour of/);
+    const stored = picker.value;
+    let reads = 0;
+    server.use(
+      http.get('*/api/models/:modelId', () => {
+        reads += 1;
+        return new Promise<never>(() => undefined);
+      }),
+    );
+    pick('#123456');
+    await lastSent(sent);
+    await waitFor(() => {
+      expect(reads).toBe(1);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit...' }));
+    expect(picker.value).toBe('#123456');
+    // Another item with the same colour of Archi's, whose picker is the same one.
+    fireEvent.click(screen.getByRole('option', { name: 'Business Role' }));
+    expect(picker.value).toBe(stored);
+    pick('#123456');
+    expect(await lastSent(sent, 2)).toMatchObject({
+      defaults: { fillColours: { BusinessRole: '#123456' } },
+    });
+  });
+
+  it('shows the stored colour again after Edit... that was escaped, as after Reset (#305)', async () => {
+    const sent = routes({
+      ...fixtures.model.appearance,
+      fillColours: { BusinessActor: '#123456' },
+    });
+    await openTab('Colours');
+    fireEvent.click(await screen.findByRole('option', { name: 'Business Actor *' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit...' }));
+    const picker = screen.getByLabelText<HTMLInputElement>(/^Choose the colour of/);
+    // Escape gives the first colour back by an input event, without a change event.
+    for (const value of ['#222222', '#123456']) {
+      fireEvent.input(picker, { target: { value } });
+    }
+    routes();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    await screen.findByRole('option', { name: 'Business Actor' });
+    expect(picker.value).not.toBe('#123456');
+    expect(sent).toEqual([]);
+  });
+
   it('marks a colour of the model, resets it, and stores Archi’s own colour as nothing', async () => {
     const sent = routes({
       ...fixtures.model.appearance,

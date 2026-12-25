@@ -31,7 +31,6 @@ import {
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import { imageUrl, profilesQuery, useModel } from '../api/queries.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { ImageGalleryDialog } from './ImageGalleryDialog.tsx';
@@ -41,6 +40,7 @@ import { ClassIcon } from '../icons.tsx';
 import { MenuButton } from '../menu/MenuButton.tsx';
 import dialogStyles from './ConfirmDialog.module.css';
 import styles from './Managers.module.css';
+import { useModalDialog } from './useModalDialog.ts';
 
 type Single = Extract<Operation, { type: 'compound' }>['operations'][number];
 
@@ -163,7 +163,7 @@ export function SpecializationsManager({
   // The working copy starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...profilesQuery(modelId), refetchOnMount: 'always' });
   const dialog = useRef<HTMLDialogElement>(null);
-  useDialogBackLayer(dialog);
+  useModalDialog(dialog);
   const titleId = useId();
   const [rows, setRows] = useState<Row[] | undefined>(undefined);
   // The stored specializations of the read that the working copy starts from, for the deletes.
@@ -181,27 +181,6 @@ export function SpecializationsManager({
       `managers.specializations.${key}`,
       values,
     );
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (element === null) {
-      return;
-    }
-    // The focus goes back to what opened the manager when it closes, as in the other dialogs.
-    const opener = document.activeElement;
-    if (!element.open) {
-      if (typeof element.showModal === 'function') {
-        element.showModal();
-      } else {
-        element.setAttribute('open', '');
-      }
-    }
-    return () => {
-      if (opener instanceof HTMLElement) {
-        opener.focus();
-      }
-    };
-  }, []);
 
   // The working copy, made once from the model's specializations, sorted by name.
   useEffect(() => {

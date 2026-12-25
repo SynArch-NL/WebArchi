@@ -16,6 +16,7 @@ import { closeManager } from '../src/model/managers.ts';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
+import * as recorded from './fixtures/operations.ts';
 import { validation } from './fixtures/validation.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
@@ -503,6 +504,27 @@ describe("the touch shell's model tools", () => {
     expect(sent[1]?.operation).toMatchObject({
       type: 'setAppearanceDefaults',
       defaults: { fillColours: { BusinessActor: '#ff8800' } },
+    });
+  });
+
+  it('shows the stored default colour again after an edit that was refused (#305)', async () => {
+    withRole('editor');
+    const sent: unknown[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json(recorded.conflictError, { status: 409 });
+      }),
+    );
+    await showLayered();
+    await more('Model Properties');
+    const sheet = await screen.findByRole('dialog', { name: /Archisurance/ });
+    const line = await within(sheet).findByLabelText<HTMLInputElement>('Element line colour');
+    const stored = line.value;
+    fireEvent.change(line, { target: { value: '#ff8800' } });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+      expect(line.value).toBe(stored);
     });
   });
 

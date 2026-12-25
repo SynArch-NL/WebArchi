@@ -136,6 +136,7 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
   private readonly listeners = new Set<() => void>();
   private readonly waiting: Waiting[] = [];
   private pending = 0;
+  private handed = 0;
   private tail: Promise<unknown> = Promise.resolve();
   private state: StackState = EMPTY;
 
@@ -147,6 +148,12 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
 
   /** The state for the controls; a new object only when something changed. */
   readonly getState = (): StackState => this.state;
+
+  /**
+   * How many edits, undos, and redos were handed over so far, whatever became of them: as long as it
+   * stays the same, nothing was asked of the stack since.
+   */
+  readonly asked = (): number => this.handed;
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -259,6 +266,7 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
     const entry: Waiting = { label, group, dropped: false };
     this.waiting.push(entry);
     this.pending += 1;
+    this.handed += 1;
     this.publish();
     const run = this.tail.then(() => {
       const index = this.waiting.indexOf(entry);

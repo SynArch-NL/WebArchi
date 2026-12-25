@@ -11,12 +11,12 @@
 // deletes the template from the dataset, where Archi takes it out of the collection only.
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import { download } from '../download.ts';
 import styles from '../dialog/ConfirmDialog.module.css';
+import { useModalDialog } from '../dialog/useModalDialog.ts';
 import own from './TemplateDialogs.module.css';
 import {
   addTemplateFile,
@@ -42,7 +42,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
   const { t } = useTranslation();
   const client = useQueryClient();
   const dialog = useRef<HTMLDialogElement>(null);
-  useDialogBackLayer(dialog);
+  useModalDialog(dialog);
   const fileInput = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const templates = useTemplates();
@@ -55,26 +55,6 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (element === null) {
-      return;
-    }
-    const opener = document.activeElement;
-    if (!element.open) {
-      if (typeof element.showModal === 'function') {
-        element.showModal();
-      } else {
-        element.setAttribute('open', '');
-      }
-    }
-    return () => {
-      if (opener instanceof HTMLElement) {
-        opener.focus();
-      }
-    };
-  }, []);
 
   // The dialog works on a copy, made once the templates are read.
   const list: Row[] =

@@ -14,6 +14,7 @@ import {
   exportPassesTheChecker,
   figure,
   importArchisurance,
+  keepsTheStoredStyle,
   MUTATION_HEADERS,
   openModel,
   treeRow,
@@ -76,6 +77,11 @@ test('formats an object in the Appearance tab, drawn at once and undone', async 
 }) => {
   await figure(page, LAYERED, 'Client').click();
   const properties = await appearance(page);
+
+  await keepsTheStoredStyle(page, {
+    opacity: properties.getByRole('spinbutton', { name: 'Fill Opacity' }),
+    colour: properties.getByLabel('Choose Fill Colour'),
+  });
 
   // The fill colour, from the colour picker: the figure is drawn in it.
   await properties.getByLabel('Choose Fill Colour').fill('#123456');

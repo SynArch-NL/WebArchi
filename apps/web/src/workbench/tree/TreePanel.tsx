@@ -6,9 +6,10 @@
 
 import type { SearchNode } from '@webarchi/app-api-client';
 import { isFiltering, NO_FILTER, searchParams, type TreeFilter } from '@webarchi/editing';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useRestedText } from '../../model/searchFilter.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import { FilteredTree } from './FilteredTree.tsx';
 import { ModelTree } from './ModelTree.tsx';
@@ -16,28 +17,13 @@ import { TreeClipboardProvider } from './move.tsx';
 import { SearchBar } from './SearchBar.tsx';
 import styles from './TreePanel.module.css';
 
-/** Archi filters a short time after the last key press (`TIMER_DELAY` of SearchWidget). */
-export const TEXT_DELAY_MS = 600;
-
 export function TreePanel() {
   const { t } = useTranslation();
   const { reveal, linked, setLinked } = useWorkbench();
   const [searching, setSearching] = useState(false);
   const [filter, setFilter] = useState<TreeFilter>(NO_FILTER);
-  const [text, setText] = useState('');
+  const { text, apply } = useRestedText(filter.text);
   const selectedWhileFiltering = useRef<SearchNode | undefined>(undefined);
-
-  useEffect(() => {
-    if (filter.text === text) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      setText(filter.text);
-    }, TEXT_DELAY_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [filter.text, text]);
 
   const applied: TreeFilter = { ...filter, text };
   const filtering = searching && isFiltering(applied);
@@ -45,7 +31,7 @@ export function TreePanel() {
   const close = () => {
     setSearching(false);
     setFilter(NO_FILTER);
-    setText('');
+    apply('');
     const node = selectedWhileFiltering.current;
     selectedWhileFiltering.current = undefined;
     if (node !== undefined) {
@@ -91,7 +77,7 @@ export function TreePanel() {
             filter={filter}
             onChange={setFilter}
             onApply={() => {
-              setText(filter.text);
+              apply(filter.text);
             }}
           />
         ) : null}

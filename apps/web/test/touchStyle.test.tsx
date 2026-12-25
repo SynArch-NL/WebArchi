@@ -15,8 +15,10 @@ import { clearCopy, heldCopy } from '../src/views/clipboard.ts';
 import { setPainterSource } from '../src/views/formatPainter.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
+import * as recorded from './fixtures/operations.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { styledView } from './styledView.ts';
 
 const LAYERED = '4056';
 const MODEL = fixtures.MODEL_ID;
@@ -277,6 +279,180 @@ describe("the touch shell's style, arrangement, and clipboard", () => {
     // The Details tab shows the concept again.
     fireEvent.click(within(sheet).getByRole('button', { name: 'Details' }));
     expect(within(sheet).queryByLabelText('Fill Colour')).toBeNull();
+  });
+
+  /** Types a text in a number field, as input events tell it. */
+  const type = (field: HTMLElement, value: string) => {
+    fireEvent.input(field, { target: { value } });
+  };
+  const enter = (field: HTMLElement, value: string) => {
+    type(field, value);
+    fireEvent.keyDown(field, { key: 'Enter' });
+  };
+
+  /** The Style tab of Client's details sheet, whose label preview answers. */
+  async function styleOfClient() {
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId/label-preview', () =>
+        HttpResponse.json({ text: 'Client', object: { id: CLIENT, name: 'Client' } }),
+      ),
+    );
+    const svg = await showLayered();
+    rightClick(svg, pointOf(svg, CLIENT));
+    await choose('Client', 'Style');
+    const sheet = screen.getByRole('complementary', { name: 'Details' });
+    return {
+      svg,
+      sheet,
+      fill: within(sheet).getByLabelText<HTMLInputElement>('Fill Colour'),
+      opacity: within(sheet).getByLabelText<HTMLInputElement>('Fill Opacity'),
+    };
+  }
+
+  it('takes whole numbers only, and shows the stored opacity again for another text (#305)', async () => {
+    withRole('editor');
+    const sent = recordOperations();
+    const { opacity } = await styleOfClient();
+    for (const text of ['1.9', '1e2']) {
+      enter(opacity, text);
+      expect(opacity.value).toBe('255');
+    }
+    // The next number that is one is the first that is sent.
+    enter(opacity, '100');
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({ formats: { alpha: 100 } });
+  });
+
+  it('ends a typed opacity on back without applying it, and stays on the view (#305)', async () => {
+    withRole('editor');
+    const sent = recordOperations();
+    const { opacity } = await styleOfClient();
+    const { hash } = window.location;
+    type(opacity, '100');
+    // The typing takes its entry in the history in a later task.
+    await act(() => Promise.resolve());
+    await act(async () => {
+      const moved = new Promise((resolve) => {
+        window.addEventListener('popstate', resolve, { once: true });
+      });
+      window.history.back();
+      await moved;
+    });
+    expect(opacity.isConnected).toBe(true);
+    expect(opacity.value).toBe('255');
+    expect(window.location.hash).toBe(hash);
+    fireEvent.blur(opacity);
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    { refusal: 'reads the view again', error: recorded.conflictError },
+    { refusal: 'reads nothing again', error: recorded.fixedFolderError },
+  ])(
+    'shows the stored colour and opacity again after a refusal that $refusal (#305)',
+    async ({ error }) => {
+      withRole('editor');
+      const sent: unknown[] = [];
+      server.use(
+        http.post('*/api/models/:modelId/operations', async ({ request }) => {
+          sent.push(await request.json());
+          return HttpResponse.json(error, { status: error.statusCode });
+        }),
+      );
+      const { fill, opacity } = await styleOfClient();
+      const stored = fill.value;
+      fireEvent.change(fill, { target: { value: '#123456' } });
+      await waitFor(() => {
+        expect(sent).toHaveLength(1);
+        expect(fill.value).toBe(stored);
+      });
+      for (const count of [2, 3]) {
+        enter(opacity, '100');
+        await waitFor(() => {
+          expect(sent).toHaveLength(count);
+          expect(opacity.value).toBe('255');
+        });
+      }
+    },
+  );
+
+  it('shows another object its own style before the read after an edit (#305)', async () => {
+    withRole('editor');
+    const sent = recordOperations();
+    const view = styledView();
+    const { svg, sheet, opacity } = await styleOfClient();
+    const field = (name: string) => within(sheet).getByLabelText<HTMLInputElement>(name);
+    const stored = field('Font Colour').value;
+    view.after = new Promise(() => undefined);
+    fireEvent.change(field('Font Colour'), { target: { value: '#123456' } });
+    enter(opacity, '100');
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    // A number that is typed stays with its object too.
+    type(field('Line Opacity'), '12');
+    expect(field('Font Colour').value).toBe('#123456');
+    rightClick(svg, pointOf(svg, INSURANT));
+    await choose('Insurant', 'Style');
+    expect(field('Font Colour').value).toBe(stored);
+    expect(field('Fill Opacity').value).toBe('255');
+    expect(field('Line Opacity').value).toBe('255');
+  });
+
+  it("shows another user's style once it is read, but not over what is being typed or chosen (#305)", async () => {
+    withRole('editor');
+    const sent = recordOperations();
+    const view = styledView();
+    const { sheet, fill, opacity } = await styleOfClient();
+    const stored = async (fillColor: string, alpha: number) => {
+      view.formats = { [CLIENT]: { fillColor, alpha } };
+      FakeEventSource.opened.at(-1)?.emit('change', {
+        lastChange: {
+          by: 'https://example.org/user/other',
+          at: '2026-12-13T10:00:00.000Z',
+          operation: 'setFormat',
+        },
+        operations: ['setFormat'],
+      });
+      // The text beside the swatch is the stored colour.
+      await within(sheet).findByText(fillColor);
+    };
+    await stored('#aabbcc', 100);
+    expect(fill.value).toBe('#aabbcc');
+    expect(opacity.value).toBe('100');
+    type(opacity, '12');
+    fireEvent.input(fill, { target: { value: '#00ff00' } });
+    await stored('#ddeeff', 200);
+    expect(opacity.value).toBe('12');
+    expect(fill.value).toBe('#00ff00');
+    fireEvent.change(fill);
+    await waitFor(() => {
+      expect(sent[0]?.operation).toMatchObject({ formats: { fillColor: '#00ff00' } });
+    });
+    // Leaving the field applies a typed number, as Enter does.
+    fireEvent.blur(opacity);
+    await waitFor(() => {
+      expect(sent[1]?.operation).toMatchObject({ formats: { alpha: 12 } });
+    });
+  });
+
+  it('keeps the chosen colour and opacity while the view is read again after the edit (#305)', async () => {
+    withRole('editor');
+    const sent = recordOperations();
+    const view = styledView();
+    const { fill, opacity } = await styleOfClient();
+    const { reads } = view;
+    view.after = new Promise(() => undefined);
+    fireEvent.change(fill, { target: { value: '#123456' } });
+    enter(opacity, '100');
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+      expect(view.reads).toBeGreaterThan(reads);
+    });
+    expect(fill.value).toBe('#123456');
+    expect(opacity.value).toBe('100');
   });
 
   it('copies the style of one object and pastes it on another, as one Paste Style', async () => {

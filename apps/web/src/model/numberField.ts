@@ -1,0 +1,74 @@
+// The number field of both shells (#305), after the spinners of Archi's property sections: the text
+// while it is typed, which whole number it applies (`model/wholeNumber.ts`), and what it shows around
+// an edit (`model/appliedValue.ts`). Each shell draws the field and says when its text applies: the
+// classic shell's `SpinnerControl` on the field's change event, so that its arrows apply at once, and
+// the touch shell's `NumberInput` on Enter and when the field is left. In the touch shell, back
+// during a typing ends it without applying it (#220).
+
+import { useState } from 'react';
+
+import { useBackLayer } from '../shells/backLayers.tsx';
+import { useAppliedValue } from './appliedValue.ts';
+import { wholeNumberWithin } from './wholeNumber.ts';
+
+/** The text of a number field, and what applies it. */
+export interface NumberField {
+  /** The text that the field shows. */
+  readonly text: string;
+  /** Takes the text typed so far. */
+  readonly change: (text: string) => void;
+  /** Ends the typing: applies the number of the text, or shows the value again without one. */
+  readonly commit: (text: string) => void;
+  /** Applies the text when the field is left during a typing, as a blur does. */
+  readonly leave: (text: string) => void;
+}
+
+/** The number field of a stored `value`; `onValue` applies another number. */
+export function useNumberField(
+  value: number,
+  {
+    min,
+    max,
+    onStart,
+    onValue,
+  }: {
+    readonly min: number;
+    readonly max: number;
+    /** Tells that a typing began, so that its edit can take the versions shown then. */
+    readonly onStart: (() => void) | undefined;
+    readonly onValue: (value: number) => void;
+  },
+): NumberField {
+  const [text, setText] = useState(String(value));
+  /** Whether a typing is under way, which back ends. */
+  const [typed, setTyped] = useState(false);
+  const { begin, underWay, apply, giveUp } = useAppliedValue(value, (shown) => {
+    setTyped(false);
+    setText(String(shown));
+  });
+  useBackLayer(typed, giveUp);
+  const commit = (entered: string) => {
+    const number = wholeNumberWithin(entered, min, max);
+    if (number === undefined) {
+      giveUp();
+    } else {
+      apply(number, onValue);
+    }
+  };
+  return {
+    text,
+    change: (entered) => {
+      if (begin()) {
+        onStart?.();
+      }
+      setTyped(true);
+      setText(entered);
+    },
+    commit,
+    leave: (entered) => {
+      if (underWay()) {
+        commit(entered);
+      }
+    },
+  };
+}
