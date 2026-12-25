@@ -42,7 +42,7 @@ export function useAppliedValue<T>(
   of?: string,
 ): AppliedValue<T> {
   const rested = useEditingRest();
-  const { current, asked, atRest } = useEditingActions();
+  const { underWay: editUnderWay, asked, atRest } = useEditingActions();
   const latest = useRef({ stored, show });
   latest.current = { stored, show };
   /** The value applied last, or the stored one that came after it. */
@@ -55,7 +55,7 @@ export function useAppliedValue<T>(
     if (shownOf.current !== of) {
       shownOf.current = of;
       underWay.current = false;
-    } else if (current().busy) {
+    } else if (editUnderWay()) {
       // An edit is under way, which may be this control's: the editing comes to rest after it.
       return;
     }
@@ -64,7 +64,7 @@ export function useAppliedValue<T>(
     if (!underWay.current) {
       latest.current.show(latest.current.stored);
     }
-  }, [stored, rested, of, current, asked, atRest]);
+  }, [stored, rested, of, editUnderWay, asked, atRest]);
   return useMemo(
     () => ({
       begin: () => {

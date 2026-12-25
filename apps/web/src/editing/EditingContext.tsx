@@ -130,8 +130,13 @@ export interface EditingActions {
    * menu as it opens.
    */
   readonly current: () => StackState;
-  /** How many edits, undos, and redos were handed over so far, whatever became of them. */
+  /**
+   * How many edits, undos, and redos were asked for so far, those that wait for their turn behind a
+   * gesture among them (`queueBehind`), whatever became of them.
+   */
   readonly asked: () => number;
+  /** Whether one of them is under way or waits now. */
+  readonly underWay: () => boolean;
   /** Whether the editing is at rest now (`useEditingRest`), so that what is read is what is stored. */
   readonly atRest: () => boolean;
   /**
@@ -574,6 +579,7 @@ export function EditingProvider({
     /** How many steps wait for their turn behind a gesture, before they reach the stack (#510). */
     let queued = 0;
     const underWay = () => stack.getState().busy || queued > 0;
+    const asked = () => stack.asked() + queued;
     /**
      * The editing is at rest (#305) unless an edit is under way or waits, or what the edits changed
      * is still to be read again.
@@ -792,7 +798,7 @@ export function EditingProvider({
         })
         .finally(rest);
     };
-    const life = { begin, end, ended: () => ended, atRest, rest, queue };
+    const life = { begin, end, ended: () => ended, asked, underWay, atRest, rest, queue };
     const hold = () => {
       holds += 1;
       let released = false;
@@ -1072,7 +1078,8 @@ export function EditingProvider({
   const actions = useMemo<EditingActions>(
     () => ({
       current,
-      asked: stack.asked,
+      asked: life.asked,
+      underWay: life.underWay,
       atRest: life.atRest,
       run,
       dryRun: check,
@@ -1091,7 +1098,6 @@ export function EditingProvider({
     }),
     [
       current,
-      stack,
       life,
       run,
       check,

@@ -583,6 +583,30 @@ describe.each(CONTROLS)('what $name shows around an edit (#305)', ({ Control, a,
     expect(given).not.toContain(a);
   });
 
+  it('is an edit again after another edit of it, while all of them wait behind a gesture (#510)', async () => {
+    const { choose, press, sent, field } = await show();
+    press('Wait in a view');
+    choose(b);
+    press('Default');
+    choose(b);
+    press('Wait no more');
+    await sent(b, a, b);
+    await waitFor(() => {
+      expect(screen.getByLabelText('Stored').textContent).toBe(b);
+    });
+    expect(field.value).toBe(b);
+  });
+
+  it('is the value that waits behind a gesture, and not another one that is read meanwhile (#510)', async () => {
+    const { choose, press, sent, field, changedElsewhere } = await show();
+    press('Wait in a view');
+    choose(b);
+    await changedElsewhere(c);
+    expect(field.value).toBe(b);
+    press('Wait no more');
+    await sent(b);
+  });
+
   it('is the value applied while a gesture holds the read after the edit back', async () => {
     const { choose, press, sent, field } = await show();
     press('Hold the reads');
