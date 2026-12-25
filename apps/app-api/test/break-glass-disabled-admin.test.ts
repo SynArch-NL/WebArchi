@@ -18,17 +18,15 @@ const PASSWORD = 'a password of twelve or more';
 const ADMIN_EMAIL = 'admin@example.org';
 const silentLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
 
-type App = OperationsApp & { access: NonNullable<OperationsApp['access']> };
-
 let built: OperationsApp | undefined;
 let dir: string;
 let adminId: string;
 
-function appOf(): App {
-  if (built?.access === undefined) {
+function appOf(): OperationsApp {
+  if (built === undefined) {
     throw new Error('the app was not built');
   }
-  return built as App;
+  return built;
 }
 
 const post = (url: string, payload: Record<string, unknown>) =>

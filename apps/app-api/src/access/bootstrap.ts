@@ -57,6 +57,37 @@ export function shouldRetryBootstrap(error: unknown): boolean {
   return !(error instanceof BootstrapConfigurationError);
 }
 
+/** How long after a failed bootstrap the next one is tried: HealthyData may still be coming up. */
+export const BOOTSTRAP_RETRY_MS = 30_000;
+
+/**
+ * Runs the bootstrap at start, and again every {@link BOOTSTRAP_RETRY_MS} while it fails for a
+ * storage that is not ready, as the metamodel is loaded; until it has succeeded the login answers
+ * 503. A configuration that can never succeed is not tried again: `onMisconfigured` is told, and the
+ * server stops, instead of retrying forever.
+ */
+export async function bootstrapUntilDone(options: {
+  readonly bootstrap: () => Promise<void>;
+  readonly log: Pick<FastifyBaseLogger, 'info' | 'warn' | 'fatal'>;
+  readonly onMisconfigured: () => void;
+}): Promise<void> {
+  const { log } = options;
+  try {
+    await options.bootstrap();
+    log.info('access data ready');
+  } catch (error: unknown) {
+    if (!shouldRetryBootstrap(error)) {
+      log.fatal({ err: error }, 'the bootstrap of the access data is misconfigured; stopping');
+      options.onMisconfigured();
+      return;
+    }
+    log.warn({ err: error }, 'access data not ready; retrying');
+    setTimeout(() => {
+      void bootstrapUntilDone(options);
+    }, BOOTSTRAP_RETRY_MS).unref();
+  }
+}
+
 function readPassword(file: string): string {
   let content: string;
   try {

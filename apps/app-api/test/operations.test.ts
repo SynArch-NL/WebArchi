@@ -5,44 +5,29 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import {
-  RDF_FEATURES,
-  RDF_TERMS,
-  relationshipsMatrix,
-  VIEWPOINTS,
-  visitModel,
-  type ModelObject,
-} from '@webarchi/core';
-import type { ClientCertificate } from '@webarchi/healthydata-client';
-import { modelIri, modelToTriples } from '@webarchi/model-rdf';
+import { RDF_FEATURES, RDF_TERMS, visitModel, type ModelObject } from '@webarchi/core';
+import { modelIri } from '@webarchi/model-rdf';
 import { Value } from 'typebox/value';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
-import { buildApp } from '../src/app.ts';
 import { STORAGE_FAILURE_MESSAGES } from '../src/errors.ts';
-import { createHealthyDataClient } from '../src/healthydata/client.ts';
-import { createMetamodelService } from '../src/metamodel/service.ts';
-import { createModelCatalog } from '../src/models/catalog.ts';
-import { createModelStore } from '../src/models/model-store.ts';
 import {
   OperationResult,
   type Operation,
   type OperationErrorResponse,
   type Target,
 } from '../src/models/operations-contract.ts';
-import { createModelEditor } from '../src/models/operations.ts';
 import type { ConceptDetails, ModelDetails } from '../src/models/read-contract.ts';
-import { createModelReader } from '../src/models/reader.ts';
+import { memoryCertificate } from '@webarchi/healthydata-client/testing';
 import {
-  memoryCertificate,
-  memoryHealthyData,
-  type MemoryHealthyData,
-  type MemoryHealthyDataOptions,
-} from '@webarchi/healthydata-client/testing';
-import { UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
+  BASE_IRI,
+  OWNER,
+  SYSTEM_ACTOR,
+  operationsApp,
+  type OperationsApp,
+} from './operations-app.ts';
 
-const BASE_IRI = 'https://synarch.nl/id/';
 const MODEL = modelIri(BASE_IRI, 'm1');
 const ARCHI_ID = (RDF_FEATURES['Identifier.id'] as { readonly predicate: string }).predicate;
 const NOW = new Date('2026-10-11T12:00:00.000Z');
@@ -76,53 +61,12 @@ const userFolder = folders.find(
   (folder) => ((folder as { type?: string }).type ?? 'user') === 'user',
 );
 
-interface Setup {
-  readonly app: AppInstance;
-  readonly healthyData: MemoryHealthyData;
-}
-
-async function setUp(
-  options: {
-    /** The app-api's client certificate (ADR-0015); none by default. */
-    readonly clientCertificate?: ClientCertificate;
-  } & MemoryHealthyDataOptions = {},
-): Promise<Setup> {
-  const { clientCertificate, ...memoryOptions } = options;
-  const healthyData = memoryHealthyData(
-    modelToTriples(archisurance, { baseIri: BASE_IRI, modelId: 'm1' }),
-    memoryOptions,
-  );
-  const client = createHealthyDataClient({
-    baseUrl: new URL('http://healthydata.test'),
-    timeoutMs: 1000,
-    fetch: healthyData.fetch,
-    ...(clientCertificate === undefined ? {} : { clientCertificate }),
+const setUp = (options: Parameters<typeof operationsApp>[1] = {}): Promise<OperationsApp> =>
+  operationsApp([['m1', archisurance]], {
+    now: () => NOW,
+    grantedButGone: ['other'],
+    ...options,
   });
-  const store = createModelStore(client, {
-    writeTimeoutMs: 1000,
-    maxBodyBytes: 64 * 1024 * 1024,
-    tripleBudget: 200_000,
-  });
-  const app = await buildApp({
-    config: { logLevel: 'silent', revision: 'test', importMaxBytes: 1024 * 1024 },
-    healthyData: client,
-    metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
-    models: UNUSED_IMPORTER,
-    catalog: createModelCatalog({ client, store, baseIri: BASE_IRI }),
-    reader: createModelReader({ client, baseIri: BASE_IRI }),
-    editor: createModelEditor({
-      client,
-      store,
-      baseIri: BASE_IRI,
-      maxUnpackedBytes: 32 * 1024 * 1024,
-      now: () => NOW,
-      rules: () => Promise.resolve(relationshipsMatrix),
-      viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
-    }),
-    templates: UNUSED_TEMPLATES,
-  });
-  return { app, healthyData };
-}
 
 async function operate(app: AppInstance, operation: Operation, dryRun?: boolean) {
   return app.inject({
@@ -177,11 +121,31 @@ describe('the operations route', { timeout: 20_000 }, () => {
       violations: [],
       versions: [{ target: actorTarget, version: after }],
       inverse: { type: 'rename', target: actorTarget, name: nameOf(actor), expected: after },
-      lastChange: { by: `${BASE_IRI}actor/system`, at: NOW.toISOString(), operation: 'rename' },
+      lastChange: { by: OWNER, at: NOW.toISOString(), operation: 'rename' },
     });
     expect((await concept(app, idOf(actor))).name).toBe('Insurant');
     const details = (await app.inject({ url: '/api/models/m1' })).json<ModelDetails>();
     expect(details.lastChange).toEqual(result.lastChange);
+  });
+
+  it('names the system actor for an edit outside a request, where nobody is signed in', async () => {
+    const { app, editor } = await setUp();
+    const operation: Operation = {
+      type: 'rename',
+      target: actorTarget,
+      name: 'Insurant',
+      expected: await versionOf(app, actorTarget),
+    };
+    const result = await editor.apply(
+      'm1',
+      { operation },
+      { mayCopyFrom: () => Promise.resolve(false) },
+    );
+    expect(result.lastChange).toEqual({
+      by: SYSTEM_ACTOR,
+      at: NOW.toISOString(),
+      operation: 'rename',
+    });
   });
 
   it('answers an applied operation as JSON that conforms to the contract, compound and inverse included (#76)', async () => {
@@ -515,7 +479,7 @@ describe('the operations route', { timeout: 20_000 }, () => {
 
   it('builds the change again when another write touched the model in between', async () => {
     let collisions = 1;
-    const setup: Setup = await setUp({
+    const setup: OperationsApp = await setUp({
       afterDryRun: () => {
         if (collisions-- > 0) {
           // Another client changes the model resource, as every edit does with its last change.

@@ -27,9 +27,7 @@ const silentLog = { info: () => undefined, warn: () => undefined, error: () => u
 let mock: StartedMockProvider;
 let dir: string;
 
-type App = OperationsApp & { access: NonNullable<OperationsApp['access']> };
-
-async function appWith(provision: OidcProvision, callbackLimit?: number): Promise<App> {
+async function appWith(provision: OidcProvision): Promise<OperationsApp> {
   const built = await operationsApp([], {
     access: {
       oidc: {
@@ -39,13 +37,9 @@ async function appWith(provision: OidcProvision, callbackLimit?: number): Promis
         clientSecret: CLIENT_SECRET,
         provision,
         publicWebUrl: WEB,
-        ...(callbackLimit === undefined ? {} : { callbackLimit }),
       },
     },
   });
-  if (built.access === undefined) {
-    throw new Error('no access');
-  }
   await bootstrapAccess({
     store: built.access.store,
     grants: built.access.grants,
@@ -56,7 +50,7 @@ async function appWith(provision: OidcProvision, callbackLimit?: number): Promis
     mustChangePassword: false,
     log: silentLog,
   });
-  return built as App;
+  return built;
 }
 
 /** The cookies of a response, by name, as the browser would keep them. */
@@ -78,9 +72,10 @@ const cookieHeader = (cookies: Map<string, string>) =>
   [...cookies].map(([name, value]) => `${name}=${value}`).join('; ');
 
 /** Starts a sign-in: the provider's address to send the browser to, and the state cookie. */
-async function start(app: App, returnTo?: string) {
+async function start(app: OperationsApp, returnTo?: string, remoteAddress = '127.0.0.1') {
   const response = await app.app.inject({
     method: 'GET',
+    remoteAddress,
     url: `/api/session/oidc/start${returnTo === undefined ? '' : `?return=${encodeURIComponent(returnTo)}`}`,
   });
   expect(response.statusCode).toBe(303);
@@ -104,7 +99,7 @@ async function authorize(
   return { search: back.search };
 }
 
-async function callback(app: App, search: string, cookies: Map<string, string>) {
+async function callback(app: OperationsApp, search: string, cookies: Map<string, string>) {
   return app.app.inject({
     method: 'GET',
     url: `/api/session/oidc/callback${search}`,
@@ -113,13 +108,13 @@ async function callback(app: App, search: string, cookies: Map<string, string>) 
 }
 
 /** The whole way for a subject: the start, the provider, and the callback. */
-async function signInAs(app: App, assertion: Record<string, string>, returnTo?: string) {
+async function signInAs(app: OperationsApp, assertion: Record<string, string>, returnTo?: string) {
   const { location, cookies } = await start(app, returnTo);
   const { search } = await authorize(location, assertion);
   return callback(app, search, cookies);
 }
 
-async function adminToken(app: App): Promise<string> {
+async function adminToken(app: OperationsApp): Promise<string> {
   const response = await app.app.inject({
     method: 'POST',
     url: '/api/session',
@@ -516,7 +511,7 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
   });
 
   it('limits the callbacks per client address, counting none whose cookie and state disagree', async () => {
-    const app = await appWith('none', 2);
+    const app = await appWith('none');
     try {
       const user = await app.access.store.createUser(
         { email: 'lim@example.org', displayName: 'Lim', level: 'user', mustChangePassword: false },
@@ -539,13 +534,15 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
         const forged = await callback(app, '?code=x&state=forged', held.cookies);
         expect(forged.statusCode).toBe(303);
       }
-      // Two genuine callbacks count; the third is refused before its state is spent.
-      for (let count = 0; count < 2; count += 1) {
-        const flow = await start(app);
+      // As many genuine callbacks as the app-api takes count; the next is refused before its state
+      // is spent. They start at another address, whose starts have a limit of their own.
+      const elsewhere = (count: number) => `203.0.113.${String(1 + (count % 2))}`;
+      for (let count = 0; count < STARTS_PER_CLIENT; count += 1) {
+        const flow = await start(app, undefined, elsewhere(count));
         const back = await authorize(flow.location, { sub: 'sub-lim' });
         expect((await callback(app, back.search, flow.cookies)).headers.location).toBe(`${WEB}/#/`);
       }
-      const flow = await start(app);
+      const flow = await start(app, undefined, elsewhere(0));
       const back = await authorize(flow.location, { sub: 'sub-lim' });
       const refused = await callback(app, back.search, flow.cookies);
       expect(refused.statusCode).toBe(429);

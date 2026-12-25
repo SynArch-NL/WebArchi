@@ -20,7 +20,6 @@ import { strToU8, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
-import { buildApp } from '../src/app.ts';
 import { STORAGE_FAILURE_MESSAGES } from '../src/errors.ts';
 import { PARSER_REFUSALS, UNREADABLE_REQUEST, parserAnswer } from '../src/framework-answers.ts';
 import {
@@ -32,10 +31,8 @@ import { createSmtpMailer } from '../src/mail/mailer.ts';
 import { MetamodelError, loadInstalledMetamodel } from '../src/metamodel/installed-metamodel.ts';
 import { createMetamodelService, type MetamodelStatus } from '../src/metamodel/service.ts';
 import { STORE_REFUSAL_MESSAGES } from '../src/models/model-store.ts';
-import { createModelReader } from '../src/models/reader.ts';
-import { memoryClient } from './memory-client.ts';
 import { SYSTEM_ACTOR, operationsApp, versionOf, type OperationsApp } from './operations-app.ts';
-import { UNUSED_EDITOR, UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
+import { ANONYMOUS } from './fixed-owner.ts';
 
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
@@ -136,12 +133,13 @@ interface Failing {
 
 async function failingApp(
   access: boolean,
-  more: Pick<Parameters<typeof operationsApp>[1] & object, 'rules' | 'viewpoints'> = {},
+  more: Pick<Parameters<typeof operationsApp>[1] & object, 'metamodel'> = {},
 ): Promise<Failing> {
   const lines: LogLine[] = [];
   let failure: FailureName | undefined;
   let only: ((request: Request) => boolean) | undefined;
   const built = await operationsApp([['m1', archisurance]], {
+    grantedButGone: ['none'],
     log: {
       level: 'info',
       stream: { write: (raw) => lines.push({ ...(JSON.parse(raw) as LogLine), raw }) },
@@ -236,7 +234,7 @@ const isWrite = (request: Request) => isTransaction(request) || isBatch(request)
 const isCapabilities = (request: Request) =>
   request.method === 'GET' && new URL(request.url).pathname === '/validation/capabilities';
 
-describe('a failure of the storage, without end users', () => {
+describe('a failure of the storage behind the routes of a model, its owner signed in', () => {
   let app: Failing;
   let version = '';
 
@@ -552,8 +550,7 @@ describe('a failure of the storage, without end users', () => {
 });
 
 describe('a metamodel that could not be loaded from the storage', () => {
-  // The rules and the viewpoints as the server wires them: from the metamodel service, whose load
-  // is the real one over a HealthyData that fails. The model itself is read without a failure.
+  // The rules and the viewpoints come from the metamodel service, whose load is the real one over a HealthyData that fails. The model itself is read without a failure.
   let app: Failing;
   let failure: FailureName = 'a network error with its cause';
 
@@ -564,10 +561,8 @@ describe('a metamodel that could not be loaded from the storage', () => {
       fetch: (input, init) =>
         Promise.resolve().then(() => FAILURES[failure].answer(new Request(input, init))),
     });
-    const metamodel = createMetamodelService(() => loadInstalledMetamodel(failing));
     app = await failingApp(false, {
-      rules: async () => (await metamodel.get()).matrix,
-      viewpoints: async () => (await metamodel.get()).viewpoints.map((viewpoint) => viewpoint.id),
+      metamodel: createMetamodelService(() => loadInstalledMetamodel(failing)),
     });
   }, 60_000);
 
@@ -639,9 +634,6 @@ describe('a failure of the storage, with end users', () => {
     dir = mkdtempSync(join(tmpdir(), 'webarchi-failure-answers-'));
     writeFileSync(join(dir, 'admin-password'), `${PASSWORD}\n`);
     app = await failingApp(true);
-    if (app.built.access === undefined) {
-      throw new Error('no access');
-    }
     await bootstrapAccess({
       store: app.built.access.store,
       grants: app.built.access.grants,
@@ -716,7 +708,7 @@ describe('a failure of the storage, with end users', () => {
       'the read of the user of a signed-in request fails: %s (authentication.ts)',
       async (_what, request) => {
         const stored = app.built.healthyData.stored().length;
-        app.built.access?.authentication.forget(adminId);
+        app.built.access.authentication.forget(adminId);
 
         const answered = await failed(app, name, request());
 
@@ -851,7 +843,7 @@ describe('a failure of the storage, with end users', () => {
       expect(warm.statusCode, warm.body).toBe(200);
       memory.remove(isCreatedAt);
       memory.insert([{ ...original, object: { ...original.object, value: 'no date at all' } }]);
-      app.built.access?.authentication.forget(user());
+      app.built.access.authentication.forget(user());
       const from = app.lines.length;
       let response;
       try {
@@ -859,7 +851,7 @@ describe('a failure of the storage, with end users', () => {
       } finally {
         memory.remove(isCreatedAt);
         memory.insert([original]);
-        app.built.access?.authentication.forget(user());
+        app.built.access.authentication.forget(user());
       }
 
       await vi.waitFor(() => {
@@ -886,29 +878,22 @@ describe('the health route and the metamodel route, which name no reason', () =>
   let probe: HealthyDataProbe = { status: 'up', durationMs: 1 };
   let metamodel: MetamodelStatus = { status: 'loaded', durationMs: 4 };
   const lines: LogLine[] = [];
-  let app: Awaited<ReturnType<typeof buildApp>>;
+  let app: OperationsApp['app'];
 
   beforeAll(async () => {
-    app = await buildApp({
-      config: { logLevel: 'info', revision: 'test-revision', importMaxBytes: 1024 * 1024 },
-      logStream: { write: (raw) => lines.push({ ...(JSON.parse(raw) as LogLine), raw }) },
-      models: UNUSED_IMPORTER,
-      catalog: {
-        list: () => Promise.reject(new Error('unused')),
-        exportFile: () => Promise.reject(new Error('unused')),
-        validate: () => Promise.reject(new Error('unused')),
-        readModel: () => Promise.reject(new Error('unused')),
+    const built = await operationsApp([], {
+      log: {
+        level: 'info',
+        stream: { write: (raw) => lines.push({ ...(JSON.parse(raw) as LogLine), raw }) },
       },
-      healthyData: { ...memoryClient(), probeHealth: () => Promise.resolve(probe) },
-      reader: createModelReader({ client: memoryClient(), baseIri: 'https://synarch.nl/id/' }),
-      editor: UNUSED_EDITOR,
-      templates: UNUSED_TEMPLATES,
       metamodel: {
         ...createMetamodelService(() => Promise.reject(new Error('unused'))),
         status: () => metamodel,
         current: () => undefined,
       },
     });
+    vi.spyOn(built.client, 'probeHealth').mockImplementation(() => Promise.resolve(probe));
+    ({ app } = built);
     // A route of the test only, which fails as a route does that catches nothing.
     app.get('/test/throws', { schema: { 'x-access': { public: true } } }, () => {
       throw new HealthyDataError('Trilibre GET /triples: fetch failed: connect ECONNREFUSED');
@@ -920,9 +905,9 @@ describe('the health route and the metamodel route, which name no reason', () =>
     await app.close();
   });
 
-  async function get(url: string) {
+  async function get(url: string, headers: Record<string, string> = {}) {
     const from = lines.length;
-    const response = await app.inject({ method: 'GET', url });
+    const response = await app.inject({ method: 'GET', url, headers });
     await vi.waitFor(() => {
       expect(lines.slice(from).map((line) => line.msg)).toContain('request completed');
     });
@@ -933,13 +918,13 @@ describe('the health route and the metamodel route, which name no reason', () =>
     probe = { status: 'down', durationMs: 5, detail: DETAIL };
     metamodel = { status: 'failed', durationMs: 2, code: 'MetamodelUnavailable', detail: LOAD };
 
-    const { response, of } = await get('/api/health');
+    const { response, of } = await get('/api/health', ANONYMOUS);
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
       status: 'degraded',
       service: 'webarchi-app-api',
-      revision: 'test-revision',
+      revision: 'test',
       dependencies: {
         healthyData: { status: 'down', durationMs: 5 },
         metamodel: { status: 'failed', durationMs: 2, code: 'MetamodelUnavailable' },
@@ -1077,9 +1062,6 @@ describe('a mail that the transport refuses', () => {
         }),
       },
     });
-    if (app.access === undefined) {
-      throw new Error('no access');
-    }
     await bootstrapAccess({
       store: app.access.store,
       grants: app.access.grants,

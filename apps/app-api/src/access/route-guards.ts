@@ -1,6 +1,7 @@
 // What the routes of the end users share (ADR-0016): the session that the authorization
-// guaranteed (authorization.ts enforces every route's declaration), the status of every
-// AccessError, and the schema of an e-mail address (ADR-0017).
+// guaranteed (authorization.ts enforces every route's declaration) and the caller's standing on the
+// route's model or template, the status of every AccessError, and the schema of an e-mail address
+// (ADR-0017).
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Type } from 'typebox';
@@ -9,6 +10,7 @@ import { EMAIL_PATTERN } from '../config.ts';
 import { ErrorResponse, sendDomainError } from '../errors.ts';
 import type { Session } from './authentication.ts';
 import { AccessError } from './access-error.ts';
+import type { ModelAccess } from './requirement.ts';
 
 /**
  * An e-mail address as the routes take it (ADR-0017): one `@` with something on either side, the
@@ -24,12 +26,27 @@ export const EmailAddress = Type.String({
 
 export const AccessErrorResponse = ErrorResponse;
 
-/** The session that the authorization guaranteed on every route that is not public. */
+/**
+ * The session that the authorization guaranteed on every route that is not public. A handler
+ * reached without one fails here (500), whatever let the request through: a declaration that
+ * changed, or a hook that did not run. It never answers as if everyone might see everything (#316).
+ */
 export function sessionOf(request: FastifyRequest): Session {
   if (request.session === undefined) {
     throw new Error('the route runs without a session');
   }
   return request.session;
+}
+
+/**
+ * The caller's standing on the route's model or template, which the authorization set for every
+ * route that declares one. Without it the route fails, as {@link sessionOf} does.
+ */
+export function modelAccessOf(request: FastifyRequest): ModelAccess {
+  if (request.modelAccess === undefined) {
+    throw new Error("the route runs without the caller's standing on its model or template");
+  }
+  return request.modelAccess;
 }
 
 export const ACCESS_ERROR_STATUS: Readonly<

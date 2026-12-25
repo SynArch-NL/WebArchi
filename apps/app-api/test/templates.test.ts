@@ -17,6 +17,7 @@ import { modelToTriples, templateToTriples, type RdfTriple } from '@webarchi/mod
 import { strToU8, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { grantGone } from './fixed-owner.ts';
 import { withDeclaredSize } from './forged-archive.ts';
 import { BASE_IRI, IMPORT_MAX_BYTES, operationsApp, type OperationsApp } from './operations-app.ts';
 
@@ -34,17 +35,20 @@ const original = loadArchimateFile(new Uint8Array(readFileSync(MODEL)));
 
 let context: OperationsApp | undefined;
 
-function app() {
+function built(): OperationsApp {
   if (context === undefined) {
     throw new Error('The app was not built; see the beforeAll failure.');
   }
-  return context.app;
+  return context;
 }
+
+const app = () => built().app;
 
 beforeAll(async () => {
   context = await operationsApp([['m1', { ...original.model, version: ARCHI_MODEL_VERSION }]], {
     images: { m1: original.images },
     now: () => new Date('2026-10-18T10:00:00.000Z'),
+    grantedButGone: ['nothing'],
   });
 }, 30_000);
 
@@ -426,6 +430,8 @@ describe('the name and description, and the delete', () => {
 
     const deleted = await app().inject({ method: 'DELETE', url: `/api/templates/${id}` });
     expect(deleted.statusCode).toBe(204);
+    // The owner's grant went with the template; with one that was given meanwhile, it is not found.
+    grantGone(built().healthyData, BASE_IRI, id);
     for (const [method, url] of [
       ['GET', `/api/templates/${id}`],
       ['GET', `/api/templates/${id}/export`],

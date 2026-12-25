@@ -1,8 +1,15 @@
-// The app with its operations route over HealthyData in memory, for the tests of the operations
-// (ADR-0014): models stored as the import stores them, a real client, store, reader, catalog, and
-// editor, and helpers to operate and to read versions.
+// The app as the server composes it (`composeApp`, #316) over HealthyData in memory, for the tests:
+// models stored as the import stores them, the end users, and helpers to operate and to read
+// versions. A test of something else than the end users has a fixed owner of its models signed in
+// (fixed-owner.ts); a test of the end users asks for `access` and signs in itself.
+
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import {
+  RDF_CLASSES,
+  RDF_TERMS,
   relationshipsMatrix,
   VIEWPOINTS,
   visitModel,
@@ -11,45 +18,33 @@ import {
   type RelationshipsMatrix,
 } from '@webarchi/core';
 import { expectations, OwnVersions } from '@webarchi/editing';
+import type { ClientCertificate } from '@webarchi/healthydata-client';
 import { modelIri, modelToTriples, refOf, type RdfTriple } from '@webarchi/model-rdf';
 import { Compile } from 'typebox/compile';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
-import { buildApp } from '../src/app.ts';
-import { createHealthyDataClient } from '../src/healthydata/client.ts';
-import { createMetamodelService } from '../src/metamodel/service.ts';
-import { createModelCatalog } from '../src/models/catalog.ts';
-import { createModelChanges, type ModelChanges } from '../src/models/changes.ts';
-import { createModelImporter } from '../src/models/import.ts';
-import { createModelStore } from '../src/models/model-store.ts';
+import { composeApp, type Substitutes } from '../src/compose.ts';
+import { loadConfig, type Environment, type LogLevel, type OidcProvision } from '../src/config.ts';
+import type { HealthyDataClient } from '../src/healthydata/client.ts';
+import type { InstalledMetamodel } from '../src/metamodel/installed-metamodel.ts';
+import { createMetamodelService, type MetamodelService } from '../src/metamodel/service.ts';
+import type { ModelChanges } from '../src/models/changes.ts';
 import {
   OperationResult,
   type Operation,
   type Target,
   type VersionedTarget,
 } from '../src/models/operations-contract.ts';
-import { createModelEditor, type ModelEditor } from '../src/models/operations.ts';
-import { onBehalfOfActor, requestActor, systemActor, uriFormOf } from '../src/models/actor.ts';
-import { createModelReader } from '../src/models/reader.ts';
+import type { ModelEditor } from '../src/models/operations.ts';
 import { storedVersions } from '../src/models/versions.ts';
-import { createTemplateService } from '../src/models/templates.ts';
-import { createAuthentication, type Authentication } from '../src/access/authentication.ts';
-import { createAuthorization } from '../src/access/authorization.ts';
+import type { Authentication } from '../src/access/authentication.ts';
+import type { Authorization } from '../src/access/authorization.ts';
 import type { GrantStore } from '../src/access/grants.ts';
-import { createAccessData } from '../src/access/access-data.ts';
-import {
-  createCodeRequestLimits,
-  createLoginLimiter,
-  createRequestLimiter,
-} from '../src/access/rate-limit.ts';
-import { createAttemptStore, type AttemptStore } from '../src/access/attempts.ts';
-import { createCodeStore } from '../src/access/codes.ts';
-import { createOidcClient } from '../src/access/oidc-client.ts';
-import type { LogLevel, OidcProvision } from '../src/config.ts';
+import type { AttemptStore } from '../src/access/attempts.ts';
 import type { LogStream } from '../src/request-log.ts';
-import { STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS } from '../src/routes/oidc.ts';
-import { NO_MAILER, type Mailer, type MailMessage } from '../src/mail/mailer.ts';
+import type { Mailer } from '../src/mail/mailer.ts';
+import { ownerIri, ownerTriples, signInOwner } from './fixed-owner.ts';
 import { recordingMailer, type RecordingMailer } from './recording-mailer.ts';
 import { randomSessionKeys, type SessionKeys } from '../src/access/session-token.ts';
 import type { AccessStore } from '../src/access/store.ts';
@@ -75,45 +70,116 @@ export const APP_API_CLIENT: MemoryClient = {
 export interface OperationsApp {
   readonly app: AppInstance;
   readonly healthyData: MemoryHealthyData;
+  /** The app-api's client of {@link healthyData}, for a test that reads past the routes. */
+  readonly client: HealthyDataClient;
   /** The editor behind the operations route, for a test that calls it without the route. */
   readonly editor: ModelEditor;
   /** The changes that the editor, the grants, and the templates announce (ADR-0019). */
   readonly changes: ModelChanges;
-  /** The end users (ADR-0016), when the app was built with `access`. */
-  readonly access?: {
+  /** The end users (ADR-0016). */
+  readonly access: {
     readonly store: AccessStore;
     readonly grants: GrantStore;
     readonly keys: SessionKeys;
     readonly authentication: Authentication;
+    readonly authorization: Authorization;
     readonly cookieName: string;
     /** What the app-api mailed (ADR-0017): the one-time codes. */
     readonly mailer: RecordingMailer;
     /** The sign-ins by unknown identities (iteration 20b). */
     readonly attempts: AttemptStore;
   };
+  /** The token of the fixed owner, whom `app.inject` signs in; none with the option `access`. */
+  readonly ownerToken: string | undefined;
 }
 
 /** The system actor of the test app, as the server names it. */
 export const SYSTEM_ACTOR = `${BASE_IRI}actor/system`;
 
+/** The fixed owner of the test's models, the actor of the test's own edits. */
+export const OWNER = ownerIri(BASE_IRI);
+
 /** The largest body of the routes that take a file (`importMaxBytes`), as the server's default. */
 export const IMPORT_MAX_BYTES = 32 * 1024 * 1024;
 
-/** The app over the given models, by their WebArchi ID. */
+const COOKIE_NAME = 'webarchi_session_test';
+
+/** The provider of single sign-on that a test configures, a mock or an address nobody calls. */
+interface TestProvider {
+  readonly name?: string;
+  readonly issuer?: string;
+  readonly allowHttp?: boolean;
+  readonly discoveryUrl?: string;
+  readonly clientId?: string;
+  readonly clientSecret?: string;
+  readonly provision?: OidcProvision;
+  readonly publicWebUrl?: string;
+}
+
+/** What a test of the end users configures, or gives in place of what the app-api has. */
+interface AccessOptions {
+  /** The clock of the tokens. */
+  readonly nowSeconds?: () => number;
+  /** False for an installation without mail: every send is refused (ADR-0017). */
+  readonly sendsMail?: boolean;
+  /** The transport that sends, for a test of a transport's failure; one that records by default. */
+  readonly mailer?: Mailer;
+  /** The ways to sign in (iteration 20b): the local login on, no provider, by default. */
+  readonly localLogin?: boolean;
+  readonly provider?: TestProvider;
+  /** The provider as a client against a mock, over plain HTTP. */
+  readonly oidc?: TestProvider;
+  /** The first admin's address, the break-glass when the local login is off. */
+  readonly breakGlassEmail?: string;
+}
+
+/** The settings of single sign-on, with the client secret in a file as the server reads it. */
+function providerSettings(
+  provider: TestProvider | undefined,
+  secretFile: string | undefined,
+): Environment {
+  return provider === undefined
+    ? {}
+    : {
+        WEBARCHI_OIDC_ISSUER: provider.issuer ?? 'https://login.example.org',
+        WEBARCHI_OIDC_DISCOVERY_URL: provider.discoveryUrl,
+        WEBARCHI_OIDC_CLIENT_ID: provider.clientId ?? 'webarchi-test',
+        WEBARCHI_OIDC_CLIENT_SECRET_FILE: secretFile ?? '/no/client/secret',
+        WEBARCHI_OIDC_NAME: provider.name ?? 'Mock',
+        WEBARCHI_OIDC_PROVISION: provider.provision,
+        WEBARCHI_OIDC_ALLOW_HTTP: String(provider.allowHttp ?? false),
+        WEBARCHI_PUBLIC_WEB_URL: provider.publicWebUrl ?? 'https://web.test',
+      };
+}
+
+/** The installed metamodel by core's tables, whose contract no test of the harness asks for. */
+function metamodelOf(rules: () => Promise<RelationshipsMatrix>): MetamodelService {
+  return createMetamodelService(async () => ({
+    get contract(): InstalledMetamodel['contract'] {
+      throw new Error('This test installs no metamodel');
+    },
+    matrix: await rules(),
+    viewpoints: VIEWPOINTS,
+  }));
+}
+
+const MODEL_CLASS = RDF_CLASSES.ArchimateModel.iri;
+
 let created = 0;
 
+/** The app over the given models, by their WebArchi ID. */
 export async function operationsApp(
   models: readonly (readonly [string, ArchimateModel])[],
   options: {
     /** The app-api's client certificate: {@link APP_API_CLIENT}'s by default, none with `null`. */
-    readonly clientCertificate?: null;
+    readonly clientCertificate?: ClientCertificate | null;
     /** The installation's base IRI; {@link BASE_IRI} by default. */
     readonly baseIri?: string;
     readonly now?: () => Date;
     /** The installed relationship rules; core's generated matrix by default. */
     readonly rules?: () => Promise<RelationshipsMatrix>;
-    /** The IDs of the installed viewpoints; core's own by default. */
-    readonly viewpoints?: () => Promise<readonly string[]>;
+    /** The installed metamodel, for a test of its own; core's tables with `rules` by default. */
+    readonly metamodel?: MetamodelService;
     /** The images of the models, by model ID and then by their path in the archive. */
     readonly images?: Readonly<Record<string, ReadonlyMap<string, Uint8Array>>>;
     /**
@@ -121,346 +187,186 @@ export async function operationsApp(
      * version stored it, which the mapping of today would refuse.
      */
     readonly stored?: readonly RdfTriple[];
+    /**
+     * Models that are not stored and on which the fixed owner holds a grant all the same, as when
+     * a model was deleted while the grant was given: the routes then find no model, where without
+     * the grant the authorization refuses the request before they look.
+     */
+    readonly grantedButGone?: readonly string[];
     /** The timing and the limit of the event streams (ADR-0019); the app-api's by default. */
-    readonly events?: {
-      readonly heartbeatMs?: number;
-      readonly recheckMs?: number;
-      readonly maxStreamsPerUser?: number;
-    };
+    readonly events?: NonNullable<Substitutes['events']>;
     /** The origins of other shells (`WEBARCHI_APP_API_CORS_ORIGINS`); none by default. */
     readonly corsOrigins?: readonly string[];
     /** The proxies in front of the app-api (`WEBARCHI_APP_API_TRUST_PROXY`); none by default. */
     readonly trustProxy?: readonly string[];
     /** The limits of the layout of a generated view; the editor's own by default. */
-    readonly layoutLimits?: Parameters<typeof createModelEditor>[0]['layoutLimits'];
+    readonly layoutLimits?: NonNullable<Substitutes['layoutLimits']>;
     /**
      * The limits of the reading of an uploaded file, for the imports of a model, of a template,
      * and into a model; the app-api's by default (issue #358).
      */
-    readonly readingLimits?: Parameters<typeof createModelEditor>[0]['readingLimits'];
+    readonly readingLimits?: NonNullable<Substitutes['readingLimits']>;
     /** The capacity budget of a dataset in triples (ADR-0010); 200,000 by default. */
     readonly tripleBudget?: number;
+    /** The largest file that an import takes, in bytes; {@link IMPORT_MAX_BYTES} by default. */
+    readonly importMaxBytes?: number;
+    /** The IDs of the new models; `created-<n>` by default. */
+    readonly newModelId?: () => string;
     /**
-     * The keys of the proofs of a restored content (issue #488), for a test that signs one itself;
-     * a key of the editor's own by default.
+     * The session keys, which sign the proofs of a restored content too (issue #488), for a test
+     * that signs one itself; random ones by default.
      */
-    readonly restoreKeys?: Parameters<typeof createModelEditor>[0]['restoreKeys'];
+    readonly restoreKeys?: SessionKeys;
     /** The log, for a test that reads its lines: the level and where they go; silent by default. */
     readonly log?: { readonly level: LogLevel; readonly stream: LogStream };
     /**
-     * The end users: the authentication of every request and the session routes, over the same
-     * HealthyData; `nowSeconds` is the clock of the tokens.
+     * A test of the end users, which stores and signs in its users itself: no fixed owner is
+     * stored, and a request without a session is anonymous.
      */
-    readonly access?: {
-      readonly nowSeconds?: () => number;
-      readonly cookieSecure?: boolean;
-      /** False for an installation without mail: every send is refused (ADR-0017). */
-      readonly sendsMail?: boolean;
-      /** The transport that sends, for a test of a transport's failure; one that records by default. */
-      readonly mailer?: Mailer;
-      /** The ways to sign in (iteration 20b): the local login on, no provider, by default. */
-      readonly localLogin?: boolean;
-      readonly provider?: {
-        readonly name: string;
-        readonly issuer?: string;
-        readonly allowHttp?: boolean;
-      };
-      /** The first admin's address, the break-glass when the local login is off. */
-      readonly breakGlassEmail?: string;
-      /**
-       * The provider of single sign-on (iteration 20b), as a client against a mock: its issuer and
-       * discovery address, the client ID and secret, and the provisioning.
-       */
-      readonly oidc?: {
-        readonly issuer: string;
-        readonly discoveryUrl: string;
-        readonly clientId: string;
-        readonly clientSecret: string;
-        readonly provision?: OidcProvision;
-        readonly publicWebUrl?: string;
-        /** The callbacks per client address in the window; the app-api's limit by default. */
-        readonly callbackLimit?: number;
-      };
-    };
+    readonly access?: AccessOptions;
   } & MemoryHealthyDataOptions = {},
 ): Promise<OperationsApp> {
   const {
-    clientCertificate: certificateOption,
+    clientCertificate = memoryCertificate(APP_API_CLIENT.id),
     baseIri = BASE_IRI,
     now,
-    rules,
-    viewpoints,
+    rules = () => Promise.resolve(relationshipsMatrix),
+    metamodel = metamodelOf(rules),
     images,
-    stored,
-    access: accessOption,
+    stored = [],
+    grantedButGone = [],
+    access,
     events,
-    corsOrigins,
-    trustProxy,
+    corsOrigins = [],
+    trustProxy = [],
     layoutLimits,
     readingLimits,
     tripleBudget = 200_000,
-    restoreKeys,
+    importMaxBytes = IMPORT_MAX_BYTES,
+    newModelId = () => `created-${String(++created)}`,
+    restoreKeys: sessionKeys = randomSessionKeys(),
     log,
     ...memoryOptions
   } = options;
+  const content = [
+    ...models.flatMap(([modelId, model]) => {
+      const modelImages = images?.[modelId];
+      return modelToTriples(model, {
+        baseIri,
+        modelId,
+        ...(modelImages === undefined ? {} : { images: modelImages }),
+      });
+    }),
+    ...stored,
+  ];
+  const storedModels = new Set(
+    content
+      .filter(
+        ({ predicate, object }) => predicate === RDF_TERMS.type && object.value === MODEL_CLASS,
+      )
+      .map(({ subject }) => subject),
+  );
+  const owned = [...storedModels, ...grantedButGone.map((modelId) => modelIri(baseIri, modelId))];
   const healthyData = memoryHealthyData(
-    [
-      ...models.flatMap(([modelId, model]) => {
-        const modelImages = images?.[modelId];
-        return modelToTriples(model, {
-          baseIri,
-          modelId,
-          ...(modelImages === undefined ? {} : { images: modelImages }),
-        });
-      }),
-      ...(stored ?? []),
-    ],
+    [...(access === undefined ? ownerTriples(baseIri, owned) : []), ...content],
     { clients: [APP_API_CLIENT], ...memoryOptions },
   );
-  const client = createHealthyDataClient({
-    baseUrl: new URL('http://healthydata.test'),
-    timeoutMs: 1000,
-    fetch: healthyData.fetch,
-    ...(certificateOption === null
-      ? {}
-      : { clientCertificate: memoryCertificate(APP_API_CLIENT.id) }),
-    // The request's actor, or the system actor, in its URI form, as the server does (ADR-0016).
-    onBehalfOf: () => onBehalfOfActor(baseIri),
+  const provider =
+    access?.oidc === undefined ? access?.provider : { allowHttp: true, ...access.oidc };
+  // The client secret in a file of the test's own, removed when the app closes.
+  const secrets =
+    provider?.clientSecret === undefined
+      ? undefined
+      : mkdtempSync(join(tmpdir(), 'webarchi-test-secrets-'));
+  const secretFile = secrets === undefined ? undefined : join(secrets, 'client-secret');
+  if (secretFile !== undefined) {
+    writeFileSync(secretFile, `${provider?.clientSecret ?? ''}\n`);
+  }
+  const mailer = recordingMailer();
+  const config = loadConfig({
+    HEALTHYDATA_API_BASE_URL: 'http://healthydata.test',
+    HEALTHYDATA_TIMEOUT_MS: '1000',
+    HEALTHYDATA_BODY_LIMIT_BYTES: String(64 * 1024 * 1024),
+    WEBARCHI_SEMANTIC_BASE_IRI: baseIri,
+    WEBARCHI_IMPORT_MAX_BYTES: String(importMaxBytes),
+    WEBARCHI_DATASET_TRIPLE_BUDGET: String(tripleBudget),
+    WEBARCHI_REVISION: 'test',
+    WEBARCHI_APP_API_LOG_LEVEL: log?.level ?? 'silent',
+    WEBARCHI_APP_API_CORS_ORIGINS: corsOrigins.join(','),
+    WEBARCHI_APP_API_TRUST_PROXY: trustProxy.join(','),
+    WEBARCHI_SESSION_COOKIE_NAME: COOKIE_NAME,
+    WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: access?.breakGlassEmail,
+    WEBARCHI_LOCAL_LOGIN: String(access?.localLogin ?? true),
+    ...providerSettings(provider, secretFile),
   });
-  const changes = createModelChanges();
-  const store = createModelStore(client, {
-    writeTimeoutMs: 1000,
-    maxBodyBytes: 64 * 1024 * 1024,
-    tripleBudget,
-  });
-  const catalog = createModelCatalog({
-    client,
-    store,
-    baseIri,
-    ...(rules === undefined ? {} : { rules }),
+  // The fixed owner and the owner's roles are looked up at the first request that needs them, and
+  // kept from then on: the clocks that they are kept by stand still, so that no lookup comes in
+  // between however long the test takes under load, and a test can count the calls of its requests
+  // (`lookUpOwner`).
+  const signedInAt = Math.floor(Date.now() / 1000);
+  const nowSeconds = access === undefined ? () => signedInAt : access.nowSeconds;
+  const composition = await composeApp(config, {
+    healthyData: {
+      fetch: healthyData.fetch,
+      ...(clientCertificate === null ? {} : { clientCertificate }),
+    },
+    metamodel,
+    sessionKeys,
+    newModelId,
+    newTemplateId: () => `template-${String(++created)}`,
+    ...(access?.sendsMail === false ? {} : { mailer: access?.mailer ?? mailer }),
     ...(now === undefined ? {} : { now }),
-  });
-  const access =
-    accessOption === undefined
-      ? undefined
-      : (() => {
-          // As the server makes them: one queue of writes, and the roles kept beside it.
-          const accessData = createAccessData({
-            client,
-            store,
-            baseIri,
-            changes,
-            ...(now === undefined ? {} : { now }),
-          });
-          const { access: accessStore, grants } = accessData;
-          const keys = randomSessionKeys();
-          const cookieName = 'webarchi_session_test';
-          const cookieSecure = accessOption.cookieSecure ?? true;
-          const methods = {
-            localLogin: accessOption.localLogin ?? true,
-            provider:
-              accessOption.provider === undefined
-                ? undefined
-                : { name: accessOption.provider.name },
-            breakGlassEmail: accessOption.breakGlassEmail,
-          };
-          const authentication = createAuthentication({
-            store: accessStore,
-            writes: accessData,
-            keys,
-            cookie: { name: cookieName, secure: cookieSecure },
-            methods,
-            ...(accessOption.nowSeconds === undefined ? {} : { now: accessOption.nowSeconds }),
-          });
-          return {
-            store: accessStore,
-            grants,
-            changes: accessData.changes,
-            relatedTripleIds: accessData.relatedTripleIds,
-            whileDeleting: accessData.whileDeleting,
-            keys,
-            authentication,
-            authorization: createAuthorization({
-              grants: accessData.authority,
-              client,
-              baseIri,
-            }),
-            cookieName,
-            cookieSecure,
-            nowSeconds: accessOption.nowSeconds,
-            methods,
-            issuer: accessOption.provider?.issuer ?? accessOption.oidc?.issuer,
-            allowHttp: accessOption.provider?.allowHttp ?? accessOption.oidc !== undefined,
-            attempts: createAttemptStore(),
-            oidc:
-              accessOption.oidc === undefined
-                ? undefined
-                : {
-                    client: createOidcClient({
-                      config: {
-                        issuer: accessOption.oidc.issuer,
-                        discoveryUrl: new URL(accessOption.oidc.discoveryUrl),
-                        clientId: accessOption.oidc.clientId,
-                        clientSecretFile: '',
-                        publicWebUrl: new URL(accessOption.oidc.publicWebUrl ?? 'https://web.test'),
-                        name: 'Mock',
-                        provision: accessOption.oidc.provision ?? 'none',
-                        allowHttp: true,
-                      },
-                      readSecret: () => accessOption.oidc?.clientSecret ?? '',
-                      ...(accessOption.nowSeconds === undefined
-                        ? {}
-                        : { now: accessOption.nowSeconds }),
-                      retryAfterSeconds: 0,
-                    }),
-                    settings: {
-                      provision: accessOption.oidc.provision ?? 'none',
-                      publicWebUrl: new URL(accessOption.oidc.publicWebUrl ?? 'https://web.test'),
-                    },
-                    callbackLimit: accessOption.oidc.callbackLimit ?? STARTS_PER_CLIENT,
-                  },
-            mailer:
-              accessOption.sendsMail === false
-                ? {
-                    ...recordingMailer(),
-                    available: false,
-                    send: (message: MailMessage) => NO_MAILER.send(message),
-                  }
-                : accessOption.mailer === undefined
-                  ? recordingMailer()
-                  : { ...recordingMailer(), ...accessOption.mailer },
-          };
-        })();
-  // The owner's grant of a new model or template, for the request's user, as the server does.
-  const ownerGrant =
-    access === undefined
-      ? undefined
-      : (modelIri: string, at: string) => {
-          const actor = requestActor(baseIri);
-          return actor === systemActor(baseIri)
-            ? []
-            : access.grants.ownerGrantTriples(modelIri, actor, at);
-        };
-  const editor = createModelEditor({
-    client,
-    store,
-    baseIri,
-    maxUnpackedBytes: IMPORT_MAX_BYTES,
+    ...(nowSeconds === undefined ? {} : { nowSeconds }),
+    ...(access === undefined ? { rolesNow: () => 0 } : {}),
     ...(layoutLimits === undefined ? {} : { layoutLimits }),
     ...(readingLimits === undefined ? {} : { readingLimits }),
-    ...(restoreKeys === undefined ? {} : { restoreKeys }),
-    rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
-    viewpoints: viewpoints ?? (() => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id))),
-    changes: access?.changes ?? changes,
-    ...(now === undefined ? {} : { now }),
-    ...(access === undefined
-      ? {}
-      : { relatedTripleIds: access.relatedTripleIds, whileDeleting: access.whileDeleting }),
-  });
-  const app = await buildApp({
-    config: {
-      logLevel: log?.level ?? 'silent',
-      revision: 'test',
-      importMaxBytes: IMPORT_MAX_BYTES,
-      ...(corsOrigins === undefined ? {} : { corsOrigins }),
-      ...(trustProxy === undefined ? {} : { trustProxy }),
-    },
+    ...(events === undefined ? {} : { events }),
     ...(log === undefined ? {} : { logStream: log.stream }),
-    healthyData: client,
-    events: { ...events, changes, baseIri },
-    ...(access === undefined
-      ? {}
-      : {
-          access: {
-            authentication: access.authentication,
-            authorization: access.authorization,
-            grants: access.grants,
-            baseIri,
-            session: {
-              store: access.store,
-              authentication: access.authentication,
-              keys: access.keys,
-              limiter: createLoginLimiter(),
-              mailer: access.mailer,
-              codes: createCodeStore({ key: access.keys.current }),
-              codeRequests: createCodeRequestLimits(),
-              methods: access.methods,
-              ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
-            },
-            users: {
-              issuer: access.issuer,
-              allowHttp: access.allowHttp,
-              attempts: access.attempts,
-              store: access.store,
-              authentication: access.authentication,
-              mailer: access.mailer,
-              ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
-            },
-            oidc: {
-              client: access.oidc?.client,
-              settings: access.oidc?.settings,
-              store: access.store,
-              authentication: access.authentication,
-              keys: access.keys,
-              cookie: { name: access.cookieName, secure: access.cookieSecure },
-              attempts: access.attempts,
-              starts: createRequestLimiter(STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS),
-              callbacks: createRequestLimiter(
-                access.oidc?.callbackLimit ?? STARTS_PER_CLIENT,
-                STARTS_WINDOW_SECONDS,
-              ),
-              systemActor: uriFormOf(systemActor(baseIri)),
-              ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
-            },
-          },
-        }),
-    metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
-    models: createModelImporter({
-      store,
-      baseIri,
-      newModelId: () => `created-${String(++created)}`,
-      maxUnpackedBytes: IMPORT_MAX_BYTES,
-      ...(readingLimits === undefined ? {} : { readingLimits }),
-      ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
-    }),
-    catalog,
-    reader: createModelReader({ client, baseIri }),
-    editor,
-    templates: createTemplateService({
-      client,
-      store,
-      catalog,
-      baseIri,
-      newTemplateId: () => `template-${String(++created)}`,
-      maxUnpackedBytes: IMPORT_MAX_BYTES,
-      ...(readingLimits === undefined ? {} : { readingLimits }),
-      changes: access?.changes ?? changes,
-      ...(now === undefined ? {} : { now }),
-      ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
-      ...(access === undefined
-        ? {}
-        : { relatedTripleIds: access.relatedTripleIds, whileDeleting: access.whileDeleting }),
-    }),
   });
+  const { app, accessData, authentication, authorization } = composition;
+  if (secrets !== undefined) {
+    app.addHook('onClose', () => {
+      rmSync(secrets, { recursive: true, force: true });
+    });
+  }
   return {
     app,
     healthyData,
-    editor,
-    changes,
-    ...(access === undefined
-      ? {}
-      : {
-          access: {
-            store: access.store,
-            grants: access.grants,
-            keys: access.keys,
-            authentication: access.authentication,
-            cookieName: access.cookieName,
-            mailer: access.mailer,
-            attempts: access.attempts,
-          },
-        }),
+    client: composition.client,
+    editor: composition.editor,
+    changes: composition.changes,
+    access: {
+      store: accessData.access,
+      grants: accessData.grants,
+      keys: sessionKeys,
+      authentication,
+      authorization,
+      cookieName: COOKIE_NAME,
+      mailer: access?.mailer === undefined ? mailer : { ...mailer, ...access.mailer },
+      attempts: composition.attempts,
+    },
+    ownerToken: access === undefined ? signInOwner(app, sessionKeys, signedInAt) : undefined,
   };
+}
+
+/**
+ * Runs `work` with the authorization out of the way: every request that is signed in passes as an
+ * owner. For what stands behind it and answers a request that the authorization refuses first, such
+ * as the contract's own check of a model's ID.
+ */
+export async function pastAuthorization(
+  { access }: Pick<OperationsApp, 'access'>,
+  work: () => Promise<void>,
+): Promise<void> {
+  const authorize = vi.spyOn(access.authorization, 'authorize').mockImplementation((request) => {
+    request.modelAccess = { role: 'owner', manage: true };
+    return Promise.resolve();
+  });
+  try {
+    await work();
+  } finally {
+    authorize.mockRestore();
+  }
 }
 
 /** A schema, and those inside it, with no property beyond the ones that it names. */

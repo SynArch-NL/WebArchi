@@ -34,11 +34,11 @@ let boundToken = '';
 const errors: unknown[][] = [];
 const silentLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
 
-function appOf(): OperationsApp & { access: NonNullable<OperationsApp['access']> } {
-  if (built?.access === undefined) {
+function appOf(): OperationsApp {
+  if (built === undefined) {
     throw new Error('the app was not built');
   }
-  return built as OperationsApp & { access: NonNullable<OperationsApp['access']> };
+  return built;
 }
 
 async function signIn(email: string): Promise<string> {

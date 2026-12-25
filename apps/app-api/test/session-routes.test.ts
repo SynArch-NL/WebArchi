@@ -42,11 +42,11 @@ function defined<T>(value: T | undefined | null): T {
   return value;
 }
 
-function appOf(): OperationsApp & { access: NonNullable<OperationsApp['access']> } {
-  if (built?.access === undefined) {
+function appOf(): OperationsApp {
+  if (built === undefined) {
     throw new Error('the app was not built');
   }
-  return built as OperationsApp & { access: NonNullable<OperationsApp['access']> };
+  return built;
 }
 
 async function login(body: Record<string, unknown>, headers: Record<string, string> = {}) {
@@ -1088,9 +1088,6 @@ describe('the ways to sign in (iteration 20b, workset O1)', () => {
       access: { localLogin: false, provider: { name: 'Mock' }, breakGlassEmail: ADMIN_EMAIL },
     });
     const { app, access } = providerOnly;
-    if (access === undefined) {
-      throw new Error('no access');
-    }
     try {
       await bootstrapAccess({
         store: access.store,
@@ -1210,9 +1207,6 @@ describe('the ways to sign in (iteration 20b, workset O1)', () => {
       access: { localLogin: false, provider: { name: 'Mock' }, breakGlassEmail: 'sso@example.org' },
     });
     const { app, access } = demoted;
-    if (access === undefined) {
-      throw new Error('no access');
-    }
     try {
       await bootstrapAccess({
         store: access.store,

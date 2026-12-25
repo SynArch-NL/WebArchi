@@ -6,30 +6,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
-import { buildApp } from '../src/app.ts';
-import { createMetamodelService } from '../src/metamodel/service.ts';
-import { createModelReader } from '../src/models/reader.ts';
-import { memoryClient } from './memory-client.ts';
-import { UNUSED_EDITOR, UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
+import { operationsApp } from './operations-app.ts';
 
 const SHELL = 'https://shell.example';
 
 async function appWith(corsOrigins: readonly string[]): Promise<AppInstance> {
-  const app = await buildApp({
-    config: { logLevel: 'silent', revision: 'test', importMaxBytes: 1024, corsOrigins },
-    models: UNUSED_IMPORTER,
-    catalog: {
-      list: () => Promise.reject(new Error('unused')),
-      exportFile: () => Promise.reject(new Error('unused')),
-      validate: () => Promise.reject(new Error('unused')),
-      readModel: () => Promise.reject(new Error('unused')),
-    },
-    healthyData: memoryClient(),
-    reader: createModelReader({ client: memoryClient(), baseIri: 'https://synarch.nl/id/' }),
-    editor: UNUSED_EDITOR,
-    templates: UNUSED_TEMPLATES,
-    metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
-  });
+  const { app } = await operationsApp([], { access: {}, corsOrigins });
   await app.ready();
   return app;
 }

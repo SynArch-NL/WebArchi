@@ -42,9 +42,6 @@ describe('the actor of a signed-in request under a base IRI beyond ASCII (#327)'
       [['m1', loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model]],
       { baseIri: config.semanticBaseIri, access: {} },
     );
-    if (built.access === undefined) {
-      throw new Error('the app was built without its users');
-    }
     await bootstrapAccess({
       store: built.access.store,
       grants: built.access.grants,

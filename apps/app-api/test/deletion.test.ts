@@ -6,35 +6,20 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import {
-  RDF_FEATURES,
-  RDF_TERMS,
-  relationshipsMatrix,
-  VIEWPOINTS,
-  mapModel,
-  type ModelObject,
-} from '@webarchi/core';
-import { modelIri, modelToTriples, resourceIri, type RdfTriple } from '@webarchi/model-rdf';
+import { RDF_FEATURES, RDF_TERMS, mapModel, type ModelObject } from '@webarchi/core';
+import { modelIri, resourceIri, type RdfTriple } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
-import { buildApp } from '../src/app.ts';
-import { createHealthyDataClient } from '../src/healthydata/client.ts';
-import { createMetamodelService } from '../src/metamodel/service.ts';
-import { createModelCatalog } from '../src/models/catalog.ts';
-import { createModelStore } from '../src/models/model-store.ts';
 import type {
   Operation,
   OperationErrorResponse,
   OperationResult,
   RestoreOperation,
 } from '../src/models/operations-contract.ts';
-import { createModelEditor } from '../src/models/operations.ts';
-import { createModelReader } from '../src/models/reader.ts';
-import { memoryHealthyData, type MemoryHealthyData } from '@webarchi/healthydata-client/testing';
-import { UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
+import type { MemoryHealthyData } from '@webarchi/healthydata-client/testing';
+import { BASE_IRI, operationsApp, type OperationsApp } from './operations-app.ts';
 
-const BASE_IRI = 'https://synarch.nl/id/';
 const M1 = modelIri(BASE_IRI, 'm1');
 const DELETE_HANDLER = new URL(
   '../../../archi-master/tests/com.archimatetool.editor.tests/testdata/models/testDeleteHandler.archimate',
@@ -82,45 +67,11 @@ const ID = {
   influenceConnection: '8cb15a1c',
 } as const;
 
-interface Setup {
-  readonly app: AppInstance;
-  readonly healthyData: MemoryHealthyData;
-}
-
-async function setUp(): Promise<Setup> {
-  const healthyData = memoryHealthyData([
-    ...modelToTriples(model, { baseIri: BASE_IRI, modelId: 'm1' }),
-    ...modelToTriples(model, { baseIri: BASE_IRI, modelId: 'm2' }),
+const setUp = (): Promise<OperationsApp> =>
+  operationsApp([
+    ['m1', model],
+    ['m2', model],
   ]);
-  const client = createHealthyDataClient({
-    baseUrl: new URL('http://healthydata.test'),
-    timeoutMs: 1000,
-    fetch: healthyData.fetch,
-  });
-  const store = createModelStore(client, {
-    writeTimeoutMs: 1000,
-    maxBodyBytes: 64 * 1024 * 1024,
-    tripleBudget: 200_000,
-  });
-  const app = await buildApp({
-    config: { logLevel: 'silent', revision: 'test', importMaxBytes: 32 * 1024 * 1024 },
-    healthyData: client,
-    metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
-    models: UNUSED_IMPORTER,
-    catalog: createModelCatalog({ client, store, baseIri: BASE_IRI }),
-    reader: createModelReader({ client, baseIri: BASE_IRI }),
-    editor: createModelEditor({
-      client,
-      store,
-      baseIri: BASE_IRI,
-      maxUnpackedBytes: 32 * 1024 * 1024,
-      rules: () => Promise.resolve(relationshipsMatrix),
-      viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
-    }),
-    templates: UNUSED_TEMPLATES,
-  });
-  return { app, healthyData };
-}
 
 type Kind = 'concept' | 'folder' | 'view';
 

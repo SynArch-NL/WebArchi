@@ -44,7 +44,7 @@ const ERROR = 50;
 
 let mock: StartedMockProvider;
 let dir: string;
-let built: (OperationsApp & { access: NonNullable<OperationsApp['access']> }) | undefined;
+let built: OperationsApp | undefined;
 let token = '';
 const lines: LogLine[] = [];
 /** The requests whose first line is written and whose last line is not: none between requests. */
@@ -165,10 +165,7 @@ beforeAll(async () => {
       },
     },
   });
-  if (app.access === undefined) {
-    throw new Error('no access');
-  }
-  built = { ...app, access: app.access };
+  built = app;
   // A route of the test only, which fails as a route does when HealthyData cannot be reached.
   app.app.get('/test/fails', { schema: { 'x-access': { public: true } } }, () => {
     throw new Error('the route failed');

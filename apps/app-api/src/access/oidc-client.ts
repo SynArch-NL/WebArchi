@@ -11,6 +11,8 @@
 // sign-in down. The client secret is read from its file at every exchange, so that a rotation
 // needs no restart.
 
+import { readFileSync } from 'node:fs';
+
 import * as client from 'openid-client';
 
 import type { OidcConfig } from '../config.ts';
@@ -65,6 +67,15 @@ export interface OidcClientOptions {
   readonly now?: () => number;
   /** How long a failed discovery or exchange is not retried, in seconds. */
   readonly retryAfterSeconds?: number;
+}
+
+/** The client secret in its file, read at every exchange, so that a rotation needs no restart. */
+export function clientSecretFrom(file: string): string {
+  const secret = readFileSync(file, 'utf8').trim();
+  if (secret === '') {
+    throw new Error(`${file} holds no client secret`);
+  }
+  return secret;
 }
 
 const DEFAULT_RETRY_AFTER_SECONDS = 60;

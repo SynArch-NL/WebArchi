@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import type { ModelImportResponse, ModelListResponse } from '../src/models/contract.ts';
 import type { OperationErrorResponse } from '../src/models/operations-contract.ts';
 import type { FolderResponse, TreeResponse } from '../src/models/read-contract.ts';
+import { grantGone } from './fixed-owner.ts';
 import { BASE_IRI, operate, operationsApp } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
@@ -127,19 +128,24 @@ describe('deleting a model', { timeout: 20_000 }, () => {
       );
     expect(left).toEqual([]);
     expect(ofM2()).toBe(before);
+    // The owner's grant went with the model; with one that was given meanwhile, it is not found.
+    grantGone(healthyData, BASE_IRI, 'm1');
     expect((await app.inject({ url: '/api/models/m1' })).statusCode).toBe(404);
     const list = (await app.inject({ url: '/api/models' })).json<ModelListResponse>();
     expect(list.items.map((item) => item.id)).toEqual(['m2']);
   });
 
   it('answers 404 for a model that is not stored', async () => {
-    const { app } = await operationsApp([['m1', archisurance]]);
+    const { app, healthyData } = await operationsApp([['m1', archisurance]], {
+      grantedButGone: ['missing', 'm3'],
+    });
     for (const url of ['/api/models/missing', '/api/models/m3']) {
       const response = await app.inject({ method: 'DELETE', url });
       expect(response.statusCode, url).toBe(404);
       expect(response.json<OperationErrorResponse>().code).toBe('ModelNotFound');
     }
     expect((await app.inject({ method: 'DELETE', url: '/api/models/m1' })).statusCode).toBe(204);
+    grantGone(healthyData, BASE_IRI, 'm1');
     expect((await app.inject({ method: 'DELETE', url: '/api/models/m1' })).statusCode).toBe(404);
   });
 

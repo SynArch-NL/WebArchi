@@ -7,11 +7,12 @@
 
 import { randomBytes } from 'node:crypto';
 
-import type { FastifyRequest } from 'fastify';
 import { Type, type Static } from 'typebox';
 
 import { isModelId, modelIri } from '@webarchi/model-rdf';
 
+import type { Session } from '../access/authentication.ts';
+import { sessionOf } from '../access/route-guards.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, errorBody, sendDomainError } from '../errors.ts';
 import type { ModelChange, ModelChanges } from '../models/changes.ts';
@@ -88,10 +89,10 @@ export interface ModelEventRouteDependencies {
   /** The base of instance IRIs, for the model's IRI. */
   readonly baseIri: string;
   /**
-   * Whether the caller of a stream still holds the session and may still read the model; checked
-   * every {@link RECHECK_MS} and on a change of the caller's grant. Absent without end users.
+   * Whether the caller's session still holds and the caller may still read the model; checked every
+   * {@link RECHECK_MS} and on a change of the caller's grant.
    */
-  readonly allowed?: (request: FastifyRequest, model: string) => Promise<boolean>;
+  readonly allowed: (session: Session, model: string) => Promise<boolean>;
   readonly heartbeatMs?: number;
   readonly recheckMs?: number;
   readonly maxStreamsPerUser?: number;
@@ -113,7 +114,7 @@ export function registerModelEventRoutes(
   const newStreamId = deps.newStreamId ?? (() => randomBytes(16).toString('base64url'));
   /** The open streams, which end when the app-api stops, so that it can. */
   const open = new Set<() => void>();
-  /** The open streams per user, by the user's IRI; one key for every caller without end users. */
+  /** The open streams per user, by the user's IRI. */
   const perUser = new Map<string, number>();
 
   app.addHook('preClose', (done) => {
@@ -155,6 +156,7 @@ export function registerModelEventRoutes(
       },
     },
     async (request, reply) => {
+      const session = sessionOf(request);
       // The contract's pattern takes `.` and `..`, which are the ID of no model: such a request
       // finds none, as on the read routes, before the model's IRI is built (issue #326).
       if (!isModelId(request.params.modelId)) {
@@ -170,7 +172,7 @@ export function registerModelEventRoutes(
           );
       }
       const model = modelIri(deps.baseIri, request.params.modelId);
-      const user = request.session?.user.iri ?? '';
+      const user = session.user.iri;
       // The place is taken before the read below, so that streams asked for together count each
       // other, and given back when the stream does not open.
       const taken = perUser.get(user) ?? 0;
@@ -209,18 +211,13 @@ export function registerModelEventRoutes(
       // The caller's access is checked once more after the stream listens: a grant taken away
       // between the route's authorization and the listening is told to no one (fail closed).
       const check = (): Promise<boolean> =>
-        deps.allowed === undefined
-          ? Promise.resolve(true)
-          : deps.allowed(request, model).catch((error: unknown) => {
-              request.log.warn({ err: error }, 'event stream not checked; refusing it');
-              return false;
-            });
+        deps.allowed(session, model).catch((error: unknown) => {
+          request.log.warn({ err: error }, 'event stream not checked; refusing it');
+          return false;
+        });
       /** The changes of the caller's grant heard while the stream opens. */
       const accessHeard = () =>
-        (early ?? []).filter(
-          (change) =>
-            change.kind === 'access' && (request.session === undefined || change.user === user),
-        ).length;
+        (early ?? []).filter((change) => change.kind === 'access' && change.user === user).length;
       const permitted = check();
       let lastChange;
       let stillAllowed: boolean;
@@ -305,11 +302,8 @@ export function registerModelEventRoutes(
       }
       /** Whether the session holds and the caller may still read the model; fails closed. */
       async function allowed(): Promise<boolean> {
-        if (deps.allowed === undefined) {
-          return true;
-        }
         try {
-          return await deps.allowed(request, model);
+          return await deps.allowed(session, model);
         } catch (error: unknown) {
           request.log.warn({ err: error }, 'event stream not rechecked; ending it');
           return false;
@@ -390,7 +384,7 @@ export function registerModelEventRoutes(
             end();
             return;
           case 'access':
-            if (request.session === undefined || change.user === user) {
+            if (change.user === user) {
               void checkAgain(true);
             }
             return;

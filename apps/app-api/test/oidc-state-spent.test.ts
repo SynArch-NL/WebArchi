@@ -23,13 +23,11 @@ const STATE_COOKIE = 'webarchi_session_test_oidc';
 const SESSION_COOKIE = 'webarchi_session_test';
 const silentLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
 
-type App = OperationsApp & { access: NonNullable<OperationsApp['access']> };
-
 let mock: StartedMockProvider;
 let dir: string;
 
 /** An app with the provider and a user who holds the identity of {@link SUBJECT}. */
-async function appWithLinkedUser(): Promise<{ app: App; userId: string }> {
+async function appWithLinkedUser(): Promise<{ app: OperationsApp; userId: string }> {
   const built = await operationsApp([], {
     access: {
       oidc: {
@@ -42,9 +40,6 @@ async function appWithLinkedUser(): Promise<{ app: App; userId: string }> {
       },
     },
   });
-  if (built.access === undefined) {
-    throw new Error('no access');
-  }
   await bootstrapAccess({
     store: built.access.store,
     grants: built.access.grants,
@@ -64,7 +59,7 @@ async function appWithLinkedUser(): Promise<{ app: App; userId: string }> {
     { issuer: mock.url, subject: SUBJECT },
     SYSTEM_ACTOR,
   );
-  return { app: built as App, userId: user.id };
+  return { app: built, userId: user.id };
 }
 
 /** The cookies that a response sets, by name. */
@@ -83,7 +78,7 @@ function cookiesOf(headers: Record<string, unknown>): Map<string, string> {
 }
 
 /** Starts a sign-in: where the browser goes at the provider, and the state cookie's value. */
-async function start(app: App): Promise<{ location: URL; stateCookie: string }> {
+async function start(app: OperationsApp): Promise<{ location: URL; stateCookie: string }> {
   const response = await app.app.inject({ method: 'GET', url: '/api/session/oidc/start' });
   expect(response.statusCode).toBe(303);
   const stateCookie = cookiesOf(response.headers).get(STATE_COOKIE);
@@ -102,7 +97,7 @@ async function authorize(location: URL): Promise<string> {
   return new URL(response.headers.get('location') ?? '').search;
 }
 
-function callback(app: App, search: string, stateCookie: string) {
+function callback(app: OperationsApp, search: string, stateCookie: string) {
   return app.app.inject({
     method: 'GET',
     url: `/api/session/oidc/callback${search}`,

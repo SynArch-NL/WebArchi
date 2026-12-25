@@ -50,11 +50,11 @@ const own = new Map<Name, { readonly model: string; readonly view: string }>();
 const ids = new Map<Name, string>();
 const silentLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
 
-function appOf(): OperationsApp & { access: NonNullable<OperationsApp['access']> } {
-  if (built?.access === undefined) {
+function appOf(): OperationsApp {
+  if (built === undefined) {
     throw new Error('the app was not built');
   }
-  return built as OperationsApp & { access: NonNullable<OperationsApp['access']> };
+  return built;
 }
 
 const emailOf = (name: Name) => `${name}@example.org`;

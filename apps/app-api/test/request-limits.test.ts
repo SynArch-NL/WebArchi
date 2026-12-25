@@ -22,6 +22,7 @@ import {
   SingleOperation,
   refusedOnlyForListLength,
 } from '../src/models/operations-contract.ts';
+import { lookUpOwner } from './fixed-owner.ts';
 import { operate, operationsApp, versionOf, type OperationsApp } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
@@ -107,16 +108,16 @@ function isCarriedObject(schema: Schema): boolean {
 }
 
 let app: AppInstance;
-/** The app over Archisurance, without end users, for the requests themselves. */
+/** The app over Archisurance, with its owner signed in, for the requests themselves. */
 let edited: OperationsApp;
 
 beforeAll(async () => {
-  // With the end users, so that the session, user, and access routes are among the routes.
   ({ app } = await operationsApp([], { access: {} }));
   await app.ready();
   edited = await operationsApp([
     ['m1', loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model],
   ]);
+  await lookUpOwner(edited.app);
 }, 60_000);
 
 afterAll(async () => {

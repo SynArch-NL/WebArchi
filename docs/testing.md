@@ -96,6 +96,12 @@ The same models make round trips through the stored form in `packages/model-rdf`
 
 The additional iteration 9 review regressions cover undo and redo of moves that reverse folder nesting, restores whose relationship endpoints or diagram concepts disappeared, and missing references in connections, view references, and specializations. Compound restores follow the same checks. The operations smoke checks the nested move and the refused restore against real Trilibre, then checks that export still works. The read-check tests also interrupt a relation read with a deletion: reconstruction errors trigger the same bounded consistency retry, while genuinely invalid stored data still reports its error.
 
+Every test that builds the app-api builds the one that the server starts (#316): `operationsApp` (`apps/app-api/test/operations-app.ts`) calls `composeApp` (`apps/app-api/src/compose.ts`) over Trilibre in memory, always with the end users. A test of something else has a fixed owner of its models signed in, whose token `app.inject` sends with every request that names no session (`apps/app-api/test/fixed-owner.ts`); a test of the end users asks for `access` and signs in its own.
+
+- A request over a real connection sends the owner's token itself (`ownerToken`); one that must be anonymous sends the headers `ANONYMOUS`.
+- A model that is not stored answers the owner `403`, as nobody has a role on it. A test of the `404` behind that names the model in `grantedButGone`: a grant whose model is gone.
+- The clocks by which the owner and the roles are kept stand still. A test that counts calls to Trilibre has them looked up first (`lookUpOwner`), so it counts those of its own requests.
+
 Route tests for the app-api build the Fastify instance once per file in `beforeAll` (with an explicit hook timeout), not inside each test: a cold start of Fastify with swagger can exceed the 5 s test timeout on a loaded machine. `afterAll` closes the instance only if it was built (`app?.close()`), so a failing `beforeAll` is reported on its own instead of being masked by a teardown error.
 
 ### Tests of an access rule

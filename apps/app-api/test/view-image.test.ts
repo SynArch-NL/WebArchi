@@ -18,6 +18,7 @@ import {
   MAX_IMAGE_COMPONENTS,
   MAX_IMAGE_IMAGES,
 } from '../src/models/view-image.ts';
+import { lookUpOwner } from './fixed-owner.ts';
 import { operate, operationsApp, withChildOfView } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
@@ -55,7 +56,7 @@ beforeAll(async () => {
       ['m1', withImage(PNG_PATH)],
       ['m2', withImage(MISSING_PATH)],
     ],
-    { images: { m1: new Map([[PNG_PATH, PNG]]) } },
+    { images: { m1: new Map([[PNG_PATH, PNG]]) }, grantedButGone: ['no-such-model'] },
   ));
 }, 60_000);
 
@@ -193,10 +194,12 @@ describe('the bound of a view as an image (#294)', { timeout: 120_000 }, () => {
     // The model holds none of the images: the view names them, which is what counts.
     const built = await operationsApp([['m1', withObjects(many(count, imageObject))]]);
     try {
+      await lookUpOwner(built.app);
+      const atFirst = built.healthyData.calls();
       await built.app.inject({ url: `/api/models/m1/views/${LAYERED}` });
-      const callsOfView = built.healthyData.calls();
+      const callsOfView = built.healthyData.calls() - atFirst;
       await built.app.inject({ url: '/api/models/m1' });
-      const callsOfModel = built.healthyData.calls() - callsOfView;
+      const callsOfModel = built.healthyData.calls() - atFirst - callsOfView;
       const before = built.healthyData.calls();
       const response = await built.app.inject({ url: `/api/models/m1/views/${LAYERED}/image` });
 

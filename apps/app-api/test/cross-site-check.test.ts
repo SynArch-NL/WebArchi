@@ -21,7 +21,6 @@ const HOST = 'web.example';
 const OWN = `http://${HOST}`;
 const silentLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
 
-type App = OperationsApp & { access: NonNullable<OperationsApp['access']> };
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 let built: OperationsApp | undefined;
@@ -29,11 +28,11 @@ let dir: string;
 /** A user that the mutations of the tests name. */
 let otherId: string;
 
-function appOf(): App {
-  if (built?.access === undefined) {
+function appOf(): OperationsApp {
+  if (built === undefined) {
     throw new Error('the app was not built');
   }
-  return built as App;
+  return built;
 }
 
 /** Signs the admin in as the web does and answers the cookie, `name=value`. */
