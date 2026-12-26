@@ -61,7 +61,8 @@
 // OneDB to a fresh installation (resetDemo below).
 // `clear-limits` clears the limits on signing in, which the app-api keeps in its memory, by
 // restarting the app-api alone (issue #296; scripts/lib/clear-limits.mjs): it builds nothing, reads
-// no file of the stack but the root of a hosted one's CA, and takes no stack lock.
+// no file of the stack but the root of a hosted one's CA, and takes no stack lock. It refuses while
+// the break-glass (WEBARCHI_BOOTSTRAP_ADMIN_RESET) is on, which a restart would run again.
 
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
@@ -620,6 +621,13 @@ async function clearLimits() {
   await clearSignInLimits({
     stackName,
     container: () => serviceContainer(stackName, 'app-api'),
+    // By name: the container's whole environment is not for a terminal.
+    setting: (container, name) =>
+      spawnSync(
+        'docker',
+        ['exec', container, 'node', '-e', 'console.log(process.env[process.argv[1]] ?? "")', name],
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
+      ),
     restart: (container) =>
       spawnSync('docker', ['restart', container], { stdio: ['ignore', 'ignore', 'inherit'] }),
     ready: async () => {
@@ -628,7 +636,7 @@ async function clearLimits() {
       }
       const root = readHostedRoot(CACHE_DIR, stackName);
       return root === null
-        ? { ok: false, status: 'unknown', detail: "the CA's root was not exported", waitedMs: 0 }
+        ? { unchecked: "the CA's root was not exported" }
         : hostedReadiness(root);
     },
   });

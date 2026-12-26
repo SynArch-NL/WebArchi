@@ -50,7 +50,7 @@ describe('the CORS headers for another shell', () => {
     expect(String(response.headers.vary)).toContain('Origin');
   });
 
-  it('answers a request of a configured origin with the headers, and exposes the download ones', async () => {
+  it('answers a request of a configured origin with the headers, and exposes the download ones and the wait after a 429', async () => {
     const response = await withShell.inject({
       method: 'GET',
       url: '/api/health',
@@ -60,7 +60,7 @@ describe('the CORS headers for another shell', () => {
     expect(response.statusCode).toBe(200);
     expect(response.headers['access-control-allow-origin']).toBe(SHELL);
     expect(response.headers['access-control-expose-headers']).toBe(
-      'content-disposition, etag, location, server-timing, x-webarchi-session',
+      'content-disposition, etag, location, retry-after, server-timing, x-webarchi-session',
     );
   });
 

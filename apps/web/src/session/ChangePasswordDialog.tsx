@@ -4,7 +4,8 @@
 // password (`currentPasswordRequired`): a user who forgot it, or never got a given one, signs in
 // by code and sets a new one. Forced after a login with `mustChangePassword`, when it
 // cannot be dismissed: every other route answers 403 until the password is changed. The policy is
-// the app-api's (12 to 128 characters, not the e-mail address); the dialog repeats what it refuses.
+// the app-api's (12 to 128 characters, not the e-mail address); the dialog repeats what it refuses,
+// and tells the wait after too many attempts as the sign-in screen does.
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AppApiError } from '@webarchi/app-api-client';
@@ -15,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
 import { changePassword, type PasswordChange } from './session.ts';
+import { tooManyMessage } from './tooManyAttempts.ts';
 import styles from './Session.module.css';
 
 export interface ChangePasswordDialogProps {
@@ -28,6 +30,10 @@ export interface ChangePasswordDialogProps {
 }
 
 function changeMessage(error: unknown, t: TFunction): string {
+  const tooMany = tooManyMessage(error, t);
+  if (tooMany !== undefined) {
+    return tooMany;
+  }
   if (error instanceof AppApiError) {
     if (error.status === 401) {
       return t('session.password.wrongCurrent');

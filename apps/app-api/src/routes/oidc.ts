@@ -17,7 +17,7 @@ import { errorBody, sendFailure } from '../errors.ts';
 import type { AttemptStore } from '../access/attempts.ts';
 import type { Authentication } from '../access/authentication.ts';
 import type { CookieSettings } from '../access/cookies.ts';
-import { clientOf } from '../access/client-address.ts';
+import { IPV6_CLIENT_TEXT, clientOf } from '../access/client-address.ts';
 import { readCookie } from '../access/cookies.ts';
 import { oneLineName } from '../access/display-name.ts';
 import { OidcError, type OidcClaims, type OidcClient } from '../access/oidc-client.ts';
@@ -50,9 +50,9 @@ export interface OidcRouteDependencies {
   /** The session cookie's settings; the state cookie takes its name with a suffix. */
   readonly cookie: CookieSettings;
   readonly attempts: AttemptStore;
-  /** The limit on starts per client address. */
+  /** The limit on starts per client address, as `clientOf` counts it. */
   readonly starts: RequestLimiter;
-  /** The limit on callbacks per client address: each one asks the provider for a token. */
+  /** The limit on callbacks, per client address too: each one asks the provider for a token. */
   readonly callbacks: RequestLimiter;
   /** The system actor: the actor of a provisioned user and its identity. */
   readonly systemActor: string;
@@ -65,11 +65,11 @@ export type SsoReason = 'unlinked' | 'disabled' | 'failed';
 
 export const CALLBACK_PATH = '/api/session/oidc/callback';
 /**
- * The starts and the callbacks per client address in a window. A start is stateless and cheap
- * (the cookie carries everything), and a callback costs one token request at the provider, which
- * limits its own; the limit is against one abuser, not against the many users an office sends
- * through one address (every user signs in through it, so the address is busy at the start of a
- * day), nor against a test suite that signs in a few times per run.
+ * The starts and the callbacks per client address (`clientOf`) in a window. A start is stateless
+ * and cheap (the cookie carries everything), and a callback costs one token request at the
+ * provider, which limits its own; the limit is against one abuser, not against the many users an
+ * office sends through one address (every user signs in through it, so the address is busy at the
+ * start of a day), nor against a test suite that signs in a few times per run.
  */
 export const STARTS_PER_CLIENT = 100;
 export const STARTS_WINDOW_SECONDS = 15 * 60;
@@ -233,8 +233,8 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
           'Sends the browser to the OpenID Connect provider (the authorization code flow with ' +
           'PKCE) and keeps the state, the nonce, the verifier, and the route to return to in a ' +
           'signed SameSite=Lax cookie under the callback for ten minutes. A hundred starts per ' +
-          'client address in fifteen minutes (429); without a provider 404; a provider that ' +
-          'cannot be reached, 503.',
+          `client address in fifteen minutes (429). ${IPV6_CLIENT_TEXT} Without a provider 404; a ` +
+          'provider that cannot be reached, 503.',
         tags: ['session'],
         querystring: StartQuery,
         response: {
@@ -314,7 +314,7 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
           '(provisioning none), or made a user (user, disabled). A state is spent by its first ' +
           'callback; a hundred callbacks per client address in fifteen minutes (429), counted once ' +
           "the state cookie and the query's state agree, so that a forged request charges nobody. " +
-          'Without a provider 404.',
+          `${IPV6_CLIENT_TEXT} Without a provider 404.`,
         tags: ['session'],
         querystring: CallbackQuery,
         response: { 303: Type.Null(), 404: AccessErrorResponse, 429: AccessErrorResponse },

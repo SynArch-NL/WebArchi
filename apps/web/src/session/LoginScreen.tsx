@@ -34,6 +34,7 @@ import {
   type Credentials,
   type SsoReason,
 } from './session.ts';
+import { tooManyMessage } from './tooManyAttempts.ts';
 import styles from './Session.module.css';
 
 /** What was entered as a code is none, as a code has eight digits: not sent, so it costs no try. */
@@ -48,20 +49,13 @@ function codeOf(entered: string): string {
   return code;
 }
 
-/** How long to wait after too many attempts, as the app-api told it: from a minute to a day (#296). */
-function tooManyMessage(t: TFunction, seconds = 60): string {
-  const minutes = Math.ceil(seconds / 60);
-  if (minutes <= 1) {
-    return t('session.login.tooMany');
-  }
-  return minutes < 120
-    ? t('session.login.tooManyMinutes', { minutes })
-    : t('session.login.tooManyHours', { hours: Math.ceil(minutes / 60) });
-}
-
 function loginMessage(error: unknown, t: TFunction, provider: string): string {
   if (error instanceof NoCodeError) {
     return t('session.code.form');
+  }
+  const tooMany = tooManyMessage(error, t);
+  if (tooMany !== undefined) {
+    return tooMany;
   }
   if (error instanceof AppApiError) {
     if (error.code === 'InvalidCredentials') {
@@ -69,9 +63,6 @@ function loginMessage(error: unknown, t: TFunction, provider: string): string {
     }
     if (error.code === 'InvalidCode') {
       return t('session.code.invalid');
-    }
-    if (error.code === 'TooManyAttempts') {
-      return tooManyMessage(t, error.retryAfterSeconds);
     }
     if (error.code === 'NoUsers') {
       return t('session.login.noUsers');
@@ -143,6 +134,8 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
 
   const askForCode = (codeReason: CodeReason) => {
     setResent(false);
+    // What the code step says of a code entered before is over: the answer to this request shows.
+    verify.reset();
     ask.mutate(email.trim(), {
       onSuccess: () => {
         if (step === 'password') {

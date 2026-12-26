@@ -1,12 +1,19 @@
 // The client as the limits count it (ADR-0017; #296): the address that the app-api sees the request
 // come from, which is the one that nginx hands on behind the trusted proxies (ADR-0016). An IPv4
 // address stands for itself, also when a socket of both families writes it as an IPv6 one. Of an
-// IPv6 address the first 64 bits stand for the client: a network of that size is commonly the
-// least that one customer gets, and whoever has it may use any of its addresses. Where every
-// client reaches the app-api with one address, as behind a proxy that is not among the trusted
-// ones, all of them are one client.
+// IPv6 address the first 48 bits stand for the client: a network of that size is the most that a
+// provider commonly gives one connection, and whoever has it may use any of its addresses. The
+// neighbours of a provider that gives less, a /56 or a /64, are one client together, as those
+// behind one IPv4 address are. Where every client reaches the app-api with one address, as behind a
+// proxy that is not among the trusted ones, all of them are one client.
 
 import { isIPv6 } from 'node:net';
+
+/** The bits of an IPv6 address that stand for its client. */
+export const IPV6_CLIENT_BITS = 48;
+
+/** How an IPv6 client counts, for the descriptions of the routes with a limit per client address. */
+export const IPV6_CLIENT_TEXT = `An IPv6 client counts by the first ${String(IPV6_CLIENT_BITS)} bits of its address.`;
 
 /** The eight groups of an IPv6 address, as numbers. */
 function groupsOf(address: string): number[] {
@@ -33,7 +40,7 @@ export function clientOf(address: string): string {
     return [high >> 8, high & 0xff, low >> 8, low & 0xff].join('.');
   }
   return `${groups
-    .slice(0, 4)
+    .slice(0, IPV6_CLIENT_BITS / 16)
     .map((group) => group.toString(16))
-    .join(':')}::/64`;
+    .join(':')}::/${String(IPV6_CLIENT_BITS)}`;
 }

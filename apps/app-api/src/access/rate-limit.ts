@@ -15,7 +15,12 @@
 // A ceiling per address is five times what one client may spend at the address in the same window,
 // so that no fewer than five clients together make it refuse the user. Counted in memory, per
 // instance: a restart of the app-api clears them, which `pnpm stack:<stack>:clear-limits` does
-// (scripts/stack.mjs). Every count keeps a limited number of keys, however many a stranger makes.
+// (scripts/stack.mjs). Every count keeps a limited number of keys, however many a stranger makes:
+// the counts of every client at one address have a fixed number of places, so that nothing counted
+// is forgotten before its window has passed (`addressPlace`); the others forget the key counted
+// longest ago (`KEYS_KEPT`).
+
+import { createHmac, randomBytes } from 'node:crypto';
 
 const MINUTE = 60;
 const QUARTER = 15 * MINUTE;
@@ -76,10 +81,32 @@ export const CURRENT_PASSWORD_LIMIT = { times: 5, seconds: QUARTER } as const sa
 
 /**
  * How many keys a count keeps, the last counted ones: beyond it the key that was counted longest
- * ago is forgotten. To have one forgotten, a stranger spends this many counted attempts elsewhere,
- * each within the limits, for the few that the forgotten key gives back.
+ * ago is forgotten. That gives a stranger little where a key stands for a client, alone or with an
+ * address: to have a client's key forgotten takes as many other clients, each with an allowance of
+ * its own, and what a pair's gives back is within the ceilings of its client and of its address. An
+ * address costs nothing to make up, so the counts of every client at one address have places
+ * instead.
  */
 export const KEYS_KEPT = 10_000;
+
+/** The address as it is counted: in lower case, as it is stored and compared. */
+const addressKey = (address: string) => address.trim().toLowerCase();
+
+/** The places of a count over every client at one address: 16 bits of the address's HMAC. */
+export const ADDRESS_PLACES = 2 ** 16;
+
+/** Of this process alone: nobody outside can tell which addresses share a place. */
+const PLACE_KEY = randomBytes(32);
+
+/**
+ * The place that stands for an address where every client counts together. The places are as many as
+ * the count keeps keys, so that requests for however many other addresses have none forgotten, and
+ * the ceiling of an address holds. Two addresses share a place by chance, 1 in 65,536, and then a
+ * count, which refuses too soon and never too late; the key keeps anyone from choosing an address
+ * that shares a user's.
+ */
+export const addressPlace = (address: string): string =>
+  String(createHmac('sha256', PLACE_KEY).update(addressKey(address)).digest().readUInt16BE(0));
 
 /** The wait told to an attempt that only the attempts under way keep from beginning. */
 export const UNDER_WAY_RETRY_SECONDS = 1;
@@ -212,11 +239,49 @@ export interface SignInLimiter {
   release(attempt: SignInAttempt): void;
 }
 
+/** What the work of an attempt says of it, once: that it failed, or that it succeeded. */
+export interface AttemptEnd {
+  failed(): void;
+  succeeded(): void;
+}
+
+/**
+ * Does the work of an attempt that `begin` let through. The attempt ends with the work, however
+ * that ends: as what the work says of it, or released when the work said nothing, as when it was
+ * refused for another reason or an error ended it.
+ */
+export async function duringAttempt<T>(
+  limiter: SignInLimiter,
+  attempt: SignInAttempt,
+  nowSeconds: number,
+  work: (end: AttemptEnd) => Promise<T>,
+): Promise<T> {
+  let end = () => {
+    limiter.release(attempt);
+  };
+  try {
+    return await work({
+      failed: () => {
+        end = () => {
+          limiter.failed(attempt, nowSeconds);
+        };
+      },
+      succeeded: () => {
+        end = () => {
+          limiter.succeeded(attempt);
+        };
+      },
+    });
+  } finally {
+    end();
+  }
+}
+
 export function createSignInLimiter(): SignInLimiter {
   const pairsPerMinute = createWindowCount(FAILURE_LIMITS.pairPerMinute);
   const pairs = createWindowCount(FAILURE_LIMITS.pair);
   const clients = createWindowCount(FAILURE_LIMITS.client);
-  const addresses = createWindowCount(FAILURE_LIMITS.address);
+  const addresses = createWindowCount(FAILURE_LIMITS.address, ADDRESS_PLACES);
   const clientCodes = createWindowCount(FAILURE_LIMITS.clientCodesPerDay);
 
   const pairOf = ({ address, client }: SignInAttempt) => pairKey(address, client);
@@ -224,7 +289,7 @@ export function createSignInLimiter(): SignInLimiter {
     [pairsPerMinute, pairOf(attempt)],
     [pairs, pairOf(attempt)],
     [clients, attempt.client],
-    [addresses, addressKey(attempt.address)],
+    [addresses, addressPlace(attempt.address)],
     ...(attempt.by === 'code' ? [[clientCodes, attempt.client] as const] : []),
   ];
   const release = (attempt: SignInAttempt) => {
@@ -259,9 +324,6 @@ export function createSignInLimiter(): SignInLimiter {
     },
   };
 }
-
-/** The address as it is counted: in lower case, as it is stored and compared. */
-const addressKey = (address: string) => address.trim().toLowerCase();
 
 /** The pair as it is counted: a client holds no space, so no two pairs share a key. */
 const pairKey = (address: string, client: string) => `${client} ${addressKey(address)}`;
@@ -348,7 +410,7 @@ export function createCodeRequestLimiter(): CodeRequestLimiter {
   const clients = createWindowCount(CODE_REQUEST_LIMITS.client);
   const pairs = createWindowCount(CODE_REQUEST_LIMITS.pair);
   const pairsPerDay = createWindowCount(CODE_REQUEST_LIMITS.pairPerDay);
-  const addressesPerDay = createWindowCount(CODE_REQUEST_LIMITS.addressPerDay);
+  const addressesPerDay = createWindowCount(CODE_REQUEST_LIMITS.addressPerDay, ADDRESS_PLACES);
   return {
     take: (address, client, nowSeconds) =>
       takeAll(
@@ -356,7 +418,7 @@ export function createCodeRequestLimiter(): CodeRequestLimiter {
           [clients, client],
           [pairs, pairKey(address, client)],
           [pairsPerDay, pairKey(address, client)],
-          [addressesPerDay, addressKey(address)],
+          [addressesPerDay, addressPlace(address)],
         ],
         nowSeconds,
       ),

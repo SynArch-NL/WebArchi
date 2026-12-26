@@ -216,9 +216,48 @@ describe('the client of an attempt (#296)', () => {
     expect(await refusedAfterStranger([], [STRANGER, USER])).toBe(true);
   });
 
-  it('is the same for every address of an IPv6 network of 64 bits', async () => {
-    const [one, another, elsewhere] = ['2001:db8:1:2::1', '2001:db8:1:2:a::1', '2001:db8:1:3::1'];
-    expect(await refusedAfterStranger([PROXY], [one, another])).toBe(true);
-    expect(await refusedAfterStranger([PROXY], [one, elsewhere])).toBe(false);
+  describe('is the same for every address of an IPv6 network of 48 bits', () => {
+    // Two addresses of the networks that one connection may have, and one of another connection.
+    const [one, another, elsewhere] = ['2001:db8:1:2::1', '2001:db8:1:3::1', '2001:db8:2:2::1'];
+
+    it('at the entry of a code, behind the trusted proxy too', async () => {
+      expect(await refusedAfterStranger([PROXY], [one, another])).toBe(true);
+      expect(await refusedAfterStranger([PROXY], [one, elsewhere])).toBe(false);
+    });
+
+    it('at the sign-in with a password', async () => {
+      await userOf('network');
+      for (let attempt = 0; attempt < 5; attempt++) {
+        expect((await login(one, addr('network'), WRONG)).statusCode).toBe(401);
+      }
+      expect((await login(another, addr('network'), PASSWORD)).statusCode).toBe(429);
+      expect((await login(elsewhere, addr('network'), PASSWORD)).statusCode).toBe(200);
+    });
+
+    it('at a request for a code', async () => {
+      for (let request = 0; request < 3; request++) {
+        expect((await requestCode(one, addr('nobody-network'))).statusCode).toBe(202);
+      }
+      expect((await requestCode(another, addr('nobody-network'))).statusCode).toBe(429);
+      expect((await requestCode(elsewhere, addr('nobody-network'))).statusCode).toBe(202);
+    });
+
+    it('at the change of a password', async () => {
+      await userOf('network-changing');
+      const signedIn = await login(elsewhere, addr('network-changing'), PASSWORD);
+      const { token } = signedIn.json<{ token: string }>();
+      const change = (client: string) =>
+        post(
+          client,
+          '/api/session/password',
+          { currentPassword: PASSWORD, newPassword: 'the next password of the test' },
+          { authorization: `Bearer ${token}` },
+        );
+      for (let attempt = 0; attempt < 5; attempt++) {
+        expect((await login(one, addr('network-changing'), WRONG)).statusCode).toBe(401);
+      }
+      expect((await change(another)).statusCode).toBe(429);
+      expect((await change(elsewhere)).statusCode).toBe(200);
+    });
   });
 });

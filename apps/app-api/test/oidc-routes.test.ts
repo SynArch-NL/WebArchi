@@ -113,8 +113,8 @@ async function callback(
   });
 }
 
-/** An address of one IPv6 network, all of which are one client to the limits (#296). */
-const inOneNetwork = (count: number) => `2001:db8:1:2::${(count + 1).toString(16)}`;
+/** Addresses of one IPv6 connection's networks, all of which are one client to the limits (#296). */
+const inOneNetwork = (count: number) => `2001:db8:1:${count.toString(16)}::1`;
 
 /** The whole way for a subject: the start, the provider, and the callback. */
 async function signInAs(app: OperationsApp, assertion: Record<string, string>, returnTo?: string) {
@@ -598,7 +598,7 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       }
       expect(last).toBe(429);
       // Another client starts all the same.
-      await start(app, undefined, '2001:db8:1:3::1');
+      await start(app, undefined, '2001:db8:2::1');
     } finally {
       await app.app.close();
     }

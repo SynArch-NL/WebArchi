@@ -2,8 +2,9 @@
 // routes (#297), over HealthyData in memory: a wrong current password at the password change
 // counts as a failed sign-in at the user's address from the client, is refused with 429 while that
 // pair is (#296), and five of them, from whatever clients, end every session of the user; the code
-// that a password sign-in mails to verify an address has limits per address of its own. What a
-// stranger's attempts leave alone is in strangers-attempts.test.ts.
+// that a password sign-in mails to verify an address has limits per address of its own; the changes
+// of a password under way count per user on every path; and an attempt ends with its request (#296).
+// What a stranger's attempts leave alone is in strangers-attempts.test.ts.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -559,6 +560,162 @@ describe('a wrong current password at the password change (#297)', () => {
       expect((await change(next, WRONG)).json()).toMatchObject({ code: 'InvalidCredentials' });
     }
     expect((await sessionOf(next)).statusCode).toBe(200);
+  }, 60_000);
+});
+
+describe('the changes of a password that need no current one (#296)', () => {
+  const NEXT = 'a new password of mine';
+  /** A session of the user that began with a one-time code. */
+  const byCode = (user: { readonly id: string; readonly credentialVersion: number }) =>
+    issueToken(
+      appOf().access.keys,
+      { userId: user.id, credentialVersion: user.credentialVersion, byCode: true },
+      clock,
+    ).token;
+  const set = (token: string) =>
+    appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/password',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { newPassword: NEXT },
+    });
+
+  it.each([
+    { user: 'a user with a password', name: 'under-way-with', passwordHash: () => hash },
+    { user: 'a user without one', name: 'under-way-without', passwordHash: () => undefined },
+  ])(
+    'are five of $user at once, and one more fits when they have ended, as written or as failed',
+    async ({ name, passwordHash }) => {
+      const stored = passwordHash();
+      const user = await appOf().access.store.createUser(
+        {
+          email: addr(name),
+          displayName: name,
+          level: 'user',
+          emailVerified: true,
+          mustChangePassword: false,
+          ...(stored === undefined ? {} : { passwordHash: stored }),
+        },
+        SYSTEM_ACTOR,
+      );
+      const other = await userOf(`${name}-other`);
+      const store = appOf().access.store;
+      const setPassword = store.setPassword.bind(store);
+      let open = (): void => undefined;
+      let held = Promise.resolve();
+      let writing = 0;
+      let fails = false;
+      const hold = () => {
+        writing = 0;
+        held = new Promise<void>((resolve) => {
+          open = resolve;
+        });
+      };
+      // The writes of the user wait until the test opens them, and then fail when it says so.
+      const writes = vi
+        .spyOn(store, 'setPassword')
+        .mockImplementation(async (userId, passwordHashOfNext, mustChangePassword, actor) => {
+          if (userId === user.id) {
+            writing += 1;
+            await held;
+            if (fails) {
+              throw new AccessError('StorageUnavailable', 'Trilibre is not reachable');
+            }
+          }
+          return setPassword(userId, passwordHashOfNext, mustChangePassword, actor);
+        });
+      /** Sends twenty changes at once; the statuses of those that began, once they have ended. */
+      const twenty = async (token: string) => {
+        hold();
+        const answers = Array.from({ length: 20 }, () => set(token));
+        let answered = 0;
+        for (const answer of answers) {
+          void answer.then(() => {
+            answered += 1;
+          });
+        }
+        await expect.poll(() => [writing, answered], { timeout: 20_000 }).toEqual([5, 15]);
+        // Another user's change goes through meanwhile.
+        expect((await set(byCode((await store.userById(other.id)) ?? other))).statusCode).toBe(200);
+        open();
+        const ended = await Promise.all(answers);
+        const refused = ended.filter((response) => response.statusCode === 429);
+        expect(refused).toHaveLength(15);
+        for (const response of refused) {
+          expect(response.json()).toMatchObject({ code: 'TooManyAttempts' });
+          expect(response.headers['retry-after']).toBe('1');
+        }
+        return ended.map((response) => response.statusCode).filter((status) => status !== 429);
+      };
+      try {
+        const token = byCode(user);
+        fails = true;
+        expect(await twenty(token)).toEqual([503, 503, 503, 503, 503]);
+        fails = false;
+        expect(await twenty(token)).toEqual([200, 200, 200, 200, 200]);
+        const now = (await store.userById(user.id)) ?? user;
+        expect((await set(byCode(now))).statusCode).toBe(200);
+      } finally {
+        writes.mockRestore();
+      }
+    },
+    60_000,
+  );
+});
+
+describe('an attempt to sign in (#296)', () => {
+  const enterCode = (email: string, code: string) =>
+    appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/code/verify',
+      remoteAddress: '192.0.2.1',
+      payload: { email, code },
+    });
+
+  it.each([
+    { call: 'userByEmail', name: 'known', status: 200 },
+    { call: 'credentialOf', name: 'known', status: 200 },
+    { call: 'hasUsers', name: 'nobody', status: 401 },
+  ] as const)(
+    'with a password ends with the request, however that ends ($call)',
+    async ({ call, name, status }) => {
+      const store = appOf().access.store;
+      const user = `ends-${call}-${name}`;
+      if (name === 'known') {
+        await userOf(user);
+      }
+      const down = vi
+        .spyOn(store, call)
+        .mockRejectedValue(new AccessError('StorageUnavailable', 'Trilibre is not reachable'));
+      try {
+        for (let attempt = 0; attempt <= PAIR_FAILURES; attempt++) {
+          const interrupted = await login(addr(user), PASSWORD);
+          expect(interrupted.statusCode).toBe(503);
+          expect(interrupted.json()).toMatchObject({ code: 'StorageUnavailable' });
+        }
+      } finally {
+        down.mockRestore();
+      }
+      expect((await login(addr(user), PASSWORD)).statusCode).toBe(status);
+    },
+    60_000,
+  );
+
+  it('with a code ends with the request, however that ends', async () => {
+    await userOf('ends-code');
+    expect((await requestCode(addr('ends-code'))).statusCode).toBe(202);
+    const code = await codeFor(appOf().access.mailer, addr('ends-code'));
+    const down = vi
+      .spyOn(appOf().access.store, 'userByEmail')
+      .mockRejectedValue(new AccessError('StorageUnavailable', 'Trilibre is not reachable'));
+    try {
+      for (let attempt = 0; attempt <= PAIR_FAILURES; attempt++) {
+        expect((await enterCode(addr('ends-code'), code)).statusCode).toBe(503);
+      }
+    } finally {
+      down.mockRestore();
+    }
+    expect((await enterCode(addr('ends-code'), code)).statusCode).toBe(200);
   }, 60_000);
 });
 

@@ -2,9 +2,10 @@
 // sign-in with an e-mail address and a password, which reads only unless the address still needs
 // its verification; the one-time code by mail and the sign-in with it (ADR-0017), which verifies
 // the address; the session of the caller; the logout; the change of one's own password, or a first
-// one; and signing out everywhere, which raises the credential version. The verification mail of a
-// password sign-in and a wrong current password at the change are limited as the code request and
-// the sign-in are (#297), per pair of address and client under a ceiling per address (#296).
+// one; and signing out everywhere, which raises the credential version. A wrong current password at
+// the change counts as a failed sign-in (#297), per pair of address and client under a ceiling per
+// client and per address (#296); the verification mail of a password sign-in has limits per address
+// of its own (#297).
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Type, type Static } from 'typebox';
@@ -25,7 +26,7 @@ import {
   verifyPassword,
 } from '../access/password.ts';
 import { setActor } from '../access/actor-context.ts';
-import { clientOf } from '../access/client-address.ts';
+import { IPV6_CLIENT_TEXT, clientOf } from '../access/client-address.ts';
 import { CODE_TRIES, CODE_TRIES_PER_CLIENT, codeMail, type CodeStore } from '../access/codes.ts';
 import {
   CODE_REQUEST_LIMITS,
@@ -34,6 +35,7 @@ import {
   VERIFICATION_MAIL_LIMITS,
   createFailureCount,
   createVerificationMailLimiter,
+  duringAttempt,
   limitText,
   type CodeRequestLimiter,
   type SignInAttempt,
@@ -65,8 +67,8 @@ const FAILURES_LIMITED =
   `${limitText(FAILURE_LIMITS.pairPerMinute)} and ${limitText(FAILURE_LIMITS.pair)} of one client ` +
   'address at one e-mail address, so that the attempts of one client refuse no other; ' +
   `${limitText(FAILURE_LIMITS.client)} of one client address at every e-mail address; and ` +
-  `${limitText(FAILURE_LIMITS.address)} of every client together at one e-mail address. An IPv6 ` +
-  'client counts by the first 64 bits of its address.';
+  `${limitText(FAILURE_LIMITS.address)} of every client together at one e-mail address. ` +
+  IPV6_CLIENT_TEXT;
 
 export const LoginRequest = Type.Object({
   email: EmailAddress,
@@ -261,6 +263,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
   // The codes that password sign-ins mail to verify an address, counted per address and apart from
   // the code requests (#297; ADR-0017).
   const verificationMails = createVerificationMailLimiter();
+  // The changes under way that need no current password, per user, as those that need it are
+  // counted above. None of these is a failure, so what is under way is all that it counts.
+  const changesUnderWay = createFailureCount(CURRENT_PASSWORD_LIMIT);
   const localLoginOff = (request: FastifyRequest, reply: FastifyReply) =>
     reply
       .code(403)
@@ -388,42 +393,47 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       if (retryAfter > 0) {
         return tooMany(request, reply, retryAfter);
       }
-      let user: User | undefined;
-      let credential: Credential | undefined;
+      let signIn:
+        | { readonly user: User; readonly credential: Credential }
+        | 'localLoginOff'
+        | 'noUsers'
+        | 'refused';
       try {
-        const found = await deps.store.userByEmail(email);
-        if (!breakGlassHolds(found)) {
-          deps.limiter.release(attempt);
-          return await localLoginOff(request, reply);
-        }
-        if (canSignIn(found)) {
-          credential = await deps.store.credentialOf(found);
-          user = credential === undefined ? undefined : found;
-        }
+        signIn = await duringAttempt(deps.limiter, attempt, at, async (end) => {
+          const found = await deps.store.userByEmail(email);
+          if (!breakGlassHolds(found)) {
+            return 'localLoginOff';
+          }
+          const user = canSignIn(found) ? found : undefined;
+          const credential = user === undefined ? undefined : await deps.store.credentialOf(user);
+          // The same work for an unknown or disabled user as for a wrong password (the dummy hash).
+          const verified = await verifyPassword(password, credential?.passwordHash ?? DUMMY_HASH);
+          if (user !== undefined && credential !== undefined && verified) {
+            end.succeeded();
+            return { user, credential };
+          }
+          if (credential === undefined && !(await deps.store.hasUsers())) {
+            return 'noUsers';
+          }
+          end.failed();
+          return 'refused';
+        });
       } catch (error: unknown) {
-        deps.limiter.release(attempt);
+        // The storage did not answer; anything else, such as a stored hash that scrypt refuses
+        // (corrupt data alone holds one), is thrown on.
         return await accessFailure(request, reply, error);
       }
-      // The same work for an unknown or disabled user as for a wrong password (the dummy hash).
-      let verified: boolean;
-      try {
-        verified = await verifyPassword(password, credential?.passwordHash ?? DUMMY_HASH);
-      } catch (error: unknown) {
-        // A stored hash that scrypt refuses (corrupt data alone holds one) ends the attempt, as
-        // at the password change, so that it is not counted as under way for good.
-        deps.limiter.release(attempt);
-        throw error;
+      if (signIn === 'localLoginOff') {
+        return localLoginOff(request, reply);
       }
-      if (user === undefined || !verified) {
-        if (user === undefined && !(await deps.store.hasUsers())) {
-          deps.limiter.release(attempt);
-          return sendFailure(request, reply, {
-            statusCode: 503,
-            code: 'NoUsers',
-            message: 'No user is stored; the first admin is missing',
-          });
-        }
-        deps.limiter.failed(attempt, at);
+      if (signIn === 'noUsers') {
+        return sendFailure(request, reply, {
+          statusCode: 503,
+          code: 'NoUsers',
+          message: 'No user is stored; the first admin is missing',
+        });
+      }
+      if (signIn === 'refused') {
         return reply
           .code(401)
           .send(
@@ -435,7 +445,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
             ),
           );
       }
-      deps.limiter.succeeded(attempt);
+      const { user, credential } = signIn;
       if (user.emailVerifiedAt === undefined) {
         // The right password, an address not shown to reach the user yet (ADR-0017, 9.4).
         if (!deps.mailer.available) {
@@ -529,8 +539,8 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           'of one client address for one e-mail address, so that the requests of one client ' +
           `refuse no other; ${limitText(CODE_REQUEST_LIMITS.client)} of one client address for ` +
           `every e-mail address; and ${limitText(CODE_REQUEST_LIMITS.addressPerDay)} of every ` +
-          'client together for one e-mail address. A refused request counts nowhere, and an IPv6 ' +
-          'client counts by the first 64 bits of its address. Without mail, 503 MailUnavailable. ' +
+          'client together for one e-mail address. A refused request counts nowhere. ' +
+          `${IPV6_CLIENT_TEXT} Without mail, 503 MailUnavailable. ` +
           'With the local login off (WEBARCHI_LOCAL_LOGIN=false, iteration 20b) every address ' +
           "but the first admin's is refused with 403 LocalLoginOff, before any lookup; the " +
           "first admin's address gets a code only while an enabled admin holds it.",
@@ -619,28 +629,37 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       if (retryAfter > 0) {
         return tooMany(request, reply, retryAfter);
       }
-      let user: User | undefined;
+      let entered: User | 'localLoginOff' | 'refused';
       try {
-        user = await deps.store.userByEmail(email);
+        entered = await duringAttempt(deps.limiter, attempt, at, async (end) => {
+          const found = await deps.store.userByEmail(email);
+          if (!breakGlassHolds(found)) {
+            return 'localLoginOff';
+          }
+          // The code counts for the address it was mailed to: the user's address now, as entered.
+          if (
+            canSignIn(found) &&
+            deps.codes.check(found.id, found.email, request.body.code, attempt.client, at) ===
+              'accepted'
+          ) {
+            end.succeeded();
+            return found;
+          }
+          end.failed();
+          return 'refused';
+        });
       } catch (error: unknown) {
-        deps.limiter.release(attempt);
         return await accessFailure(request, reply, error);
       }
-      if (!breakGlassHolds(user)) {
-        deps.limiter.release(attempt);
+      if (entered === 'localLoginOff') {
         return localLoginOff(request, reply);
       }
-      // The code counts for the address it was mailed to: the user's address now, as entered.
-      const check = canSignIn(user)
-        ? deps.codes.check(user.id, user.email, request.body.code, attempt.client, at)
-        : 'none';
-      if (user === undefined || check !== 'accepted') {
-        deps.limiter.failed(attempt, at);
+      if (entered === 'refused') {
         return reply
           .code(401)
           .send(errorBody(request, 401, 'The code is wrong or no longer valid', 'InvalidCode'));
       }
-      deps.limiter.succeeded(attempt);
+      let user = entered;
       try {
         if (user.emailVerifiedAt === undefined) {
           // The user verifies their own address: the actor of the change is the user.
@@ -731,7 +750,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           `verified; the wrong current password that makes ${limitText(CURRENT_PASSWORD_LIMIT)} of ` +
           'the user, from whatever clients, ends every session of the user, this one included (401 ' +
           "Unauthenticated), and the user's changes under way count towards that limit (429 " +
-          'while they would exceed it, and for the ones of the sessions that ended so). ' +
+          'while they would exceed it, and for the ones of the sessions that ended so). Of the ' +
+          `changes that need no current password ${String(CURRENT_PASSWORD_LIMIT.times)} of a user ` +
+          'may be under way at once (429 with Retry-After beyond them). ' +
           'Refused with 403 LocalLoginOff for a user whom the password does not take: the local ' +
           "login off and the user not the first admin's break-glass (iteration 20b).",
         tags: ['session'],
@@ -794,21 +815,28 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           // the user's next sessions begin with an empty count. A right one raises the version
           // too, by the password it sets, and leaves the old count's failures as they are (below).
           const userKey = `${session.user.id} ${String(session.claims.credentialVersion)}`;
-          const userWait = wrongCurrentPasswords.begin(userKey, tried);
-          if (userWait > 0) {
-            deps.limiter.release(attempt);
-            return await tooMany(request, reply, userWait);
-          }
-          let verified: boolean;
-          try {
-            verified = await verifyPassword(currentPassword, credential.passwordHash);
-          } catch (error: unknown) {
-            deps.limiter.release(attempt);
-            wrongCurrentPasswords.release(userKey);
-            throw error;
+          const verified = await duringAttempt(deps.limiter, attempt, tried, async (end) => {
+            const userWait = wrongCurrentPasswords.begin(userKey, tried);
+            if (userWait > 0) {
+              return userWait;
+            }
+            try {
+              const right = await verifyPassword(currentPassword, credential.passwordHash);
+              if (right) {
+                end.succeeded();
+              } else {
+                end.failed();
+              }
+              return right;
+            } catch (error: unknown) {
+              wrongCurrentPasswords.release(userKey);
+              throw error;
+            }
+          });
+          if (typeof verified === 'number') {
+            return await tooMany(request, reply, verified);
           }
           if (!verified) {
-            deps.limiter.failed(attempt, tried);
             if (wrongCurrentPasswords.failed(userKey, tried)) {
               // Every session of the user ends, the one that guessed included: a token is
               // stateless, so only the credential version ends a copy of it (ADR-0017). A write
@@ -836,8 +864,12 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
             }
             return await wrongCurrent();
           }
-          deps.limiter.succeeded(attempt);
           proven = userKey;
+        } else {
+          const wait = changesUnderWay.begin(session.user.id, now());
+          if (wait > 0) {
+            return await tooMany(request, reply, wait);
+          }
         }
         let user: User;
         try {
@@ -854,6 +886,10 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
             wrongCurrentPasswords.succeeded(proven);
           }
           throw error;
+        } finally {
+          if (proven === undefined) {
+            changesUnderWay.release(session.user.id);
+          }
         }
         // The write raised the version, ending the sessions of this count: its failures stay, so
         // that their changes still under way, authenticated before the write, are not verified

@@ -43,6 +43,14 @@ describe('the one-time codes', () => {
     expect(codes.check('kim', KIM, code, CLIENT, NOW + 2)).toBe('none');
   });
 
+  it('are drawn from every number of eight digits, also those that begin with a zero (#296)', () => {
+    const codes = createCodeStore({ key: randomBytes(32) });
+    const drawn = Array.from({ length: 300 }, () => Number(codes.issue('kim', KIM, NOW)));
+    // Each fails for a right source with a chance of 0.9 to the power 300, 2 in 100,000,000,000,000.
+    expect(Math.min(...drawn)).toBeLessThan(10_000_000);
+    expect(Math.max(...drawn)).toBeGreaterThanOrEqual(90_000_000);
+  });
+
   it('count for the address they were mailed to only, in any case', () => {
     const codes = createCodeStore({ key: randomBytes(32) });
     const code = codes.issue('kim', KIM, NOW);
@@ -256,6 +264,30 @@ describe('the limits on code requests', () => {
     expect(askAllDay(9, later)).toBe(CODE_REQUEST_LIMITS.addressPerDay.times);
     expect(goes(limiter, KIM, CLIENT, later + DAY - 1)).toBe(false);
     expect(goes(limiter, 'noor@example.org', CLIENT, later + DAY - 1)).toBe(true);
+  });
+
+  it('keep the fifty of an address counted, however many other addresses are asked for after them (#296)', () => {
+    const limiter = createCodeRequestLimiter();
+    let granted = 0;
+    for (let at = NOW; at < NOW + 4 * QUARTER; at += QUARTER) {
+      for (let client = 0; client < 5; client++) {
+        for (let request = 0; request < CODE_REQUEST_LIMITS.pair.times; request++) {
+          granted += goes(limiter, KIM, `198.51.100.${String(client)}`, at) ? 1 : 0;
+        }
+      }
+    }
+    expect(granted).toBe(CODE_REQUEST_LIMITS.addressPerDay.times);
+    const later = NOW + 4 * QUARTER;
+    let others = 0;
+    for (let client = 0; client < 1000; client++) {
+      for (let request = 0; request < CODE_REQUEST_LIMITS.client.times; request++) {
+        const address = `nobody-${String(client)}-${String(request)}@example.org`;
+        others += goes(limiter, address, `2001:db8:${client.toString(16)}::/48`, later) ? 1 : 0;
+      }
+    }
+    // Twenty thousand, but for the few that share the place of the full one.
+    expect(others).toBeGreaterThan(19_900);
+    expect(limiter.take(KIM, CLIENT, later)).toBe(DAY - 4 * QUARTER);
   });
 
   it('let a password sign-in mail three codes to an address in fifteen minutes and ten a day, whoever signs in (#297)', () => {

@@ -3,17 +3,22 @@
 // client per day, and the count of the wrong current passwords of a user (#297). The limits on
 // code requests are in codes.test.ts.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { CODE_TRIES, CODE_TRIES_PER_CLIENT } from '../src/access/codes.ts';
 import {
+  ADDRESS_PLACES,
   CODE_REQUEST_LIMITS,
+  CURRENT_PASSWORD_LIMIT,
   FAILURE_LIMITS,
   KEYS_KEPT,
   UNDER_WAY_RETRY_SECONDS,
+  VERIFICATION_MAIL_LIMITS,
+  addressPlace,
   createFailureCount,
   createSignInLimiter,
   createWindowCount,
+  duringAttempt,
   limitText,
   type SignInAttempt,
   type SignInLimiter,
@@ -116,7 +121,50 @@ describe('a count in a window', () => {
   });
 });
 
+describe('the place of an address in the counts over every client (#296)', () => {
+  it('is one of 65,536, the same for the address in any case, and another for nearly every other one', () => {
+    expect(ADDRESS_PLACES).toBe(65_536);
+    expect(addressPlace(' Kim@Example.org ')).toBe(addressPlace('kim@example.org'));
+    const places = new Set<number>();
+    for (let address = 0; address < 20_000; address++) {
+      places.add(Number(addressPlace(`user-${String(address)}@example.org`)));
+    }
+    expect(Math.min(...places)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...places)).toBeLessThan(ADDRESS_PLACES);
+    // Spread evenly, 20,000 addresses take 17,235 places, give or take some 40.
+    expect(places.size).toBeGreaterThan(16_900);
+  });
+
+  it('is chosen by a key of the process, so that nobody outside can tell which addresses share one', async () => {
+    const addresses = Array.from({ length: 8 }, (_, number) => `user-${String(number)}`);
+    vi.resetModules();
+    const another = await import('../src/access/rate-limit.ts');
+    expect(addresses.map(another.addressPlace)).not.toEqual(addresses.map(addressPlace));
+  });
+});
+
 describe('the limits on failed attempts (#296)', () => {
+  it('have the numbers of ADR-0017, as those on the requests and the mails have', () => {
+    expect(FAILURE_LIMITS).toEqual({
+      pairPerMinute: { times: 5, seconds: MINUTE },
+      pair: { times: 20, seconds: QUARTER },
+      client: { times: 50, seconds: QUARTER },
+      address: { times: 100, seconds: QUARTER },
+      clientCodesPerDay: { times: 100, seconds: DAY },
+    });
+    expect(CODE_REQUEST_LIMITS).toEqual({
+      client: { times: 20, seconds: QUARTER },
+      pair: { times: 3, seconds: QUARTER },
+      pairPerDay: { times: 10, seconds: DAY },
+      addressPerDay: { times: 50, seconds: DAY },
+    });
+    expect(VERIFICATION_MAIL_LIMITS).toEqual({
+      address: { times: 3, seconds: QUARTER },
+      addressPerDay: { times: 10, seconds: DAY },
+    });
+    expect(CURRENT_PASSWORD_LIMIT).toEqual({ times: 5, seconds: QUARTER });
+  });
+
   it('refuse a pair for the rest of the minute after five failures in it, in any case of the address', () => {
     const limiter = createSignInLimiter();
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -177,6 +225,41 @@ describe('the limits on failed attempts (#296)', () => {
     expect(waitOf(limiter, password('ann@example.org', '192.0.2.1'), end)).toBe(0);
   });
 
+  it('keep the hundred of an address counted, however many other addresses fail after them', () => {
+    const limiter = createSignInLimiter();
+    for (let failure = 0; failure < FAILURE_LIMITS.address.times; failure++) {
+      const client = `198.51.100.${String(Math.floor(failure / 5))}`;
+      expect(fails(limiter, password('kim@example.org', client), NOW)).toBe(true);
+    }
+    let others = 0;
+    for (let client = 0; client < 400; client++) {
+      for (let attempt = 0; attempt < FAILURE_LIMITS.client.times; attempt++) {
+        const address = `nobody-${String(client)}-${String(attempt)}@example.org`;
+        const by = password(address, `2001:db8:${client.toString(16)}::/48`);
+        others += fails(limiter, by, NOW + 1) ? 1 : 0;
+      }
+    }
+    // Twenty thousand, but for the few that share the place of the full one.
+    expect(others).toBeGreaterThan(19_900);
+    expect(waitOf(limiter, password('kim@example.org', '192.0.2.1'), NOW + 1)).toBe(QUARTER - 1);
+  });
+
+  it('tell the longest wait of the limits that refuse, so that the attempt after it is let through', () => {
+    const limiter = createSignInLimiter();
+    const client = '198.51.100.1';
+    // A hundred wrong codes in the day, the last five of them at one address within the minute.
+    for (const [quarter, codes] of [50, 45, 5].entries()) {
+      for (let entry = 0; entry < codes; entry++) {
+        const address = `user${String(quarter)}-${String(Math.floor(entry / 5))}`;
+        expect(fails(limiter, code(address, client), NOW + quarter * QUARTER)).toBe(true);
+      }
+    }
+    const at = NOW + 2 * QUARTER;
+    expect(waitOf(limiter, password('user2-0', client), at)).toBe(MINUTE);
+    expect(waitOf(limiter, code('user2-0', client), at)).toBe(DAY - 2 * QUARTER);
+    expect(waitOf(limiter, code('user2-0', client), NOW + DAY)).toBe(0);
+  });
+
   it('refuse a client at every address after fifty failures in fifteen minutes', () => {
     const limiter = createSignInLimiter();
     for (let attempt = 0; attempt < 50; attempt++) {
@@ -196,8 +279,15 @@ describe('the limits on failed attempts (#296)', () => {
         const attempt = code(`user${String((at - NOW) / QUARTER)}-${String(entry % 2)}`, client);
         failed += fails(limiter, attempt, at) ? 1 : 0;
       }
-      expect(limiter.begin(password('own@example.org', client), at)).toBe(0);
-      limiter.succeeded(password('own@example.org', client));
+      // An account of the client's own takes its password, and its code while codes are taken.
+      const own = [password('own@example.org', client)];
+      if (failed < FAILURE_LIMITS.clientCodesPerDay.times) {
+        own.push(code('own@example.org', client));
+      }
+      for (const attempt of own) {
+        expect(limiter.begin(attempt, at)).toBe(0);
+        limiter.succeeded(attempt);
+      }
     }
     expect(failed).toBe(FAILURE_LIMITS.clientCodesPerDay.times);
     expect(waitOf(limiter, code('fresh', client), NOW + DAY - 1)).toBe(1);
@@ -238,6 +328,22 @@ describe('the limits on failed attempts (#296)', () => {
     // The pair begins anew, and the hundredth failure of the address refuses it all the same.
     expect(fails(limiter, user, at)).toBe(true);
     expect(waitOf(limiter, user, at)).toBeGreaterThan(MINUTE);
+  });
+
+  it("forget none of the client's failures at a success, so that the fiftieth refuses it at every address", () => {
+    const limiter = createSignInLimiter();
+    const client = '198.51.100.1';
+    for (let failure = 0; failure < FAILURE_LIMITS.client.times - 1; failure++) {
+      const attempt = password(`user${String(Math.floor(failure / 5))}`, client);
+      expect(fails(limiter, attempt, NOW)).toBe(true);
+    }
+    for (const own of [password('own@example.org', client), code('own@example.org', client)]) {
+      expect(limiter.begin(own, NOW)).toBe(0);
+      limiter.succeeded(own);
+    }
+    expect(fails(limiter, password('fresh', client), NOW)).toBe(true);
+    expect(waitOf(limiter, password('own@example.org', client), NOW)).toBe(QUARTER);
+    expect(waitOf(limiter, code('fresher', client), NOW)).toBe(QUARTER);
   });
 
   it('keep every ceiling over all clients at five times what one client may spend', () => {
@@ -300,6 +406,55 @@ describe('the attempts under way (the review of pull request B)', () => {
     expect(daily.begin(code('kim', '192.0.2.9'), at)).toBe(0);
     expect(daily.begin(code('ann', '192.0.2.9'), at)).toBe(UNDER_WAY_RETRY_SECONDS);
     expect(daily.begin(password('ann', '192.0.2.9'), at)).toBe(0);
+  });
+});
+
+describe('the work of an attempt (#296)', () => {
+  const kim = password('kim', '192.0.2.1');
+  /** Makes an attempt whose work is the one given, or throws what the limits or the work throw. */
+  const make = (limiter: SignInLimiter, work: Parameters<typeof duringAttempt<string>>[3]) => {
+    expect(limiter.begin(kim, NOW)).toBe(0);
+    return duringAttempt(limiter, kim, NOW, work);
+  };
+  /** How many more attempts of the pair fit at once: five without a failure or one under way. */
+  const fit = (limiter: SignInLimiter) => {
+    let begun = 0;
+    while (limiter.begin(kim, NOW) === 0) {
+      begun += 1;
+    }
+    for (let attempt = 0; attempt < begun; attempt++) {
+      limiter.release(kim);
+    }
+    return begun;
+  };
+
+  it('answers with it, and ends the attempt as it says', async () => {
+    const limiter = createSignInLimiter();
+    const failing = make(limiter, (end) => {
+      end.failed();
+      return Promise.resolve('wrong');
+    });
+    await expect(failing).resolves.toBe('wrong');
+    expect(fit(limiter)).toBe(4);
+    await make(limiter, (end) => {
+      end.succeeded();
+      return Promise.resolve('right');
+    });
+    expect(fit(limiter)).toBe(5);
+  });
+
+  it('counts the attempt as under way until it ends, and as nothing once it ended without a word', async () => {
+    const limiter = createSignInLimiter();
+    let during = -1;
+    await make(limiter, () => {
+      during = fit(limiter);
+      return Promise.resolve('neither');
+    });
+    expect(during).toBe(4);
+    expect(fit(limiter)).toBe(5);
+    const broken = make(limiter, () => Promise.reject(new Error('no answer')));
+    await expect(broken).rejects.toThrow('no answer');
+    expect(fit(limiter)).toBe(5);
   });
 });
 
