@@ -25,6 +25,7 @@
 
 import {
   notifyManager,
+  useQuery,
   useQueryClient,
   type QueryClient,
   type QueryFilters,
@@ -70,6 +71,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAnsweredAgain } from '../api/answeredAgain.ts';
 import { followModel, sameChange } from '../api/modelEvents.ts';
 import {
   modelQuery,
@@ -925,6 +927,12 @@ export function EditingProvider({
     return life.end;
   }, [life]);
 
+  /**
+   * The last change whose consequences are read or asked for: the one of the model as read, or that of
+   * a `hello` that had everything read again, so that the model's answer after it does not once more.
+   */
+  const known = useRef<ModelDetails['lastChange'] | null>(undefined);
+
   // The changes that other tabs make (ADR-0019), while the model is open.
   useEffect(
     () =>
@@ -937,6 +945,7 @@ export function EditingProvider({
             if (!sameChange(read.lastChange, data.lastChange)) {
               objects.added(); // it is not known which changes were missed
               remote(EVERYTHING_READ);
+              known.current = data.lastChange;
             } else if (again) {
               remote(ACCESS_READ);
             }
@@ -973,6 +982,23 @@ export function EditingProvider({
       }),
     [modelId, client, remote, reread, takeLastChange, objects],
   );
+
+  // When a later read of the model is answered after a failure (#580), its last change is compared
+  // with the one from before, as at the stream's `hello`: the stream was often away meanwhile, and a
+  // `hello` after this answer finds the last change that it brought.
+  const { data: lastChange, isRefetchError } = useQuery({
+    ...modelQuery(modelId),
+    select: (read) => read.lastChange ?? null,
+  });
+  useAnsweredAgain(isRefetchError, () => {
+    if (!sameChange(known.current, lastChange)) {
+      objects.added(); // it is not known which changes were missed
+      remote(EVERYTHING_READ);
+    }
+  });
+  useEffect(() => {
+    known.current = lastChange;
+  }, [lastChange]);
 
   // After the end (#415), as an edit refused late, nobody sees a notice and none is set.
   const notify = useCallback(

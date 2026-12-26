@@ -9,9 +9,10 @@
 // What the web holds of a user goes with the user's session (#301; ADR-0016, "What the browser
 // keeps"): the queries, and what the browser's storage and the page's modules keep of the user's
 // models (browserStorage.ts). `follow` is the one place for it, which every way a session begins,
-// ends, or is read passes: the sign-in, the sign-out here or everywhere, the change of the
-// password, a 401 of any call, the read of the session when the page loads, as after the return
-// from the sign-in provider, and a sign-out or a sign-in in another tab of the browser.
+// ends, or is read passes: the sign-in, the sign-out here or everywhere once the app-api has
+// answered it, the change of the password, a 401 of any call, the read of the session when the page
+// loads, as after the return from the sign-in provider, and a sign-out or a sign-in in another tab
+// of the browser.
 
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import {
@@ -31,6 +32,8 @@ import {
   postApiSessionPassword,
 } from '@webarchi/app-api-client';
 
+import { READ_AGAIN_MS } from '../api/answeredAgain.ts';
+import { changesOver } from '../api/changesUnderWay.ts';
 import { api } from '../api/queries.ts';
 import { keepContentOf, onSessionElsewhere } from '../browserStorage.ts';
 
@@ -86,6 +89,11 @@ export function withoutSsoReason(hash: string): string {
 
 export type SessionState =
   | { readonly kind: 'signedIn'; readonly user: SessionUser }
+  /**
+   * The user signs out, and the app-api has not answered it: the session holds until then, as the
+   * cookie is the browser's and only the app-api can clear it. `Leaving.tsx` asks for the end.
+   */
+  | { readonly kind: 'leaving'; readonly user: SessionUser; readonly everywhere: boolean }
   /** No session; `ended` when one ended under the user: an expiry, or a sign-out elsewhere. */
   | { readonly kind: 'anonymous'; readonly ended?: boolean };
 
@@ -136,7 +144,7 @@ export async function readSession(signal?: AbortSignal): Promise<SessionState> {
 }
 
 const userOf = (state: SessionState | undefined) =>
-  state?.kind === 'signedIn' ? state.user.id : undefined;
+  state === undefined || state.kind === 'anonymous' ? undefined : state.user.id;
 
 /** Drops every query but the session's: what the screens read was the user's. */
 function dropQueries(client: QueryClient): void {
@@ -158,8 +166,14 @@ function follow(client: QueryClient, before: SessionState | undefined, now: Sess
   keepContentOf(user);
 }
 
+/** Drops a read of the session that is under way: it began before what the page does with it now. */
+function stopReading(client: QueryClient): void {
+  void client.cancelQueries({ queryKey: SESSION_KEY, exact: true });
+}
+
 /** Puts the session to a state that a call of this page made, and has the web follow it. */
 function become(client: QueryClient, state: SessionState): void {
+  stopReading(client);
   const before = client.getQueryData<SessionState>(SESSION_KEY);
   client.setQueryData(SESSION_KEY, state);
   follow(client, before, state);
@@ -170,11 +184,19 @@ export function sessionOptions() {
     queryKey: SESSION_KEY,
     queryFn: async ({ signal, client }) => {
       const state = await readSession(signal);
+      // Dropped just after its answer came (`stopReading`): the web follows it no more.
+      signal.throwIfAborted();
       // The session may be another's than the page had: it expired, or the page came back from
       // the sign-in provider or from a sign-in in another tab as another user.
       follow(client, client.getQueryData<SessionState>(SESSION_KEY), state);
       return state;
     },
+    // While the user signs out, the answer to that decides, and no read of the session.
+    enabled: ({ state }) => state.data?.kind !== 'leaving',
+    // For the screens of a signed-in user, which stay when a read fails (#580). The login needs no
+    // session, and a page without either offers to try again.
+    refetchInterval: ({ state }) =>
+      state.status === 'error' && state.data?.kind === 'signedIn' ? READ_AGAIN_MS : false,
   });
 }
 
@@ -218,25 +240,71 @@ export async function signInWithCode(
   return user;
 }
 
-export async function signOut(client: QueryClient): Promise<void> {
-  try {
-    const { error, response } = answered(await deleteApiSession({ client: api }));
-    if (!response.ok && response.status !== 401) {
-      throw refusal(response, error);
-    }
-  } finally {
-    endSession(client, false);
+/**
+ * The user signs out, here or everywhere: the page asks the app-api for the end of the session from
+ * here on (`Leaving.tsx`), and reads the session no more. What the web holds of the user stays until
+ * the answer, and the other tabs hear nothing before it, as the session holds there too.
+ */
+function leave(client: QueryClient, everywhere: boolean): void {
+  const state = client.getQueryData<SessionState>(SESSION_KEY);
+  if (state?.kind === 'signedIn') {
+    stopReading(client);
+    const leaving: SessionState = { kind: 'leaving', user: state.user, everywhere };
+    client.setQueryData(SESSION_KEY, leaving);
   }
 }
 
-export async function signOutEverywhere(client: QueryClient): Promise<void> {
-  try {
-    const { error, response } = answered(await postApiSessionEndAll({ client: api }));
-    if (!response.ok && response.status !== 401) {
-      throw refusal(response, error);
-    }
-  } finally {
-    endSession(client, false);
+export function signOut(client: QueryClient): void {
+  leave(client, false);
+}
+
+export function signOutEverywhere(client: QueryClient): void {
+  leave(client, true);
+}
+
+/**
+ * Asks the app-api to end the session, here or everywhere, and throws unless it answered so before
+ * `signal` ends the call. A sign-out comes after the changes of this page that are under way: while
+ * a call that changes something has no answer yet, the end is asked for once more after it. That
+ * wait has no limit of its own, as the browser and the proxy end such a call: `onWait` tells that the
+ * app-api has answered and that the wait begins, and `onAsk` that it is over and the next call for the
+ * end goes out, which has a limit again.
+ */
+export async function askForTheEnd(
+  everywhere: boolean,
+  signal: AbortSignal,
+  { onWait, onAsk }: { readonly onWait: () => void; readonly onAsk: () => void },
+): Promise<void> {
+  await askOnce(everywhere, signal);
+  for (let changes = changesOver(); changes !== undefined; changes = changesOver()) {
+    onWait();
+    const stopped = new Promise((resolve) => {
+      signal.addEventListener('abort', resolve, { once: true });
+    });
+    await Promise.race([changes, stopped]);
+    onAsk();
+    // Once the page has gone on without this try, this throws without a call.
+    await askOnce(everywhere, signal);
+  }
+}
+
+/**
+ * Asks once, and throws unless the app-api answered that the session ended: `204`, or its own `401`,
+ * as the session had ended already, also by an earlier try whose answer did not come. Anything else,
+ * as the page that a proxy answers in its place, whatever its status, says nothing about the session.
+ */
+async function askOnce(everywhere: boolean, signal: AbortSignal): Promise<void> {
+  const { error, response } = answered(
+    await (everywhere
+      ? postApiSessionEndAll({ client: api, signal })
+      : deleteApiSession({ client: api, signal })),
+  );
+  if (response.status === 204) {
+    return;
+  }
+  const refused = refusal(response, error);
+  if (refused.status !== 401 || refused.code !== 'Unauthenticated') {
+    throw refused;
   }
 }
 
@@ -257,8 +325,13 @@ export async function changePassword(
   );
   const user: SessionUser = data.user;
   // The user stays, with a new session: the queries and the content stay too. The sessions that
-  // the change ended elsewhere end there by their 401.
-  become(client, { kind: 'signedIn', user });
+  // the change ended elsewhere end there by their 401. Only while the page has the user signed in: a
+  // sign-out that is under way waits for this change and asks for the end of the new session, and one
+  // that has ended stands, also when the rest of this answer comes after it.
+  const now = client.getQueryData<SessionState>(SESSION_KEY);
+  if (now?.kind === 'signedIn' && now.user.id === user.id) {
+    become(client, { kind: 'signedIn', user });
+  }
   return user;
 }
 
@@ -271,7 +344,9 @@ export async function changePassword(
  */
 export function attachSessionGuard(client: QueryClient): () => void {
   const onError = (error: unknown) => {
-    if (endsSession(error)) {
+    // While the user signs out, the answer to that decides (`askForTheEnd`), and no other call's.
+    const leaving = client.getQueryData<SessionState>(SESSION_KEY)?.kind === 'leaving';
+    if (endsSession(error) && !leaving) {
       endSession(client, true);
     }
   };

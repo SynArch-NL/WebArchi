@@ -269,11 +269,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
               {t('workbench.allModels')}
             </a>
             <h1 className={styles.title}>
-              {model.isSuccess
-                ? model.data.name
-                : model.isError
-                  ? t('app.title')
-                  : t('workbench.loading')}
+              {model.data?.name ?? (model.isError ? t('app.title') : t('workbench.loading'))}
             </h1>
             <UndoRedo />
             <button type="button" className={styles.button} onClick={resetLayout}>
@@ -282,7 +278,14 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
             <UserMenu />
           </header>
           <Notices />
-          {model.isError ? (
+          {/* A later read that fails, as when the app-api does not answer for a moment, leaves the
+              panels with what was typed in them, and says so above them (#580). */}
+          {model.isRefetchError ? (
+            <p role="alert" className={styles.notReadAgain}>
+              {t('workbench.notReadAgain', { message: model.error.message })}
+            </p>
+          ) : null}
+          {model.isLoadingError ? (
             <p role="alert" className={styles.error}>
               {t('workbench.failed', { message: model.error.message })}
             </p>

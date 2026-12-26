@@ -288,12 +288,14 @@ type DataOf<Queries> = {
 function settled<const Queries extends readonly UseQueryResult[]>(
   queries: Queries,
   sheet: (...data: DataOf<Queries>) => Sheet,
+  /** Whether the workbench tells of a later read that fails, so that the sheet stays (#580). */
+  toldAbove = false,
 ): SheetResult {
-  const failed = queries.find((query) => query.isError);
+  const failed = queries.find((query) => (toldAbove ? query.isLoadingError : query.isError));
   if (failed?.error != null) {
     return { status: 'error', message: failed.error.message };
   }
-  if (queries.some((query) => !query.isSuccess)) {
+  if (queries.some((query) => query.data === undefined)) {
     return { status: 'pending' };
   }
   return {
@@ -385,24 +387,28 @@ function useModelSheet(): SheetResult {
   const { t } = useTranslation();
   const { modelId } = useWorkbench();
   const model = useModel(modelId);
-  return settled([model], (data) => {
-    return {
-      title: data.name,
-      tabs: {
-        main: (
-          <>
-            <NameField value={data.name} version={data.version} />
-            <TextValue label={t('properties.file')} value={data.source ?? ''} />
-            <PurposeField text={data.purpose} version={data.version} />
-          </>
-        ),
-        properties: <PropertiesTab />,
-        arm: <ArmSettingsTab settings={data.arm} version={data.version} />,
-        colours: <ColoursTab defaults={data.appearance} version={data.version} />,
-        figures: <FiguresTab defaults={data.appearance} version={data.version} />,
-      },
-    };
-  });
+  return settled(
+    [model],
+    (data) => {
+      return {
+        title: data.name,
+        tabs: {
+          main: (
+            <>
+              <NameField value={data.name} version={data.version} />
+              <TextValue label={t('properties.file')} value={data.source ?? ''} />
+              <PurposeField text={data.purpose} version={data.version} />
+            </>
+          ),
+          properties: <PropertiesTab />,
+          arm: <ArmSettingsTab settings={data.arm} version={data.version} />,
+          colours: <ColoursTab defaults={data.appearance} version={data.version} />,
+          figures: <FiguresTab defaults={data.appearance} version={data.version} />,
+        },
+      };
+    },
+    true,
+  );
 }
 
 function useFolderSheet(folderId: string): SheetResult {

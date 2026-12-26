@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppApiError } from '@webarchi/app-api-client';
 import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
 
+import { READ_AGAIN_MS, readFailedAgain, useAnsweredAgain } from '../api/answeredAgain.ts';
 import { modelQuery, queryKeys } from '../api/queries.ts';
 import { EditingFor } from '../editing/EditingContext.tsx';
 import { navigate } from '../routing.ts';
@@ -36,8 +37,18 @@ export function OpenModel({ modelId, children }: { modelId: string; children: Re
 
 function OpenModelProvider({ modelId, children }: { modelId: string; children: ReactNode }) {
   const client = useQueryClient();
-  // The model with the user's `access`, read again whenever the window regains focus (ADR-0016).
-  const model = useQuery({ ...modelQuery(modelId), refetchOnWindowFocus: 'always' });
+  // The model with the user's `access`, read again whenever the window regains focus (ADR-0016),
+  // and by itself while a later read of it fails: its answer tells that the app-api is back, also
+  // when the session was not read meanwhile, and has what else failed read again (#580).
+  const model = useQuery({
+    ...modelQuery(modelId),
+    refetchOnWindowFocus: 'always',
+    refetchInterval: ({ state }) =>
+      state.status === 'error' && state.data !== undefined ? READ_AGAIN_MS : false,
+  });
+  useAnsweredAgain(model.isRefetchError, () => {
+    readFailedAgain(client);
+  });
   const lostName = model.data?.name ?? modelId;
   // Once: the queries dropped here are read again by whoever still shows them, which fails again,
   // without the model's name, while the route leaves the model.

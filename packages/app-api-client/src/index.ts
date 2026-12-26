@@ -74,6 +74,8 @@ export interface AppApiOptions {
    * #489); by default an English one.
    */
   readonly describeUnaddressable?: DescribeUnaddressable;
+  /** Told of every call as it is sent, with its answer to come. */
+  readonly onCall?: (request: Request, answer: Promise<Response>) => void;
 }
 
 export function createAppApi(options: AppApiOptions = {}): AppApi {
@@ -88,7 +90,14 @@ export function createAppApi(options: AppApiOptions = {}): AppApi {
     // client's default would take the response's content type at its word.
     parseAs: 'json',
     // Late binding, so that a test or a mock can replace globalThis.fetch after the client exists.
-    fetch: (input, init) => (doFetch ?? globalThis.fetch)(input, init),
+    fetch: (input, init) => {
+      const answer = (doFetch ?? globalThis.fetch)(input, init);
+      // The generated client hands every call over as a `Request`.
+      if (input instanceof Request) {
+        options.onCall?.(input, answer);
+      }
+      return answer;
+    },
   });
   rejectWithoutAnswer(client);
   // A call with `.` or `..` as a parameter of its path would ask for another resource (issue #489).

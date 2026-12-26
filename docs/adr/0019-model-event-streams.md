@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-17
-- Amended: 2026-12-05 (issue #383): what a stream tells while it checks the caller's access, `deleted` included ("What a stream tells during a check")
+- Amended: 2026-12-05 (issue #383): what a stream tells while it checks the caller's access, `deleted` included ("What a stream tells during a check"); 2026-12-26 (issue #580): the last change is also compared when the open model is answered after a failed read
 
 ## Context
 
@@ -58,6 +58,7 @@ With these:
 - **Opening the stream listens first, then reads the model's own triples once** for the last change, and checks the caller's access once more, as a grant can be taken away after the route's authorization. It writes nothing. What comes while it opens is told after `hello`. A comment line every 25 s keeps it alive through proxies with idle timeouts. `X-Accel-Buffering: no` keeps nginx from buffering it.
 - **At most 32 streams per user;** one more answers `429 TooManyStreams`.
 - **After a lost connection or a refusal,** the web connects again. The browser does so after `retry` (3 s); the web retries a refusal from 5 s, doubling to 60 s. It compares the `lastChange` of the new `hello` with the one it read. When they differ, it reads everything again. When they are equal after a reconnection, it reads the model's `access` again.
+- **When the open model is answered after a read of it failed** (issue #580), the web compares its last change in the same way with the one from before the failure: the stream may open only later, and its `hello` then finds the last change of that answer. A last change that comes while the stream is away without such a failure, with a read of the model or with an own edit, is not compared yet ([#586](https://github.com/SynArch-NL/WebArchi/issues/586)).
 - **A refused stream reads the model again,** so a session or a grant that ended shows as on any read. A `deleted` stream sends the user back to the library with "<model> was deleted."
 
 ## Consequences

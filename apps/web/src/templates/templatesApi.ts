@@ -12,6 +12,7 @@ import {
 import { safeFileName } from '@webarchi/core';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { changing } from '../api/changesUnderWay.ts';
 import { api, queryKeys, readAgain } from '../api/queries.ts';
 import { download } from '../download.ts';
 
@@ -83,16 +84,21 @@ export async function saveAsTemplate(request: {
   readonly description: string;
   readonly thumbnails: readonly { readonly number: number; readonly png: string }[];
 }): Promise<TemplateSummary> {
-  return (await send('/api/templates', {
+  return (await change('/api/templates', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(request),
   })) as TemplateSummary;
 }
 
+/** Sends what changes something, which a sign-out waits for (`api/changesUnderWay.ts`). */
+function change(...call: Parameters<typeof send>): Promise<unknown> {
+  return changing(send(...call));
+}
+
 /** Adds a template from an .architemplate file. */
 export async function addTemplateFile(file: File): Promise<TemplateSummary> {
-  return (await send(`/api/templates/import?fileName=${encodeURIComponent(file.name)}`, {
+  return (await change(`/api/templates/import?fileName=${encodeURIComponent(file.name)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/octet-stream' },
     body: file,
@@ -103,7 +109,7 @@ export async function updateTemplate(
   templateId: string,
   changes: { readonly name?: string; readonly description?: string },
 ): Promise<TemplateSummary> {
-  return (await send(`/api/templates/${pathSegment(templateId, 'templateId')}`, {
+  return (await change(`/api/templates/${pathSegment(templateId, 'templateId')}`, {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(changes),
@@ -122,7 +128,7 @@ export async function downloadTemplate(templateId: string, name: string): Promis
 }
 
 export async function deleteTemplate(templateId: string): Promise<void> {
-  await send(`/api/templates/${pathSegment(templateId, 'templateId')}`, { method: 'DELETE' });
+  await change(`/api/templates/${pathSegment(templateId, 'templateId')}`, { method: 'DELETE' });
 }
 
 /** New Model From Template: the template's model with new IDs, as a new model. */
@@ -130,7 +136,7 @@ export function useCreateFromTemplate() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (templateId: string) =>
-      (await send('/api/models', {
+      (await change('/api/models', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ templateId }),
