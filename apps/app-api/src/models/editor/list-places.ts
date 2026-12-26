@@ -7,7 +7,7 @@
  * The places taken in lists, by the key of the list, with a heap of the places of each list: an
  * object placed at the end of a list finds it without a walk over the list, so that placing n
  * objects in one list costs about n log n steps, never a walk per object (issues #359 and #426).
- * Exported for its test, which also counts the steps over the heaps that `newHeap` makes.
+ * The test of that cost counts the steps over the heaps, which `newHeap` makes.
  *
  * The end is the place after the highest one taken, also after a release of that highest place:
  * each list keeps its places on a heap, highest first, from which a released place leaves only

@@ -410,7 +410,6 @@ function withImagePaths(
   }
 }
 
-/** The operations that change a text feature of one object. */
 /** The operations that set the whole content of a model, which they check whole. */
 const WHOLE_MODEL_OPERATIONS: ReadonlySet<Operation['type']> = new Set<Operation['type']>([
   'importModel',

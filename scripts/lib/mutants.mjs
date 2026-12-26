@@ -47,6 +47,11 @@ const OPERATIONS = 'apps/app-api/src/models/operations.ts';
 const LIST_PLACES = 'apps/app-api/src/models/editor/list-places.ts';
 const EDITOR_CONTEXT = 'apps/app-api/src/models/editor/context.ts';
 const OBJECT_EDIT = 'apps/app-api/src/models/editor/object-edit.ts';
+const FORMAT_PART = 'apps/app-api/src/models/editor/parts/format.ts';
+/** The context of a part over the storage, where the builders of a compound have its overlay. */
+const STORAGE_CONTEXT =
+  'editorContext(healthyData, { baseIri: options.baseIri, actor: actorNow, ' +
+  'rules: options.rules, viewpoints: options.viewpoints })';
 const READER = 'apps/app-api/src/models/reader.ts';
 const MODEL_QUERIES = 'apps/app-api/src/models/model-queries.ts';
 const FROM_TRIPLES = 'packages/model-rdf/src/from-triples.ts';
@@ -778,7 +783,9 @@ export const MUTANTS = [
   // What every part of the editor goes through (#315).
   {
     id: 'editor-gone-model',
-    rule: 'Every operation on a model that is not stored answers that there is no such model',
+    rule:
+      'An operation on a model that is not stored answers that there is no such model, unless it ' +
+      'looks for a folder, a view, or an element of it first',
     file: EDITOR_CONTEXT,
     find: 'if (!isModel(own)) {',
     replace: 'if (false) {',
@@ -815,9 +822,54 @@ export const MUTANTS = [
   {
     id: 'edit-inverse-stored-odd-value',
     rule: 'The inverse of a format gives the default for a stored value that the format does not take',
-    file: 'apps/app-api/src/models/editor/parts/format.ts',
+    file: FORMAT_PART,
     find: 'formatValueProblem(kind, name, value) === undefined\n',
     replace: 'true\n',
+    tests: ['apps/app-api/test/one-object-edits.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'editor-attributes-read-storage',
+    rule: 'An edit of an attribute in a compound meets what the edits before it left',
+    file: OPERATIONS,
+    find: 'attributeEdits(context)',
+    replace: `attributeEdits(${STORAGE_CONTEXT})`,
+    tests: ['apps/app-api/test/one-object-edits.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'editor-properties-read-storage',
+    rule: 'An edit of the properties in a compound meets what the edits before it left',
+    file: OPERATIONS,
+    find: 'propertyEdits(context)',
+    replace: `propertyEdits(${STORAGE_CONTEXT})`,
+    tests: ['apps/app-api/test/one-object-edits.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-label-other-features',
+    rule: 'A label expression keeps the other features of its object, such as a gradient',
+    file: FORMAT_PART,
+    find: 'putFeature(features,',
+    replace: 'putFeature([],',
+    tests: ['apps/app-api/test/one-object-edits.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-appearance-other-features',
+    rule: 'The appearance defaults keep the other features of the model',
+    file: FORMAT_PART,
+    find: 'withAppearanceDefaults(features,',
+    replace: 'withAppearanceDefaults([],',
+    tests: ['apps/app-api/test/one-object-edits.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-arm-other-features',
+    rule: 'The settings of the relationship manager keep the other features of the model',
+    file: 'apps/app-api/src/models/editor/parts/attributes.ts',
+    find: 'withArmSettings(features,',
+    replace: 'withArmSettings([],',
     tests: ['apps/app-api/test/one-object-edits.test.ts'],
     packages: APP_API_TESTS,
   },

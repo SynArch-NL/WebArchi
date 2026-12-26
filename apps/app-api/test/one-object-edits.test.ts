@@ -5,7 +5,7 @@
 // keep saying, whichever module builds the operation.
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import { DEFAULT_ARM_SETTINGS } from '@webarchi/core';
+import { DEFAULT_APPEARANCE_DEFAULTS, DEFAULT_ARM_SETTINGS } from '@webarchi/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
@@ -13,6 +13,7 @@ import type {
   Operation,
   OperationErrorResponse,
   OperationResult,
+  SingleOperation,
   VersionedTarget,
 } from '../src/models/operations-contract.ts';
 import { operate, operationsApp } from './operations-app.ts';
@@ -24,7 +25,9 @@ const view = (id: string) => ({ kind: 'view', id }) as const;
 
 /**
  * A model in which every attribute that the operations change has a value other than its default,
- * so that an inverse shows what was stored.
+ * so that an inverse shows what was stored. The figure of the actor and the model have a feature
+ * beside those that an operation sets, which each edit has to keep: its inverse names only what the
+ * operation set, so the version that it gives back shows a feature that was lost.
  */
 const MODEL = loadArchimateFile(
   new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8"?>
@@ -56,6 +59,7 @@ const MODEL = loadArchimateFile(
   <folder name="Views" id="views" type="diagrams">
     <element xsi:type="archimate:ArchimateDiagramModel" name="Main" id="main" viewpoint="organization" connectionRouterType="2">
       <child xsi:type="archimate:DiagramObject" id="actor-figure" archimateElement="actor" fillColor="#112233">
+        <feature name="gradient" value="1"/>
         <feature name="labelExpression" value="\${name}"/>
         <bounds x="24" y="24" width="120" height="55"/>
         <sourceConnection xsi:type="archimate:Connection" id="line" source="actor-figure" target="other-figure" archimateRelationship="association"/>
@@ -93,6 +97,7 @@ const MODEL = loadArchimateFile(
   <profile name="Customer" id="customer" conceptType="BusinessActor"/>
   <profile name="Partner" id="partner" conceptType="BusinessActor"/>
   <profile name="Role" id="role" conceptType="BusinessRole"/>
+  <feature name="other" value="kept"/>
 </archimate:model>
 `),
 ).model;
@@ -148,6 +153,8 @@ const ARM = {
   newReverseRelationsTypes: [...DEFAULT_ARM_SETTINGS.newReverseRelationsTypes],
   hiddenRelationsTypes: [...DEFAULT_ARM_SETTINGS.hiddenRelationsTypes],
 };
+
+const APPEARANCE = { ...DEFAULT_APPEARANCE_DEFAULTS, fillColours: {}, figures: {} };
 
 describe('the inverse of an edit of one object', () => {
   const actor = concept('actor');
@@ -272,6 +279,13 @@ describe('the inverse of an edit of one object', () => {
       { type: 'setLabelExpression', target: component('actor-figure'), expression: '' },
       { type: 'setLabelExpression', target: component('actor-figure'), expression: '${name}' },
     ],
+    [
+      {
+        type: 'setAppearanceDefaults',
+        defaults: { ...APPEARANCE, elementLineColour: '#112233' },
+      },
+      { type: 'setAppearanceDefaults', defaults: APPEARANCE },
+    ],
   ];
 
   it.each(EDITS)('sets it back to its version: %j', async (operation, inverse) => {
@@ -287,6 +301,24 @@ describe('the inverse of an edit of one object', () => {
 
     const undone = await operate(app, result.inverse);
     expect(undone.statusCode, undone.body).toBe(200);
+    expect(await versionOf(target)).toBe(before);
+  });
+
+  // Each part of the editor takes the client from its context, which in a compound is the overlay
+  // (ADR-0014): a part that read the storage would meet the version from before the first edit.
+  it.each(EDITS)('meets what the edit left, also within one compound: %j', async (operation) => {
+    const target = targetOf(operation);
+    const before = await versionOf(target);
+    const edit = { ...operation, expected: before };
+    const tried = await operate(app, edit, { dryRun: true });
+    expect(tried.statusCode, tried.body).toBe(200);
+    const { inverse } = tried.json<OperationResult>();
+    const response = await operate(app, {
+      type: 'compound',
+      operations: [edit, inverse as SingleOperation],
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json<OperationResult>().versions).toEqual([{ target, version: before }]);
     expect(await versionOf(target)).toBe(before);
   });
 
@@ -564,5 +596,12 @@ describe('the refusal of an edit of one object', () => {
         conflicts: [{ target, expected: 'before', version: await versionOf(target) }],
       });
     }
+  });
+
+  it('names the change before a text that no file can hold, as the version is compared first', async () => {
+    const stale: Operation = { type: 'rename', target: actor, name: 'a\u0001', expected: 'before' };
+    expect(await refusalOf(stale)).toBe(
+      '409 ConflictingChange: concept actor has changed since it was read',
+    );
   });
 });

@@ -1,9 +1,13 @@
 /**
  * What the parts of the editor share (ADR-0014, issue #315): the object that each part takes, with
  * the storage that it reads, what an operation reads of its target, and the last change that it
- * writes; and what a part answers. The parts know this folder and the queries of a model
- * (`model-queries.ts`), and neither one another nor the editor, `operations.ts`, which gives each
- * operation to its part (`.dependency-cruiser.cjs`).
+ * writes; and what a part answers.
+ *
+ * A part imports no other module that builds operations: not another part, not the editor
+ * (`operations.ts`, which gives each operation to its part), and not `model-import.ts` or
+ * `change-id.ts` (`.dependency-cruiser.cjs`). None needs one yet. A part that will, as a generated
+ * view needs the restore, is handed it by the editor beside this context (ADR-0014, "The editor in
+ * parts").
  */
 
 import { RDF_TERMS, type RdfClassMapping, type RelationshipsMatrix } from '@webarchi/core';

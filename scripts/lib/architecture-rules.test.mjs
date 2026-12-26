@@ -28,16 +28,28 @@ describe('the rules of dependency-cruiser', () => {
     'healthydata-client-server-side-only',
     'shared-web-not-to-shells',
   ];
-  /** Files laid out as in the repository, each importing the files it names. */
+  /** Files laid out as in the repository, each importing the files it names, or a type of them. */
   const files = {
     'packages/healthydata-client/src/index.ts': [],
     'apps/app-api/src/client.ts': ['../../../packages/healthydata-client/src/index.ts'],
     'apps/app-api/src/models/model-queries.ts': [],
     'apps/app-api/src/models/editor/context.ts': ['../model-queries.ts', './parts/text.ts'],
-    'apps/app-api/src/models/editor/errors.ts': ['../operations.ts'],
+    // What the parts share may take a type of the import into a model, whose problems its error has.
+    'apps/app-api/src/models/editor/errors.ts': ['../operations.ts', 'type ../model-import.ts'],
+    'apps/app-api/src/models/editor/parts/attributes.ts': ['type ./text.ts', '../../change-id.ts'],
     'apps/app-api/src/models/editor/parts/format.ts': ['../errors.ts', './text.ts'],
+    'apps/app-api/src/models/editor/parts/properties.ts': [
+      '../../operations.ts',
+      'type ../../model-import.ts',
+    ],
     'apps/app-api/src/models/editor/parts/text.ts': ['../../model-queries.ts'],
-    'apps/app-api/src/models/operations.ts': ['./editor/context.ts', './editor/parts/format.ts'],
+    'apps/app-api/src/models/change-id.ts': [],
+    'apps/app-api/src/models/model-import.ts': ['type ./editor/errors.ts'],
+    'apps/app-api/src/models/operations.ts': [
+      './editor/context.ts',
+      './editor/parts/format.ts',
+      './change-id.ts',
+    ],
     'packages/semantic-install/src/install.ts': ['../../healthydata-client/src/index.ts'],
     'scripts/smoke.ts': ['../packages/healthydata-client/src/index.ts'],
     'tests/integration/read.ts': ['../../packages/healthydata-client/src/index.ts'],
@@ -56,6 +68,10 @@ describe('the rules of dependency-cruiser', () => {
     'apps/web/src/model/open.ts': ['../workbench/Workbench.ts'],
     'apps/web/src/main.ts': ['./App.tsx'],
   };
+  const importOf = (target) =>
+    target.startsWith('type ')
+      ? `import type { Example } from '${target.slice('type '.length)}';`
+      : `import '${target}';`;
   let dir;
   let violations;
 
@@ -67,7 +83,7 @@ describe('the rules of dependency-cruiser', () => {
         join(dir, path),
         imports === null
           ? '.x { color: red; }\n'
-          : `${imports.map((target) => `import '${target}';`).join('\n')}\nexport {};\n`,
+          : `${imports.map(importOf).join('\n')}\nexport {};\n`,
       );
     }
     const result = await cruise(
@@ -76,7 +92,8 @@ describe('the rules of dependency-cruiser', () => {
         baseDir: dir,
         validate: true,
         ruleSet: { forbidden: depcruiseConfig.forbidden },
-        tsPreCompilationDeps: true,
+        // As configured: without it, an import of a type alone is not seen.
+        tsPreCompilationDeps: depcruiseConfig.options.tsPreCompilationDeps,
         doNotFollow: { path: 'node_modules' },
       },
       { extensions: ['.ts', '.tsx', '.css'] },
@@ -108,11 +125,15 @@ describe('the rules of dependency-cruiser', () => {
     ]);
   });
 
-  it("keep the parts of the app-api's editor, and what they share, from the parts and the editor", () => {
+  it("keep the parts of the app-api's editor, and what they share, from the parts and the editor, types included", () => {
     expect(violations.filter((line) => line.startsWith('editor'))).toEqual([
       'editor-parts-apart: apps/app-api/src/models/editor/context.ts -> apps/app-api/src/models/editor/parts/text.ts',
       'editor-parts-apart: apps/app-api/src/models/editor/errors.ts -> apps/app-api/src/models/operations.ts',
+      'editor-parts-apart: apps/app-api/src/models/editor/parts/attributes.ts -> apps/app-api/src/models/change-id.ts',
+      'editor-parts-apart: apps/app-api/src/models/editor/parts/attributes.ts -> apps/app-api/src/models/editor/parts/text.ts',
       'editor-parts-apart: apps/app-api/src/models/editor/parts/format.ts -> apps/app-api/src/models/editor/parts/text.ts',
+      'editor-parts-apart: apps/app-api/src/models/editor/parts/properties.ts -> apps/app-api/src/models/model-import.ts',
+      'editor-parts-apart: apps/app-api/src/models/editor/parts/properties.ts -> apps/app-api/src/models/operations.ts',
     ]);
   });
 

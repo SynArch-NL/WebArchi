@@ -51,6 +51,9 @@ const THROUGH_ENTRIES_LISTED = [
 const THROUGH_ENTRIES_COMMENT =
   'Code outside a package reaches it through an entry that its package.json exports (#309, #332).';
 
+const EDITOR_PARTS_COMMENT =
+  "A part of the app-api's editor imports no other module that builds operations: not another part, not the editor, which gives each operation to its part, and not the import into a model or the change of an ID. What the parts share (models/editor/) imports neither a part nor the editor (#315).";
+
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
   forbidden: [
@@ -109,11 +112,17 @@ module.exports = {
     },
     {
       name: 'editor-parts-apart',
-      comment:
-        "The parts of the app-api's editor know what they share (models/editor/) and the queries of a model, neither one another nor the editor, which gives each operation to its part (#315).",
+      comment: EDITOR_PARTS_COMMENT,
       severity: 'error',
       from: { path: '^apps/app-api/src/models/editor/' },
       to: { path: '^apps/app-api/src/models/(operations\\.ts$|editor/parts/)' },
+    },
+    {
+      name: 'editor-parts-apart',
+      comment: EDITOR_PARTS_COMMENT,
+      severity: 'error',
+      from: { path: '^apps/app-api/src/models/editor/parts/' },
+      to: { path: '^apps/app-api/src/models/(model-import|change-id)\\.ts$' },
     },
     {
       name: 'web-no-node-builtins',

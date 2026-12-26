@@ -12,7 +12,7 @@ Refs #315: the first of five steps in which `apps/app-api/src/models/operations.
 
 - **`apps/app-api/src/models/editor/`,** what the parts share:
   - `errors.ts`: `OperationError` with its codes, a failure of the storage and of the metamodel as one, and what a message calls a target;
-  - `request-checks.ts`: what is asked of an operation before anything is read, and of its inverse before anything is written;
+  - `request-checks.ts`: what is asked of an operation by itself, whatever the model holds, and of its inverse before anything is written;
   - `list-places.ts`: `ListPlaces`;
   - `context.ts`: the context that a part takes (`EditorContext`: the client, the queries, the base IRI, the actor, the snapshot, the last change, and the installed rules and viewpoints), what a part answers (`Built`), and `isModel` and `assertModel`, the check that the model is stored, which was written out 15 times;
   - `stored-checks.ts`: the checks of an image and of a specialization, which more than one part asks;

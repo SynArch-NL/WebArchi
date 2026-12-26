@@ -1,7 +1,12 @@
 /**
- * What the editor asks of an operation before it reads the model or writes anything (ADR-0014): the
- * texts and the classes of the objects that it carries, how deep they nest, how many they are,
- * and which targets it names; and that its inverse fits the operations contract.
+ * What the editor asks of an operation by itself, whatever the model holds (ADR-0014): its texts, the
+ * classes of the objects that it carries, how deep they nest, how many they are, and which targets
+ * it names; and that its inverse fits the operations contract.
+ *
+ * The size and the nesting are asked before anything is read, and the inverse before anything is
+ * written. The rest is asked where the builder of the operation asks it, which can be after a read:
+ * an edit of one object compares the version first, so a stale edit with a text that no file can
+ * hold is a conflict.
  */
 
 import { MAX_XML_DEPTH } from '@webarchi/archimate-io';
