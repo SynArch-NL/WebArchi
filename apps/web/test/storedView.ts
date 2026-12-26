@@ -54,17 +54,25 @@ export interface StoredView {
   readonly statuses: number[];
   /** The IDs of the objects in a container, the view itself by its ID, in their order. */
   readonly childrenOf: (container: string) => string[];
+  /** The container of an object, the view itself by its ID, if the view has the object. */
+  readonly containerOf: (id: string) => string | undefined;
+  /** The place of an object on the canvas, as its containers' places add up. */
+  readonly placeOf: (id: string) => { readonly x: number; readonly y: number };
   /** Holds the next operation of a type before it is stored. */
   readonly holdStore: (type: Operation['type']) => Gate;
   /** Holds the answer of the next operation of a type, which is stored by then. */
   readonly holdAnswer: (type: Operation['type']) => Gate;
   /** Loses the answer of the next operation of a type, which is stored all the same. */
   readonly loseAnswer: (type: Operation['type']) => void;
+  /** Refuses the next operation of a type as a conflict, and stores nothing of it. */
+  readonly refuse: (type: Operation['type']) => void;
   /**
    * Holds the next read of the view, which is the one for the screen after an edit; `begun` tells
    * whether it came. What reads the view after it is answered at once.
    */
   readonly holdRead: () => Gate & { readonly begun: () => boolean };
+  /** Holds every read of the view from now on, those that follow one another among them. */
+  readonly holdReads: () => Gate;
   /** How many times the view was read. */
   readonly reads: () => number;
   /** Calls `tell` as each read of the view begins, until the function that it gives is called. */
@@ -112,8 +120,13 @@ export async function storedAndRead(
 export function storedView(): StoredView {
   const read = JSON.parse(JSON.stringify(fixtures.views[LAYERED])) as {
     view: Record<string, unknown>;
+    version: string;
     versions: Record<string, string>;
+    concepts: { id: string }[];
   };
+  let router: 0 | 1 | 2 = 0;
+  /** The version of the view itself, of which only the router changes here. */
+  const viewVersion = () => `${read.version}-${String(router)}`;
   const objects = new Map<string, StoredObject>();
   const store = (node: Readonly<Record<string, unknown>>, container: string, position: number) => {
     const { children, ...own } = node as { children?: Record<string, unknown>[]; id: string };
@@ -125,6 +138,12 @@ export function storedView(): StoredView {
   ((read.view.children ?? []) as Record<string, unknown>[]).forEach((child, index) => {
     store(child, LAYERED, index);
   });
+  const shownElements = () => new Set([...objects.values()].map(({ own }) => own.archimateElement));
+  const elements = shownElements();
+  // The recorded versions of the rest: an object that left the view has none.
+  const otherVersions = Object.fromEntries(
+    Object.entries(read.versions).filter(([id]) => !objects.has(id)),
+  );
   const childrenOf = (container: string): string[] =>
     [...objects]
       .filter(([, object]) => object.container === container)
@@ -137,6 +156,15 @@ export function storedView(): StoredView {
   const versionOf = (id: string) => {
     const { own, container, position } = objects.get(id) ?? {};
     return JSON.stringify([own, container, position]);
+  };
+  const placeOf = (id: string): { x: number; y: number } => {
+    const object = objects.get(id);
+    if (object === undefined) {
+      return { x: 0, y: 0 };
+    }
+    const origin = placeOf(object.container);
+    const { x, y } = object.own.bounds as Bounds;
+    return { x: origin.x + x, y: origin.y + y };
   };
   const placeAtEnd = (container: string) =>
     Math.max(-1, ...childrenOf(container).map((id) => objects.get(id)?.position ?? 0)) + 1;
@@ -272,6 +300,23 @@ export function storedView(): StoredView {
               restore: true,
             };
       }
+      case 'setFormat': {
+        const { target, formats } = operation;
+        const object = expecting(target.id, operation.expected);
+        objects.set(target.id, { ...object, own: { ...object.own, ...formats } });
+        const before = Object.fromEntries(
+          Object.keys(formats).map((key) => [key, object.own[key] ?? null]),
+        );
+        return { ...operation, formats: before, expected: versionOf(target.id) };
+      }
+      case 'setConnectionRouter': {
+        if (operation.expected !== viewVersion()) {
+          throw new Refused('The view is not as it was read');
+        }
+        const before = router;
+        router = operation.connectionRouterType;
+        return { ...operation, connectionRouterType: before, expected: viewVersion() };
+      }
       case 'importModel': {
         // An import that updates the view, which has one note more in the file.
         addNote(IMPORTED_NOTE, SERVICES);
@@ -321,7 +366,9 @@ export function storedView(): StoredView {
   const stores = new Map<Operation['type'], Gate>();
   const answers = new Map<Operation['type'], Gate>();
   const lost = new Set<Operation['type']>();
+  const refused = new Set<Operation['type']>();
   let heldRead: { gate: Gate; begun: boolean } | undefined;
+  let heldReads: Gate | undefined;
   let reads = 0;
   const tellRead = new Set<() => void>();
   let lastChange: LastChange | undefined;
@@ -347,11 +394,19 @@ export function storedView(): StoredView {
         held.begun = true;
         await held.gate.passed;
       }
+      await heldReads?.passed;
       return HttpResponse.json({
         ...read,
-        view: { ...read.view, children: childrenOf(LAYERED).map(treeOf) },
+        version: viewVersion(),
+        // An element that no object shows any more is not among the concepts of the view.
+        concepts: read.concepts.filter(({ id }) => !elements.has(id) || shownElements().has(id)),
+        view: {
+          ...read.view,
+          connectionRouterType: router,
+          children: childrenOf(LAYERED).map(treeOf),
+        },
         versions: {
-          ...read.versions,
+          ...otherVersions,
           ...Object.fromEntries([...objects.keys()].map((id) => [id, versionOf(id)])),
         },
       });
@@ -384,8 +439,12 @@ export function storedView(): StoredView {
       sent.push(operation);
       await passHeld(stores, operation.type);
       const before = new Map([...objects.keys()].map((id) => [id, versionOf(id)]));
+      const viewBefore = viewVersion();
       let inverse: Operation;
       try {
+        if (refused.delete(operation.type)) {
+          throw new Refused(`${operation.type} is refused`);
+        }
         inverse = applyAll(operation);
       } catch (error: unknown) {
         if (!(error instanceof Refused)) {
@@ -398,9 +457,12 @@ export function storedView(): StoredView {
         );
       }
       // The objects that it made or changed; one that is gone has no version.
-      const versions = [...objects.keys()]
+      const versions: OperationResult['versions'] = [...objects.keys()]
         .filter((id) => before.get(id) !== versionOf(id))
         .map((id) => ({ target: component(id), version: versionOf(id) }));
+      if (viewVersion() !== viewBefore) {
+        versions.push({ target: { kind: 'view', id: LAYERED }, version: viewVersion() });
+      }
       await passHeld(answers, operation.type);
       if (lost.delete(operation.type)) {
         return HttpResponse.error();
@@ -418,15 +480,24 @@ export function storedView(): StoredView {
     sent,
     statuses,
     childrenOf,
+    containerOf: (id) => objects.get(id)?.container,
+    placeOf,
     holdStore: (type) => holdNext(stores, type),
     holdAnswer: (type) => holdNext(answers, type),
     loseAnswer: (type) => {
       lost.add(type);
     },
+    refuse: (type) => {
+      refused.add(type);
+    },
     holdRead: () => {
       const held = { gate: gate(), begun: false };
       heldRead = held;
       return { ...held.gate, begun: () => held.begun };
+    },
+    holdReads: () => {
+      heldReads = gate();
+      return heldReads;
     },
     reads: () => reads,
     onRead: (tell) => {

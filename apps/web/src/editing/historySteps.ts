@@ -1,0 +1,110 @@
+// The Undos and Redos of the open model as its open views follow them (ADR-0014, issue #566). An Undo
+// or a Redo runs in the command stack, outside the views' own edits, but a view shows what it leaves
+// at once, as it shows its own edits, so that a gesture right after it is built on what is stored then.
+// So each open view hears of it when it is asked for, when it is handed over to the stack, with the
+// edit that it is expected to apply to, when its turn comes, with the edit that it does apply to, and
+// when it ended. What a view shows of an edit is kept with the edit, for the steps of it that follow.
+
+import type { Operation } from '@webarchi/app-api-client';
+import type { EditOutcome } from '@webarchi/editing';
+
+import type { ShownChange } from '../views/sceneChange.ts';
+
+/** An Undo or a Redo of an edit. */
+export interface HistoryStep {
+  readonly step: 'undo' | 'redo';
+  /** The edit that it undoes or makes again, as it was asked for. */
+  readonly edit: Operation;
+  /** The operation that it sends, when that is known: not while a step of the edit is under way. */
+  readonly sends: Operation | undefined;
+  /** What the edit's view showed of the edit at once, or of its last step, if it did. */
+  readonly change: ShownChange | undefined;
+  /** Keeps what a view shows of the step, for the next step of the edit. */
+  readonly keep: (change: ShownChange) => void;
+}
+
+/** An Undo or a Redo that was asked for, as one open view follows it. */
+export interface StepOnView {
+  /**
+   * It is handed over to the command stack, and is expected to be this step when what waits before it
+   * is made; nothing is left to undo or redo then without one.
+   */
+  readonly expect: (step: HistoryStep | undefined) => void;
+  /** Its turn came: it is this step, and is sent once this is done. */
+  readonly begin: (step: HistoryStep) => Promise<void>;
+  /** The components that the view shows as the step leaves them. */
+  readonly shown: () => readonly string[];
+  /**
+   * It ended, answered at `answeredAt` in the order of events that the reads share, or was not sent
+   * (`dropped`). Only the first call counts.
+   */
+  readonly end: (outcome: EditOutcome, answeredAt?: number, error?: unknown) => void;
+}
+
+/** An open view, which follows the Undos and Redos of its model. */
+export interface HistoryView {
+  /** The group of the view's edits in the command stack. */
+  readonly group: string;
+  /**
+   * An Undo or a Redo is asked for now. `dropWaiting` drops the view's edits that wait in the command
+   * stack, for a view that finds that they were made on a scene that never came.
+   */
+  readonly follow: (dropWaiting: () => void) => StepOnView;
+}
+
+export class HistorySteps {
+  private readonly views = new Set<HistoryView>();
+  private readonly drop: (group: string) => void;
+  /** The step whose turn it is in the command stack, for the answer to it. */
+  private current: StepOnView | undefined;
+
+  /** `drop` drops the edits of a group that wait in the command stack. */
+  constructor(drop: (group: string) => void) {
+    this.drop = drop;
+  }
+
+  /** A view is open, and follows every step asked for from now on; the answer ends that. */
+  open(view: HistoryView): () => void {
+    this.views.add(view);
+    return () => {
+      this.views.delete(view);
+    };
+  }
+
+  /** An Undo or a Redo is asked for: every open view follows it, as one. */
+  asked(): StepOnView {
+    const steps = [...this.views].map((view) =>
+      view.follow(() => {
+        this.drop(view.group);
+      }),
+    );
+    let ended = false;
+    const asked: StepOnView = {
+      expect: (step) => {
+        steps.forEach((each) => {
+          each.expect(step);
+        });
+      },
+      begin: async (step) => {
+        await Promise.all(steps.map((each) => each.begin(step)));
+        this.current = asked;
+      },
+      shown: () => steps.flatMap((each) => each.shown()),
+      end: (outcome, answeredAt, error) => {
+        if (ended) {
+          return;
+        }
+        ended = true;
+        steps.forEach((each) => {
+          each.end(outcome, answeredAt, error);
+        });
+      },
+    };
+    return asked;
+  }
+
+  /** The step that is sent now. */
+  underWay(): StepOnView | undefined {
+    return this.current;
+  }
+}

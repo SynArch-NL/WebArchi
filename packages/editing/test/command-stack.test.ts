@@ -349,6 +349,139 @@ describe('the command stack', () => {
 });
 
 describe('dropping the edits of a group that wait', () => {
+  describe('what an undo or redo applies to (#566)', () => {
+    /** An executor that holds every operation until `go`, and answers it as `answer` says. */
+    const held = (answer: (operation: string) => boolean | Error = () => true) => {
+      const waiting: (() => void)[] = [];
+      const stack = new CommandStack<string, { changed: boolean; inverse: string }>(
+        async (operation) => {
+          await new Promise<void>((resolve) => waiting.push(resolve));
+          const answered = answer(operation);
+          if (answered instanceof Error) {
+            throw answered;
+          }
+          return { changed: answered, inverse: `not ${operation}` };
+        },
+      );
+      const go = async () => {
+        while (waiting.length > 0 || stack.getState().busy) {
+          waiting.shift()?.();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      };
+      return { stack, go };
+    };
+
+    it('is known when it is asked for, from what the history holds and what waits before it', async () => {
+      const { stack, go } = held();
+      expect(stack.next('undo')).toBeUndefined();
+      void stack.run('A', 'a');
+      void stack.run('B', 'b');
+      // Neither is answered: what an undo of B sends is not known yet.
+      expect(stack.next('undo')).toEqual({ edit: 'b' });
+      void stack.undo();
+      expect(stack.next('undo')).toEqual({ edit: 'a' });
+      expect(stack.next('redo')).toEqual({ edit: 'b' });
+      await go();
+      expect(stack.next('undo')).toMatchObject({ edit: 'a', reverse: 'not a' });
+      expect(stack.next('redo')).toMatchObject({ edit: 'b', reverse: 'not not b' });
+      void stack.redo();
+      expect(stack.next('undo')).toEqual({ edit: 'b' });
+      expect(stack.next('redo')).toBeUndefined();
+      void stack.undo();
+      void stack.run('C', 'c');
+      // A new edit empties what there is to redo.
+      expect(stack.next('redo')).toBeUndefined();
+      expect(stack.next('undo')).toEqual({ edit: 'c' });
+      await go();
+      expect(stack.next('undo')).toMatchObject({ edit: 'c' });
+    });
+
+    it('is known while an undo or a redo is under way, and leaves out what was dropped', async () => {
+      const { stack, go } = held();
+      void stack.run('A', 'a');
+      void stack.run('B', 'b');
+      await go();
+      void stack.undo();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(stack.next('undo')).toMatchObject({ edit: 'a' });
+      expect(stack.next('redo')).toEqual({ edit: 'b' });
+      const dropped = stack.run('C', 'c', undefined, 'view:1').catch((error: unknown) => error);
+      expect(stack.next('undo')).toEqual({ edit: 'c' });
+      stack.drop('view:1');
+      expect(stack.next('undo')).toMatchObject({ edit: 'a' });
+      expect(stack.next('redo')).toEqual({ edit: 'b' });
+      await go();
+      expect(await dropped).toBeInstanceOf(DroppedEdit);
+    });
+
+    it('is told in its turn, before it is sent, when an edit before it was not made', async () => {
+      const { stack, go } = held((operation) =>
+        operation === 'b' ? new Error('refused') : operation !== 'c',
+      );
+      void stack.run('A', 'a');
+      void stack.run('B', 'b').catch(() => undefined);
+      const told: unknown[] = [];
+      expect(stack.next('undo')).toEqual({ edit: 'b' });
+      const undone = stack.undo((entry) => {
+        told.push(entry);
+        return Promise.resolve();
+      });
+      await go();
+      await undone;
+      expect(told).toMatchObject([{ edit: 'a', reverse: 'not a' }]);
+      // An edit that changes nothing is not kept either.
+      void stack.redo();
+      void stack.run('C', 'c');
+      expect(stack.next('undo')).toEqual({ edit: 'c' });
+      await go();
+      expect(stack.next('undo')).toMatchObject({ edit: 'a' });
+      // With nothing to undo, nothing is told.
+      void stack.undo();
+      const nothing = stack.undo((entry) => {
+        told.push(entry);
+        return Promise.resolve();
+      });
+      await go();
+      expect(await nothing).toBeUndefined();
+      expect(told).toHaveLength(1);
+    });
+
+    it('is the same when it is asked for and in its turn, in every sequence of steps that are made', async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(fc.constantFrom('run', 'undo', 'redo', 'wait'), { maxLength: 25 }),
+          async (sequence) => {
+            const { stack, go } = held();
+            const expected: unknown[] = [];
+            const told: unknown[] = [];
+            const turn = (entry: { readonly edit: string }) => {
+              told.push(entry.edit);
+              return Promise.resolve();
+            };
+            for (const [index, step] of sequence.entries()) {
+              if (step === 'run') {
+                void stack.run('Edit', `e${String(index)}`);
+              } else if (step === 'wait') {
+                await go();
+              } else {
+                const next = stack.next(step);
+                if (next !== undefined) {
+                  expected.push(next.edit);
+                }
+                void (step === 'undo' ? stack.undo(turn) : stack.redo(turn));
+              }
+            }
+            await go();
+            expect(told).toEqual(expected);
+          },
+        ),
+        { numRuns: 60 },
+      );
+    });
+  });
+
   it('drops the waiting edits of the group, not the one under way nor those of another group', async () => {
     const store = new FakeStore();
     let release: () => void = () => undefined;

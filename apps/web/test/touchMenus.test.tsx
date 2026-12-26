@@ -6,7 +6,8 @@
 // Find/Replace from the canvas's menu, Shift+Delete, Alt+Enter, Shift+F10 and the menu key, and a
 // reader's edit keys, and a reader's folder view without handles to drag by (#357); Order ▸ right
 // after a paste or `⊕`'s new element, and what is asked for after it (#476, #510), and right after an
-// Undo that brings an object back (#506).
+// Undo that brings an object back (#506) or takes one away (#585); and a drag right after an Undo and a
+// Redo (#566).
 
 import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -25,7 +26,7 @@ import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { SERVICES, storedAndRead, storedView } from './storedView.ts';
 
 const LAYERED = '4056';
@@ -590,7 +591,8 @@ describe("the rest of the touch shell's menus", () => {
         expect(onScreen.begun()).toBe(true);
       });
       expect(stored.childrenOf(SERVICES)).toEqual([first, second, third]);
-      expect(svg.querySelector(`[data-id="${third}"]`)).toBeNull();
+      // The view shows it at once (#566), and has not read it.
+      expect(svg.querySelector(`[data-id="${third}"]`)).not.toBeNull();
       if (order) {
         rightClick(svg, pointOf(svg, first));
         await choose('Claims Payment Service', 'Order…');
@@ -609,6 +611,105 @@ describe("the rest of the touch shell's menus", () => {
       expect(stored.statuses).not.toContain(409);
     },
   );
+
+  it('stores a drag right after an Undo, and after a Redo, where it was dropped, before the view has read it (#566)', async () => {
+    withRole('editor');
+    const stored = storedView();
+    const svg = await showLayered();
+    const [first = ''] = stored.childrenOf(SERVICES);
+    const drawn = () => {
+      const found = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(
+        svg.querySelector(`[data-id="${first}"]`)?.getAttribute('transform') ?? '',
+      );
+      return { x: Number(found?.[1]), y: Number(found?.[2]) };
+    };
+    /** Drags the first object by the mouse, once it is selected, as a drag moves the view else. */
+    const drag = async () => {
+      const at = pointOf(svg, first);
+      rightClick(svg, at);
+      fireEvent.keyDown(await screen.findByRole('menu', { name: 'Claims Payment Service' }), {
+        key: 'Escape',
+      });
+      const before = drawn();
+      const to = { clientX: at.clientX + 24, clientY: at.clientY + 12 };
+      for (const [type, point] of [
+        ['pointerdown', at],
+        ['pointermove', to],
+        ['pointerup', to],
+      ] as const) {
+        act(() => {
+          svg.dispatchEvent(
+            new PointerEvent(type, { bubbles: true, button: 0, pointerType: 'mouse', ...point }),
+          );
+        });
+      }
+      expect(drawn()).not.toEqual(before);
+      return drawn();
+    };
+    const place = drawn();
+    rightClick(svg, pointOf(svg, SERVICES));
+    await storedAndRead(client, stored, () =>
+      choose('External Business Services', 'Delete from View (keep children)'),
+    );
+    expect(stored.containerOf(first)).toBe(LAYERED);
+    for (const [step, key, container] of [
+      ['Undo', 'z', SERVICES],
+      ['Redo', 'y', LAYERED],
+    ] as const) {
+      if (step === 'Redo') {
+        // The drag left nothing to redo: it is undone, and the delete made again and undone.
+        fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+        rightClick(svg, pointOf(svg, SERVICES));
+        await storedAndRead(client, stored, () =>
+          choose('External Business Services', 'Delete from View (keep children)'),
+        );
+        await storedAndRead(client, stored, () => {
+          fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+        });
+      }
+      const onScreen = stored.holdRead();
+      fireEvent.keyDown(window, { key, ctrlKey: true });
+      expect(svg.querySelector(`[data-id="${SERVICES}"]`) === null).toBe(step === 'Redo');
+      expect(drawn()).toEqual(place);
+      const dropped = await drag();
+      await waitFor(() => {
+        expect(stored.sent.at(-1)?.type).toBe('setBounds');
+        expect(stored.statuses).toHaveLength(stored.sent.length);
+      });
+      expect(stored.containerOf(first)).toBe(container);
+      expect(stored.placeOf(first)).toEqual(dropped);
+      onScreen.open();
+      await readsSettled();
+    }
+    expect(stored.statuses).not.toContain(409);
+  });
+
+  it('Order ▸ right after the Undo of a drag of a sibling is stored, and not refused (#585)', async () => {
+    withRole('editor');
+    const stored = storedView();
+    const svg = await showLayered();
+    const [first = '', second = '', third = ''] = stored.childrenOf(SERVICES);
+    // Moved by the keys, once they come to rest.
+    rightClick(svg, pointOf(svg, second));
+    const menu = await screen.findByRole('menu');
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    const canvas = svg.parentElement?.parentElement ?? svg;
+    await storedAndRead(client, stored, () => {
+      fireEvent.keyDown(canvas, { key: 'ArrowRight' });
+    });
+    const onScreen = stored.holdRead();
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    await waitFor(() => {
+      expect(onScreen.begun()).toBe(true);
+    });
+    rightClick(svg, pointOf(svg, first));
+    await choose('Claims Payment Service', 'Order…');
+    await choose('Order…', 'Bring to Front');
+    await waitFor(() => {
+      expect(stored.childrenOf(SERVICES)).toEqual([second, third, first]);
+    });
+    expect(stored.statuses).not.toContain(409);
+  });
 
   it('asks before Delete from Model at Shift+Delete, with the dry run of the selected concept', async () => {
     withRole('editor');
