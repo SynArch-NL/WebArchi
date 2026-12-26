@@ -1394,9 +1394,9 @@ describe('the work and the length of a label (issue #484)', () => {
     expect(long.label).toBe(documentation.slice(0, LABEL_LENGTH - LABEL_CUT.length) + LABEL_CUT);
     expect(long.work.characters).toBeLessThan(30 * LABEL_RENDER_LENGTH);
     // Without a `$`, the value goes in as far as the bound only.
-    const plain = objectFixture({ documentation: documentation.replace('$', 'E') });
+    const plain = objectFixture({ documentation: documentation.replaceAll('$', 'E') });
     const inserted = measured(plain.context, plain.dmo, '${doc} ${documentation}');
-    expect(inserted.label).toBe(long.label.replace('$', 'E'));
+    expect(inserted.label).toBe(long.label.replaceAll('$', 'E'));
     expect(inserted.work.characters).toBeLessThan(30 * LABEL_RENDER_LENGTH);
     const value = 'Price $5. ' + 'z'.repeat(95_000);
     const many = objectFixture({

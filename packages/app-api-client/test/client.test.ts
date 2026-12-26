@@ -49,6 +49,31 @@ describe('the app-api client', () => {
     expect(urls).toEqual(['http://app-api.test/api/models/m%201/tree/f']);
   });
 
+  it('takes the slashes at the end off the base URL, and no other, in one pass', async () => {
+    const urls: string[] = [];
+    const calledAt = async (baseUrl: string) => {
+      const api = createAppApi({
+        baseUrl,
+        fetch: (request) => {
+          urls.push(new Request(request).url);
+          return Promise.resolve(json(200, {}));
+        },
+      });
+      await expectData(getApiModelsByModelId({ client: api, path: { modelId: 'm' } }));
+    };
+    // More of them than the generated client takes off itself, one at each merge of its settings.
+    await calledAt('http://app-api.test////////');
+    await calledAt('http://app-api.test//web//archi//');
+    expect(urls).toEqual([
+      'http://app-api.test/api/models/m',
+      'http://app-api.test//web//archi/api/models/m',
+    ]);
+    // It takes some milliseconds. The limit is far above that, for a busy machine.
+    const started = performance.now();
+    createAppApi({ baseUrl: `http://app-api.test/${'/'.repeat(80_000)}a` });
+    expect(performance.now() - started).toBeLessThan(2_500);
+  });
+
   it("turns a failure into an error with the app-api's reason", async () => {
     const api = createAppApi({
       baseUrl: 'http://app-api.test',

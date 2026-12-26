@@ -83,7 +83,8 @@ export function createHealthyDataApi(options: HealthyDataApiOptions): HealthyDat
     checkOnBehalfOf(onBehalfOf);
   }
   const client = createClient({
-    baseUrl: String(options.baseUrl).replace(/\/+$/, ''),
+    // The slashes at the end, from the first of them only: one pass over the text.
+    baseUrl: String(options.baseUrl).replace(/(?<!\/)\/+$/, ''),
     // HealthyData answers JSON; anything else fails as "answered without JSON" (see send), where
     // the client's default would take the response's content type at its word.
     parseAs: 'json',

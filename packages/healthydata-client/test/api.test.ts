@@ -68,6 +68,35 @@ describe('send over the typed API', () => {
     expect(url.searchParams.get('limit')).toBe('100');
   });
 
+  it('takes the slashes at the end off the base URL, and no other, in one pass', async () => {
+    const urls: string[] = [];
+    const calledAt = async (baseUrl: string) => {
+      const api = createHealthyDataApi({
+        baseUrl,
+        fetch: (request) => {
+          urls.push(new Request(request).url);
+          return Promise.resolve(json({ items: [] }));
+        },
+      });
+      await send(
+        'GET /triples',
+        (signal) => triplesControllerFindTriples({ client: api, signal }),
+        1000,
+      );
+    };
+    // More of them than the generated client takes off itself, one at each merge of its settings.
+    await calledAt('http://healthydata.test:3000////////');
+    await calledAt('http://healthydata.test:3000//one//db//');
+    expect(urls).toEqual([
+      'http://healthydata.test:3000/triples',
+      'http://healthydata.test:3000//one//db/triples',
+    ]);
+    // It takes some milliseconds. The limit is far above that, for a busy machine.
+    const started = performance.now();
+    createHealthyDataApi({ baseUrl: `http://healthydata.test/${'/'.repeat(80_000)}a` });
+    expect(performance.now() - started).toBeLessThan(2_500);
+  });
+
   it('turns an error status into a HealthyDataError with the message, code, and violations', async () => {
     const api = createHealthyDataApi({
       baseUrl: 'http://healthydata.test:3000',
