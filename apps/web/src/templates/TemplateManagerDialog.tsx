@@ -8,7 +8,8 @@
 // keeps what it applied, so that OK again applies only the rest.
 // Where WebArchi differs (the refinement of iteration 17): no categories; File is the name of the
 // file a template came from, with a download of the template as an .architemplate file; Remove
-// deletes the template from the dataset, where Archi takes it out of the collection only.
+// deletes the template from the dataset, where Archi takes it out of the collection only; and only
+// a template's owner changes or removes it, while every user downloads it (decision 5.16).
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
@@ -296,7 +297,8 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
               {t('templates.manager.notYours')}
             </p>
           ) : null}
-          {selected?.owner === true ? (
+          {/* For every template of the list: the app-api lists one to whoever may download it. */}
+          {selected === undefined ? null : (
             <button
               type="button"
               className={styles.button}
@@ -315,7 +317,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             >
               {t('templates.manager.download')}
             </button>
-          ) : null}
+          )}
         </div>
       </div>
       {failure === undefined ? null : (

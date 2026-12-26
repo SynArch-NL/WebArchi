@@ -190,7 +190,7 @@ describe('New Model From Template with the keyboard', () => {
 });
 
 describe('Manage Templates', () => {
-  it('offers changes and removal to the owner of a template or an administrator only', async () => {
+  it('offers changes and removal to the owner of a template only, and the download to every user', async () => {
     server.use(
       http.get('*/api/templates', () =>
         HttpResponse.json({
@@ -209,12 +209,49 @@ describe('Manage Templates', () => {
     expect(screen.getByRole('note').textContent).toBe(
       'Only the owner of a template may change or remove it.',
     );
-    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDefined();
     fireEvent.click(within(list).getByRole('option', { name: 'Alpha' }));
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Remove' }).disabled).toBe(false);
     expect(screen.getByLabelText<HTMLInputElement>('Name:').readOnly).toBe(false);
     expect(screen.queryByRole('note')).toBeNull();
     expect(screen.getByRole('button', { name: 'Download' })).toBeDefined();
+  });
+
+  it('downloads the template of another user as its file (#560)', async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get('*/api/templates', () =>
+        HttpResponse.json({
+          items: TEMPLATES.items.map((item) => ({
+            ...item,
+            access: { owner: false, manage: false },
+          })),
+        }),
+      ),
+      http.get('*/api/templates/:templateId/export', ({ params }) => {
+        asked.push(String(params.templateId));
+        return HttpResponse.arrayBuffer(new Uint8Array([0x50, 0x4b, 3, 4]).buffer);
+      }),
+    );
+    const saved: string[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    renderWithProviders(<TemplateManagerDialog onClose={vi.fn()} />);
+    const list = await screen.findByRole('listbox', { name: 'Templates' });
+    // Nothing is chosen yet, so there is nothing to download.
+    await within(list).findByRole('option', { name: 'Beta' });
+    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+    fireEvent.click(within(list).getByRole('option', { name: 'Beta' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    await waitFor(() => {
+      expect(saved).toEqual(['Beta.architemplate']);
+    });
+    expect(asked).toEqual(['t2']);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('applies a rename and a removal on OK, and takes no emptied name', async () => {

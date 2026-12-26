@@ -95,8 +95,8 @@ export const ACCESS_TABLE: readonly AccessGroup[] = [
       'POST /api/models/import': 'imports a file as a new model, whose owner one becomes (5.3)',
       'GET /api/templates': 'templates are for everyone who makes a model (5.16)',
       'POST /api/templates/import':
-        'adds a template from a file, as its owner; every signed-in user then reads it, as with ' +
-        'POST /api/templates (5.16). No decision names who may: #560',
+        "adds a template from a file, which is the user's own to share, as its owner; every " +
+        'signed-in user then reads it, as with POST /api/templates (5.16)',
     },
   },
   {
@@ -206,6 +206,8 @@ export const ACCESS_TABLE: readonly AccessGroup[] = [
       'GET /api/templates/{templateId}': 'templates are for everyone who makes a model (5.16)',
       'GET /api/templates/{templateId}/thumbnails/{number}':
         'the pictures by which one chooses (5.16)',
+      'GET /api/templates/{templateId}/export':
+        'downloads the template as a file: every signed-in user reads its content already (5.16)',
     },
   },
   {
@@ -215,9 +217,6 @@ export const ACCESS_TABLE: readonly AccessGroup[] = [
     routes: {
       'PATCH /api/templates/{templateId}': 'renames or describes the template (5.16)',
       'DELETE /api/templates/{templateId}': 'deletes the template with its grants (5.16)',
-      'GET /api/templates/{templateId}/export':
-        'downloads the template as a file (section 2.2); its model alone is open to every ' +
-        'signed-in user, through the export of the model routes (5.16): #560',
     },
   },
 ];
