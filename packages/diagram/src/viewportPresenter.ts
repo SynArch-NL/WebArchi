@@ -10,8 +10,10 @@
 // - `reported`, the viewport that the host heard of last: `report`;
 // - `layer`, whether the picture has its layer, and how far the drawing reaches beyond the screen
 //   then: `show` and `end` of the picture (`createPicture`);
-// - on the page: the stage, the place and the size of the SVG element, the `overflow` of the host
-//   while the picture has its layer, and the transform of the root group.
+// - on the page: the stage, the transform of the root group, and while the picture has its layer the
+//   place and the size of the SVG element and the `overflow` of the host. Without the layer, the SVG
+//   element is as large as the stage, by the `width` and `height` of 100% that `mountDiagram` makes
+//   it with.
 //
 // Which way the calls go: the engine (`dom.ts`) calls the presenter. The presenter knows no scene,
 // no selection, no gesture, and no tool. It calls back the three functions that it is given:
@@ -352,7 +354,7 @@ export function createViewportPresenter(options: ViewportPresenterOptions): View
    * Shows a pinch's view by a transform of the diagram's element from the view that is set, so
    * that the browser moves and scales the drawing as it was painted, without laying it out again
    * (#267). The element is a layer of its own meanwhile, which the browser moves without painting
-   * it again. The host follows the view (`viewport()`, `onViewport`); the view is set once the
+   * it again. The host follows the view (`onScreen`, `onViewport`); the view is set once the
    * fingers rest, when the pinch catches up while they move (`pinchTo`, #274), or when it ends.
    */
   const showViewport = (next: Viewport, between: Point, area: DOMRect) => {
@@ -452,8 +454,9 @@ export interface ViewportCalls {
 }
 
 /**
- * The calls of the host that move the view: each works out a viewport from the one on the screen,
- * and sets it through the presenter. They keep nothing.
+ * The calls of the host that move the view: each works out a viewport and sets it through the
+ * presenter. All but `fit` start from the viewport on the screen, so they first set the one that a
+ * pinch shows. They keep nothing.
  */
 export function viewportCalls(host: HTMLElement, presenter: ViewportPresenter): ViewportCalls {
   const { setViewport, settleShown } = presenter;

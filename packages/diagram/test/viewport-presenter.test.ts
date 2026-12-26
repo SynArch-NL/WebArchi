@@ -200,6 +200,37 @@ describe('what the host hears of the viewport', () => {
       { x: 400, y: 300, k: 2 },
     ]);
   });
+
+  it('comes after the drawing for it: its place, the grid, and the handles', () => {
+    const heard: unknown[] = [];
+    const drawing = ({ svg }: Diagram) => ({
+      root: svg.firstElementChild?.getAttribute('transform'),
+      grid: [svg.style.backgroundPosition, svg.style.backgroundSize],
+      handle: svg.querySelector('[data-handle]')?.getAttribute('width'),
+    });
+    const { diagram } = mount({
+      grid: { size: 12, snap: false, visible: true, guides: false },
+      onViewport: () => {
+        heard.push(mounted === undefined ? undefined : drawing(mounted));
+      },
+    });
+    diagram.select(['r']);
+    // The model's (0, 0) is in the centre of the screen.
+    diagram.panTo({ x: 0, y: 0 });
+    diagram.zoomTo(2);
+    expect(heard).toEqual([
+      {
+        root: 'translate(400,300) scale(1)',
+        grid: ['400px 300px', '12px 12px'],
+        handle: '6',
+      },
+      {
+        root: 'translate(400,300) scale(2)',
+        grid: ['400px 300px', '24px 24px'],
+        handle: '3',
+      },
+    ]);
+  });
 });
 
 describe('the wheel and the mouse', () => {
@@ -326,15 +357,38 @@ describe('a pinch that shows its viewport as a picture', () => {
     expect(box(svg)).toEqual(OWN);
   });
 
-  it('counts the screen in whole pixels', () => {
-    const { svg } = mount({}, 400.4, 300.3);
+  it.each([
+    ['of 400.4 by 300.3', 400.4, 300.3, { viewBox: '-200 -150 800 600', width: '800px' }],
+    // Half of it is no whole number of pixels.
+    ['of 801 by 601', 801, 601, { viewBox: '-401 -301 1603 1203', width: '1603px' }],
+  ])('counts a screen %s in whole pixels', (_, width, height, drawn) => {
+    const { svg } = mount({}, width, height);
     pinch(svg, [150, 150], [250, 150]);
     fingersTo(svg, [125, 150], [275, 150]);
-    expect(box(svg)).toMatchObject({ viewBox: '-200 -150 800 600', width: '800px' });
+    expect(box(svg)).toMatchObject(drawn);
   });
 
-  it('draws nothing beyond a host without a size', () => {
-    const { svg, stage } = mount({}, 0, 0);
+  // The fingers take the drawing to 0.6 of its scale, and what was at the left edge of the screen
+  // to `x`. Its margin reaches 0.6 of its width further to the left, and again to the right.
+  it.each([
+    // The right end is at 400.1: beyond a screen of 400 pixels, and not beyond one of 400.4.
+    ['of its size', 400.4, 300.3, 40.1],
+    // The left end is at -0.15 with a margin of 201 pixels, and would be at 0.15 with one of 200.5.
+    ['of the margin', 401, 301, 120.45],
+  ])('covers the screen or not by the whole pixels %s', (_, width, height, x) => {
+    const { svg, stage } = mount({}, width, height);
+    pinch(svg, [100, 150], [300, 150]);
+    fingersTo(svg, [x + 60, 150], [x + 180, 150]);
+    // It covers the screen, so the picture is shown.
+    expect(stage.style.transform).toMatch(/scale\(0\.6\)$/);
+  });
+
+  it.each([
+    ['size', 0, 0],
+    ['height', 800, 0],
+    ['width', 0, 600],
+  ])('draws nothing beyond a host without a %s', (_, width, height) => {
+    const { svg, stage } = mount({}, width, height);
     // Around the corner of the host, where the picture still covers a screen of no size.
     pinch(svg, [-50, 0], [50, 0]);
     fingersTo(svg, [-100, 0], [100, 0]);
@@ -364,10 +418,19 @@ describe('a pinch that shows its viewport as a picture', () => {
     const before = root.getAttribute('transform');
     pinch(svg, [300, 300], [500, 300]);
     fingersTo(svg, [290, 300], [510, 300]);
-    vi.advanceTimersByTime(16);
-    fingersTo(svg, [280, 300], [520, 300]);
-    expect(stage.style.transform).toMatch(/scale\(1\.2\)$/);
-    expect(root.getAttribute('transform')).toBe(before);
+    // The fingers move on too soon for a rest, up to the end of the time.
+    let since = 0;
+    for (const time of [16, 100, 190, 280, PINCH_REFRESH_MS - 1]) {
+      vi.advanceTimersByTime(time - since);
+      since = time;
+      fingersTo(svg, [290 - time / 10, 300], [510 + time / 10, 300]);
+      expect(stage.style.transform).toMatch(/scale\(1\.\d+\)$/);
+      expect(root.getAttribute('transform')).toBe(before);
+    }
+    vi.advanceTimersByTime(PINCH_REFRESH_MS - since);
+    fingersTo(svg, [220, 300], [580, 300]);
+    expect(stage.style.transform).toBe('');
+    expect(root.getAttribute('transform')).toMatch(/scale\(1\.8\)$/);
   });
 
   it.each([
@@ -400,14 +463,20 @@ describe('a pinch that shows its viewport as a picture', () => {
     },
   );
 
-  it('takes fingers at rest by the point between them, not by where one of them is', () => {
-    const { svg, stage, viewports } = mount();
-    pinch(svg, [200, 300], [600, 300]);
-    // Each finger went further than a pixel, and the point between them nowhere.
-    fingersTo(svg, [198.5, 300], [601.5, 300]);
-    expect(stage.style.transform).toBe('');
-    expect(viewports).toEqual([]);
-  });
+  it.each<[string, Place, Place, Place, Place]>([
+    ['beside', [200, 300], [600, 300], [198.5, 300], [601.5, 300]],
+    ['above', [300, 100], [300, 500], [300, 98.5], [300, 501.5]],
+  ])(
+    'takes a finger %s another at rest by the point between them, not by where one of them is',
+    (_, a, b, laterA, laterB) => {
+      const { svg, stage, viewports } = mount();
+      pinch(svg, a, b);
+      // Each finger went further than a pixel, and the point between them nowhere.
+      fingersTo(svg, laterA, laterB);
+      expect(stage.style.transform).toBe('');
+      expect(viewports).toEqual([]);
+    },
+  );
 
   it('is set after a rest, also when the host moved the view since it began', () => {
     const { diagram, svg, stage, root } = mount();

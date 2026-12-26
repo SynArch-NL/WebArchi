@@ -1,16 +1,19 @@
 // The DOM binding of the engine: an SVG element in the page that draws a scene, keeps it up to
-// date with as few DOM changes as possible, pans and zooms with d3-zoom, and turns pointer events
-// into the gestures of `interactions.ts`. Every change stays on the local copy of the scene;
-// `onChange` hands it to the caller when a gesture ends. Without `onChange`, nothing moves.
+// date with as few DOM changes as possible, and turns pointer events into the gestures of
+// `interactions.ts`. Every change stays on the local copy of the scene; `onChange` hands it to the
+// caller when a gesture ends. Without `onChange`, nothing moves.
 //
 // How it is built is in ADR-0012: the layers, the caches, the states, and the invariants with their
 // tests. At most one gesture exists, and it is one pointer's: a press ends what another pointer
 // began, without its result, and no other pointer's move or release reaches it (#317).
 //
-// What it owns, all of it in `mountDiagram`: the scene, the selection, the gesture, the fingers and
-// the taps, the keys, what the host set, and the nodes of the drawing. ADR-0012, "Who writes what",
-// says which function writes which. Which part of the view the screen shows is not its own: it calls
-// the viewport presenter for that (`viewportPresenter.ts`), and the presenter calls back only
+// What it owns, all of it in `mountDiagram`: the scene, and a scene from the host that waits; the
+// selection; the gesture; the fingers and the taps; the pointer moves that wait for their frame; the
+// keys; what the host set; and the nodes of the drawing. ADR-0012, "Who writes what", says which
+// functions write the scene, the gesture, and the selection.
+//
+// Which part of the view the screen shows, and d3-zoom with it, is not its own: it calls the
+// viewport presenter for that (`viewportPresenter.ts`), and the presenter calls back only
 // `mouseMoves`, `redraw`, and `onViewport`, the functions that `mountDiagram` gives it.
 //
 // Selection, rebuilt from the behaviour of GEF's selection tools and Archi's palette tools (EPL and

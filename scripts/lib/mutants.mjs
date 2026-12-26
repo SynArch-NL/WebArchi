@@ -57,6 +57,8 @@ const DIAGRAM = 'packages/diagram/src/dom.ts';
 const VIEWPORT_PRESENTER = 'packages/diagram/src/viewportPresenter.ts';
 /** The tests of which part of the view the screen shows (#317). */
 const VIEWPORT_TESTS = 'packages/diagram/test/viewport-presenter.test.ts';
+/** The tests of what keeps its size on the screen at every scale of the view (#317). */
+const SCALE_TESTS = 'packages/diagram/test/scale.test.ts';
 /** The tests of the rules that hold for every gesture of the diagram engine (#317). */
 const ONE_GESTURE_TESTS = 'packages/diagram/test/one-gesture.test.ts';
 const DIAGRAM_TESTS = ['packages/diagram/test'];
@@ -967,7 +969,7 @@ export const MUTANTS = [
   // The viewport of the diagram engine: which part of the view the screen shows (#317).
   {
     id: 'viewport-told-by-side',
-    rule: 'The host hears of a viewport that differs in its height alone',
+    rule: 'The host hears of a viewport that differs in its vertical place alone',
     file: VIEWPORT_PRESENTER,
     find: 'reported.y === next.y && ',
     replace: '',
@@ -980,6 +982,15 @@ export const MUTANTS = [
     file: VIEWPORT_PRESENTER,
     find: ' && reported.k === next.k) {',
     replace: ') {',
+    tests: [VIEWPORT_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'viewport-told-before-drawn',
+    rule: 'The host hears of a viewport after it was drawn for',
+    file: VIEWPORT_PRESENTER,
+    find: '    redraw(scaled);\n    report(viewport);\n',
+    replace: '    report(viewport);\n    redraw(scaled);\n',
     tests: [VIEWPORT_TESTS],
     packages: DIAGRAM_TESTS,
   },
@@ -1128,8 +1139,17 @@ export const MUTANTS = [
     packages: DIAGRAM_TESTS,
   },
   {
+    id: 'viewport-pinch-rest-at-height',
+    rule: 'The rest of fingers above each other is judged at the point between them',
+    file: VIEWPORT_PRESENTER,
+    find: 'y: (localA.y + localB.y) / 2 }',
+    replace: 'y: localA.y }',
+    tests: [VIEWPORT_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
     id: 'viewport-pinch-rest-stays',
-    rule: 'A viewport that the host sets during a pinch ends the wait for the rest of the fingers',
+    rule: 'After a viewport that the host sets during a pinch, the wait for the rest of the fingers begins anew',
     file: VIEWPORT_PRESENTER,
     find: '      clearTimeout(rest.timer);\n      rest = undefined;\n    }\n    picture',
     replace: '      clearTimeout(rest.timer);\n    }\n    picture',
@@ -1161,6 +1181,69 @@ export const MUTANTS = [
     find: 'fitViewport(extent, host.clientWidth, host.clientHeight)',
     replace: 'fitViewport(extent, host.clientHeight, host.clientHeight)',
     tests: [VIEWPORT_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'viewport-scale-border',
+    rule: 'The border of what takes a drop or a connection is as wide at every scale',
+    file: DIAGRAM,
+    find: "'stroke-width': 2 / presenter.viewport.k,",
+    replace: "'stroke-width': 2,",
+    tests: [SCALE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'viewport-scale-dashes',
+    rule: 'The dashes of a marquee are as long at every scale',
+    file: DIAGRAM,
+    find: '${String(3 / presenter.viewport.k)} ${String(2 / presenter.viewport.k)}',
+    replace: '3 2',
+    tests: [SCALE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'viewport-scale-click',
+    rule: 'How far a press may move and still be a click is as many pixels at every scale',
+    file: DIAGRAM,
+    find: 'Math.hypot(width, height) * presenter.viewport.k <= CLICK_TOLERANCE',
+    replace: 'Math.hypot(width, height) <= CLICK_TOLERANCE',
+    tests: [SCALE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'viewport-scale-guide',
+    rule: 'A drag snaps to a guide from as many pixels at every scale',
+    file: DIAGRAM,
+    find: 'GUIDE_THRESHOLD / presenter.viewport.k',
+    replace: 'GUIDE_THRESHOLD',
+    tests: [SCALE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'viewport-scale-connection',
+    rule: 'A finger takes a connection from as many pixels at every scale',
+    file: DIAGRAM,
+    find: 'CONNECTION_REACH / presenter.viewport.k',
+    replace: 'CONNECTION_REACH',
+    tests: [SCALE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'viewport-scale-inside',
+    rule: 'A finger takes a handle from inside its object as near as the mouse does, at every scale',
+    file: DIAGRAM,
+    find: 'reach, shows, HANDLE / presenter.viewport.k)',
+    replace: 'reach, shows, HANDLE)',
+    tests: [SCALE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'viewport-scale-handles',
+    rule: 'With large targets, the size of an object on the screen says which of its handles show',
+    file: DIAGRAM,
+    find: 'showsHandle(direction, bounds, presenter.viewport.k,',
+    replace: 'showsHandle(direction, bounds, 1,',
+    tests: [SCALE_TESTS],
     packages: DIAGRAM_TESTS,
   },
 ];
