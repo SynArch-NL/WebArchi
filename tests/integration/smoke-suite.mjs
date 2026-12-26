@@ -3273,7 +3273,8 @@ await step(
 // The users (ADR-0016, iteration 20 workset 5): the admin creates a user, who signs in, sees the
 // directory without levels, is refused the admin routes, and creates a model of their own; the
 // admin disables the user, sets a generated password, deletes the user as a tombstone, and is
-// refused to delete their own account. The suite's own calls carry the admin's session.
+// refused to set the password of their own account (#561) and to delete it. The suite's own calls
+// carry the admin's session.
 const SMOKE_USER = { id: undefined, email: undefined, password: undefined };
 
 await step(
@@ -3594,6 +3595,19 @@ await step(
       'the directory does not show the tombstone on request',
     );
     const { json: me } = await getJson(`${APP_API_URL}/api/session`);
+    // The password that the admin has, so that an answer other than the refusal fails this step
+    // alone: the suite still signs in with it.
+    const ownPassword = await fetch(`${APP_API_URL}/api/users/${me.user.id}/password`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ password: SMOKE_ADMIN_PASSWORD, mustChangePassword: false }),
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    const ownPasswordJson = await ownPassword.json();
+    assert(
+      ownPassword.status === 400 && ownPasswordJson.code === 'OwnAccount',
+      `the password of the admin's own account answered HTTP ${ownPassword.status} ${ownPasswordJson.code ?? ''}`,
+    );
     const own = await fetch(`${APP_API_URL}/api/users/${me.user.id}`, {
       method: 'DELETE',
       headers: { accept: 'application/json' },
@@ -3604,7 +3618,7 @@ await step(
       own.status === 400 && ownJson.code === 'OwnAccount',
       `the delete of the admin's own account answered HTTP ${own.status} ${ownJson.code ?? ''}`,
     );
-    return 'disabled (401), enabled, a generated password with the forced change (403), deleted (401, the tombstone), OwnAccount';
+    return 'disabled (401), enabled, a generated password with the forced change (403), deleted (401, the tombstone), OwnAccount for the own password and the own delete';
   },
 );
 
