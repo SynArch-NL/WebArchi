@@ -83,9 +83,10 @@ export const CURRENT_PASSWORD_LIMIT = { times: 5, seconds: QUARTER } as const sa
  * How many keys a count keeps, the last counted ones: beyond it the key that was counted longest
  * ago is forgotten. That gives a stranger little where a key stands for a client, alone or with an
  * address: to have a client's key forgotten takes as many other clients, each with an allowance of
- * its own, and what a pair's gives back is within the ceilings of its client and of its address. An
- * address costs nothing to make up, so the counts of every client at one address have places
- * instead.
+ * its own, and what a pair's gives back is within the ceilings of its client and of its address.
+ * Nor where it stands for a stored user, as in the counts of the verification mails, by the user's
+ * address, and of the password changes, by the user: nobody makes such a key up. An address costs
+ * nothing to make up, so the counts of every client at one address have places instead.
  */
 export const KEYS_KEPT = 10_000;
 
@@ -95,15 +96,16 @@ const addressKey = (address: string) => address.trim().toLowerCase();
 /** The places of a count over every client at one address: 16 bits of the address's HMAC. */
 export const ADDRESS_PLACES = 2 ** 16;
 
-/** Of this process alone: nobody outside can tell which addresses share a place. */
+/** Of this process alone: nobody outside can work out which addresses share a place. */
 const PLACE_KEY = randomBytes(32);
 
 /**
  * The place that stands for an address where every client counts together. The places are as many as
  * the count keeps keys, so that requests for however many other addresses have none forgotten, and
  * the ceiling of an address holds. Two addresses share a place by chance, 1 in 65,536, and then a
- * count, which refuses too soon and never too late; the key keeps anyone from choosing an address
- * that shares a user's.
+ * count, which refuses too soon and never too late. With the key unknown, an address that shares a
+ * user's place is found by trying alone, some 65,000 tries for each one, and only while the user's
+ * address is at its ceiling, which takes five clients (ADR-0017, "Memory").
  */
 export const addressPlace = (address: string): string =>
   String(createHmac('sha256', PLACE_KEY).update(addressKey(address)).digest().readUInt16BE(0));
@@ -166,7 +168,8 @@ export function createWindowCount(limit: Limit, keysKept = KEYS_KEPT): WindowCou
       if (entry === undefined) {
         return 0;
       }
-      entry.times = entry.times.filter((at) => at > nowSeconds - limit.seconds);
+      // The copy has no spare room, which the result of a filter keeps.
+      entry.times = entry.times.filter((at) => at > nowSeconds - limit.seconds).slice();
       if (entry.times.length >= limit.times) {
         return Math.max(1, (entry.times[0] ?? nowSeconds) + limit.seconds - nowSeconds);
       }

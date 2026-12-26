@@ -71,7 +71,11 @@ describe('clearing the limits on signing in (#296)', () => {
     expect(done).toEqual([]);
     expect(outcome).toContain('could not be read');
     expect(outcome).toContain('(exit code 126)');
-    expect(outcome).toContain('Nothing has been changed.');
+    // The update starts another app-api for certain only when it turns the break-glass off.
+    expect(outcome).toContain(
+      'Nothing has been changed. Try again; if the break-glass is on, pnpm stack:prod:update ' +
+        'without the variable starts the app-api without it, which clears the limits too.',
+    );
   });
 
   it('changes nothing when the app-api does not run', async () => {

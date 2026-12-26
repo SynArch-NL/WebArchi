@@ -55,8 +55,9 @@ export async function clearSignInLimits({
   if (reset.status !== 0) {
     throw new Error(
       `${stackName}: whether the break-glass (${ADMIN_RESET}) is still on could not be read from ` +
-        `the app-api's container (${failureOf(reset)}). Nothing has been changed. ` +
-        `${updateCommand(stackName)} without the variable clears the limits too.`,
+        `the app-api's container (${failureOf(reset)}). Nothing has been changed. Try again; if ` +
+        `the break-glass is on, ${updateCommand(stackName)} without the variable starts the ` +
+        'app-api without it, which clears the limits too.',
     );
   }
   if (ON.includes(reset.stdout.trim().toLowerCase())) {

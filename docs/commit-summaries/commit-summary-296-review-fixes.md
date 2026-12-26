@@ -4,7 +4,7 @@ Refs #296, pull request #581. It builds on `docs/commit-summaries/commit-summary
 
 ## Scope
 
-The findings of the agent's own review of pull request #581: twenty findings (nine P2, eleven P3), and no candidate refuted. All twenty are fixed. Two more changes to the sign-in are listed after them. [ADR-0017](../adr/0017-email-login-and-one-time-codes.md), "The limits on signing in", says what holds now.
+The findings of the agent's own review of pull request #581: twenty findings (nine P2, eleven P3), and no candidate refuted. All twenty are fixed. [ADR-0017](../adr/0017-email-login-and-one-time-codes.md), "The limits on signing in", says what holds now.
 
 ## Findings and what changed
 
@@ -31,8 +31,8 @@ The findings of the agent's own review of pull request #581: twenty findings (ni
 
 ## Also changed
 
-- The changes of a password under way are counted per user on every path: five at once also of those that need no current password, with `429` and `Retry-After` beyond them. The route's description says so.
-- An attempt ends with the request, however that ends: the three routes that make one do its work in one place (`duringAttempt`, `rate-limit.ts`). A storage that does not answer is a `503` at every step of the sign-in.
+- At most five changes of a password of one user are under way at once; beyond them the answer is `429` with `Retry-After`.
+- An attempt ends with its request (`duringAttempt`).
 
 ## Comparable places checked
 

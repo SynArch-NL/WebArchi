@@ -225,6 +225,22 @@ describe('the client of an attempt (#296)', () => {
       expect(await refusedAfterStranger([PROXY], [one, elsewhere])).toBe(false);
     });
 
+    it('at the five tries of a client at one code', async () => {
+      const email = addr('network-tries');
+      await userOf('network-tries');
+      expect((await requestCode(elsewhere, email)).statusCode).toBe(202);
+      const code = await codeFor(appOf().access.mailer, email);
+      // Each wrong entry from an address of its own in the network.
+      for (let entry = 0; entry < 5; entry++) {
+        const client = `2001:db8:1:${String(entry)}::1`;
+        expect((await enterCode(client, email, otherThan(code))).statusCode).toBe(401);
+      }
+      // Once the pair is no longer refused, the network has no try left, the right code included.
+      clock += 61;
+      expect((await enterCode('2001:db8:1:9::1', email, code)).statusCode).toBe(401);
+      expect((await enterCode(elsewhere, email, code)).statusCode).toBe(200);
+    });
+
     it('at the sign-in with a password', async () => {
       await userOf('network');
       for (let attempt = 0; attempt < 5; attempt++) {

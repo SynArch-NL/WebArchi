@@ -29,7 +29,7 @@ const MINUTE = 60;
 const QUARTER = 15 * MINUTE;
 const DAY = 24 * 60 * MINUTE;
 
-const password = (address: string, client: string): SignInAttempt => ({
+const signIn = (address: string, client: string): SignInAttempt => ({
   address,
   client,
   by: 'password',
@@ -135,7 +135,7 @@ describe('the place of an address in the counts over every client (#296)', () =>
     expect(places.size).toBeGreaterThan(16_900);
   });
 
-  it('is chosen by a key of the process, so that nobody outside can tell which addresses share one', async () => {
+  it('is chosen by a key of the process, so that nobody outside can work out which addresses share one', async () => {
     const addresses = Array.from({ length: 8 }, (_, number) => `user-${String(number)}`);
     vi.resetModules();
     const another = await import('../src/access/rate-limit.ts');
@@ -168,18 +168,18 @@ describe('the limits on failed attempts (#296)', () => {
   it('refuse a pair for the rest of the minute after five failures in it, in any case of the address', () => {
     const limiter = createSignInLimiter();
     for (let attempt = 0; attempt < 5; attempt++) {
-      expect(fails(limiter, password('Kim@Example.org', '192.0.2.1'), NOW + attempt)).toBe(true);
+      expect(fails(limiter, signIn('Kim@Example.org', '192.0.2.1'), NOW + attempt)).toBe(true);
     }
-    expect(waitOf(limiter, password('kim@example.org', '192.0.2.1'), NOW + 10)).toBe(50);
+    expect(waitOf(limiter, signIn('kim@example.org', '192.0.2.1'), NOW + 10)).toBe(50);
     // Neither another client at the address nor another address of the client waits.
-    expect(waitOf(limiter, password('kim@example.org', '192.0.2.2'), NOW + 10)).toBe(0);
-    expect(waitOf(limiter, password('ann@example.org', '192.0.2.1'), NOW + 10)).toBe(0);
-    expect(waitOf(limiter, password('kim@example.org', '192.0.2.1'), NOW + 60)).toBe(0);
+    expect(waitOf(limiter, signIn('kim@example.org', '192.0.2.2'), NOW + 10)).toBe(0);
+    expect(waitOf(limiter, signIn('ann@example.org', '192.0.2.1'), NOW + 10)).toBe(0);
+    expect(waitOf(limiter, signIn('kim@example.org', '192.0.2.1'), NOW + 60)).toBe(0);
   });
 
   it('let a pair fail twenty times in fifteen minutes, however it spreads them', () => {
     const limiter = createSignInLimiter();
-    const attempt = password('kim@example.org', '192.0.2.1');
+    const attempt = signIn('kim@example.org', '192.0.2.1');
     let failed = 0;
     for (let at = NOW; at < NOW + QUARTER; at++) {
       failed += fails(limiter, attempt, at) ? 1 : 0;
@@ -192,8 +192,8 @@ describe('the limits on failed attempts (#296)', () => {
 
   it('never let one client make an address refuse another, whatever it does for a day', () => {
     const limiter = createSignInLimiter();
-    const stranger = password('kim@example.org', '198.51.100.1');
-    const user = password('kim@example.org', '192.0.2.1');
+    const stranger = signIn('kim@example.org', '198.51.100.1');
+    const user = signIn('kim@example.org', '192.0.2.1');
     let failed = 0;
     for (let at = NOW; at < NOW + DAY; at++) {
       failed += fails(limiter, stranger, at) ? 1 : 0;
@@ -210,38 +210,38 @@ describe('the limits on failed attempts (#296)', () => {
     const attack = (clients: number, from: number) => {
       for (let at = from; at < from + 5 * MINUTE; at++) {
         for (let client = 0; client < clients; client++) {
-          fails(limiter, password('kim@example.org', `198.51.100.${String(client)}`), at);
+          fails(limiter, signIn('kim@example.org', `198.51.100.${String(client)}`), at);
         }
       }
       return from + 5 * MINUTE;
     };
     const after = attack(4, NOW);
-    expect(waitOf(limiter, password('kim@example.org', '192.0.2.1'), after)).toBe(0);
+    expect(waitOf(limiter, signIn('kim@example.org', '192.0.2.1'), after)).toBe(0);
     const later = after + QUARTER;
     const end = attack(5, later);
-    expect(waitOf(limiter, password('kim@example.org', '192.0.2.1'), end)).toBe(
+    expect(waitOf(limiter, signIn('kim@example.org', '192.0.2.1'), end)).toBe(
       later + QUARTER - end,
     );
-    expect(waitOf(limiter, password('ann@example.org', '192.0.2.1'), end)).toBe(0);
+    expect(waitOf(limiter, signIn('ann@example.org', '192.0.2.1'), end)).toBe(0);
   });
 
   it('keep the hundred of an address counted, however many other addresses fail after them', () => {
     const limiter = createSignInLimiter();
     for (let failure = 0; failure < FAILURE_LIMITS.address.times; failure++) {
       const client = `198.51.100.${String(Math.floor(failure / 5))}`;
-      expect(fails(limiter, password('kim@example.org', client), NOW)).toBe(true);
+      expect(fails(limiter, signIn('kim@example.org', client), NOW)).toBe(true);
     }
     let others = 0;
     for (let client = 0; client < 400; client++) {
       for (let attempt = 0; attempt < FAILURE_LIMITS.client.times; attempt++) {
         const address = `nobody-${String(client)}-${String(attempt)}@example.org`;
-        const by = password(address, `2001:db8:${client.toString(16)}::/48`);
+        const by = signIn(address, `2001:db8:${client.toString(16)}::/48`);
         others += fails(limiter, by, NOW + 1) ? 1 : 0;
       }
     }
     // Twenty thousand, but for the few that share the place of the full one.
     expect(others).toBeGreaterThan(19_900);
-    expect(waitOf(limiter, password('kim@example.org', '192.0.2.1'), NOW + 1)).toBe(QUARTER - 1);
+    expect(waitOf(limiter, signIn('kim@example.org', '192.0.2.1'), NOW + 1)).toBe(QUARTER - 1);
   });
 
   it('tell the longest wait of the limits that refuse, so that the attempt after it is let through', () => {
@@ -255,7 +255,7 @@ describe('the limits on failed attempts (#296)', () => {
       }
     }
     const at = NOW + 2 * QUARTER;
-    expect(waitOf(limiter, password('user2-0', client), at)).toBe(MINUTE);
+    expect(waitOf(limiter, signIn('user2-0', client), at)).toBe(MINUTE);
     expect(waitOf(limiter, code('user2-0', client), at)).toBe(DAY - 2 * QUARTER);
     expect(waitOf(limiter, code('user2-0', client), NOW + DAY)).toBe(0);
   });
@@ -263,10 +263,10 @@ describe('the limits on failed attempts (#296)', () => {
   it('refuse a client at every address after fifty failures in fifteen minutes', () => {
     const limiter = createSignInLimiter();
     for (let attempt = 0; attempt < 50; attempt++) {
-      expect(fails(limiter, password(`user${String(attempt)}`, '192.0.2.1'), NOW)).toBe(true);
+      expect(fails(limiter, signIn(`user${String(attempt)}`, '192.0.2.1'), NOW)).toBe(true);
     }
-    expect(waitOf(limiter, password('fresh', '192.0.2.1'), NOW + MINUTE)).toBe(QUARTER - MINUTE);
-    expect(waitOf(limiter, password('fresh', '192.0.2.2'), NOW + MINUTE)).toBe(0);
+    expect(waitOf(limiter, signIn('fresh', '192.0.2.1'), NOW + MINUTE)).toBe(QUARTER - MINUTE);
+    expect(waitOf(limiter, signIn('fresh', '192.0.2.2'), NOW + MINUTE)).toBe(0);
   });
 
   it("refuse a client's codes after a hundred wrong ones in a day, which no pause and no sign-in forgets", () => {
@@ -280,7 +280,7 @@ describe('the limits on failed attempts (#296)', () => {
         failed += fails(limiter, attempt, at) ? 1 : 0;
       }
       // An account of the client's own takes its password, and its code while codes are taken.
-      const own = [password('own@example.org', client)];
+      const own = [signIn('own@example.org', client)];
       if (failed < FAILURE_LIMITS.clientCodesPerDay.times) {
         own.push(code('own@example.org', client));
       }
@@ -292,7 +292,7 @@ describe('the limits on failed attempts (#296)', () => {
     expect(failed).toBe(FAILURE_LIMITS.clientCodesPerDay.times);
     expect(waitOf(limiter, code('fresh', client), NOW + DAY - 1)).toBe(1);
     // Its passwords and the codes of another client go on.
-    expect(waitOf(limiter, password('fresh', client), NOW + DAY - 1)).toBe(0);
+    expect(waitOf(limiter, signIn('fresh', client), NOW + DAY - 1)).toBe(0);
     expect(waitOf(limiter, code('fresh', '192.0.2.1'), NOW + DAY - 1)).toBe(0);
     expect(waitOf(limiter, code('fresh', client), NOW + DAY)).toBe(0);
   });
@@ -302,7 +302,7 @@ describe('the limits on failed attempts (#296)', () => {
     let failed = 0;
     for (let at = NOW; failed < FAILURE_LIMITS.clientCodesPerDay.times; at += QUARTER) {
       for (let attempt = 0; attempt < 50; attempt++) {
-        failed += fails(limiter, password(`user${String(attempt)}`, '192.0.2.1'), at) ? 1 : 0;
+        failed += fails(limiter, signIn(`user${String(attempt)}`, '192.0.2.1'), at) ? 1 : 0;
       }
     }
     expect(waitOf(limiter, code('kim', '192.0.2.1'), NOW + 2 * QUARTER)).toBe(0);
@@ -310,13 +310,13 @@ describe('the limits on failed attempts (#296)', () => {
 
   it("forget the pair's failures at a success, and not the client's or the address's", () => {
     const limiter = createSignInLimiter();
-    const user = password('kim', '192.0.2.1');
+    const user = signIn('kim', '192.0.2.1');
     // Five clients bring the address to ninety-five failures, and the user's typos to ninety-nine.
     for (let client = 0; client < 5; client++) {
       const failures = client < 4 ? 20 : 15;
       for (let attempt = 0; attempt < failures; attempt++) {
         const at = NOW + Math.floor(attempt / 5) * MINUTE;
-        expect(fails(limiter, password('kim', `198.51.100.${String(client)}`), at)).toBe(true);
+        expect(fails(limiter, signIn('kim', `198.51.100.${String(client)}`), at)).toBe(true);
       }
     }
     const at = NOW + 4 * MINUTE;
@@ -334,15 +334,15 @@ describe('the limits on failed attempts (#296)', () => {
     const limiter = createSignInLimiter();
     const client = '198.51.100.1';
     for (let failure = 0; failure < FAILURE_LIMITS.client.times - 1; failure++) {
-      const attempt = password(`user${String(Math.floor(failure / 5))}`, client);
+      const attempt = signIn(`user${String(Math.floor(failure / 5))}`, client);
       expect(fails(limiter, attempt, NOW)).toBe(true);
     }
-    for (const own of [password('own@example.org', client), code('own@example.org', client)]) {
+    for (const own of [signIn('own@example.org', client), code('own@example.org', client)]) {
       expect(limiter.begin(own, NOW)).toBe(0);
       limiter.succeeded(own);
     }
-    expect(fails(limiter, password('fresh', client), NOW)).toBe(true);
-    expect(waitOf(limiter, password('own@example.org', client), NOW)).toBe(QUARTER);
+    expect(fails(limiter, signIn('fresh', client), NOW)).toBe(true);
+    expect(waitOf(limiter, signIn('own@example.org', client), NOW)).toBe(QUARTER);
     expect(waitOf(limiter, code('fresher', client), NOW)).toBe(QUARTER);
   });
 
@@ -359,14 +359,14 @@ describe('the limits on failed attempts (#296)', () => {
 describe('the attempts under way (the review of pull request B)', () => {
   it('count towards the limits until they end, so that parallel attempts never exceed one', () => {
     const limiter = createSignInLimiter();
-    const kim = password('kim', '192.0.2.1');
+    const kim = signIn('kim', '192.0.2.1');
     for (let attempt = 0; attempt < 5; attempt++) {
       expect(limiter.begin(kim, NOW)).toBe(0);
     }
     // The sixth waits for one of the five to end; another address or client is not held up.
     expect(limiter.begin(kim, NOW)).toBe(UNDER_WAY_RETRY_SECONDS);
-    expect(limiter.begin(password('ann', '192.0.2.1'), NOW)).toBe(0);
-    expect(limiter.begin(password('kim', '192.0.2.2'), NOW)).toBe(0);
+    expect(limiter.begin(signIn('ann', '192.0.2.1'), NOW)).toBe(0);
+    expect(limiter.begin(signIn('kim', '192.0.2.2'), NOW)).toBe(0);
     limiter.release(kim);
     expect(limiter.begin(kim, NOW)).toBe(0);
     // Four fail, and the fifth is still under way: the pair is full until it ends.
@@ -380,7 +380,7 @@ describe('the attempts under way (the review of pull request B)', () => {
 
   it('stay counted when another attempt of the pair succeeds', () => {
     const limiter = createSignInLimiter();
-    const kim = password('kim', '192.0.2.1');
+    const kim = signIn('kim', '192.0.2.1');
     for (let attempt = 0; attempt < 5; attempt++) {
       expect(limiter.begin(kim, NOW)).toBe(0);
     }
@@ -405,12 +405,12 @@ describe('the attempts under way (the review of pull request B)', () => {
     const at = NOW + 2 * QUARTER;
     expect(daily.begin(code('kim', '192.0.2.9'), at)).toBe(0);
     expect(daily.begin(code('ann', '192.0.2.9'), at)).toBe(UNDER_WAY_RETRY_SECONDS);
-    expect(daily.begin(password('ann', '192.0.2.9'), at)).toBe(0);
+    expect(daily.begin(signIn('ann', '192.0.2.9'), at)).toBe(0);
   });
 });
 
 describe('the work of an attempt (#296)', () => {
-  const kim = password('kim', '192.0.2.1');
+  const kim = signIn('kim', '192.0.2.1');
   /** Makes an attempt whose work is the one given, or throws what the limits or the work throw. */
   const make = (limiter: SignInLimiter, work: Parameters<typeof duringAttempt<string>>[3]) => {
     expect(limiter.begin(kim, NOW)).toBe(0);

@@ -3,7 +3,8 @@
 // counts as a failed sign-in at the user's address from the client, is refused with 429 while that
 // pair is (#296), and five of them, from whatever clients, end every session of the user; the code
 // that a password sign-in mails to verify an address has limits per address of its own; the changes
-// of a password under way count per user on every path; and an attempt ends with its request (#296).
+// of a password under way count per user; and an attempt ends with its request, a success forgetting
+// the failures of its pair, and one refused for another reason counting nowhere (#296).
 // What a stranger's attempts leave alone is in strangers-attempts.test.ts.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -717,6 +718,63 @@ describe('an attempt to sign in (#296)', () => {
     }
     expect((await enterCode(addr('ends-code'), code)).statusCode).toBe(200);
   }, 60_000);
+
+  it.each(['password', 'code'] as const)(
+    'by %s that succeeds forgets the failures of its pair, the typos before it',
+    async (by) => {
+      const email = addr(`forgiven-by-${by}`);
+      await userOf(`forgiven-by-${by}`);
+      const typos = async () => {
+        for (let attempt = 0; attempt < PAIR_FAILURES - 1; attempt++) {
+          expect((await login(email, WRONG)).statusCode).toBe(401);
+        }
+      };
+      await typos();
+      if (by === 'password') {
+        expect((await login(email, PASSWORD)).statusCode).toBe(200);
+      } else {
+        expect((await requestCode(email)).statusCode).toBe(202);
+        const code = await codeFor(appOf().access.mailer, email);
+        expect((await enterCode(email, code)).statusCode).toBe(200);
+      }
+      // Within the same minute: with the ones before them, the second would be the sixth.
+      await typos();
+      expect((await login(email, PASSWORD)).statusCode).toBe(200);
+    },
+    60_000,
+  );
+
+  it.each([
+    { by: 'password', status: 403, code: 'LocalLoginOff', access: { localLogin: false } },
+    { by: 'code', status: 403, code: 'LocalLoginOff', access: { localLogin: false } },
+    { by: 'password', status: 503, code: 'NoUsers', access: {} },
+  ] as const)(
+    'by $by that is refused with $status $code counts nowhere, however often it is made',
+    async ({ by, status, code, access }) => {
+      // No user is stored, so that no enabled admin holds the first admin's address either.
+      const breakGlassEmail = addr('first-admin');
+      const { app } = await operationsApp([], {
+        access: { nowSeconds: () => clock, provider: { name: 'Mock' }, breakGlassEmail, ...access },
+      });
+      try {
+        for (let attempt = 0; attempt < PAIR_FAILURES + 2; attempt++) {
+          const refused = await app.inject({
+            method: 'POST',
+            url: by === 'password' ? '/api/session' : '/api/session/code/verify',
+            payload: {
+              email: breakGlassEmail,
+              ...(by === 'password' ? { password: PASSWORD } : { code: '00000000' }),
+            },
+          });
+          expect(refused.statusCode).toBe(status);
+          expect(refused.json()).toMatchObject({ code });
+        }
+      } finally {
+        await app.close();
+      }
+    },
+    60_000,
+  );
 });
 
 describe('the code that a password sign-in mails to verify an address (#297)', () => {
