@@ -5,14 +5,21 @@
 //   `⋯`; signs out from `⋯`; and signs in again with the new password;
 // - the admin shares a copy of Archisurance with a made user from the model's `⋯` in the library;
 // - the admin opens Users… from `⋯`, whose own row offers neither a password nor a delete (#561),
-//   creates a user with `+`, and changes its level from the user's `⋯`.
+//   creates a user with `+`, and changes its level from the user's `⋯`;
+// - a picker with what was typed in it stays while the app-api does not answer (#580).
 // The users and the copy are made and deleted by the tests.
 
 import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
 import { ADMIN_STORAGE_STATE, MUTATION_HEADERS, WEB_URL } from '../auth.ts';
 import { GUI_MAIL_DOMAIN, codeFor } from '../mailpit.ts';
-import { deleteModel, importArchisurance } from '../support.ts';
+import {
+  DEMO_MODEL,
+  deleteModel,
+  importArchisurance,
+  returnAfterAMinute,
+  stopAnswering,
+} from '../support.ts';
 
 /** The action of a menu, which a phone shows as a sheet. */
 const menuItem = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true });
@@ -221,4 +228,25 @@ test('creates a user and changes its level in the administration', async ({ page
       await deleteUser(request, made.id);
     }
   }
+});
+
+test('keeps a picker with what was typed while the app-api does not answer, also when the message is put away (#580)', async ({
+  page,
+}) => {
+  // The Layered View: without a view in the route, the shell opens its view picker.
+  await page.goto(`/#/models/${DEMO_MODEL}/views/4056`);
+  await page.getByRole('button', { name: 'Search the Model' }).tap();
+  const search = page.getByRole('dialog', { name: 'Search the Model' });
+  await search.getByRole('searchbox').fill('Client');
+
+  await stopAnswering(page);
+  await returnAfterAMinute(page);
+  const notice = page
+    .getByRole('alert')
+    .filter({ hasText: 'The App API does not answer as it should.' });
+  await expect(notice).toBeVisible();
+  // It lies over the picker, and a tap on it is none outside the picker, which would close that.
+  await notice.getByRole('button', { name: 'Dismiss' }).tap();
+  await expect(notice).toHaveCount(0);
+  await expect(search.getByRole('searchbox')).toHaveValue('Client');
 });

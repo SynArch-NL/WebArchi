@@ -88,12 +88,18 @@ export type Owners =
   | { readonly status: 'error'; readonly message: string }
   | { readonly status: 'success'; readonly owners: Owner[] };
 
-/** The objects of the selection whose properties the table shows, as they were read. */
+/**
+ * The objects of the selection whose properties the table shows, as they were read. A later read of
+ * the open model that fails leaves its properties, with what was typed there: the shell tells of it
+ * above the panels (#580).
+ */
 export function useOwners(input: OwnersInput): Owners {
   const { modelId, selection } = input;
   const objects = selection.filter((each) => targetOf(each) !== undefined);
   const results = useQueries({ queries: objects.map((each) => ownerQuery(modelId, each)) });
-  const failed = results.find((result) => result.isError);
+  const failed = results.find((result, index) =>
+    objects[index]?.kind === 'model' ? result.isLoadingError : result.isError,
+  );
   if (failed?.error != null) {
     return { status: 'error', message: failed.error.message };
   }

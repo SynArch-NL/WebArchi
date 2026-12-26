@@ -277,7 +277,7 @@ describe('the access matrix', () => {
       request.route === route && request.role === 'modeladmin' ? answer : undefined,
     );
     expect(permitted?.status).toBe('passed');
-    expect(refusals?.error).toContain('1 of 230 calls differ');
+    expect(refusals?.error).toContain('1 of 225 calls differ');
     expect(refusals?.error).toContain(`${route} as modeladmin: HTTP ${answer.status}`);
   });
 

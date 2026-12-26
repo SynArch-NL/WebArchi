@@ -1,6 +1,6 @@
 // The templates of the app-api (iteration 17) as TanStack queries and mutations: the list with
-// the numbers of the thumbnails, a new model from a template, Save As Template, and the edits of
-// the template manager. The web holds no truth of its own about them.
+// the numbers of the thumbnails, a new model from a template, Save As Template, and the edits and
+// the download of the template manager. The web holds no truth of its own about them.
 
 import {
   AppApiError,
@@ -9,9 +9,12 @@ import {
   getApiTemplates,
   pathSegment,
 } from '@webarchi/app-api-client';
+import { safeFileName } from '@webarchi/core';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { changing } from '../api/changesUnderWay.ts';
 import { api, queryKeys, readAgain } from '../api/queries.ts';
+import { download } from '../download.ts';
 
 export const templateKeys = {
   templates: ['templates'] as const,
@@ -55,20 +58,23 @@ export class TemplateFailure extends AppApiError {
   }
 }
 
-async function send(
-  url: string,
-  init: Omit<RequestInit, 'headers'> & { readonly headers?: Record<string, string> },
-): Promise<unknown> {
+type Init = Omit<RequestInit, 'headers'> & { readonly headers?: Record<string, string> };
+
+/** The answer of the app-api to a request; a refusal is thrown with the reason that it gives. */
+async function answerOf(url: string, init: Init): Promise<Response> {
   const response = await fetch(url, {
     ...init,
     headers: { accept: 'application/json', ...init.headers },
   });
-  const body: unknown =
-    response.status === 204 ? undefined : await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new TemplateFailure(response.status, body);
+    throw new TemplateFailure(response.status, await response.json().catch(() => ({})));
   }
-  return body;
+  return response;
+}
+
+async function send(url: string, init: Init): Promise<unknown> {
+  const response = await answerOf(url, init);
+  return response.status === 204 ? undefined : await response.json().catch(() => ({}));
 }
 
 /** Save As Template: the model with the web's thumbnails. */
@@ -78,16 +84,21 @@ export async function saveAsTemplate(request: {
   readonly description: string;
   readonly thumbnails: readonly { readonly number: number; readonly png: string }[];
 }): Promise<TemplateSummary> {
-  return (await send('/api/templates', {
+  return (await change('/api/templates', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(request),
   })) as TemplateSummary;
 }
 
+/** Sends what changes something, which a sign-out waits for (`api/changesUnderWay.ts`). */
+function change(...call: Parameters<typeof send>): Promise<unknown> {
+  return changing(send(...call));
+}
+
 /** Adds a template from an .architemplate file. */
 export async function addTemplateFile(file: File): Promise<TemplateSummary> {
-  return (await send(`/api/templates/import?fileName=${encodeURIComponent(file.name)}`, {
+  return (await change(`/api/templates/import?fileName=${encodeURIComponent(file.name)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/octet-stream' },
     body: file,
@@ -98,15 +109,26 @@ export async function updateTemplate(
   templateId: string,
   changes: { readonly name?: string; readonly description?: string },
 ): Promise<TemplateSummary> {
-  return (await send(`/api/templates/${pathSegment(templateId, 'templateId')}`, {
+  return (await change(`/api/templates/${pathSegment(templateId, 'templateId')}`, {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(changes),
   })) as TemplateSummary;
 }
 
+/**
+ * Asks the app-api for the .architemplate file of a template and saves it under the name given, made
+ * a file name as the app-api makes its own (`safeFileName`).
+ */
+export async function downloadTemplate(templateId: string, name: string): Promise<void> {
+  const response = await answerOf(templateExportUrl(templateId), {
+    headers: { accept: 'application/octet-stream, application/json' },
+  });
+  download(await response.blob(), `${safeFileName(name, 'template')}.architemplate`);
+}
+
 export async function deleteTemplate(templateId: string): Promise<void> {
-  await send(`/api/templates/${pathSegment(templateId, 'templateId')}`, { method: 'DELETE' });
+  await change(`/api/templates/${pathSegment(templateId, 'templateId')}`, { method: 'DELETE' });
 }
 
 /** New Model From Template: the template's model with new IDs, as a new model. */
@@ -114,7 +136,7 @@ export function useCreateFromTemplate() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (templateId: string) =>
-      (await send('/api/models', {
+      (await change('/api/models', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ templateId }),

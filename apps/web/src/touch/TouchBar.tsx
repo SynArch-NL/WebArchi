@@ -60,7 +60,7 @@ export function TouchBar({
               ...more.filter((entry) => entry.disabled === true).map((entry) => entry.id),
               ...(account?.groups ?? [])
                 .flat()
-                .filter((entry) => entry.disabled === true || account?.busy === true)
+                .filter((entry) => entry.disabled === true)
                 .map((entry) => accountKey(entry.id)),
             ]}
             onAction={(key) => {

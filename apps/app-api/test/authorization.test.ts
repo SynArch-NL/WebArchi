@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
+import { readTemplate } from '@webarchi/exchange';
 import { modelIri } from '@webarchi/model-rdf';
 import type { InjectOptions, LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -394,18 +395,56 @@ describe('templates', () => {
       items: [{ id: templateId, access: { owner: false, manage: true } }],
     });
     expect((await call('nobody', 'GET', `/api/templates/${templateId}`)).statusCode).toBe(200);
-    expect((await call('nobody', 'GET', `/api/templates/${templateId}/export`)).statusCode).toBe(
-      403,
-    );
-    expect((await call('owner', 'GET', `/api/templates/${templateId}/export`)).statusCode).toBe(
-      200,
-    );
     expect(
       (await call('modeladmin', 'PATCH', `/api/templates/${templateId}`, { name: 'U' })).statusCode,
     ).toBe(403);
     expect(
       (await call('owner', 'PATCH', `/api/templates/${templateId}`, { name: 'U' })).statusCode,
     ).toBe(200);
+  }, 60_000);
+
+  it('are downloaded and added from a file by every signed-in user (#560), and by nobody else', async () => {
+    const url = `/api/templates/${templateId}/export`;
+    const own = await call('owner', 'GET', url);
+    expect(own.statusCode).toBe(200);
+    for (const name of ['nobody', 'reader', 'editor', 'modeladmin', 'admin'] as const) {
+      const response = await call(name, 'GET', url);
+      expect(response.statusCode, name).toBe(200);
+      expect(response.headers['content-disposition'], name).toBe(
+        own.headers['content-disposition'],
+      );
+      expect(readTemplate(new Uint8Array(response.rawPayload)).manifest.name, name).toBe('U');
+    }
+
+    // Who adds a file owns the template, and every signed-in user reads and downloads it.
+    const file = Buffer.from(own.rawPayload);
+    const add = async (headers: Record<string, string>) =>
+      appOf().app.inject({
+        method: 'POST',
+        url: '/api/templates/import?fileName=shared.architemplate',
+        headers: { 'content-type': 'application/octet-stream', ...headers },
+        payload: file,
+      });
+    const added = await add({ authorization: `Bearer ${await tokenOf('nobody')}` });
+    expect(added.statusCode, added.body).toBe(201);
+    expect(added.json()).toMatchObject({ name: 'U', access: { owner: true, manage: true } });
+    const addedUrl = `/api/templates/${added.json<{ id: string }>().id}`;
+    expect((await call('reader', 'GET', addedUrl)).json()).toMatchObject({
+      name: 'U',
+      access: { owner: false, manage: false },
+    });
+    expect((await call('reader', 'GET', `${addedUrl}/export`)).statusCode).toBe(200);
+    expect((await call('reader', 'DELETE', addedUrl)).statusCode).toBe(403);
+
+    // Without a session neither: nothing of the template is answered, and nothing is stored.
+    const before = JSON.stringify(appOf().healthyData.stored());
+    for (const response of [await appOf().app.inject({ method: 'GET', url }), await add({})]) {
+      expect(response.statusCode).toBe(401);
+      expect(response.json()).toMatchObject({ code: 'Unauthenticated' });
+      expect(response.headers['content-disposition']).toBeUndefined();
+    }
+    expect(JSON.stringify(appOf().healthyData.stored())).toBe(before);
+    expect((await call('nobody', 'DELETE', addedUrl)).statusCode).toBe(204);
   }, 60_000);
 
   it("follow the template rule under the model routes: read for everyone, write for the template's owner", async () => {
@@ -475,7 +514,10 @@ describe('a deleted user and the cleanup', () => {
       access: { role: 'owner', manage: true },
     });
     expect((await call('admin', 'DELETE', `/api/models/${soloModel}`)).statusCode).toBe(204);
-    // The template too: the admin owns it after the takeover.
+    // The template too: the admin owns it after the takeover, and it is downloaded as before (#560).
+    expect((await call('nobody', 'GET', `/api/templates/${soloTemplate}/export`)).statusCode).toBe(
+      200,
+    );
     expect((await call('admin', 'DELETE', `/api/templates/${soloTemplate}`)).statusCode).toBe(204);
   }, 60_000);
 

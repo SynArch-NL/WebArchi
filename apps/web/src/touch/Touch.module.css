@@ -825,6 +825,17 @@
   color: var(--color-error);
 }
 
+/* Between the bar and the view: a later read of the model that failed (#580). */
+.notReadAgain {
+  flex: none;
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-error);
+  font-size: 0.875rem;
+}
+
 .pickerNote {
   margin: 0;
   padding: 12px;

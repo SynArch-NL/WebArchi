@@ -44,7 +44,6 @@ export function UserMenu() {
         className={styles.userButton}
         aria-haspopup="menu"
         aria-label={account.label}
-        disabled={account.busy}
         onClick={() => {
           const rect = button.current?.getBoundingClientRect();
           setMenuAt({ x: rect?.left ?? 0, y: rect?.bottom ?? 0 });

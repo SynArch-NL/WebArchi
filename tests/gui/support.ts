@@ -18,6 +18,31 @@ export { MUTATION_HEADERS } from './auth.ts';
 
 export const DEMO_MODEL = 'demo-archisurance';
 
+/**
+ * Gives every call of the page a proxy's 503 in place of the app-api's answer, as during an update
+ * of the installation (#580). Returns the way to have the app-api answer again.
+ */
+export async function stopAnswering(page: Page): Promise<() => Promise<void>> {
+  const calls = '**/api/**';
+  await page.route(calls, (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'text/html',
+      body: '<h1>503 Service Unavailable</h1>',
+    }),
+  );
+  return () => page.unroute(calls);
+}
+
+/**
+ * Returns to the page's window more than a minute later, which reads the session again, and what
+ * the screens show: the clock is moved, and its timers run on.
+ */
+export async function returnAfterAMinute(page: Page): Promise<void> {
+  await page.clock.setFixedTime((await page.evaluate(() => Date.now())) + 61_000);
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+}
+
 /** A row of the model tree, by its text and, where names repeat, its level. */
 export function treeRow(page: Page, text: string, level?: number): Locator {
   const levelPart = level === undefined ? '' : `[aria-level="${String(level)}"]`;
