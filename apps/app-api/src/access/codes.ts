@@ -1,18 +1,23 @@
-// The one-time codes of the sign-in by mail (ADR-0017; the plan's section 9.3): six digits from a
-// cryptographic source, valid for ten minutes, for one sign-in, and for the address they were
+// The one-time codes of the sign-in by mail (ADR-0017; the plan's section 9.3): eight digits (#296)
+// from a cryptographic source, valid for ten minutes, for one sign-in, and for the address they were
 // mailed to only, so that a code mailed before an admin changed the address neither signs in nor
-// verifies the new one; a new code replaces the earlier one, and five wrong entries void it. Kept
-// in the app-api's memory as an HMAC of the code under the session key, never in OneDB: they are
-// short-lived secrets, not domain data, as the login limits are kept (rate-limit.ts). A restart
-// voids every code; several instances would need a shared store (iteration 22).
+// verifies the new one; a new code replaces the earlier one. Five wrong entries of one client leave
+// that client no other try, and twenty-five in all void the code, so that a stranger's entries do
+// not take the user's (#296). Kept in the app-api's memory as an HMAC of the code under the session
+// key, never in OneDB: they are short-lived secrets, not domain data, as the limits are kept
+// (rate-limit.ts). A restart voids every code; several instances would need a shared store
+// (iteration 22).
 
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 
 import { oneLineName } from './display-name.ts';
 
-export const CODE_DIGITS = 6;
+export const CODE_DIGITS = 8;
 export const CODE_TTL_SECONDS = 10 * 60;
-export const CODE_TRIES = 5;
+/** The wrong entries of one code that a client may make. */
+export const CODE_TRIES_PER_CLIENT = 5;
+/** The wrong entries of one code by every client together: those of five clients. */
+export const CODE_TRIES = 5 * CODE_TRIES_PER_CLIENT;
 
 export type CodeCheck = 'accepted' | 'wrong' | 'none';
 
@@ -20,16 +25,18 @@ export interface CodeStore {
   /** A new code for the user at the address it is mailed to, replacing an earlier one; the code. */
   issue(userId: string, email: string, nowSeconds: number): string;
   /**
-   * Checks a code entered with an address: `accepted` once (the code is spent), `wrong` while
-   * tries are left (the last wrong one voids it; a code mailed to another address is wrong),
-   * `none` without a valid code.
+   * Checks a code that a client entered with an address: `accepted` once (the code is spent),
+   * `wrong` while the client has tries left (a code mailed to another address is wrong), `none`
+   * without a valid code, or once the client has spent its tries at it.
    */
-  check(userId: string, email: string, code: string, nowSeconds: number): CodeCheck;
+  check(userId: string, email: string, code: string, client: string, nowSeconds: number): CodeCheck;
 }
 
 interface Entry {
   readonly mac: Buffer;
   readonly expiresAt: number;
+  /** The wrong entries by client, of at most as many clients as there are tries in all. */
+  readonly wrong: Map<string, number>;
   triesLeft: number;
 }
 
@@ -57,14 +64,19 @@ export function createCodeStore(options: { readonly key: Buffer }): CodeStore {
       entries.set(userId, {
         mac: macOf(userId, email, code),
         expiresAt: nowSeconds + CODE_TTL_SECONDS,
+        wrong: new Map(),
         triesLeft: CODE_TRIES,
       });
       return code;
     },
-    check(userId, email, code, nowSeconds) {
+    check(userId, email, code, client, nowSeconds) {
       const entry = entries.get(userId);
       if (entry === undefined || entry.expiresAt <= nowSeconds) {
         entries.delete(userId);
+        return 'none';
+      }
+      const wrong = entry.wrong.get(client) ?? 0;
+      if (wrong >= CODE_TRIES_PER_CLIENT) {
         return 'none';
       }
       const given = macOf(userId, email, code.trim());
@@ -72,6 +84,7 @@ export function createCodeStore(options: { readonly key: Buffer }): CodeStore {
         entries.delete(userId);
         return 'accepted';
       }
+      entry.wrong.set(client, wrong + 1);
       entry.triesLeft -= 1;
       if (entry.triesLeft <= 0) {
         entries.delete(userId);

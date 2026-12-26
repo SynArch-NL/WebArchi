@@ -44,7 +44,7 @@ export async function codeFor(to: string, after: number, timeoutMs = 20_000): Pr
       });
       const { Text: text } = (await message.json()) as { readonly Text?: string };
       // The line of the code alone, as scripts/lib/mailpit.mjs reads it.
-      const code = /^Uw code is (\d{6})\.\r?$/m.exec(text ?? '')?.[1];
+      const code = /^Uw code is (\d{8})\.\r?$/m.exec(text ?? '')?.[1];
       if (code !== undefined) {
         return code;
       }

@@ -99,13 +99,22 @@ async function authorize(
   return { search: back.search };
 }
 
-async function callback(app: OperationsApp, search: string, cookies: Map<string, string>) {
+async function callback(
+  app: OperationsApp,
+  search: string,
+  cookies: Map<string, string>,
+  remoteAddress = '127.0.0.1',
+) {
   return app.app.inject({
     method: 'GET',
+    remoteAddress,
     url: `/api/session/oidc/callback${search}`,
     headers: { cookie: cookieHeader(cookies) },
   });
 }
+
+/** An address of one IPv6 network, all of which are one client to the limits (#296). */
+const inOneNetwork = (count: number) => `2001:db8:1:2::${(count + 1).toString(16)}`;
 
 /** The whole way for a subject: the start, the provider, and the callback. */
 async function signInAs(app: OperationsApp, assertion: Record<string, string>, returnTo?: string) {
@@ -540,11 +549,17 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       for (let count = 0; count < STARTS_PER_CLIENT; count += 1) {
         const flow = await start(app, undefined, elsewhere(count));
         const back = await authorize(flow.location, { sub: 'sub-lim' });
-        expect((await callback(app, back.search, flow.cookies)).headers.location).toBe(`${WEB}/#/`);
+        const signedIn = await callback(app, back.search, flow.cookies, inOneNetwork(count));
+        expect(signedIn.headers.location).toBe(`${WEB}/#/`);
       }
       const flow = await start(app, undefined, elsewhere(0));
       const back = await authorize(flow.location, { sub: 'sub-lim' });
-      const refused = await callback(app, back.search, flow.cookies);
+      const refused = await callback(
+        app,
+        back.search,
+        flow.cookies,
+        inOneNetwork(STARTS_PER_CLIENT),
+      );
       expect(refused.statusCode).toBe(429);
       expect(refused.headers['set-cookie']).toBeUndefined();
       expect(refused.json()).toMatchObject({ code: 'TooManyAttempts' });
@@ -574,9 +589,16 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
     try {
       let last = 0;
       for (let count = 0; count <= STARTS_PER_CLIENT; count += 1) {
-        last = (await app.app.inject({ method: 'GET', url: '/api/session/oidc/start' })).statusCode;
+        const started = await app.app.inject({
+          method: 'GET',
+          url: '/api/session/oidc/start',
+          remoteAddress: inOneNetwork(count),
+        });
+        last = started.statusCode;
       }
       expect(last).toBe(429);
+      // Another client starts all the same.
+      await start(app, undefined, '2001:db8:1:3::1');
     } finally {
       await app.app.close();
     }

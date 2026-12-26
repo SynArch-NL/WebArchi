@@ -19,9 +19,9 @@ import { bootstrapAccess, bootstrapUntilDone } from './access/bootstrap.ts';
 import { createCodeStore } from './access/codes.ts';
 import { clientSecretFrom, createOidcClient } from './access/oidc-client.ts';
 import {
-  createCodeRequestLimits,
-  createLoginLimiter,
+  createCodeRequestLimiter,
   createRequestLimiter,
+  createSignInLimiter,
 } from './access/rate-limit.ts';
 import { loadSessionKeys } from './access/session-key-file.ts';
 import type { SessionKeys } from './access/session-token.ts';
@@ -320,10 +320,10 @@ function createEndUsers(foundation: Foundation): {
         store,
         authentication,
         keys,
-        limiter: createLoginLimiter(),
+        limiter: createSignInLimiter(),
         mailer,
         codes: createCodeStore({ key: keys.current }),
-        codeRequests: createCodeRequestLimits(),
+        codeRequests: createCodeRequestLimiter(),
         methods,
         ...now,
       },

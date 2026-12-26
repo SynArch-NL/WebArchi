@@ -180,12 +180,15 @@ export interface ErrorBody {
 export class AppApiError extends Error {
   readonly status: number;
   readonly code: string | undefined;
+  /** The seconds to wait before the call is tried again, when the answer names them (`Retry-After`). */
+  readonly retryAfterSeconds: number | undefined;
 
-  constructor(status: number, message: string, code?: string) {
+  constructor(status: number, message: string, code?: string, retryAfterSeconds?: number) {
     super(message);
     this.name = 'AppApiError';
     this.status = status;
     this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -215,12 +218,14 @@ export interface CallResult {
 /** The `AppApiError` of a refused call, with the app-api's message and reason. */
 function refusal(error: unknown, response: Response): AppApiError {
   const body = (error ?? {}) as Partial<ErrorBody>;
+  const retryAfter = Number(response.headers.get('retry-after') ?? Number.NaN);
   return new AppApiError(
     response.status,
     typeof body.message === 'string'
       ? body.message
       : `${String(response.status)} ${response.statusText}`,
     typeof body.code === 'string' ? body.code : undefined,
+    retryAfter > 0 ? retryAfter : undefined,
   );
 }
 

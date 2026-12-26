@@ -17,7 +17,8 @@
 // `installer` with `installer-started` when that is there (the installer started in this start),
 // makes `inspect-fails` from `inspect-fails-after`, and is killed with the signal that `interrupt`
 // names (`TERM`, `INT`), as an update that is interrupted; `compose down` removes the installer's
-// container (issue #401). As Compose does for every command, it refuses a `compose` call
+// container (issue #401). The switch `app-api` has `docker ps` name a container of the app-api,
+// which `docker restart` does not restart (issue #296). As Compose does for every command, it refuses a `compose` call
 // while a variable that the compose file it is given requires (written `${NAME:?...}`) is unset or
 // empty; Compose itself is never run here.
 //
@@ -84,6 +85,9 @@ if [ "$1" = ps ]; then
   for argument in "$@"; do
     if [ "$argument" = label=com.docker.compose.service=ca ] && [ -f "$dir/root.pem" ]; then
       echo stand-in-ca
+    fi
+    if [ "$argument" = label=com.docker.compose.service=app-api ] && [ -f "$dir/app-api" ]; then
+      echo stand-in-app-api
     fi
     if [ "$argument" = label=com.docker.compose.service=semantic-install ] && [ -f "$dir/installer" ] && printf '%s\n' "$@" | grep -qxF -- --all; then
       cut -d' ' -f1 "$dir/installer"
@@ -289,6 +293,7 @@ describe.runIf(process.platform === 'linux')(
         'installs',
         'nested-down',
         'nested-out',
+        'app-api',
       ]) {
         rmSync(join(bin, name), { force: true });
       }
@@ -368,6 +373,39 @@ describe.runIf(process.platform === 'linux')(
       const result = stack(['preview', 'stop']);
       expect(result.status).toBe(0);
       expect(result.stderr).toContain(`${cache} (WEBARCHI_CACHE_DIR)`);
+    });
+
+    describe('clear-limits (issue #296)', () => {
+      const STACK_NAMES = ['preview', 'test', 'production', 'demo'];
+
+      it('restarts the container of the app-api and nothing else, without the lock or a file of the stack', () => {
+        writeFileSync(join(bin, 'app-api'), '');
+        for (const stackName of STACK_NAMES) {
+          volumes(stackName);
+          rmSync(join(bin, 'calls'), { force: true });
+          // The stand-in restarts nothing, so that the wait for a real app-api never begins.
+          const result = stack([stackName, 'clear-limits'], { lock: false });
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain(`${stackName}: docker restart failed`);
+          expect(calls().filter((call) => !call.startsWith('ps '))).toEqual([
+            'restart stand-in-app-api',
+          ]);
+          expect(calls()[0]).toContain(
+            `label=com.docker.compose.project=webarchi-${stackName === 'test' ? 'smoke' : stackName}`,
+          );
+          expect(generatedThere(stackName)).toEqual([]);
+        }
+      });
+
+      it('changes nothing of a stack whose app-api does not run', () => {
+        for (const stackName of STACK_NAMES) {
+          rmSync(join(bin, 'calls'), { force: true });
+          const result = stack([stackName, 'clear-limits'], { lock: false });
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain('the app-api does not run');
+          expect(calls().filter((call) => !call.startsWith('ps '))).toEqual([]);
+        }
+      });
     });
 
     describe('stop, down and destroy', () => {

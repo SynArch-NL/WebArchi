@@ -66,6 +66,34 @@ describe('the app-api client', () => {
     });
   });
 
+  it('tells the seconds to wait that a refusal names, and none when it names none (#296)', async () => {
+    const refusedWith = (headers: Record<string, string>) =>
+      expectOk(
+        getApiModelsByModelId({
+          client: createAppApi({
+            baseUrl: 'http://app-api.test',
+            fetch: () =>
+              Promise.resolve(
+                new Response(JSON.stringify({ message: 'Later', code: 'TooManyAttempts' }), {
+                  status: 429,
+                  headers: { 'content-type': 'application/json', ...headers },
+                }),
+              ),
+          }),
+          path: { modelId: 'm' },
+        }),
+      );
+    await expect(refusedWith({ 'retry-after': '900' })).rejects.toMatchObject({
+      status: 429,
+      retryAfterSeconds: 900,
+    });
+    for (const headers of [{}, { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' }]) {
+      await expect(refusedWith(headers as Record<string, string>)).rejects.toMatchObject({
+        retryAfterSeconds: undefined,
+      });
+    }
+  });
+
   describe('a call without an answer rejects with the error a plain fetch gives', () => {
     const call = (fetch: typeof globalThis.fetch) =>
       expectData(

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { memoryCertificate } from '@webarchi/healthydata-client/testing';
 import { hashPassword } from '../src/access/password.ts';
-import { LOGIN_FAILURES_PER_EMAIL } from '../src/access/rate-limit.ts';
+import { CURRENT_PASSWORD_LIMIT } from '../src/access/rate-limit.ts';
 import { createAccessStore, type AccessStore } from '../src/access/store.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
 import { createModelStore } from '../src/models/model-store.ts';
@@ -157,7 +157,7 @@ describe('a user deleted while their own request runs (#385)', () => {
     const user = await userOf('guessing');
     const cookie = await cookieOf('guessing');
     const wrong = { currentPassword: 'not the password at all', newPassword: 'a new password' };
-    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL - 1; attempt++) {
+    for (let attempt = 0; attempt < CURRENT_PASSWORD_LIMIT.times - 1; attempt++) {
       const response = await post('/api/session/password', cookie, wrong);
       expect(response.json()).toMatchObject({ code: 'InvalidCredentials' });
     }

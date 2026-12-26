@@ -17,6 +17,7 @@ import { errorBody, sendFailure } from '../errors.ts';
 import type { AttemptStore } from '../access/attempts.ts';
 import type { Authentication } from '../access/authentication.ts';
 import type { CookieSettings } from '../access/cookies.ts';
+import { clientOf } from '../access/client-address.ts';
 import { readCookie } from '../access/cookies.ts';
 import { oneLineName } from '../access/display-name.ts';
 import { OidcError, type OidcClaims, type OidcClient } from '../access/oidc-client.ts';
@@ -248,7 +249,7 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
       if (deps.client === undefined || deps.settings === undefined) {
         return noProvider(request, reply);
       }
-      const retryAfter = deps.starts.take(request.ip, now());
+      const retryAfter = deps.starts.take(clientOf(request.ip), now());
       if (retryAfter > 0) {
         return reply
           .code(429)
@@ -353,7 +354,7 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
       }
       // The limit counts a callback only once its cookie and state agree: a forged cross-site
       // request from a victim's browser charges nobody. A refused one keeps its state for later.
-      const retryAfter = deps.callbacks.take(request.ip, now());
+      const retryAfter = deps.callbacks.take(clientOf(request.ip), now());
       if (retryAfter > 0) {
         return reply
           .code(429)

@@ -17076,7 +17076,7 @@ export type PostApiSessionCodeVerifyData = {
      */
     bearer?: boolean;
     /**
-     * The six digits of the mail.
+     * The eight digits of the mail. Six or seven are never right: they are taken, so that a code mailed before the codes had eight digits answers 401 InvalidCode, as any code that is no longer valid.
      */
     code: string;
     /**

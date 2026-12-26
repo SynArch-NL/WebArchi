@@ -8,10 +8,11 @@
 
 import '../../scripts/lib/require-stack-lock.mjs';
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 import {
   MAX_OBJECT_DEPTH,
@@ -154,7 +155,7 @@ const READ_BUDGET_MS = 10_000;
  * The floor of passed steps (scripts/lib/smoke-runner.mjs): a run on the smoke stack skips no step
  * and passes every one, so a run below it left steps out. Raise it when the suite grows.
  */
-const MINIMUM_PASSED_STEPS = 154;
+const MINIMUM_PASSED_STEPS = 155;
 const { results, step } = createRunner();
 
 async function get(url, { accept = 'application/json', authorization, dispatcher } = {}) {
@@ -3195,7 +3196,7 @@ await step(
     const strays = await mailsTo({ to: unknown, after: asked });
     assert(strays.length === 0, `${strays.length} mail(s) went to the unknown address`);
 
-    const wrongCode = String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+    const wrongCode = String((Number(code) + 1) % 100_000_000).padStart(8, '0');
     const wrong = await post('/api/session/code/verify', {
       email: SMOKE_USER.email,
       code: wrongCode,
@@ -3236,7 +3237,7 @@ await step(
 );
 
 await step(
-  'app-api answers a fourth code request for one address in fifteen minutes with 429, and mails nothing for an unknown one',
+  "app-api answers one client's fourth code request for an address in fifteen minutes with 429, and mails nothing for an unknown one",
   async () => {
     const email = `smoke-many-codes-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
     const asked = Date.now();
@@ -3526,7 +3527,8 @@ await step(
 // The access matrix and the other checks of workset 6b: the owner's matrix model, shared with the
 // reader and the editor, and a template of it; every route as every role; the list per role;
 // the editor's provenance; the owner's grant of an import; two concurrent creates of one address;
-// the limit on failed logins, also behind a forged X-Forwarded-For; and the admin's takeover.
+// the limit on failed logins of one client at one address, also behind a forged X-Forwarded-For;
+// the limits cleared on the host; and the admin's takeover.
 const MATRIX = { modelId: undefined, templateId: undefined };
 const roleFetch = (role, url, init = {}) =>
   fetch(url, {
@@ -3911,7 +3913,7 @@ await step('two concurrent creates of one address give one user and one EmailTak
 });
 
 await step(
-  'five wrong passwords refuse a throw-away address for a minute, also behind a forged X-Forwarded-For',
+  'five wrong passwords at a throw-away address refuse their client for the minute, also behind a forged X-Forwarded-For, and no other client',
   async () => {
     const email = `smoke-throwaway-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
     const attempt = (headers = {}) =>
@@ -3945,7 +3947,78 @@ await step(
       forged.status === 429,
       `the attempt behind a forged X-Forwarded-For answered HTTP ${forged.status}`,
     );
-    return `5 x 401 InvalidCredentials, then 429 TooManyAttempts with Retry-After ${String(retryAfter)}, also when forged`;
+    // Another client, as the smoke stack's trusted proxy, the web container's loopback, names it:
+    // its attempts are its own, whatever the first one did at the address (#296).
+    const web = serviceContainer('test', 'web');
+    assert(web !== null, 'the smoke stack runs no web');
+    const elsewhere = execFileSync(
+      'docker',
+      [
+        'exec',
+        web,
+        'curl',
+        '--silent',
+        '--insecure',
+        '--output',
+        '/dev/null',
+        '--write-out',
+        '%{http_code}',
+        '--header',
+        'X-Forwarded-For: 203.0.113.20',
+        '--header',
+        'Content-Type: application/json',
+        '--data',
+        JSON.stringify({ email, password: 'not the password', bearer: true }),
+        'https://127.0.0.1/api/session',
+      ],
+      { encoding: 'utf8', timeout: 30_000 },
+    ).trim();
+    assert(elsewhere === '401', `the attempt of another client answered HTTP ${elsewhere}`);
+    return `5 x 401 InvalidCredentials, then 429 TooManyAttempts with Retry-After ${String(retryAfter)}, also when forged; 401 for another client`;
+  },
+);
+
+// The way on the host (#296): the app-api alone restarts, and its limits are gone with its memory.
+await step(
+  'pnpm stack:test:clear-limits clears the limits on signing in, and ends no session',
+  async () => {
+    const email = `smoke-cleared-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
+    // Three code requests refuse the fourth for a quarter of an hour, longer than this step takes.
+    const request = async () => {
+      const response = await fetch(
+        `${APP_API_URL}/api/session/code`,
+        anonymous({
+          method: 'POST',
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ email }),
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        }),
+      );
+      await response.json();
+      return response.status;
+    };
+    const before = [await request(), await request(), await request(), await request()];
+    assert(
+      before.join(',') === '202,202,202,429',
+      `the code requests before answered HTTP ${before.join(', ')}`,
+    );
+    const { token } = await APP_API_SESSION.current();
+    // Not a synchronous call, which would keep this process from seeing that the app-api closes the
+    // connections it holds open: the next call would then go out on a closed one. A command that
+    // fails rejects with what it said.
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts', 'stack.mjs'), 'test', 'clear-limits'],
+      { timeout: 180_000 },
+    );
+    const after = await request();
+    assert(after === 202, `the code request after answered HTTP ${after}`);
+    const session = await fetch(`${APP_API_URL}/api/session`, {
+      headers: { accept: 'application/json', authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(session.status === 200, `the session from before answered HTTP ${session.status}`);
+    return `3 x 202 and 429 before, 202 after; ${stdout.trim().split('\n').at(-1)}`;
   },
 );
 

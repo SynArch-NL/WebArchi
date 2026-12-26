@@ -13,7 +13,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
 import { hashPassword } from '../src/access/password.ts';
-import { CODE_REQUESTS_PER_ADDRESS } from '../src/access/rate-limit.ts';
+import { CODE_REQUEST_LIMITS } from '../src/access/rate-limit.ts';
 import { SESSION_HEADER } from '../src/access/authentication.ts';
 import { SESSION_IDLE_SECONDS, issueToken } from '../src/access/session-token.ts';
 import { codeFor, latestCode } from './mail-codes.ts';
@@ -129,7 +129,7 @@ describe('the login', () => {
     expect(appOf().healthyData.stored().length).toBe(before);
   }, 30_000);
 
-  it('refuses an address for a minute after five failures, with Retry-After', async () => {
+  it('refuses a client at an address for the rest of the minute after five failures in it, with Retry-After', async () => {
     for (let attempt = 0; attempt < 5; attempt++) {
       expect(
         (await login({ email: addr('throwaway'), password: 'wrong wrong wrong' })).statusCode,
@@ -676,7 +676,7 @@ describe('the Origin check of a public route that changes something (#327)', () 
     for (const [url, payload] of [
       ['/api/session', { email: addr('admin'), password: ADMIN_PASSWORD }],
       ['/api/session/code', { email: 'nobody@example.org' }],
-      ['/api/session/code/verify', { email: 'nobody@example.org', code: '000000' }],
+      ['/api/session/code/verify', { email: 'nobody@example.org', code: '00000000' }],
     ] as const) {
       const foreign = await post(url, payload, 'https://evil.example');
       expect([url, foreign.statusCode]).toEqual([url, 403]);
@@ -786,7 +786,7 @@ describe('the sign-in by a one-time code and the verification of the address (AD
       url: '/api/session/code/verify',
       payload: { email, code, ...(bearer ? { bearer: true } : {}) },
     });
-  const wrong = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+  const wrong = (code: string) => String((Number(code) + 1) % 100_000_000).padStart(8, '0');
   // Every test starts after the windows of the limits of the one before.
   beforeEach(() => {
     clock += 16 * 60;
@@ -800,7 +800,7 @@ describe('the sign-in by a one-time code and the verification of the address (AD
     expect(unknown.statusCode).toBe(202);
     expect(unknown.json()).toEqual(known.json());
     const code = await codeFor(appOf().access.mailer, addr('coded'));
-    expect(code).toMatch(/^\d{6}$/);
+    expect(code).toMatch(/^\d{8}$/);
     // An address that is no user's gets no mail at all, with a code or without (#167).
     expect(appOf().access.mailer.sent.filter((m) => m.to === 'nobody-at-all@example.org')).toEqual(
       [],
@@ -844,14 +844,14 @@ describe('the sign-in by a one-time code and the verification of the address (AD
     expect((await verifyCode(addr('once'), later)).statusCode).toBe(401);
   });
 
-  it('voids a code after five wrong entries, and a new code voids the one before', async () => {
+  it('takes no code of a client after its five wrong entries, and a new code voids the one before', async () => {
     await userOf('guessed', { verified: true });
     await requestCode(addr('guessed'));
     const code = await codeFor(appOf().access.mailer, addr('guessed'));
     for (let attempt = 0; attempt < 4; attempt++) {
       expect((await verifyCode(addr('guessed'), wrong(code))).statusCode).toBe(401);
     }
-    // The fifth wrong one voids it, and the failures refuse the address for a minute.
+    // The fifth wrong one is the client's last, and the failures refuse the pair for the minute.
     expect((await verifyCode(addr('guessed'), wrong(code))).statusCode).toBe(401);
     expect((await verifyCode(addr('guessed'), code)).statusCode).toBe(429);
     clock += 61;
@@ -897,11 +897,11 @@ describe('the sign-in by a one-time code and the verification of the address (AD
     expect((await requestCode(addr('disabled-one'))).statusCode).toBe(202);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(latestCode(appOf().access.mailer, addr('disabled-one'))).toBeUndefined();
-    expect((await verifyCode(addr('disabled-one'), '123456')).statusCode).toBe(401);
+    expect((await verifyCode(addr('disabled-one'), '12345678')).statusCode).toBe(401);
   });
 
-  it('limits code requests per address, with Retry-After', async () => {
-    for (let attempt = 0; attempt < CODE_REQUESTS_PER_ADDRESS; attempt++) {
+  it('limits code requests per address and client, with Retry-After', async () => {
+    for (let attempt = 0; attempt < CODE_REQUEST_LIMITS.pair.times; attempt++) {
       expect((await requestCode('limited@example.org')).statusCode).toBe(202);
     }
     const refused = await requestCode('Limited@Example.org');
@@ -1192,7 +1192,7 @@ describe('the ways to sign in (iteration 20b, workset O1)', () => {
         const verify = await app.inject({
           method: 'POST',
           url: '/api/session/code/verify',
-          payload: { email, code: '123456', bearer: true },
+          payload: { email, code: '12345678', bearer: true },
         });
         expect(verify.statusCode).toBe(403);
       }

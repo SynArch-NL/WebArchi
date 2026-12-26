@@ -8,6 +8,7 @@
 //   node scripts/stack.mjs production <stop|status|backup>
 //   node scripts/stack.mjs demo <up|update|reset> [--allow-unmerged]
 //   node scripts/stack.mjs demo <stop|status>
+//   node scripts/stack.mjs <preview|test|production|demo> clear-limits
 //   `up` and `update` of the preview, production and the demo also take --new-secret <name>.
 //
 // `up` and `update` are one action under two names, kept as the package scripts and the documents
@@ -58,6 +59,9 @@
 // (scripts/lib/hosted-stacks.mjs): with the same checkout rules, lock and health check, but always
 // with the profile `demo`, without a backup, and with a `reset` that needs no --confirm and returns
 // OneDB to a fresh installation (resetDemo below).
+// `clear-limits` clears the limits on signing in, which the app-api keeps in its memory, by
+// restarting the app-api alone (issue #296; scripts/lib/clear-limits.mjs): it builds nothing, reads
+// no file of the stack but the root of a hosted one's CA, and takes no stack lock.
 
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
@@ -70,6 +74,7 @@ import {
   adminPasswordFile,
   bootstrapAdminPassword,
 } from './lib/app-api-secrets.mjs';
+import { clearSignInLimits } from './lib/clear-limits.mjs';
 import { inspectVolume, resetDemo as resetDemoInOrder } from './lib/demo-reset.mjs';
 import {
   chooseProfile,
@@ -142,10 +147,10 @@ import { SCRIPTS_SIDECAR, exportScriptsCertificate } from './lib/scripts-certifi
 // The production stack has no down, destroy or reset: no script removes its data (issue #137). The
 // demo has a reset, which keeps its CA, and no backup, down or destroy (issue #286).
 const ACTIONS = {
-  preview: ['up', 'update', 'stop', 'down', 'destroy', 'reset', 'certificate'],
-  test: ['up', 'down', 'certificate'],
-  production: ['up', 'update', 'stop', 'status', 'backup'],
-  demo: ['up', 'update', 'stop', 'status', 'reset'],
+  preview: ['up', 'update', 'stop', 'down', 'destroy', 'reset', 'certificate', 'clear-limits'],
+  test: ['up', 'down', 'certificate', 'clear-limits'],
+  production: ['up', 'update', 'stop', 'status', 'backup', 'clear-limits'],
+  demo: ['up', 'update', 'stop', 'status', 'reset', 'clear-limits'],
 };
 
 const [stackName, action, ...flags] = process.argv.slice(2);
@@ -160,6 +165,7 @@ if (!stackName || !(stackName in ACTIONS) || !ACTIONS[stackName].includes(action
   console.error('       node scripts/stack.mjs production <stop|status|backup>');
   console.error(`       node scripts/stack.mjs demo <up|update|reset> [${ALLOW_UNMERGED_FLAG}]`);
   console.error('       node scripts/stack.mjs demo <stop|status>');
+  console.error('       node scripts/stack.mjs <preview|test|production|demo> clear-limits');
   console.error(
     `       up and update of preview, production and demo also take ${NEW_SECRET_FLAG} <name>`,
   );
@@ -527,7 +533,7 @@ async function up(prepared = prepareStart()) {
       console.log(
         env.WEBARCHI_WEB_TRUSTED_PROXY
           ? `${stackName}: nginx takes the client's address from X-Forwarded-For of ${env.WEBARCHI_WEB_TRUSTED_PROXY} only (WEB_TRUSTED_PROXY)`
-          : `${stackName}: nginx trusts no proxy (WEB_TRUSTED_PROXY is empty): behind a proxy on the host, every client shares its address`,
+          : `${stackName}: nginx trusts no proxy (WEB_TRUSTED_PROXY is empty): behind a proxy on the host, every client shares its address, and the limits on signing in with it`,
       );
     }
     // The first admin (ADR-0016, ADR-0017): its address and the password's file, never the password.
@@ -577,9 +583,7 @@ async function upHosted(env) {
   if (root === null) {
     throw new Error(`${stackName}: the CA's root was not exported`);
   }
-  const readiness = await waitForMetamodel(web.url, {
-    fetch: webFetch({ ca: root.pem, servername: web.servername }),
-  });
+  const readiness = await hostedReadiness(root);
   console.log(
     readiness.ok
       ? `${stackName}: app-api loaded the metamodel (${Math.round(readiness.waitedMs / 1000)} s)`
@@ -598,6 +602,36 @@ async function upHosted(env) {
       'the first admin while no user exists, and serves the break-glass',
   );
   await reportStatus(env.WEBARCHI_REVISION);
+}
+
+/** Waits for the metamodel of the production stack or the demo through its web, given its root. */
+function hostedReadiness(root) {
+  const web = hostedWeb(stackName);
+  return waitForMetamodel(web.url, {
+    fetch: webFetch({ ca: root.pem, servername: web.servername }),
+  });
+}
+
+/**
+ * Clears the limits on signing in (issue #296) by restarting the app-api alone, and waits until it
+ * serves again (scripts/lib/clear-limits.mjs).
+ */
+async function clearLimits() {
+  await clearSignInLimits({
+    stackName,
+    container: () => serviceContainer(stackName, 'app-api'),
+    restart: (container) =>
+      spawnSync('docker', ['restart', container], { stdio: ['ignore', 'ignore', 'inherit'] }),
+    ready: async () => {
+      if (!hosted) {
+        return waitForMetamodel(stack.appApiUrl);
+      }
+      const root = readHostedRoot(CACHE_DIR, stackName);
+      return root === null
+        ? { ok: false, status: 'unknown', detail: "the CA's root was not exported", waitedMs: 0 }
+        : hostedReadiness(root);
+    },
+  });
 }
 
 /**
@@ -856,6 +890,9 @@ try {
       break;
     case 'backup':
       await backup();
+      break;
+    case 'clear-limits':
+      await clearLimits();
       break;
   }
 } catch (error) {

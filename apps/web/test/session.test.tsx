@@ -119,7 +119,7 @@ describe('the session', () => {
     expect(screen.getByRole('status').textContent).toBe(
       'We sent a code to admin@webarchi-smoke.test. It is valid for ten minutes.',
     );
-    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '000000' } });
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '00000000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     expect((await screen.findByRole('alert')).textContent).toBe(
       'The code is wrong or no longer valid.',
@@ -130,6 +130,66 @@ describe('the session', () => {
     fireEvent.change(screen.getByLabelText('Code'), { target: { value: ADMIN_CODE } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await screen.findByRole('heading', { name: 'Models' });
+  });
+
+  it('takes a code of eight digits, grouped or not, and sends no other (#296)', async () => {
+    withoutSession();
+    const sent: unknown[] = [];
+    server.use(
+      http.post('*/api/session/code/verify', async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json(session);
+      }),
+    );
+    gate();
+    await screen.findByRole('heading', { name: 'Sign in' });
+    fireEvent.change(screen.getByLabelText('E-mail address'), {
+      target: { value: 'admin@webarchi-smoke.test' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'E-mail Me a Code Instead' }));
+    await screen.findByRole('heading', { name: 'Enter your code' });
+    // Six digits, as the codes mailed before had: told apart from a wrong code, and not sent.
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '246810' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'A code has eight digits. Enter the one in the newest mail, or send another one.',
+    );
+    expect(sent).toEqual([]);
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: ' 2468 1012 ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByRole('heading', { name: 'Models' });
+    expect(sent).toEqual([{ email: 'admin@webarchi-smoke.test', code: ADMIN_CODE }]);
+  });
+
+  it('tells the wait after too many attempts, as the app-api names it (#296)', async () => {
+    withoutSession();
+    gate();
+    await screen.findByRole('heading', { name: 'Sign in' });
+    fireEvent.change(screen.getByLabelText('E-mail address'), {
+      target: { value: 'admin@webarchi-smoke.test' },
+    });
+    for (const [seconds, wait] of [
+      [1, 'Wait a minute, then try again.'],
+      [60, 'Wait a minute, then try again.'],
+      [61, 'Try again in 2 minutes.'],
+      [15 * 60, 'Try again in 15 minutes.'],
+      [119 * 60, 'Try again in 119 minutes.'],
+      [119 * 60 + 1, 'Try again in 2 hours.'],
+      [23 * 60 * 60 + 1, 'Try again in 24 hours.'],
+    ] as const) {
+      server.use(
+        http.post('*/api/session/code', () =>
+          HttpResponse.json(
+            { statusCode: 429, message: 'Try again later', code: 'TooManyAttempts' },
+            { status: 429, headers: { 'retry-after': String(seconds) } },
+          ),
+        ),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'E-mail Me a Code Instead' }));
+      await waitFor(() => {
+        expect(screen.getByRole('alert').textContent).toBe(`Too many attempts. ${wait}`);
+      });
+    }
   });
 
   it('asks a password sign-in with an unverified address for the mailed code, and says why', async () => {

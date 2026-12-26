@@ -18,6 +18,7 @@ import {
   answered,
   AppApiError,
   expectData,
+  expectOk,
   type SessionUser,
   type SignInMethods,
   getApiSessionMethods,
@@ -201,10 +202,7 @@ export async function signIn(client: QueryClient, credentials: Credentials): Pro
 
 /** Asks for a code by mail; the app-api answers the same for every address (ADR-0017). */
 export async function requestCode(email: string): Promise<void> {
-  const { error, response } = answered(await postApiSessionCode({ client: api, body: { email } }));
-  if (!response.ok) {
-    throw refusal(response, error);
-  }
+  await expectOk(postApiSessionCode({ client: api, body: { email } }));
 }
 
 /** Signs in with a code from the mail, which also verifies the address (ADR-0017). */

@@ -206,6 +206,7 @@ describe('the actions of the demo stack (scripts/stack.mjs)', () => {
     const { scripts } = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
     const demoScripts = Object.keys(scripts).filter((name) => name.startsWith('stack:demo:'));
     expect(demoScripts.sort()).toEqual([
+      'stack:demo:clear-limits',
       'stack:demo:reset',
       'stack:demo:status',
       'stack:demo:stop',
