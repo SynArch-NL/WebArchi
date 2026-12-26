@@ -19,7 +19,6 @@ A client is the same for the rate of the web's nginx and for the app-api's limit
   - The README has one paragraph on an installation where every client shares one address, for both layers.
   - ADR-0016, `docs/testing.md`, `docs/development-agreements.md` (§7, on `429`), the header of `infra/docker/web-config.sh`, and the comments of `client-address.ts` and `tooManyAttempts.ts` agree with it.
   - The line that `pnpm stack:preview:update` prints when nginx trusts no proxy names both the limits and the rate (in the merge).
-- **`docs/commit-summaries/commit-summary-296-review-fixes.md`:** the sentence on the changes of a password under way states the rule as ADR-0017 has it.
 
 ## A decision
 

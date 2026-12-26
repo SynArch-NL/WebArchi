@@ -17,8 +17,6 @@ The findings of the agent's second review of pull request #581, of the fixes of 
 - **What it takes to find addresses that share a place** (P3). ADR-0017 and the comments of `rate-limit.ts` say what it costs and what it gives, instead of that it cannot be done.
 - **What the operator is told when the break-glass cannot be read** (P3). The message of `clear-limits` says to try again, and names the update for a break-glass that is on, which is when an update starts another app-api for certain (`scripts/lib/clear-limits.mjs`).
 
-In `docs/commit-summaries/commit-summary-296-review-fixes.md` the scope and the section "Also changed" are shorter: they state the rules that hold, whose details are in ADR-0017.
-
 ## Comparable places checked
 
 - **The other calls of `duringAttempt`:** the change of a password has its route tests for a success and for a refusal of the user's own count.
@@ -39,4 +37,4 @@ Nothing ported.
 ## Known limitations and follow-up
 
 - What a flood, and five or more clients together, can still do is in ADR-0017.
-- The web's nginx has no rate per client on `main` yet; it is to count an IPv6 client by the same 48 bits once pull request #578 is merged.
+- The web's nginx counts the same client since `commit-summary-296-nginx-clients.md`.

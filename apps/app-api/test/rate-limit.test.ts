@@ -330,6 +330,21 @@ describe('the limits on failed attempts (#296)', () => {
     expect(waitOf(limiter, user, at)).toBeGreaterThan(MINUTE);
   });
 
+  it("forget the pair's failures of the fifteen minutes too, so that typos before every success never refuse", () => {
+    const limiter = createSignInLimiter();
+    const user = signIn('kim', '192.0.2.1');
+    // Three typos and a success in every minute: thirty failures of the pair within its longer
+    // window, of which it may have twenty.
+    for (let round = 0; round < 10; round++) {
+      const at = NOW + round * MINUTE;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        expect(fails(limiter, user, at)).toBe(true);
+      }
+      expect(limiter.begin(user, at)).toBe(0);
+      limiter.succeeded(user);
+    }
+  });
+
   it("forget none of the client's failures at a success, so that the fiftieth refuses it at every address", () => {
     const limiter = createSignInLimiter();
     const client = '198.51.100.1';

@@ -198,7 +198,7 @@ WEB_FRAME_ANCESTORS=https://portal.example.org, https://intranet.example.org:844
 - **What an origin is:** `https://`, a name in lowercase, and a port when it is another than 443. Anything else stops the start of the stack before anything changes, and the web's own start after it: a wildcard, a scheme alone, `http://`, a path, or a slash at the end. No value opens WebArchi to every site.
 - **The sign-in through a provider** (single sign-on) belongs in a tab of its own, as a provider commonly refuses to be shown in a frame. The session then holds in the frame too.
 
-**The limits on signing in stand in two layers** (#303, #296). nginx bounds the calls: how often one client may call the session routes, whatever a call asks. The app-api behind it bounds what comes of them: the failed attempts, the codes, and the starts through a provider, per client and per e-mail address ([ADR-0017](../../docs/adr/0017-email-login-and-one-time-codes.md), "The limits on signing in", has the numbers).
+**The limits on signing in stand in two layers** (#303, #296). nginx bounds the calls: how often one client may call the session routes, but for the read of the session and the sign-outs. The app-api behind it bounds what comes of them: the failed attempts and the codes, per client and per e-mail address, and the starts and the returns of single sign-on, per client ([ADR-0017](../../docs/adr/0017-email-login-and-one-time-codes.md), "The limits on signing in", has the numbers).
 
 - **A client** is the same in both: an IPv4 address, or the first 48 bits of an IPv6 address. The neighbours in such an IPv6 network share one count, as those behind one IPv4 address do.
 - **What an installation can set** is the rate of nginx. The app-api's limits are the same everywhere.
