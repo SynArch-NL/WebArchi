@@ -20,7 +20,7 @@ Every path outside the view's own edits that can add objects to an open view:
 | Undo of a delete of another view that this one refers to | `restore`, which brings the reference back | counted |
 | Redo of a create, a paste, a drop from the model tree, the Magic Connector's or `⊕`'s new element | `restore`, or a compound with one | counted |
 | An import into the model, its Undo, and its Redo | `importModel`, `replaceModel` | counted, whatever they change, as the operation does not tell |
-| The Undo of a CSV import | `replaceModel` | counted for the same reason, although it brings no object |
+| The Undo and the Redo of a CSV import | `replaceModel` | counted for the same reason, although it brings no object |
 | Another tab's change, also a paste made there | an event with the types of its operations (ADR-0019) | counted when a type can add objects |
 | Changes that the event stream missed | a `hello` with another last change | counted, as they are not known |
 | An Undo whose answer was lost | as the Undo | counted, as it may have been stored |

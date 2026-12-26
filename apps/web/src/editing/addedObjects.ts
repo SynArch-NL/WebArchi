@@ -1,7 +1,8 @@
 // The objects that come into a container of an open view by another way than the view's own edits
 // (ADR-0014, #506): new objects, and objects of the view that are nested in another container. The ways
-// are an Undo or a Redo, which run in the command stack, an import into the model, an edit that the
-// view handed over before it was closed and opened again, and another tab's change. A view shows them
+// are an Undo or a Redo, which run in the command stack, an import into the model, an edit that adds
+// objects and that the view handed over before it was closed and opened again (its nestings do not
+// count then, #587), and another tab's change. A view shows them
 // only once it has read itself again, so a gesture that depends on every child of a container (Order ▸,
 // Delete from View (keep children)) asks here whether the containers as shown may lack some. The view
 // itself counts the new objects of its own edits, from when they are asked for (`viewEdits.ts`, #476),

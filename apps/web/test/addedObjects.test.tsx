@@ -600,6 +600,22 @@ describe('a gesture right after objects came into the view by another way than i
     expect(stored.childrenOf(PROCESSES)).toEqual([BEFORE, HOLDING, AFTER, SECOND]);
   });
 
+  it('Delete from View (keep children) deletes a container where another tab nested it, and its children stay there', async () => {
+    const stored = await openView();
+    await selectFirst();
+    const onScreen = stored.holdRead();
+    stored.byAnother.place(SERVICES, { x: 10, y: 30, width: 400, height: 100 }, PROCESSES);
+    tellChange('reparentComponents');
+    await waitFor(() => {
+      expect(onScreen.begun()).toBe(true);
+    });
+    await deleteKeeping(SERVICES);
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200]);
+    });
+    expect(stored.childrenOf(PROCESSES)).toEqual([BEFORE, HOLDING, AFTER, FIRST, SECOND, THIRD]);
+  });
+
   it.each([
     ['Order ▸ Bring to Front', true],
     ['Delete from View (keep children)', false],

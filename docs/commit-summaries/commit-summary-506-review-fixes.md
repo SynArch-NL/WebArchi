@@ -1,6 +1,6 @@
 # Commit summary: the review fixes of the objects that come by another way (#506)
 
-Refs #506. The review of pull request #584 at `868ecbd`: a full review by angle (correctness; tests and documents), after which another reviewer tried to refute each finding. 13 findings held, of 15 with two that were the same as others, and no candidate was refuted. Four are about the behaviour, two of them left to issues of their own; the others are about tests and texts.
+Refs #506. The review of pull request #584 at `868ecbd`: a full review by angle (correctness; tests and documents), after which another reviewer tried to refute each finding. 13 findings held, of 15 with two that were the same as others, and no candidate was refuted. Four are about the behaviour, of which three are fixed and one is left to an issue; the others are about tests and texts, of which one is left to an issue.
 
 ## Scope
 
@@ -56,4 +56,4 @@ No Archi source was ported.
 
 - An Order ▸ or a Delete from View (keep children) right after an Undo or a Redo that takes an object of the container away or changes it is refused ([#585](https://github.com/SynArch-NL/WebArchi/issues/585)).
 - A tab that read the model between a change that its stream missed and the next `hello` does not find that it missed one ([#586](https://github.com/SynArch-NL/WebArchi/issues/586)).
-- Of a view that was closed and opened again, a nesting under way does not count, and neither does an edit that had not reached the command stack yet. Delete from View (keep children) of the container right after that deletes the nested object with it. The time for it is that of one slow answer. When the whole workbench was closed and opened again, its edits under way count only when the event stream of the new one tells of them. Both are #587.
+- Of a view that was closed and opened again, a nesting does not count until the view has read itself after its answer, and neither does an edit that had not reached the command stack yet. Delete from View (keep children) of the container right after that deletes the nested object with it. The time for it is that of the answer and the read after it. When the whole workbench was closed and opened again, its edits under way count only when the event stream of the new one tells of them. Both are #587.
