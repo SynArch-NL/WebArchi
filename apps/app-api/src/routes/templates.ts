@@ -202,7 +202,7 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
     '/api/templates/:templateId/export',
     {
       schema: {
-        'x-access': { template: 'owner' },
+        'x-access': { template: 'reader' },
         summary: 'Download a template as an .architemplate file',
         description:
           'The file as Archi saves a template: the manifest, the thumbnails, and the model as ' +

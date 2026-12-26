@@ -10,15 +10,30 @@ import {
   loadArchimateFile,
   serializeArchimateXml,
 } from '@webarchi/archimate-io';
-import { ARCHI_MODEL_VERSION, checkModel, visitModel, type ArchimateModel } from '@webarchi/core';
+import {
+  ARCHI_MODEL_VERSION,
+  RDF_TERMS,
+  checkModel,
+  visitModel,
+  type ArchimateModel,
+} from '@webarchi/core';
 import { readTemplate, writeTemplate } from '@webarchi/exchange';
 import { nestedFoldersModel } from '@webarchi/core/testing';
-import { modelToTriples, templateToTriples, type RdfTriple } from '@webarchi/model-rdf';
+import {
+  TEMPLATE_TERMS,
+  XSD_STRING,
+  literal,
+  modelIri,
+  modelToTriples,
+  templateToTriples,
+  type RdfTriple,
+} from '@webarchi/model-rdf';
 import { strToU8, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { grantGone } from './fixed-owner.ts';
 import { withDeclaredSize } from './forged-archive.ts';
+import { READ_CHECK_CALLS } from '../src/models/one-state.ts';
 import { TEMPLATE_MODEL_CHECK_MESSAGE } from '../src/models/templates.ts';
 import { BASE_IRI, IMPORT_MAX_BYTES, operationsApp, type OperationsApp } from './operations-app.ts';
 
@@ -573,6 +588,142 @@ describe('reads', () => {
     }
     expect(context?.healthyData.stored().length).toBe(before);
   });
+});
+
+describe("the read of a template's model (ADR-0011)", () => {
+  const TEMPLATE = modelIri(BASE_IRI, 't1');
+  let own: OperationsApp;
+  /** A write of another client, before the call of a request with this number, from 1. */
+  let write: { readonly before: number; readonly run: () => void } | undefined;
+  let calls = 0;
+
+  beforeAll(async () => {
+    const model = { ...original.model, version: ARCHI_MODEL_VERSION };
+    own = await operationsApp([['m1', model]], {
+      images: { m1: original.images },
+      stored: templateToTriples(
+        model,
+        { baseIri: BASE_IRI, modelId: 't1', images: original.images },
+        { name: 'Stored', description: '' },
+      ),
+      beforeCall: () => {
+        calls += 1;
+        if (calls === write?.before) {
+          write.run();
+        }
+        return Promise.resolve();
+      },
+    });
+    // The app looks the owner up, and the owner's role on each ID, at the first request, and keeps
+    // both: the calls counted from here on are those of the routes.
+    for (const id of ['m1', 't1', 'not-stored']) {
+      await own.app.inject({ url: `/api/templates/${id}` });
+    }
+  });
+  afterAll(async () => {
+    await own.app.close();
+  });
+
+  /** The two routes that read a template's model. */
+  const ROUTES = {
+    'the download': (id: string) => ({
+      method: 'GET' as const,
+      url: `/api/templates/${id}/export`,
+    }),
+    'a new model from it': (id: string) => ({
+      method: 'POST' as const,
+      url: '/api/models',
+      payload: { templateId: id },
+    }),
+  };
+
+  /** Sends a request, with a write before one of its calls, and counts its calls. */
+  async function counted(
+    request: ReturnType<(typeof ROUTES)[keyof typeof ROUTES]>,
+    during?: NonNullable<typeof write>,
+  ) {
+    calls = 0;
+    write = during;
+    try {
+      const response = await own.app.inject(request);
+      return { response, calls };
+    } finally {
+      write = undefined;
+    }
+  }
+
+  it.each(Object.entries(ROUTES))(
+    "reads the template's mark first for %s: an ID without one is answered after that call",
+    async (_name, route) => {
+      const stored = JSON.stringify(own.healthyData.stored());
+      for (const id of ['m1', 'not-stored']) {
+        const refused = await counted(route(id));
+        expect(refused.response.statusCode, id).toBe(404);
+        expect(refused.response.json(), id).toMatchObject({
+          code: 'TemplateNotFound',
+          message: `No template ${id} is stored`,
+        });
+        expect(refused.calls, id).toBe(1);
+      }
+      expect(JSON.stringify(own.healthyData.stored())).toBe(stored);
+    },
+  );
+
+  it('takes the calls of the check and one per page for the download', async () => {
+    const download = await counted(ROUTES['the download']('t1'));
+    expect(download.response.statusCode).toBe(200);
+    // The first read of the check is the one that found the mark; the model fits in one page.
+    expect(download.calls).toBe(READ_CHECK_CALLS + 1);
+  });
+
+  it("answers the mark of the state that it read, after a write behind the mark's read", async () => {
+    const renamed = await counted(ROUTES['the download']('t1'), {
+      before: 2,
+      run: () => {
+        own.healthyData.remove(
+          ({ subject, predicate }) => subject === TEMPLATE && predicate === TEMPLATE_TERMS.name,
+        );
+        own.healthyData.insert([
+          {
+            subject: TEMPLATE,
+            predicate: TEMPLATE_TERMS.name,
+            object: literal('Renamed', XSD_STRING),
+          },
+        ]);
+      },
+    });
+    expect(renamed.response.statusCode).toBe(200);
+    expect(renamed.response.headers['content-disposition']).toContain('Renamed.architemplate');
+    expect(readTemplate(new Uint8Array(renamed.response.rawPayload)).manifest.name).toBe('Renamed');
+    // The page and the own triples once more, as the write came between them.
+    expect(renamed.calls).toBe(READ_CHECK_CALLS + 1 + 2);
+  });
+
+  it.each(Object.entries(ROUTES))(
+    'finds no template for %s when its mark is gone in the state that it read',
+    async (_name, route) => {
+      const mark = own.healthyData
+        .stored()
+        .map(({ triple }) => triple)
+        .filter(
+          ({ subject, predicate, object }) =>
+            subject === TEMPLATE &&
+            predicate === RDF_TERMS.type &&
+            object.value === TEMPLATE_TERMS.templateClass,
+        );
+      expect(mark).toHaveLength(1);
+      const gone = await counted(route('t1'), {
+        before: 2,
+        run: () => {
+          own.healthyData.remove((triple) => mark.includes(triple));
+        },
+      });
+      own.healthyData.insert(mark);
+      expect(gone.response.statusCode).toBe(404);
+      expect(gone.response.json()).toMatchObject({ code: 'TemplateNotFound' });
+      expect(gone.calls).toBe(READ_CHECK_CALLS + 1 + 2);
+    },
+  );
 });
 
 describe('a template edited through the model routes', () => {

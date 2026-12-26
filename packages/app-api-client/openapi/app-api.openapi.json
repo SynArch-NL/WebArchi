@@ -32196,7 +32196,7 @@
         },
         "summary": "Download a template as an .architemplate file",
         "tags": ["templates"],
-        "x-access": { "template": "owner" }
+        "x-access": { "template": "reader" }
       }
     },
     "/api/templates/{templateId}/thumbnails/{number}": {
