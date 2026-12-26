@@ -6,10 +6,10 @@
 // delete, which takes one target at least.
 //
 // The table below names, for every list of every operation, the lists of its inverse that the
-// app-api fills from it (`apps/app-api/src/models/operations.ts`, the builders, and
-// `model-import.ts` for replaceModel). A new list in an operation fails here until the table knows
-// it. Where the inverse's list is stricter on purpose, the builder keeps it from being short, and
-// the table says how.
+// app-api fills from it (the builders: those of `apps/app-api/src/models/operations.ts`, the parts
+// in `editor/parts/` beside it, and `model-import.ts` for replaceModel). A new list in an operation
+// fails here until the table knows it. Where the inverse's list is stricter on purpose, the builder
+// keeps it from being short, and the table says how.
 
 import { describe, expect, it } from 'vitest';
 

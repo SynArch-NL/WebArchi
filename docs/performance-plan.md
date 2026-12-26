@@ -129,7 +129,7 @@ Seven reads and 55 HealthyData calls beside the 6 of the write: 61 calls for one
 A `setBounds` of one object, as the app-api does it (read from the code, the count confirmed by `Server-Timing`: 6 calls):
 
 1. the user's role on the model: one search, before anything else, not cached (`apps/app-api/src/access/authorization.ts:73-76`);
-2. three reads at once: the component, the resources it owns, and the model with its last change (`apps/app-api/src/models/operations.ts:715-733`);
+2. three reads at once: the component, the resources it owns, and the model with its last change (`snapshot` in `apps/app-api/src/models/editor/context.ts`);
 3. the dry run of the transaction, which validates the planned state and gives the state hash;
 4. the commit with that hash, which validates the written state again.
 
