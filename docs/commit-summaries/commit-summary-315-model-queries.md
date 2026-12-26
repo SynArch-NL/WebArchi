@@ -19,7 +19,7 @@ Refs #315: the first of a few pull requests, with the first item of the issue's 
 - **`apps/app-api/src/models/base64.ts`** serves the thumbnails of a template, the file of an import into a model, and the images of a view's image too.
 - **`apps/app-api/src/models/uploads.ts`:** `openModelFile`, `openTemplate`, and `refuseProblems` for the three imports.
 - ADR-0011 records the module and where the permits are taken, ADR-0015 what a failure of the storage is.
-- `eslint-suppressions.json`: one long function fewer in the editor (`buildRestore` no longer passes the limit), so 79 in all. No cast through `unknown` left.
+- `eslint-suppressions.json`: one long function fewer in the editor, as `buildRestore` no longer passes the limit. The casts through `unknown` are as many as before.
 - `scripts/lib/mutants.mjs`: four new mutants, and one that follows a renamed function.
 
 `operations.ts` goes from 6,685 lines to 6,281, `reader.ts` from 2,840 to 2,641.
@@ -58,11 +58,11 @@ Nothing ported.
 
 ## Validation
 
-- `pnpm check` passes: 6,076 unit tests (2 skipped) and 32 performance tests.
+- `pnpm check` passes, with `main` merged in (`ba5208d`): 6,277 unit tests (2 skipped) and 32 performance tests.
 - The existing tests pass unchanged. New are `model-queries.test.ts`, `one-state.test.ts`, and `storage-failure.test.ts` in `apps/app-api/test`, and one test in `templates.test.ts` there.
 - The counts of calls and round trips that the tests pin are the same, and no bound of ADR-0011's route table changes.
 - The four new mutants are killed by the new tests. By hand, each undone: the queries with permits of their own leave a descent waiting for good (three tests time out); a class of a template that the export does not ask for fails six tests of the templates; a level told before the search of the next fails the test of the descent and the one of the view's round trips; and an unchecked thumbnail and a store that maps every error fail their tests.
-- The smoke suite passes on a fresh smoke stack with Trilibre at `0c7ab0c` (`origin/main`): 170 of 170 steps.
+- The smoke suite passes on a fresh smoke stack with Trilibre at `0c7ab0c` (`origin/main`): 170 of 170 steps, before that merge, which brings nothing of the app-api.
 - Not run: the GUI flows, which run in CI; no contract and nothing of the web changes.
 
 ## Known limitations and follow-up

@@ -49,10 +49,6 @@ export function drawObject(object: SceneObject): SvgElement[] {
 }
 
 /**
- * The drawing of a connection, or nothing for a connection that is hidden or has no route: its
- * line with its curves and jumps, its decorations, and its label, with the line left out under it.
- */
-/**
  * An ID as the name of an SVG element: letters, digits, and hyphens as they are, and every other
  * character as its code point between underscores, so that two IDs never give one name.
  */
@@ -67,11 +63,13 @@ export function idSafe(id: string): string {
 export const DEFAULT_ID_PREFIX = 'webarchi-';
 
 /**
- * The drawing of a connection with its label. A label cuts a hole in its line with a clip path,
- * whose geometry is the route of the connection; its ID starts with `idPrefix`. Two drawings of a
- * scene in one document (the view and its outline) need prefixes of their own, since an
- * `url(#...)` reference resolves to the first element with the ID in the document: with one ID,
- * a line drawn along a new route would be clipped by the clip path of an older one.
+ * The drawing of a connection, or nothing for a connection that is hidden or has no route: its
+ * line with its curves and jumps, its decorations, and its label, with the line left out under it.
+ * The label's hole in the line is cut with a clip path, whose geometry is the route of the
+ * connection; its ID starts with `idPrefix`. Two drawings of a scene in one document (the view and
+ * its outline) need prefixes of their own, since an `url(#...)` reference resolves to the first
+ * element with the ID in the document: with one ID, a line drawn along a new route would be clipped
+ * by the clip path of an older one.
  */
 export function drawSceneConnection(
   connection: SceneConnection,

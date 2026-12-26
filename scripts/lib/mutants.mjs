@@ -51,6 +51,10 @@ const READ_ORDER_TESTS = 'apps/app-api/test/read-order.test.ts';
 const APP_API_TESTS = ['apps/app-api/test'];
 const EXCHANGE_IMPORT = 'packages/exchange/src/exchange/import.ts';
 const EXCHANGE_TESTS = ['packages/exchange/test'];
+const DIAGRAM = 'packages/diagram/src/dom.ts';
+/** The tests of the rules that hold for every gesture of the diagram engine (#317). */
+const ONE_GESTURE_TESTS = 'packages/diagram/test/one-gesture.test.ts';
+const DIAGRAM_TESTS = ['packages/diagram/test'];
 const COMMAND_STACK = 'packages/editing/src/command-stack.ts';
 const EDITING_TESTS = ['packages/editing/test'];
 /** Everything that reads the table of what an edit can have changed: the package, the app-api, the web. */
@@ -668,6 +672,182 @@ export const MUTANTS = [
     replace: 'if (error instanceof Error) {',
     tests: ['apps/app-api/test/storage-failure.test.ts'],
     packages: APP_API_TESTS,
+  },
+
+  // The diagram engine: at most one gesture, nothing left of it after a cancel, and the waiting
+  // moves first (#317).
+  {
+    id: 'gesture-cancel-keeps-tap',
+    rule: 'A press that was cancelled is no tap',
+    file: DIAGRAM,
+    find: '    press = undefined;\n    const ended = gesture;\n',
+    replace: '    const ended = gesture;\n',
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-cancel-keeps-long-press',
+    rule: 'A press that was cancelled is no long press',
+    file: DIAGRAM,
+    find: '    clearLongPress();\n    press = undefined;\n    const ended = gesture;\n',
+    replace: '    press = undefined;\n    const ended = gesture;\n',
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-bend-and-another',
+    rule: 'A press on a bendpoint handle begins the drag of the bendpoint and nothing else',
+    file: DIAGRAM,
+    find: 'original, moved: false },\n        event,\n      );\n      return true;',
+    replace: 'original, moved: false },\n        event,\n      );',
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-reconnect-and-another',
+    rule: "A press on a connection's end handle begins the move of the end and nothing else",
+    file: DIAGRAM,
+    find: 'lineReach, moved: false },\n          event,\n        );\n        return true;',
+    replace: 'lineReach, moved: false },\n          event,\n        );',
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-frozen-pan-selects',
+    rule: 'A finger that moves the view of a frozen diagram selects nothing',
+    file: DIAGRAM,
+    find: '      } else if (target !== undefined) {\n        // A press selects, as in read-only mode',
+    replace:
+      '      }\n      if (target !== undefined) {\n        // A press selects, as in read-only mode',
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-press-of-another-pointer',
+    rule: 'A press ends the gesture that another pointer began',
+    file: DIAGRAM,
+    find: "if (gesture !== undefined && gesture.kind !== 'connect') {",
+    replace: "if (gesture?.kind === 'pinch') {",
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-moves-of-another-pointer',
+    rule: 'A gesture takes the moves and the release of its own pointer only',
+    file: DIAGRAM,
+    find: ': of.pointerId === undefined || of.pointerId === pointerId;',
+    replace: ': true;',
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-line-stays',
+    rule: 'The line of a connection being drawn starts where its source is after a read',
+    file: DIAGRAM,
+    find: '    drawing.line = { ...drawing.line, from };\n',
+    replace: '',
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-connect-waiting-released',
+    rule: 'A connection between its two clicks ends at a press, not at a release',
+    file: DIAGRAM,
+    find: 'if (connect.pointerId !== undefined && beyond(',
+    replace: 'if (beyond(',
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-pan-back-is-tap',
+    rule: 'A finger that moved the view and came back before its frame is no tap',
+    file: DIAGRAM,
+    find: '      gesture.moved ||= !withinTap(gesture.press, client);\n',
+    replace: '',
+    tests: ['packages/diagram/test/frames.test.ts'],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-connect-handle-double-tap',
+    rule: 'A tap on the connect handle is no tap of a double tap',
+    file: DIAGRAM,
+    find: "      withinTap(press.client, client) &&\n      gesture?.kind !== 'connectHandle';",
+    replace: '      withinTap(press.client, client);',
+    tests: ['packages/diagram/test/touch.test.ts'],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-click-without-release',
+    rule: 'A click whose release never came is forgotten at the next press of its pointer',
+    file: DIAGRAM,
+    find: "    if ((gesture?.kind === 'click' || gesture?.kind === 'background') && follows(gesture, event)) {\n      gesture = undefined;\n    }\n",
+    replace: '',
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-capture',
+    rule: 'A gesture captures its pointer, whose moves and release come from anywhere then',
+    file: DIAGRAM,
+    find: '      beginGesture();\n    }\n    capture(event);\n',
+    replace: '      beginGesture();\n    }\n',
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-long-press-keeps',
+    rule: 'A long press ends the gesture that its press began',
+    file: DIAGRAM,
+    find: '      cancelGesture();\n      longPressed = pointerId;',
+    replace: '      longPressed = pointerId;',
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-gone-keeps-long-press',
+    rule: 'A pointer that the browser takes away leaves no long press, whatever another one does',
+    file: DIAGRAM,
+    find: '    if (longPress?.pointerId === event.pointerId) {\n      clearLongPress();\n    }\n    if (press?.pointerId === event.pointerId) {\n      press = undefined;\n    }\n    if (gesture !== undefined',
+    replace:
+      '    if (press?.pointerId === event.pointerId) {\n      press = undefined;\n    }\n    if (gesture !== undefined',
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-older-scene',
+    rule: 'A scene that waited does not take the place of a newer one from the callback of a release',
+    file: DIAGRAM,
+    find: '      heldScene = undefined;\n      takeScene(nextScene);',
+    replace: '      takeScene(nextScene);',
+    tests: ['packages/diagram/test/dom.test.ts'],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'gesture-destroyed-listens',
+    rule: 'A destroyed diagram hears no key, no wheel, and no pointer any more',
+    file: DIAGRAM,
+    find: '{ ...how, signal }',
+    replace: 'how',
+    tests: ['packages/diagram/test/dom.test.ts'],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'moves-first-events',
+    rule: 'Every event that is registered with `listen` handles the waiting moves first',
+    file: DIAGRAM,
+    find: '        handleMoves();\n        handler(event);',
+    replace: '        handler(event);',
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'moves-first-calls',
+    rule: 'Every call of the host that changes the diagram handles the waiting moves first',
+    file: DIAGRAM,
+    find: '...eachAfter(handleMoves, changes)',
+    replace: '...changes',
+    tests: [ONE_GESTURE_TESTS],
+    packages: DIAGRAM_TESTS,
   },
 ];
 
