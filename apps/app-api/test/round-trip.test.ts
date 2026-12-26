@@ -6,7 +6,8 @@
 // followed, but after an inverse, which the client sends as an undo or a redo and after which it
 // forgets the objects that the answer names. This holds what each operation here changes: a type
 // that changes objects only in a case that no operation here makes is held by the contract runs of
-// `own-versions.test.ts` where it has one, and by the review.
+// `own-versions.test.ts` where it has one, and by the review. And each operation that adds an object
+// to a view that exists is one that the editing package takes for one (`addsObjects`, issue #506).
 
 import { readFileSync } from 'node:fs';
 
@@ -20,6 +21,7 @@ import {
   type ArchimateModel,
   type ModelObject,
 } from '@webarchi/core';
+import { addsObjects } from '@webarchi/editing';
 import { modelIri, triplesToModel } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
@@ -32,7 +34,9 @@ import {
   type OperationResult,
 } from '../src/models/operations-contract.ts';
 import {
+  addedToViews,
   BASE_IRI,
+  objectsOfViews,
   operate,
   operationsApp,
   unansweredChanges,
@@ -630,11 +634,17 @@ describe('the round trip of every operation', { timeout: 60_000 }, () => {
      */
     const operated = async (operation: Operation, inverse = false): Promise<OperationResult> => {
       const before = versionsOfEveryObject(healthyData);
+      const held = objectsOfViews(healthyData);
       const response = await operate(app, operation);
       expect(response.statusCode, `${operation.type}: ${response.body}`).toBe(200);
       const answer = response.json<OperationResult>();
       const after = versionsOfEveryObject(healthyData);
       expect(unansweredChanges(before, after, operation, answer), operation.type).toEqual([]);
+      if (addedToViews(held, objectsOfViews(healthyData)).length > 0) {
+        expect(addsObjects(operation as Parameters<typeof addsObjects>[0]), operation.type).toBe(
+          true,
+        );
+      }
       if (!inverse) {
         expect(unfollowedChanges(before, after, operation, answer), operation.type).toEqual([]);
       }

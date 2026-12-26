@@ -5,7 +5,8 @@
 // a failed Show in Model, Generate View For… and Ctrl+G, Delete from View (keep children),
 // Find/Replace from the canvas's menu, Shift+Delete, Alt+Enter, Shift+F10 and the menu key, and a
 // reader's edit keys, and a reader's folder view without handles to drag by (#357); Order ▸ right
-// after a paste or `⊕`'s new element, and what is asked for after it (#476, #510).
+// after a paste or `⊕`'s new element, and what is asked for after it (#476, #510), and right after an
+// Undo that brings an object back (#506).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
@@ -23,7 +24,8 @@ import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { SERVICES, storedView } from './storedView.ts';
 
 const LAYERED = '4056';
 const MODEL = fixtures.MODEL_ID;
@@ -563,6 +565,50 @@ describe("the rest of the touch shell's menus", () => {
     // Archi: Insurant goes in front of the new element too.
     expect(order).toEqual([CLIENT, id, INSURANT]);
   });
+
+  it.each([
+    ['Order ▸ Bring to Front', true],
+    ['Delete from View (keep children)', false],
+  ])(
+    '%s right after an Undo counts the object that it brings back, which the view has not read yet, as Archi does (#506)',
+    async (_gesture, order) => {
+      withRole('editor');
+      const stored = storedView();
+      const svg = await showLayered();
+      const [first = '', second = '', third = ''] = stored.childrenOf(SERVICES);
+      rightClick(svg, pointOf(svg, third));
+      const reads = stored.reads();
+      await choose('Customer Information Service', 'Delete from View');
+      await waitFor(() => {
+        expect(stored.childrenOf(SERVICES)).toEqual([first, second]);
+        expect(stored.reads()).toBeGreaterThan(reads);
+      });
+      await readsSettled();
+      const onScreen = stored.holdRead();
+      fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+      await waitFor(() => {
+        expect(onScreen.begun()).toBe(true);
+      });
+      expect(stored.childrenOf(SERVICES)).toEqual([first, second, third]);
+      expect(svg.querySelector(`[data-id="${third}"]`)).toBeNull();
+      if (order) {
+        rightClick(svg, pointOf(svg, first));
+        await choose('Claims Payment Service', 'Order…');
+        await choose('Order…', 'Bring to Front');
+        await waitFor(() => {
+          expect(stored.childrenOf(SERVICES)).toEqual([second, third, first]);
+        });
+      } else {
+        rightClick(svg, pointOf(svg, SERVICES));
+        await choose('External Business Services', 'Delete from View (keep children)');
+        await waitFor(() => {
+          expect(stored.childrenOf(LAYERED)).not.toContain(SERVICES);
+        });
+        expect(stored.childrenOf(LAYERED).slice(-3)).toEqual([first, second, third]);
+      }
+      expect(stored.statuses).not.toContain(409);
+    },
+  );
 
   it('asks before Delete from Model at Shift+Delete, with the dry run of the selected concept', async () => {
     withRole('editor');

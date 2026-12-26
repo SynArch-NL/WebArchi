@@ -687,6 +687,8 @@ The client side of editing is tested in `packages/editing/test` without a DOM: t
 
 The objects that an operation changes without expecting their versions (issue #365) are held in the app-api. `own-versions.test.ts` runs every operation type that expects no version, and those that change objects beyond the versions they expect, on a stored model, each in a run that changes such objects: each object that it changes is in its answer with the version it had, and an edit of it after the operation, built on the read before, is no conflict, while a gesture on a view made before an own turn or import still meets one. The round trip of every operation (`round-trip.test.ts`) holds the answer of an operation of every type to the same, recorded as the client records it unless it is an inverse, and `changed-objects.test.ts` holds the objects that an import answers to the versions of every object of the model.
 
+Which operations add objects to a view that exists (issue #506), which the web asks before Order ▸ and Delete from View (keep children), is held there too: `adds-objects.test.ts` runs each kind of edit that adds or takes away objects, its Undo, and its Redo on a stored model, and the round trip fails for an operation of any type that adds an object to a view without `addsObjects` of the editing package knowing it.
+
 ## Local development
 
 `pnpm dev` starts:

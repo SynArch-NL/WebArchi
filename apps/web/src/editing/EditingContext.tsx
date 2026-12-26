@@ -37,11 +37,13 @@ import {
   type OperationResult,
 } from '@webarchi/app-api-client';
 import {
+  addsObjects,
   CommandStack,
   DroppedEdit,
   EVERYTHING_READ,
   historyKeeps,
   HistoryStepFailed,
+  mayAddObjects,
   OwnVersions,
   outcomeOf,
   READ_KINDS,
@@ -81,6 +83,7 @@ import {
   viewOfKey,
 } from '../api/queries.ts';
 import { markDeleted } from '../model/lostAccess.ts';
+import { AddedObjects } from './addedObjects.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 
 /** A message about an edit that was not made. */
@@ -207,6 +210,13 @@ export interface EditingActions {
    * when none waits. Whoever takes one ends it, whatever comes of what it was taken for.
    */
   readonly turnBehind: () => Turn | undefined;
+  /**
+   * Whether a view as read by a read that began at `began`, in the order of events that the reads of
+   * views share, may lack objects that came into it since (#506): by an Undo or a Redo, from when it is
+   * asked for, by an import into the model, or by another tab's change. The view itself counts those
+   * of its own edits from when they are asked for (#476).
+   */
+  readonly mayLackObjects: (began: number | undefined) => boolean;
   /**
    * Waits until the edits handed over so far are done, as a read that must see them does, such as
    * the snapshot of a copy.
@@ -555,6 +565,8 @@ export function EditingProvider({
    * hands to the stack, which the stack gives back to run it (#448).
    */
   const shownBy = useRef(new WeakMap<Operation, readonly string[]>());
+  /** The objects that come into the open views, by whatever edit or change (#506). */
+  const [objects] = useState(() => new AddedObjects());
   const [{ stack, hold, tryFlush, remote, reread, takeLastChange, life, check }] = useState(() => {
     /** The reads marked stale by the edits since the last flush. */
     let stale: Stale | undefined;
@@ -817,6 +829,7 @@ export function EditingProvider({
     const own = new OwnVersions();
     const stack = new CommandStack<Operation, OperationResult>(async (operation, step, group) => {
       const sent = step === 'run' ? own.rebase(operation) : operation;
+      const adds = addsObjects(sent);
       try {
         const result = await applyOperation(modelId, sent);
         if (group !== undefined) {
@@ -828,6 +841,9 @@ export function EditingProvider({
           own.forget(result.versions);
         }
         if (result.changed) {
+          if (adds) {
+            objects.added();
+          }
           takeLastChange(result.lastChange);
           markStale(readsChangedBy(sent), viewOfGroup(group), step);
         }
@@ -846,6 +862,9 @@ export function EditingProvider({
         // change it (ADR-0016), reads the model and its `access` again; so does an edit whose
         // outcome is not known, which may have been stored (`rereadsAfter`).
         unread ||= outcomeUnknown(error);
+        if (adds && outcomeUnknown(error)) {
+          objects.added();
+        }
         if (rereadsAfter(error)) {
           reread();
         }
@@ -901,6 +920,7 @@ export function EditingProvider({
           // first read, which may have begun before a change that the stream no longer tells.
           const compare = (read: ModelDetails) => {
             if (!sameChange(read.lastChange, data.lastChange)) {
+              objects.added(); // it is not known which changes were missed
               remote(EVERYTHING_READ);
             } else if (again) {
               remote(ACCESS_READ);
@@ -919,6 +939,9 @@ export function EditingProvider({
           );
         },
         change: (data) => {
+          if (mayAddObjects(data.operations)) {
+            objects.added();
+          }
           takeLastChange(data.lastChange);
           remote(readsChangedByTypes(data.operations));
         },
@@ -933,7 +956,7 @@ export function EditingProvider({
           remote(ACCESS_READ);
         },
       }),
-    [modelId, client, remote, reread, takeLastChange],
+    [modelId, client, remote, reread, takeLastChange, objects],
   );
 
   // After the end (#415), as an edit refused late, nobody sees a notice and none is set.
@@ -1047,12 +1070,13 @@ export function EditingProvider({
   const step = useCallback(
     async (which: 'undo' | 'redo') => {
       try {
-        await inTurn(() => (which === 'undo' ? stack.undo() : stack.redo()), lastAskedIn.current);
+        const start = () => (which === 'undo' ? stack.undo() : stack.redo());
+        await objects.during(inTurn(start, lastAskedIn.current));
       } catch (error: unknown) {
         notify(failureText('', error, translate.current));
       }
     },
-    [stack, notify, inTurn],
+    [stack, notify, inTurn, objects],
   );
   const report = useCallback(
     (label: string, error: unknown) => {
@@ -1063,6 +1087,10 @@ export function EditingProvider({
       notify(failureText(label, error, translate.current, origin));
     },
     [notify, reread],
+  );
+  const mayLackObjects = useCallback(
+    (began: number | undefined) => objects.missingFrom(began),
+    [objects],
   );
   const settled = useCallback(() => stack.settled(), [stack]);
   const takeDropped = useCallback((group: string) => {
@@ -1090,6 +1118,7 @@ export function EditingProvider({
       queueBehind,
       askedIn,
       turnBehind,
+      mayLackObjects,
       settled,
       hold,
       notice: notify,
@@ -1108,6 +1137,7 @@ export function EditingProvider({
       queueBehind,
       askedIn,
       turnBehind,
+      mayLackObjects,
       settled,
       hold,
       notify,
