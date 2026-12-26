@@ -6,8 +6,8 @@ import { RDF_TERMS, createModel, createObject, type Folder } from '@webarchi/cor
 import { modelIri, modelToTriples } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
+import { ListPlaces } from '../src/models/editor/list-places.ts';
 import { ARCHI_ID } from '../src/models/mapping.ts';
-import { ListPlaces } from '../src/models/operations.ts';
 import type { Operation, OperationErrorResponse } from '../src/models/operations-contract.ts';
 import { BASE_IRI, OWNER, operate, operationsApp, versionOf } from './operations-app.ts';
 

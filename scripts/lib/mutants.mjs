@@ -43,6 +43,10 @@
 /** @typedef {'killed' | 'survived' | 'error' | 'interrupted'} Verdict */
 
 const OPERATIONS = 'apps/app-api/src/models/operations.ts';
+/** What the parts of the editor share: the places in lists, the context, and the edit of one object. */
+const LIST_PLACES = 'apps/app-api/src/models/editor/list-places.ts';
+const EDITOR_CONTEXT = 'apps/app-api/src/models/editor/context.ts';
+const OBJECT_EDIT = 'apps/app-api/src/models/editor/object-edit.ts';
 const READER = 'apps/app-api/src/models/reader.ts';
 const MODEL_QUERIES = 'apps/app-api/src/models/model-queries.ts';
 const FROM_TRIPLES = 'packages/model-rdf/src/from-triples.ts';
@@ -154,7 +158,7 @@ export const MUTANTS = [
       'An object placed at the end of a list goes after the highest place there: a restored ' +
       'object or connection whose place is taken, a duplicate, a move, a reparent, and a ' +
       'connection that takes new ends (ListPlaces, issues #359 and #426)',
-    file: OPERATIONS,
+    file: LIST_PLACES,
     find: 'return (heap[0] ?? -1) + 1;',
     replace: 'return used.size;',
     tests: ['apps/app-api/test/positions-after-gap.test.ts'],
@@ -165,7 +169,7 @@ export const MUTANTS = [
     rule:
       'An object placed at the end of a list after a release of its highest place goes after the ' +
       'highest place that remains: a reparent within its own container (ListPlaces, issue #426)',
-    file: OPERATIONS,
+    file: LIST_PLACES,
     find: 'while (heap.length > 0 && !used.has(heap[0] ?? 0)) {',
     replace: 'while (heap.length > 0 && heap.length < 0) {',
     tests: ['apps/app-api/test/positions-after-gap.test.ts'],
@@ -764,6 +768,52 @@ export const MUTANTS = [
     find: 'return client.subjectGraphsMatching([inModel(model), ofClasses([RDF_CLASSES.Profile.iri])]);',
     replace: 'return client.subjectGraphsMatching([ofClasses([RDF_CLASSES.Profile.iri])]);',
     tests: [TWO_MODELS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  // What every part of the editor goes through (#315).
+  {
+    id: 'editor-gone-model',
+    rule: 'Every operation on a model that is not stored answers that there is no such model',
+    file: EDITOR_CONTEXT,
+    find: 'if (!isModel(own)) {',
+    replace: 'if (false) {',
+    tests: ['apps/app-api/test/model-gone.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'editor-last-change-kept',
+    rule: 'An edit replaces the whole last change of the model: its time, its actor, and its operation',
+    file: EDITOR_CONTEXT,
+    find: '(LAST_CHANGE as readonly string[]).includes(triple.predicate),',
+    replace: 'triple.predicate === RDF_TERMS.lastChangedAt,',
+    tests: ['apps/app-api/test/editor-context.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'editor-version-with-metadata',
+    rule: 'The version of an edited model holds its metadata, as the version that a client reads does',
+    file: EDITOR_CONTEXT,
+    find: 'queries.ownedBy([subject, metadataIri(subject)]),',
+    replace: 'queries.ownedBy([subject]),',
+    tests: ['apps/app-api/test/one-object-edits.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-connection-target-place',
+    rule: 'An edited connection keeps its place among the connections that end at its target',
+    file: OBJECT_EDIT,
+    find: "targetPosition === undefined || target.kind === 'model'",
+    replace: 'true',
+    tests: ['apps/app-api/test/one-object-edits.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-inverse-stored-odd-value',
+    rule: 'The inverse of a format gives the default for a stored value that the format does not take',
+    file: 'apps/app-api/src/models/editor/parts/format.ts',
+    find: 'formatValueProblem(kind, name, value) === undefined\n',
+    replace: 'true\n',
+    tests: ['apps/app-api/test/one-object-edits.test.ts'],
     packages: APP_API_TESTS,
   },
   {

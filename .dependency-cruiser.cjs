@@ -108,6 +108,14 @@ module.exports = {
       },
     },
     {
+      name: 'editor-parts-apart',
+      comment:
+        "The parts of the app-api's editor know what they share (models/editor/) and the queries of a model, neither one another nor the editor, which gives each operation to its part (#315).",
+      severity: 'error',
+      from: { path: '^apps/app-api/src/models/editor/' },
+      to: { path: '^apps/app-api/src/models/(operations\\.ts$|editor/parts/)' },
+    },
+    {
       name: 'web-no-node-builtins',
       comment:
         'Browser code (the web app, the diagram engine, the editing package, and the app-api client) does not use Node built-ins.',

@@ -8,15 +8,15 @@
  * the change again from a new read (ADR-0014). The answer carries the new versions and the inverse
  * operation, which a client sends for an undo.
  *
- * Archi sources (Archi's own code, MIT): `RenameCommandHandler` (what can be renamed: no top-level
- * folder), `EObjectFeatureCommand` (an unchanged value is no change), the Main tab of the properties
- * (`AbstractECorePropertySection`: name and documentation), and `ArchimateModelSection` (purpose).
- * Relationships: `ArchimateModelUtils.isValidRelationship` (ported in `core`),
- * `ArchimateModel.getDefaultFolderForObject`, and the sections `AccessRelationshipSection`,
- * `AssociationRelationshipSection`, `InfluenceRelationshipSection`, and `JunctionTypeSection`.
- * Specializations: `SetProfileCommand` (`canExecute`: a specialization of exactly the concept's
- * class, at most one). Duplicates: `DuplicateCommandHandler` (see `duplicate.ts`).
- * Moves: `MoveFolderCommand` and `MoveObjectCommand` (undo at the previous parent and place).
+ * This module gives each operation to what builds it (issue #315): the parts in `editor/parts/`, the
+ * modules `model-import.ts` and `change-id.ts`, and the builders that are still here, which move to
+ * parts of their own. What the parts share is in `editor/`.
+ *
+ * Archi sources (Archi's own code, MIT) of the builders here. Relationships:
+ * `ArchimateModelUtils.isValidRelationship` (ported in `core`) and
+ * `ArchimateModel.getDefaultFolderForObject`. Duplicates: `DuplicateCommandHandler` (see
+ * `duplicate.ts`). Moves: `MoveFolderCommand` and `MoveObjectCommand` (undo at the previous parent
+ * and place).
  */
 
 import { MAX_XML_DEPTH, objectTooDeepMessage } from '@webarchi/archimate-io';
@@ -27,9 +27,7 @@ import {
   ARCHI_ID_PROBLEM_TEXT,
   allFeatures,
   appearanceDefaultsOf,
-  appearanceDefaultsProblem,
   archiIdProblem,
-  armSettingsOf,
   canHaveProfileImage,
   canPaste,
   changesPropertyKeys,
@@ -41,20 +39,16 @@ import {
   createRelationshipGraph,
   defaultFolderType,
   defaultName,
-  FORMAT_NAMES,
   formatsOf,
   generatedViewContent,
   getViewpoint,
   formatValueProblem,
   getValidRelationships,
-  hasFormat,
-  hasLabelExpression,
   imageFormat,
   isAllowedConcept,
   isElementType,
   isSubtypeOf,
   invertedBendpoints,
-  LABEL_EXPRESSION,
   isValidPlainConnection,
   isValidProfileName,
   MAX_IMAGE_BYTES,
@@ -69,15 +63,10 @@ import {
   snapshotConceptIds,
   isValidRelationship,
   PLAIN_CONNECTION,
-  putFeature,
   readFormat,
   visitModel,
-  withAppearanceDefaults,
   withChangedKeys,
-  withArmSettings,
-  writeFormats,
   type ComponentKind,
-  type Formats as CoreFormats,
   type ConceptRef,
   type ConceptType,
   type AppearanceDefaults,
@@ -92,7 +81,6 @@ import {
 } from '@webarchi/core';
 import {
   ModelRdfError,
-  XSD_DATE_TIME,
   XSD_STRING,
   fromHex,
   imageIri,
@@ -117,28 +105,14 @@ import {
 } from '@webarchi/model-rdf';
 import { defaultSize } from '@webarchi/notation';
 
-import { METAMODEL_UNAVAILABLE_MESSAGE } from '../errors.ts';
-import type {
-  HealthyDataClient,
-  HealthyDataViolation,
-  StoredTriple,
-  SubjectGraph,
-  TripleChange,
-} from '../healthydata/client.ts';
+import type { HealthyDataClient, StoredTriple, SubjectGraph } from '../healthydata/client.ts';
 import { withinPermits, withPermits } from '../healthydata/permits.ts';
 import { valueOf } from '../healthydata/stored-triples.ts';
 import { requestActor } from './actor.ts';
 import { base64Bytes, base64Text } from './base64.ts';
 import { changeOrigin, operationTypes, type ModelChanges } from './changes.ts';
-import {
-  classOf,
-  gatherDeletion,
-  impactOf,
-  listOf,
-  restorableOf,
-  type DeleteImpact,
-} from './deletion.ts';
-import { toTripleInput, type ModelStore, type ModelStoreErrorCode } from './model-store.ts';
+import { classOf, gatherDeletion, impactOf, listOf, restorableOf } from './deletion.ts';
+import { toTripleInput, type ModelStore } from './model-store.ts';
 import type {
   AddComponentsOperation,
   AddImageOperation,
@@ -149,10 +123,6 @@ import type {
   ProfileTarget,
   SetProfileOperation,
   SetPropertyListsOperation,
-  ImportModelOperation,
-  ImportCsvOperation,
-  ReplaceModelOperation,
-  ChangeIdOperation,
   VersionedTarget,
   Bendpoint,
   Bounds,
@@ -183,10 +153,32 @@ import type {
   Target,
   TargetVersion,
 } from './operations-contract.ts';
-import { isOperation, refusedOnlyForListLength } from './operations-contract.ts';
-import { operationSizeProblem } from './operation-size.ts';
-import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
+import {
+  assertModel,
+  editorContext,
+  isModel,
+  subjectOf,
+  type Built,
+  type Snapshot,
+} from './editor/context.ts';
+import { describe, OperationError, withStorageFailures } from './editor/errors.ts';
+import { ListPlaces } from './editor/list-places.ts';
+import { attributeEdits } from './editor/parts/attributes.ts';
+import { formatEdits } from './editor/parts/format.ts';
+import { propertyEdits, type PropertyItem } from './editor/parts/properties.ts';
+import { textEdits } from './editor/parts/text.ts';
+import {
+  assertInverse,
+  assertModelClasses,
+  assertNesting,
+  assertSize,
+  assertXmlText,
+  assertXmlTexts,
+  refuseComponents,
+  refuseTwice,
+} from './editor/request-checks.ts';
+import { checkImage, checkProfile } from './editor/stored-checks.ts';
 import type { ReadingLimits } from './file-reading.ts';
 import {
   LayoutBusy,
@@ -197,10 +189,9 @@ import {
   type LayoutLimits,
 } from './layout.ts';
 import { ARCHI_ID, CLASS_BY_IRI, IMAGE_USER_CLASSES, predicateOf } from './mapping.ts';
-import { unknownClassAt } from './model-classes.ts';
 import { idChanges } from './change-id.ts';
-import { modelReplacement, type ImportProblem } from './model-import.ts';
-import { inModel, iriObject, modelQueries, ofClasses, textObject } from './model-queries.ts';
+import { modelReplacement } from './model-import.ts';
+import { inModel, iriObject, ofClasses, textObject } from './model-queries.ts';
 import { objectLeftTooDeep } from './nesting.ts';
 import { overlayClient } from './overlay.ts';
 import { restoreProofs, type RestoreKeys } from './restore-proof.ts';
@@ -213,130 +204,6 @@ import {
   storedRdf,
   storedVersions,
 } from './versions.ts';
-import { firstNonXmlCharacter } from './xml-text.ts';
-
-export type OperationErrorCode =
-  /** No model with the ID is stored. */
-  | 'ModelNotFound'
-  /** The model has no object of the kind with the ID. */
-  | 'ObjectNotFound'
-  /** A top-level folder keeps its name (Archi: RenameCommandHandler). */
-  | 'FixedFolder'
-  /** The text holds characters that an .archimate file (XML 1.0) cannot hold. */
-  | 'InvalidText'
-  /** A restored object is not one that the model can hold. */
-  | 'InvalidObject'
-  /** An object to restore or create is stored already. */
-  | 'ObjectExists'
-  /** A folder that cannot hold the object: not of the top-level folder of its class. */
-  | 'WrongFolder'
-  /** A class that the operation cannot create, such as a relationship for createElement. */
-  | 'UnknownType'
-  /** A place in a list that the list does not have. */
-  | 'InvalidIndex'
-  /** A folder that would move into itself or into a folder below it. */
-  | 'IntoOwnSubtree'
-  /**
-   * An object that the edit would leave deeper in the model's file than an object may lie
-   * (`MAX_OBJECT_DEPTH`, issue #360), so that the export would not open again.
-   */
-  | 'NestingTooDeep'
-  /** A container that cannot hold a diagram object: a note, a junction, a reference, an image, or another view. */
-  | 'WrongContainer'
-  /** A relationship that the installed relationship rules do not allow. */
-  | 'InvalidRelationship'
-  /** A plain connection without a note, a group, or a view reference at one of its ends. */
-  | 'InvalidConnection'
-  /**
-   * An attribute or a profile that does not apply to the class of the object, such as the
-   * strength of a serving or a profile of another concept type.
-   */
-  | 'NotApplicable'
-  /** A viewpoint that is not installed in OneDB. */
-  | 'UnknownViewpoint'
-  /** generateView: the layout of the view did not finish within its budget (issue #294). */
-  | 'LayoutTimeout'
-  /** generateView: the layout of the view took more memory than it may (issue #294). */
-  | 'LayoutOutOfMemory'
-  /** generateView: the graph of the view is too deep for the stack of its layout (issue #294). */
-  | 'LayoutTooDeep'
-  /**
-   * generateView: the layout of the view was not begun in time behind other layouts, or was refused
-   * at once because as many layouts as may wait already wait (issue #451).
-   */
-  | 'LayoutBusy'
-  /** A value that a format does not take, such as a colour that is not #rrggbb. */
-  | 'InvalidFormat'
-  /** The relationship rules or the viewpoints are not loaded from OneDB yet. */
-  | 'MetamodelUnavailable'
-  /** The stored model is not one Archi would save, such as a folder outside the top folders. */
-  | 'StoredModelInvalid'
-  /** An image of more than {@link MAX_IMAGE_BYTES} (decision K). */
-  | 'ImageTooLarge'
-  /** A file that is no image that Archi shows: PNG, JPEG, GIF, BMP, TIFF, ICO, or SVG. */
-  | 'UnsupportedImage'
-  /** An image that a diagram object or a specialization of the model shows. */
-  | 'ImageInUse'
-  /**
-   * A specialization's name that is blank, or that another specialization of its concept type
-   * has, compared without case (ProfilesManagerDialog.isValidProfileNameAndType).
-   */
-  | 'InvalidName'
-  /** A change of the concept type of a specialization that a concept has. */
-  | 'ProfileInUse'
-  /** importModel: the file is no model that Archi opens; importCsv: a file that Archi refuses. */
-  | 'InvalidFile'
-  /**
-   * importModel and importCsv: the file, or the CSV texts, were not read within the limits of
-   * their reading (issues #358 and #446); replaceModel: its content was not checked within them
-   * (issue #470).
-   */
-  | 'FileReadTimeout'
-  | 'FileReadOutOfMemory'
-  | 'FileReadBusy'
-  /** importModel: Archi's importer refuses it, as for an object of another class with an ID. */
-  | 'ImportConflict'
-  /** importModel and replaceModel: the model has problems of Archi's model checker. */
-  | 'ModelCheckFailed'
-  | ModelStoreErrorCode;
-
-export class OperationError extends Error {
-  override readonly name = 'OperationError';
-  readonly code: OperationErrorCode;
-  /** The objects that changed since the client read them (ConflictingChange). */
-  readonly conflicts: readonly Conflict[];
-  /** HealthyData's SHACL violations (ValidationFailed). */
-  readonly violations: readonly HealthyDataViolation[];
-  /** The problems of an imported file or of the model it gives. */
-  readonly issues: readonly ImportProblem[];
-
-  constructor(
-    code: OperationErrorCode,
-    message: string,
-    details: {
-      readonly conflicts?: readonly Conflict[];
-      readonly violations?: readonly HealthyDataViolation[];
-      readonly issues?: readonly ImportProblem[];
-      /** The error behind this one, for the log (#308). */
-      readonly cause?: unknown;
-    } = {},
-  ) {
-    super(message, details.cause === undefined ? undefined : { cause: details.cause });
-    this.code = code;
-    this.conflicts = details.conflicts ?? [];
-    this.violations = details.violations ?? [];
-    this.issues = details.issues ?? [];
-  }
-}
-
-/**
- * The error of an edit that needs the metamodel while it could not be loaded. The failed load's
- * own text is internal (HealthyData's answer or the network error, #308): it is the cause, for the
- * log, and the client reads a fixed message.
- */
-function metamodelUnavailable(cause: unknown): OperationError {
-  return new OperationError('MetamodelUnavailable', METAMODEL_UNAVAILABLE_MESSAGE, { cause });
-}
 
 /**
  * What the caller of an operation may do beyond the model that the operation edits, which the
@@ -480,12 +347,6 @@ const REFERENCE_TYPES: ReadonlyMap<string, string> = new Map(
   ),
 );
 
-const LAST_CHANGE = [
-  RDF_TERMS.lastChangedBy,
-  RDF_TERMS.lastChangedAt,
-  RDF_TERMS.lastOperation,
-] as const;
-
 /**
  * The resources that objects own without an Archi ID (properties, features, bendpoints), by the
  * object that contains them; the entries of the model's metadata go to the model. A lookup per
@@ -521,125 +382,6 @@ function imageBytes(triples: readonly StoredTriple[]): Uint8Array | undefined {
   return source === undefined ? undefined : svgBytes(source);
 }
 
-function assertXmlText(text: string, what: string): void {
-  const character = firstNonXmlCharacter(text);
-  if (character !== undefined) {
-    throw new OperationError(
-      'InvalidText',
-      `The ${what} holds the character ${character}, which an .archimate file cannot hold`,
-    );
-  }
-}
-
-/**
- * Checks every text of a restored object and of what it contains: a restore takes its objects from
- * the client, as every other write takes its texts.
- */
-function assertXmlTexts(value: unknown, where: string): void {
-  if (typeof value === 'string') {
-    assertXmlText(value, where);
-  } else if (Array.isArray(value)) {
-    value.forEach((item, index) => {
-      assertXmlTexts(item, `${where}[${String(index)}]`);
-    });
-  } else if (typeof value === 'object' && value !== null) {
-    for (const [name, item] of Object.entries(value)) {
-      assertXmlTexts(item, `${where}.${name}`);
-    }
-  }
-}
-
-/**
- * The objects that an operation holds above an object of the model: a compound, the operation in
- * it, and what holds the object there, such as a restored object or a snapshot.
- */
-const OPERATION_ENVELOPE_DEPTH = 3;
-
-/**
- * Refuses an operation whose JSON nests deeper than a model file may (issue #294): an object of
- * the model that a restore, a paste, or a replaceModel carries holds at most `MAX_XML_DEPTH`
- * objects inside one another, as the readers of a model file take, below the few objects of the
- * operation itself. The walks over those objects recurse as deep as they nest, so one nested some
- * thousands deep, a few kilobytes of JSON, overflowed the stack and answered 500. This walk does
- * not recurse; an array directly inside an array counts as a level, as an object does.
- */
-function assertNesting(operation: unknown): void {
-  const limit = MAX_XML_DEPTH + OPERATION_ENVELOPE_DEPTH;
-  const values: unknown[] = [operation];
-  const depths: number[] = [0];
-  while (values.length > 0) {
-    const value = values.pop();
-    const depth = depths.pop() ?? 0;
-    if (typeof value !== 'object' || value === null) {
-      continue;
-    }
-    const inArray = Array.isArray(value);
-    for (const item of inArray ? value : Object.values(value)) {
-      if (typeof item !== 'object' || item === null) {
-        continue;
-      }
-      // An array is a list of its parent object, on the same level; anything else is one deeper.
-      const next = Array.isArray(item) && !inArray ? depth : depth + 1;
-      if (next >= limit) {
-        throw new OperationError(
-          'InvalidObject',
-          `The operation nests its objects deeper than ${String(MAX_XML_DEPTH)} levels`,
-        );
-      }
-      values.push(item);
-      depths.push(next);
-    }
-  }
-}
-
-/**
- * Refuses an operation that is larger than an operation may be, before anything is read: the
- * items inside the objects of the model that it carries, which the contract does not describe
- * (issue #359). The arrays and records of the contract are refused by its schema first.
- */
-function assertSize(operation: unknown): void {
-  const problem = operationSizeProblem(operation);
-  if (problem !== undefined) {
-    throw new OperationError('InvalidObject', problem);
-  }
-}
-
-/**
- * Refuses an edit whose inverse the route could not answer, before anything is written: a stored
- * value that the contract does not take would otherwise leave the edit stored without an undo.
- * An inverse that is larger than an operation may be is refused as too large (issue #359): one
- * with more items than an operation takes, which a model can hold when its dataset has a capacity
- * budget far above the default (ADR-0010), or one with a list longer than the contract takes for
- * it, as the bendpoints of a connection that a model file brought can be, when that is all the
- * contract refuses in it; any other stored value that it refuses is 500, wherever it is. An edit of fewer objects
- * avoids it only where the inverse grows with the objects edited: not for an import, whose inverse
- * carries the whole model, nor for the undo of an import, nor for the delete or edit of one object
- * that alone holds too much.
- */
-function assertInverse(built: { readonly inverse: Operation }): void {
-  const problem = operationSizeProblem(built.inverse);
-  if (problem !== undefined) {
-    throw new OperationError(
-      'RequestTooLarge',
-      `The ${built.inverse.type} that would undo this edit is larger than an operation may be: ${problem}`,
-    );
-  }
-  const fits = isOperation(built.inverse);
-  if (!fits && refusedOnlyForListLength(built.inverse)) {
-    throw new OperationError(
-      'RequestTooLarge',
-      `The ${built.inverse.type} that would undo this edit is larger than an operation may be: ` +
-        'a list of it holds more items than the operations contract takes for that list',
-    );
-  }
-  if (!fits) {
-    throw new OperationError(
-      'StoredModelInvalid',
-      `The ${built.inverse.type} that would undo this edit does not fit the operations contract`,
-    );
-  }
-}
-
 /**
  * An operation of a compound with the path of each new image that an addImage before it found
  * under another path: the model held the same bytes already, as when another session stored them
@@ -668,194 +410,7 @@ function withImagePaths(
   }
 }
 
-/** Refuses an object that names no class of the metamodel, or that contains such an object. */
-function assertModelClasses(value: unknown, where: string): void {
-  const found = unknownClassAt(value, where);
-  if (found !== undefined) {
-    throw new OperationError('InvalidObject', `${found} names no class of the metamodel`);
-  }
-}
-
 /** The operations that change a text feature of one object. */
-type TextOperation = Exclude<
-  Operation,
-  | DeleteOperation
-  | RestoreOperation
-  | CreateElementOperation
-  | CreateFolderOperation
-  | CreateViewOperation
-  | CreateRelationshipOperation
-  | DuplicateOperation
-  | MoveOperation
-  | AddComponentsOperation
-  | SetBoundsOperation
-  | ReparentComponentsOperation
-  | ReorderComponentsOperation
-  | SetBendpointsOperation
-  | ReconnectOperation
-  | InvertRelationshipsOperation
-  | SetConnectionEndsOperation
-  | PasteOperation
-  | GenerateViewOperation
-  | AddImageOperation
-  | DeleteImageOperation
-  | CreateProfileOperation
-  | SetProfileOperation
-  | DeleteProfileOperation
-  | ChangePropertyKeysOperation
-  | SetPropertyListsOperation
-  | ImportModelOperation
-  | ImportCsvOperation
-  | ReplaceModelOperation
-  | ChangeIdOperation
-  | CompoundOperation
->;
-
-/** The order of keys when properties are sorted, as Archi's Collator sorts them. */
-const KEY_ORDER = new Intl.Collator('en');
-
-interface PropertyItem {
-  readonly key: string;
-  readonly value: string;
-}
-
-/** The properties of an object as key and value. */
-function propertiesOf(object: ModelObject): PropertyItem[] {
-  const { properties } = object as { readonly properties?: unknown };
-  return Array.isArray(properties)
-    ? (properties as readonly Record<string, unknown>[]).map((item) => ({
-        key: typeof item.key === 'string' ? item.key : '',
-        value: typeof item.value === 'string' ? item.value : '',
-      }))
-    : [];
-}
-
-/** The object with the given properties. */
-function withProperties(object: ModelObject, items: readonly PropertyItem[]): ModelObject {
-  return {
-    ...object,
-    properties: items.map(({ key, value }) => ({ eClass: 'Property', key, value })),
-  } as unknown as ModelObject;
-}
-
-/**
- * The places taken in lists, by the key of the list, with a heap of the places of each list: an
- * object placed at the end of a list finds it without a walk over the list, so that placing n
- * objects in one list costs about n log n steps, never a walk per object (issues #359 and #426).
- * Exported for its test, which also counts the steps over the heaps that `newHeap` makes.
- *
- * The end is the place after the highest one taken, also after a release of that highest place:
- * each list keeps its places on a heap, highest first, from which a released place leaves only
- * when it reaches the top. Every place enters the heap once per claim and leaves it at most once,
- * so the end costs the logarithm of the list per claim, never a walk over the list.
- */
-export class ListPlaces {
-  readonly #taken: Map<string, Set<number>>;
-  readonly #heaps = new Map<string, number[]>();
-  readonly #newHeap: () => number[];
-
-  constructor(taken = new Map<string, Set<number>>(), newHeap = (): number[] => []) {
-    this.#taken = taken;
-    this.#newHeap = newHeap;
-  }
-
-  /** The place that is wanted when no object has it, else the end of the list; now taken. */
-  claim(key: string, wanted?: number): number {
-    const used = this.#taken.get(key) ?? new Set<number>();
-    this.#taken.set(key, used);
-    let heap = this.#heaps.get(key);
-    if (heap === undefined) {
-      heap = this.#newHeap();
-      for (const place of used) {
-        heap.push(place);
-      }
-      heapify(heap);
-      this.#heaps.set(key, heap);
-    }
-    const place = wanted !== undefined && !used.has(wanted) ? wanted : endOf(heap, used);
-    used.add(place);
-    pushOnHeap(heap, place);
-    return place;
-  }
-
-  /** Takes the place when no object has it; whether it did. */
-  claimIfFree(key: string, wanted: number): boolean {
-    if (this.#taken.get(key)?.has(wanted) === true) {
-      return false;
-    }
-    this.claim(key, wanted);
-    return true;
-  }
-
-  /**
-   * Frees a place, which a later claim may take. A later claim without a wanted place comes after
-   * the highest place that remains, as when the list had never held the freed one.
-   */
-  release(key: string, place: number): void {
-    this.#taken.get(key)?.delete(place);
-  }
-}
-
-/** The place after the highest one taken: the places freed since are dropped from the top first. */
-function endOf(heap: number[], used: ReadonlySet<number>): number {
-  while (heap.length > 0 && !used.has(heap[0] ?? 0)) {
-    const last = heap.pop() ?? 0;
-    if (heap.length > 0) {
-      heap[0] = last;
-      siftDown(heap, 0);
-    }
-  }
-  return (heap[0] ?? -1) + 1;
-}
-
-function heapify(heap: number[]): void {
-  for (let index = Math.floor(heap.length / 2) - 1; index >= 0; index--) {
-    siftDown(heap, index);
-  }
-}
-
-function pushOnHeap(heap: number[], place: number): void {
-  let index = heap.push(place) - 1;
-  while (index > 0) {
-    const parent = (index - 1) >> 1;
-    if ((heap[parent] ?? 0) >= place) {
-      break;
-    }
-    heap[index] = heap[parent] ?? 0;
-    index = parent;
-  }
-  heap[index] = place;
-}
-
-function siftDown(heap: number[], from: number): void {
-  const place = heap[from] ?? 0;
-  let index = from;
-  for (;;) {
-    let child = 2 * index + 1;
-    if (child >= heap.length) {
-      break;
-    }
-    if (child + 1 < heap.length && (heap[child + 1] ?? 0) > (heap[child] ?? 0)) {
-      child++;
-    }
-    if ((heap[child] ?? 0) <= place) {
-      break;
-    }
-    heap[index] = heap[child] ?? 0;
-    index = child;
-  }
-  heap[index] = place;
-}
-
-function assertIndex(index: number, size: number, what: string): void {
-  if (index >= size) {
-    throw new OperationError(
-      'InvalidIndex',
-      `The ${what} ${String(index)} lies beyond the list of ${String(size)} properties`,
-    );
-  }
-}
-
 /** The operations that set the whole content of a model, which they check whole. */
 const WHOLE_MODEL_OPERATIONS: ReadonlySet<Operation['type']> = new Set<Operation['type']>([
   'importModel',
@@ -869,10 +424,6 @@ type CreateOperation =
   | CreateFolderOperation
   | CreateViewOperation
   | CreateRelationshipOperation;
-
-/** The access types of the operations and the read model, by their stored value. */
-const ACCESS_VALUES = { write: 0, read: 1, access: 2, readWrite: 3 } as const;
-type AccessName = keyof typeof ACCESS_VALUES;
 
 const RELATIONSHIP_SOURCE = predicateOf('ArchimateRelationship.source');
 /** The reference from a concept to its specialization (Profiles.profiles). */
@@ -914,24 +465,6 @@ const CONCEPT_CLASSES = new Set(
     .map(([name]) => name),
 );
 
-function targetOf(operation: TextOperation): Target {
-  return operation.type === 'setPurpose' ||
-    operation.type === 'setArmSettings' ||
-    operation.type === 'setAppearanceDefaults'
-    ? { kind: 'model' }
-    : operation.target;
-}
-
-/** The operations on the property list of an object (Archi: UserPropertiesSection). */
-const PROPERTY_OPERATIONS: ReadonlySet<TextOperation['type']> = new Set<TextOperation['type']>([
-  'addProperty',
-  'setProperty',
-  'removeProperty',
-  'moveProperty',
-  'sortProperties',
-  'setProperties',
-]);
-
 const FOLDER_TYPE = (() => {
   const mapping = RDF_FEATURES['Folder.type'];
   if (mapping === undefined || !('predicate' in mapping)) {
@@ -950,10 +483,6 @@ function idsIn(object: ModelObject): string[] {
     }
   });
   return ids;
-}
-
-function describe(target: VersionedTarget): string {
-  return target.kind === 'model' ? 'the model' : `${target.kind} ${target.id}`;
 }
 
 /**
@@ -990,99 +519,6 @@ function withPrevious(
   });
 }
 
-/** What a component or folder is, for a message: its class, with that of its concept. */
-function kindName(kind: ComponentKind): string {
-  if (kind.legend === true) {
-    return 'legend';
-  }
-  return kind.conceptType === undefined ? kind.eClass : `${kind.eClass} of a ${kind.conceptType}`;
-}
-
-/**
- * Refuses diagram components among the targets of an operation of the model tree: a component is
- * added to, moved within, and removed from its view by the view operations (iteration 11).
- */
-function refuseComponents(targets: readonly Target[], what: string): void {
-  const component = targets.find((target) => target.kind === 'component');
-  if (component !== undefined) {
-    throw new OperationError(
-      'NotApplicable',
-      `${describe(component)} is a diagram component, which is ${what}`,
-    );
-  }
-}
-
-/**
- * Refuses an operation that names a target twice, before it reads anything (issue #359): each
- * would be read again, and the inverse of an edit names each object once.
- */
-function refuseTwice(targets: readonly VersionedTarget[], what: string): void {
-  const named = new Set<string>();
-  for (const target of targets) {
-    const key = describe(target);
-    if (named.has(key)) {
-      throw new OperationError('InvalidObject', `The ${what} names ${key} twice`);
-    }
-    named.add(key);
-  }
-}
-
-/**
- * Runs an edit with a failure of the storage as the editor's error: of a read of its build, which
- * the client throws, and of its dry run or commit, which the store throws. Any other error stays
- * as it is.
- */
-async function withStorageFailures<T>(run: () => Promise<T>): Promise<T> {
-  try {
-    return await run();
-  } catch (error: unknown) {
-    throw ofStorageFailure(
-      error,
-      ({ code, message, violations, cause }) =>
-        new OperationError(code, message, { violations, cause }),
-    );
-  }
-}
-
-/** What an operation reads of its target. */
-interface Snapshot {
-  readonly subject: string;
-  /** The triples of the mapping of the target and what it owns, with their IDs. */
-  readonly stored: readonly StoredRdfTriple[];
-  /** The raw triples of the target's own resource. */
-  readonly own: readonly StoredTriple[];
-  /** The raw triples of the model resource, for its last change. */
-  readonly modelOwn: readonly StoredTriple[];
-  readonly version: string;
-}
-
-/** What an operation changes, and what it answers. */
-interface Built {
-  /** The change to write; none when the operation changes nothing. */
-  readonly change: TripleChange | undefined;
-  readonly versions: OperationResult['versions'];
-  readonly inverse: Operation;
-  /** What a delete takes along. */
-  readonly impact?: DeleteImpact;
-  /** The other views whose connections a reconnect moves or deletes. */
-  readonly affectedViews?: readonly string[];
-  /** The top-level objects that a paste added. */
-  readonly pasted?: readonly string[];
-  /** The path of the image that addImage added or found. */
-  readonly image?: string;
-  /** importModel: Archi's status log. */
-  readonly importLog?: OperationResult['importLog'];
-  /**
-   * The stored objects that the change moves to another container, each with its container
-   * before: what they contain moves along, which the check of the depth reads (issue #360).
-   */
-  readonly moved?: ReadonlyMap<string, string>;
-  /** Whether the builds of the steps of the operation have checked the depth of their changes. */
-  readonly nestingChecked?: boolean;
-  /** The reads of the build, each subject once, which the check of the depth shares. */
-  readonly reads?: (subject: string) => Promise<readonly StoredTriple[]>;
-}
-
 export function createModelEditor(options: ModelEditorOptions): ModelEditor {
   const { store } = options;
   const healthyData = withinPermits(options.client);
@@ -1093,551 +529,21 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
 
   /** The builders of the operations over a client: HealthyData, or the overlay of a compound. */
   function builderFor(client: HealthyDataClient) {
-    const queries = modelQueries(client);
-
-    function subjectOf(model: string, target: VersionedTarget): string {
-      return target.kind === 'model' ? model : resourceIri(model, target.kind, target.id);
-    }
-
-    function classesOf(triples: readonly StoredTriple[]): RdfClassMapping[] {
-      return triples.flatMap((triple) => {
-        const mapping =
-          triple.predicate === RDF_TERMS.type ? CLASS_BY_IRI.get(triple.object)?.[1] : undefined;
-        return mapping === undefined ? [] : [mapping];
-      });
-    }
-
-    async function snapshot(
-      model: string,
-      modelId: string,
-      target: VersionedTarget,
-    ): Promise<Snapshot> {
-      const subject = subjectOf(model, target);
-      const [own, owned, modelTriples] = await Promise.all([
-        client.triplesOfSubject(subject),
-        queries.ownedBy([subject, metadataIri(subject)]),
-        target.kind === 'model' ? Promise.resolve(undefined) : client.triplesOfSubject(model),
-      ]);
-      const modelOwn = modelTriples ?? own;
-      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
-        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
-      }
-      if (!classesOf(own).some((mapping) => mapping.iriKind === target.kind)) {
-        throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
-      }
-      const stored = storedRdf([...own, ...owned.flatMap((graph) => graph.triples)]).filter(
-        ({ triple }) => belongsTo(subject, triple.subject),
-      );
-      return {
-        subject,
-        stored,
-        own,
-        modelOwn,
-        version: objectVersion(
-          subject,
-          stored.map(({ triple }) => triple),
-        ),
-      };
-    }
-
-    /** The new last change of the model, replacing the stored one. */
-    function lastChange(
-      model: string,
-      modelOwn: readonly StoredTriple[],
-      change: LastChange,
-    ): { readonly deleteIds: string[]; readonly insert: RdfTriple[] } {
-      const stored = modelOwn.filter((triple) =>
-        (LAST_CHANGE as readonly string[]).includes(triple.predicate),
-      );
-      // Every write replaces triples of the model that it read, so that a write built on an
-      // earlier read meets a missing triple and is built again (ADR-0014). A model without a last
-      // change yet, just imported or installed, offers none: the write then replaces its Archi
-      // ID, unchanged. Not its class: every resource of the model refers to the model with
-      // `sh:class mdl:Model` (shape:ModelResource-model), so a new class triple makes HealthyData
-      // validate the whole model again, about 3 s for Archisurance at each dry run and commit
-      // (iteration 10, workset 6). Only a model without an Archi ID replaces its class.
-      const archiId = modelOwn.find((triple) => triple.predicate === ARCHI_ID);
-      const classTriple = modelOwn.find(
-        (triple) => triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.modelClass,
-      );
-      const lock = stored.length > 0 ? undefined : (archiId ?? classTriple);
-      return {
-        deleteIds: [...stored, ...(lock === undefined ? [] : [lock])].map((triple) => triple.id),
-        insert: [
-          ...(lock === undefined
-            ? []
-            : lock === archiId
-              ? [{ subject: model, predicate: ARCHI_ID, object: literal(lock.object, XSD_STRING) }]
-              : [{ subject: model, predicate: RDF_TERMS.type, object: iri(RDF_TERMS.modelClass) }]),
-          { subject: model, predicate: RDF_TERMS.lastChangedBy, object: iri(change.by) },
-          {
-            subject: model,
-            predicate: RDF_TERMS.lastChangedAt,
-            object: literal(change.at, XSD_DATE_TIME),
-          },
-          {
-            subject: model,
-            predicate: RDF_TERMS.lastOperation,
-            object: literal(change.operation, XSD_STRING),
-          },
-        ],
-      };
-    }
-
-    /** The object with a text feature changed, with the inverse that sets it back. */
-    function changeText(
-      object: ModelObject,
-      operation: TextOperation,
-      /** What a diagram component is, with the class of its concept, for its formats. */
-      kind: ComponentKind = componentKindOf(object as unknown as Readonly<Record<string, unknown>>),
-    ): { readonly changed: ModelObject; readonly inverse: (version: string) => Operation } {
-      const values = object as unknown as Readonly<Record<string, unknown>>;
-      const old = (name: string) => {
-        const value = values[name];
-        return typeof value === 'string' ? value : '';
-      };
-      const requireClass = (eClass: string, attribute: string) => {
-        if (object.eClass !== eClass) {
-          throw new OperationError(
-            'NotApplicable',
-            `${describe(targetOf(operation))} is a ${object.eClass}, which has no ${attribute}`,
-          );
-        }
-      };
-      // Archi's interfaces decide which objects have the attribute of their own: a diagram
-      // component that shows a concept (DiagramModelArchimateComponent) or a view
-      // (DiagramModelReference) takes its name from it, and only Documentable, TextContent, and
-      // Properties objects have documentation, text, and properties.
-      const requireInterface = (name: string, attribute: string) => {
-        if (!isSubtypeOf(object.eClass, name)) {
-          throw new OperationError(
-            'NotApplicable',
-            `${describe(targetOf(operation))} is a ${object.eClass}, which has no ${attribute} of its own`,
-          );
-        }
-      };
-      if (PROPERTY_OPERATIONS.has(operation.type)) {
-        requireInterface('Properties', 'properties');
-      }
-      switch (operation.type) {
-        case 'setAccessType': {
-          requireClass('AccessRelationship', 'access type');
-          const stored = typeof values.accessType === 'number' ? values.accessType : 0;
-          const previous =
-            (Object.keys(ACCESS_VALUES) as AccessName[]).find(
-              (name) => ACCESS_VALUES[name] === stored,
-            ) ?? 'write';
-          return {
-            changed: { ...object, accessType: ACCESS_VALUES[operation.accessType] } as ModelObject,
-            inverse: (version) => ({
-              type: 'setAccessType',
-              target: operation.target,
-              accessType: previous,
-              expected: version,
-            }),
-          };
-        }
-        case 'setDirected': {
-          requireClass('AssociationRelationship', 'direction');
-          const previous = values.directed === true;
-          return {
-            changed: { ...object, directed: operation.directed } as ModelObject,
-            inverse: (version) => ({
-              type: 'setDirected',
-              target: operation.target,
-              directed: previous,
-              expected: version,
-            }),
-          };
-        }
-        case 'setStrength': {
-          requireClass('InfluenceRelationship', 'strength');
-          assertXmlText(operation.strength, 'strength');
-          const previous = old('strength');
-          return {
-            changed: { ...object, strength: operation.strength } as ModelObject,
-            inverse: (version) => ({
-              type: 'setStrength',
-              target: operation.target,
-              strength: previous,
-              expected: version,
-            }),
-          };
-        }
-        case 'setSpecialization': {
-          const [previous] = Array.isArray(values.profiles)
-            ? (values.profiles as unknown[]).filter((id): id is string => typeof id === 'string')
-            : [];
-          return {
-            changed: {
-              ...object,
-              profiles: operation.profile === undefined ? [] : [operation.profile],
-            } as ModelObject,
-            inverse: (version) => ({
-              type: 'setSpecialization',
-              target: operation.target,
-              ...(previous === undefined ? {} : { profile: previous }),
-              expected: version,
-              restore: true,
-            }),
-          };
-        }
-        case 'setViewpoint': {
-          requireClass('ArchimateDiagramModel', 'viewpoint');
-          // A restore asks no installed viewpoint (issue #386), but its text is one that a model
-          // file can hold, as every text.
-          assertXmlText(operation.viewpoint, 'viewpoint');
-          const previous = old('viewpoint');
-          return {
-            changed: { ...object, viewpoint: operation.viewpoint } as ModelObject,
-            inverse: (version) => ({
-              type: 'setViewpoint',
-              target: operation.target,
-              viewpoint: previous,
-              expected: version,
-              restore: true,
-            }),
-          };
-        }
-        case 'setConnectionRouter': {
-          requireInterface('DiagramModel', 'connection router');
-          const stored = values.connectionRouterType;
-          const previous = stored === 1 || stored === 2 ? stored : 0;
-          return {
-            changed: {
-              ...object,
-              connectionRouterType: operation.connectionRouterType,
-            } as ModelObject,
-            inverse: (version) => ({
-              type: 'setConnectionRouter',
-              target: operation.target,
-              connectionRouterType: previous,
-              expected: version,
-            }),
-          };
-        }
-        case 'setJunctionType': {
-          requireClass('Junction', 'junction type');
-          const previous = values.type === 'or' ? 'or' : 'and';
-          return {
-            changed: {
-              ...object,
-              type: operation.junctionType === 'or' ? 'or' : '',
-            } as ModelObject,
-            inverse: (version) => ({
-              type: 'setJunctionType',
-              target: operation.target,
-              junctionType: previous,
-              expected: version,
-            }),
-          };
-        }
-        case 'rename': {
-          assertXmlText(operation.name, 'name');
-          if (object.eClass === 'Folder' && values.type !== undefined && values.type !== 'user') {
-            throw new OperationError(
-              'FixedFolder',
-              `The top-level folder ${describe(operation.target)} keeps its name`,
-            );
-          }
-          if (isSubtypeOf(object.eClass, 'DiagramModelArchimateComponent')) {
-            throw new OperationError(
-              'NotApplicable',
-              `${describe(operation.target)} shows a concept, whose name it takes: rename the concept`,
-            );
-          }
-          if (object.eClass === 'DiagramModelReference') {
-            throw new OperationError(
-              'NotApplicable',
-              `${describe(operation.target)} shows a view, whose name it takes: rename the view`,
-            );
-          }
-          const previous = old('name');
-          return {
-            changed: { ...object, name: operation.name } as ModelObject,
-            inverse: (version) => ({
-              type: 'rename',
-              target: operation.target,
-              name: previous,
-              expected: version,
-            }),
-          };
-        }
-        case 'setDocumentation': {
-          requireInterface('Documentable', 'documentation');
-          assertXmlText(operation.documentation, 'documentation');
-          const previous = old('documentation');
-          return {
-            changed: { ...object, documentation: operation.documentation } as ModelObject,
-            inverse: (version) => ({
-              type: 'setDocumentation',
-              target: operation.target,
-              documentation: previous,
-              expected: version,
-            }),
-          };
-        }
-        case 'setContent': {
-          requireInterface('TextContent', 'text');
-          assertXmlText(operation.content, 'content');
-          const previous = old('content');
-          return {
-            changed: { ...object, content: operation.content } as ModelObject,
-            inverse: (version) => ({
-              type: 'setContent',
-              target: operation.target,
-              content: previous,
-              expected: version,
-            }),
-          };
-        }
-        case 'addProperty': {
-          assertXmlText(operation.key, 'key');
-          assertXmlText(operation.value, 'value');
-          const items = propertiesOf(object);
-          const index = operation.index ?? items.length;
-          assertIndex(index, items.length + 1, 'index');
-          items.splice(index, 0, { key: operation.key, value: operation.value });
-          return {
-            changed: withProperties(object, items),
-            inverse: (version) => ({
-              type: 'removeProperty',
-              target: operation.target,
-              index,
-              expected: version,
-            }),
-          };
-        }
-        case 'setProperty': {
-          const items = propertiesOf(object);
-          assertIndex(operation.index, items.length, 'index');
-          const previous = items[operation.index] ?? { key: '', value: '' };
-          const key = operation.key ?? previous.key;
-          const value = operation.value ?? previous.value;
-          assertXmlText(key, 'key');
-          assertXmlText(value, 'value');
-          items[operation.index] = { key, value };
-          return {
-            changed: withProperties(object, items),
-            inverse: (version) => ({
-              type: 'setProperty',
-              target: operation.target,
-              index: operation.index,
-              key: previous.key,
-              value: previous.value,
-              expected: version,
-            }),
-          };
-        }
-        case 'removeProperty': {
-          const items = propertiesOf(object);
-          assertIndex(operation.index, items.length, 'index');
-          const [removed] = items.splice(operation.index, 1);
-          return {
-            changed: withProperties(object, items),
-            inverse: (version) => ({
-              type: 'addProperty',
-              target: operation.target,
-              index: operation.index,
-              key: removed?.key ?? '',
-              value: removed?.value ?? '',
-              expected: version,
-            }),
-          };
-        }
-        case 'moveProperty': {
-          const items = propertiesOf(object);
-          assertIndex(operation.from, items.length, 'place');
-          assertIndex(operation.to, items.length, 'place');
-          const [moved] = items.splice(operation.from, 1);
-          if (moved !== undefined) {
-            items.splice(operation.to, 0, moved);
-          }
-          return {
-            changed: withProperties(object, items),
-            inverse: (version) => ({
-              type: 'moveProperty',
-              target: operation.target,
-              from: operation.to,
-              to: operation.from,
-              expected: version,
-            }),
-          };
-        }
-        case 'sortProperties':
-        case 'setProperties': {
-          const previous = propertiesOf(object);
-          const items =
-            operation.type === 'sortProperties'
-              ? [...previous].sort((a, b) => KEY_ORDER.compare(a.key, b.key))
-              : operation.properties.map(({ key, value }) => ({ key, value }));
-          for (const { key, value } of items) {
-            assertXmlText(key, 'key');
-            assertXmlText(value, 'value');
-          }
-          return {
-            changed: withProperties(object, items),
-            inverse: (version) => ({
-              type: 'setProperties',
-              target: operation.target,
-              properties: previous,
-              expected: version,
-            }),
-          };
-        }
-        case 'setArmSettings': {
-          // Stored as features of the model, in place of those of the settings.
-          const features = (Array.isArray(values.features) ? values.features : []) as {
-            readonly name: string;
-            readonly value: string;
-          }[];
-          const previous = armSettingsOf(features);
-          return {
-            changed: {
-              ...object,
-              features: withArmSettings(features, operation.settings, (name, value) =>
-                createObject('Feature', { name, value }),
-              ),
-            } as unknown as ModelObject,
-            inverse: (version) => ({
-              type: 'setArmSettings',
-              settings: {
-                ...previous,
-                newRelationsTypes: [...previous.newRelationsTypes],
-                newReverseRelationsTypes: [...previous.newReverseRelationsTypes],
-                hiddenRelationsTypes: [...previous.hiddenRelationsTypes],
-              },
-              expected: version,
-            }),
-          };
-        }
-        case 'setPurpose': {
-          assertXmlText(operation.purpose, 'purpose');
-          const previous = old('purpose');
-          return {
-            changed: { ...object, purpose: operation.purpose } as ModelObject,
-            inverse: (version) => ({ type: 'setPurpose', purpose: previous, expected: version }),
-          };
-        }
-        case 'setFormat': {
-          // Archi's sections show a format only for the components that have it (their filters
-          // and the UI providers' shouldExposeFeature), and offer only the values it takes.
-          const formats = operation.formats as CoreFormats;
-          const names = FORMAT_NAMES.filter((name) => name in formats);
-          // The schema leaves out names that are not formats, which may leave none.
-          if (names.length === 0) {
-            throw new OperationError('InvalidFormat', 'The operation names no format');
-          }
-          for (const name of names) {
-            // A text of a format (a font, an image path) is stored as every other text: one that
-            // an .archimate file cannot hold would not come back from an export.
-            const formatValue: unknown = formats[name];
-            if (typeof formatValue === 'string') {
-              assertXmlText(formatValue, name);
-            }
-            if (!hasFormat(kind, name)) {
-              throw new OperationError(
-                'NotApplicable',
-                `${describe(targetOf(operation))} is a ${kindName(kind)}, which has no ${name}`,
-              );
-            }
-            const problem = formatValueProblem(kind, name, formats[name]);
-            if (problem !== undefined) {
-              throw new OperationError('InvalidFormat', problem);
-            }
-          }
-          // A stored value that no control offers, which an imported file may hold, is set back
-          // as its default: the inverse takes only values that the formats take.
-          const previous = Object.fromEntries(
-            names.map((name) => {
-              const value = readFormat(values, kind, name);
-              return [
-                name,
-                formatValueProblem(kind, name, value) === undefined
-                  ? value
-                  : readFormat({}, kind, name),
-              ];
-            }),
-          );
-          return {
-            changed: writeFormats(values, kind, formats) as unknown as ModelObject,
-            inverse: (version) => ({
-              type: 'setFormat',
-              target: operation.target,
-              formats: previous,
-              expected: version,
-              restore: true,
-            }),
-          };
-        }
-        case 'setLabelExpression': {
-          if (!hasLabelExpression(kind)) {
-            throw new OperationError(
-              'NotApplicable',
-              `${describe(targetOf(operation))} is a ${kindName(kind)}, which has no label expression`,
-            );
-          }
-          assertXmlText(operation.expression, 'label expression');
-          const features = (Array.isArray(values.features) ? values.features : []) as Feature[];
-          const previous =
-            features.find((feature) => feature.name === LABEL_EXPRESSION)?.value ?? '';
-          return {
-            changed: {
-              ...object,
-              features: putFeature(features, LABEL_EXPRESSION, operation.expression, ''),
-            } as unknown as ModelObject,
-            inverse: (version) => ({
-              type: 'setLabelExpression',
-              target: operation.target,
-              expression: previous,
-              expected: version,
-            }),
-          };
-        }
-        case 'setAppearanceDefaults': {
-          const problem = appearanceDefaultsProblem(operation.defaults);
-          if (problem !== undefined) {
-            throw new OperationError('InvalidFormat', problem);
-          }
-          // Stored as features of the model, in place of those of the defaults.
-          const features = (Array.isArray(values.features) ? values.features : []) as Feature[];
-          const previous = appearanceDefaultsOf(features);
-          return {
-            changed: {
-              ...object,
-              features: withAppearanceDefaults(features, operation.defaults, (name, value) =>
-                createObject('Feature', { name, value }),
-              ),
-            } as unknown as ModelObject,
-            inverse: (version) => ({
-              type: 'setAppearanceDefaults',
-              defaults: {
-                ...previous,
-                fillColours: { ...previous.fillColours },
-                figures: { ...previous.figures },
-              },
-              expected: version,
-            }),
-          };
-        }
-      }
-    }
+    const context = editorContext(client, {
+      baseIri: options.baseIri,
+      actor: actorNow,
+      rules: options.rules,
+      viewpoints: options.viewpoints,
+    });
+    const { queries, snapshot, lastChange, rules, viewpoints } = context;
+    const text = textEdits(context);
+    const attributes = attributeEdits(context);
+    const properties = propertyEdits(context);
+    const formats = formatEdits(context);
 
     /** The triples of one resource. */
     function ownTriples(subject: string): Promise<readonly StoredTriple[]> {
       return client.triplesOfSubject(subject);
-    }
-
-    /** Refuses an image path that the model holds no image for (ADR-0007). */
-    async function checkImage(model: string, path: string): Promise<void> {
-      const triples = await ownTriples(imageIri(model, path));
-      if (
-        !triples.some(
-          (triple) => triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.imageClass,
-        )
-      ) {
-        throw new OperationError('ObjectNotFound', `The model has no image ${path}`);
-      }
     }
 
     const isImageResource = (triples: readonly StoredTriple[]) =>
@@ -1710,9 +616,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
       assertXmlText(operation.path, 'image path');
       const modelOwn = await client.triplesOfSubject(model);
-      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
-        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
-      }
+      assertModel(modelOwn, modelId);
       const existing = restore ? undefined : await pathOfBytes(model, bytes);
       if (existing !== undefined) {
         return { change: undefined, versions: [], inverse: operation, image: existing };
@@ -1757,9 +661,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           ofClasses(IMAGE_USER_CLASSES),
         ]),
       ]);
-      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
-        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
-      }
+      assertModel(modelOwn, modelId);
       if (!isImageResource(own)) {
         throw new OperationError('ObjectNotFound', `The model has no image ${operation.path}`);
       }
@@ -1948,9 +850,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         deletes: new Set(operation.deletes),
       };
       const modelOwn = await client.triplesOfSubject(model);
-      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
-        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
-      }
+      assertModel(modelOwn, modelId);
       const nothing: Operation = { type: 'changePropertyKeys', renames: [], deletes: [] };
       if (!changesPropertyKeys(change)) {
         return { change: undefined, versions: [], inverse: nothing };
@@ -2017,9 +917,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       at: string,
     ): Promise<Built> {
       const modelOwn = await client.triplesOfSubject(model);
-      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
-        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
-      }
+      assertModel(modelOwn, modelId);
       const subjects = operation.lists.map((list) => subjectOf(model, list.target));
       if (new Set(subjects).size !== subjects.length) {
         throw new OperationError('NotApplicable', 'An object has more than one list of properties');
@@ -2242,9 +1140,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       at: string,
     ): Promise<Built> {
       const modelOwn = await client.triplesOfSubject(model);
-      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
-        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
-      }
+      assertModel(modelOwn, modelId);
       // A restore puts back what was stored, which an imported model may hold although a new
       // specialization could not be (a blank or shared name, no concept type).
       const restore = operation.restore === true;
@@ -2277,7 +1173,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       // An image that the model does not hold, as an imported model may name (issue #386).
       if (operation.imagePath !== undefined && !restore) {
         checkProfileImage(operation.conceptType);
-        await checkImage(model, operation.imagePath);
+        await checkImage(client, model, operation.imagePath);
       }
       if (
         operation.position !== undefined &&
@@ -2412,7 +1308,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       if (next.imagePath !== undefined && !restore) {
         checkProfileImage(next.conceptType);
         if (next.imagePath !== current.imagePath) {
-          await checkImage(model, next.imagePath);
+          await checkImage(client, model, next.imagePath);
         }
       }
       const changed: Record<string, unknown> = { ...object, name: next.name };
@@ -2533,113 +1429,6 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       };
     }
 
-    async function buildText(
-      model: string,
-      modelId: string,
-      operation: TextOperation,
-      at: string,
-    ): Promise<Built> {
-      const target = targetOf(operation);
-      const read = await snapshot(model, modelId, target);
-      if (read.version !== operation.expected) {
-        throw new OperationError(
-          'ConflictingChange',
-          `${describe(target)} has changed since it was read`,
-          { conflicts: [{ target, expected: operation.expected, version: read.version }] },
-        );
-      }
-      const object = triplesToObjects(
-        read.stored.map(({ triple }) => triple),
-        model,
-        [read.subject],
-      ).get(read.subject);
-      if (object === undefined) {
-        throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
-      }
-      // A restore, which the inverse of these is, puts back a value that was stored, which an
-      // imported model may hold against the rules of a new edit (issue #386).
-      if (operation.type === 'setSpecialization' && operation.profile !== undefined) {
-        await checkProfile(model, operation.profile, object.eClass, operation.restore === true);
-      }
-      if (
-        operation.type === 'setViewpoint' &&
-        operation.restore !== true &&
-        operation.viewpoint !== '' &&
-        object.eClass === 'ArchimateDiagramModel' &&
-        !(await viewpoints()).includes(operation.viewpoint)
-      ) {
-        throw new OperationError(
-          'UnknownViewpoint',
-          `No viewpoint ${operation.viewpoint} is installed`,
-        );
-      }
-      // A component's formats depend on the class of the concept it shows (a junction, a
-      // grouping), and an image that it shows is one that the model holds.
-      const conceptId =
-        target.kind === 'component' &&
-        (operation.type === 'setFormat' || operation.type === 'setLabelExpression')
-          ? ((object as { archimateElement?: string; archimateRelationship?: string })
-              .archimateElement ??
-            (object as { archimateRelationship?: string }).archimateRelationship)
-          : undefined;
-      const conceptType =
-        conceptId === undefined
-          ? undefined
-          : classOf(await ownTriples(resourceIri(model, 'concept', conceptId)))?.[0];
-      if (
-        operation.type === 'setFormat' &&
-        operation.restore !== true &&
-        typeof operation.formats.imagePath === 'string'
-      ) {
-        await checkImage(model, operation.formats.imagePath);
-      }
-      const { changed, inverse } = changeText(
-        object,
-        operation,
-        componentKindOf(object as unknown as Readonly<Record<string, unknown>>, conceptType),
-      );
-      const container = valueOf(read.own, RDF_TERMS.container);
-      const position = valueOf(read.own, RDF_TERMS.position);
-      // A connection keeps its place among the connections that end at its target, which the part
-      // written here (the connection alone) cannot tell.
-      const targetPosition = valueOf(read.own, RDF_TERMS.targetPosition);
-      const next = objectsToTriples(
-        [
-          {
-            object: changed,
-            ...(container === undefined ? {} : { container }),
-            ...(position === undefined ? {} : { position: Number(position) }),
-          },
-        ],
-        {
-          baseIri: options.baseIri,
-          modelId,
-          ...(targetPosition === undefined || target.kind === 'model'
-            ? {}
-            : { targetPositions: new Map([[target.id, Number(targetPosition)]]) }),
-        },
-      );
-      const version = objectVersion(read.subject, next);
-      const set = tripleChange(read.stored, next);
-      const versions = [{ target, version }];
-      if (set.deleteIds.length === 0 && set.insert.length === 0) {
-        return { change: undefined, versions, inverse: inverse(version) };
-      }
-      const last = lastChange(model, read.modelOwn, {
-        by: actorNow(),
-        at,
-        operation: operation.type,
-      });
-      return {
-        change: {
-          deleteTripleIds: [...set.deleteIds, ...last.deleteIds],
-          insert: [...set.insert, ...last.insert].map(toTripleInput),
-        },
-        versions,
-        inverse: inverse(version),
-      };
-    }
-
     /** Deletes the targets with everything they take along (deletion.ts). */
     async function buildDelete(
       model: string,
@@ -2655,7 +1444,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         Promise.all(targets.map(({ target }) => client.triplesOfSubject(subjectOf(model, target)))),
         client.triplesOfSubject(model),
       ]);
-      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+      if (!isModel(modelOwn)) {
         throw new OperationError('ModelNotFound', 'No such model is stored');
       }
       const roots: SubjectGraph[] = targets.map(({ target }, index) => {
@@ -2768,9 +1557,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         queries.contentsOf(outside.map(([subject]) => subject)),
         queries.searchByObjects([], CONNECTION_TARGET, storedTargets.map(iriObject)),
       ]);
-      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
-        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
-      }
+      assertModel(modelOwn, modelId);
       if (existing.length > 0) {
         const found = existing.flatMap((graph) => {
           const ref = refOf(model, graph.subject);
@@ -2957,56 +1744,6 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       );
     }
 
-    /**
-     * Checks that a profile is a specialization of the class (SetProfileCommand.canExecute), and
-     * answers its name.
-     */
-    async function checkProfile(
-      model: string,
-      profileId: string,
-      className: string,
-      /**
-       * A specialization given back as it was stored: also one that is no specialization, which an
-       * imported model may hold (Archi's model checker asks only its concept type; issue #386).
-       */
-      restore = false,
-    ): Promise<string> {
-      const own = await client.triplesOfSubject(resourceIri(model, 'profile', profileId));
-      if (classOf(own)?.[0] !== 'Profile') {
-        throw new OperationError('ObjectNotFound', `The model has no profile ${profileId}`);
-      }
-      const value = (feature: string) => valueOf(own, predicateOf(feature));
-      if (!restore && value('Profile.specialization') === 'false') {
-        throw new OperationError('NotApplicable', `The profile ${profileId} is no specialization`);
-      }
-      const conceptType = value('Profile.conceptType');
-      if (conceptType !== className) {
-        throw new OperationError(
-          'NotApplicable',
-          `The profile ${profileId} specializes ${conceptType ?? 'no type'}, not ${className}`,
-        );
-      }
-      return value('Nameable.name') ?? '';
-    }
-
-    /** The IDs of the viewpoints installed in OneDB. */
-    async function viewpoints(): Promise<readonly string[]> {
-      try {
-        return await options.viewpoints();
-      } catch (error) {
-        throw metamodelUnavailable(error);
-      }
-    }
-
-    /** The relationship rules installed in OneDB. */
-    async function rules(): Promise<RelationshipsMatrix> {
-      try {
-        return await options.rules();
-      } catch (error) {
-        throw metamodelUnavailable(error);
-      }
-    }
-
     /** The Archi ID of a top-level folder of the model, by its folder type. */
     async function topFolderId(model: string, modelId: string, type: string): Promise<string> {
       const value = [...FOLDER_TYPES].find(([, name]) => name === type)?.[0] ?? '';
@@ -3019,9 +1756,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         return ref.id;
       }
       const modelOwn = await client.triplesOfSubject(model);
-      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
-        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
-      }
+      assertModel(modelOwn, modelId);
       throw new OperationError('StoredModelInvalid', `The model has no ${type} folder`);
     }
 
@@ -3176,9 +1911,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         queries.resourcesById(model, [id]),
         queries.contentsOf([resourceIri(model, 'folder', folderId)]),
       ]);
-      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
-        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
-      }
+      assertModel(modelOwn, modelId);
       if (existing.length > 0) {
         throw new OperationError('ObjectExists', `The model has an object ${id} already`);
       }
@@ -3202,7 +1935,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       // Archi's New menu names an element of a specialization after it, and adds it
       // (TreeModelViewActionFactory.createNewSpecializationAction).
       const profileName =
-        profile === undefined ? undefined : await checkProfile(model, profile, className);
+        profile === undefined ? undefined : await checkProfile(client, model, profile, className);
       // Archi gives a new relationship no name, also with a specialization
       // (CreateDiagramArchimateConnectionWithDialogCommand, ArchimateDiagramModelFactory).
       const name =
@@ -3282,9 +2015,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         client.triplesOfSubject(model),
         Promise.all(roots.map((root) => subtreeTriples(model, root))),
       ]);
-      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
-        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
-      }
+      assertModel(modelOwn, modelId);
       const copies = operation.targets.map(({ target, id }, index) => {
         const root = roots[index] ?? '';
         const triples = subtrees[index] ?? [];
@@ -4020,7 +2751,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           ? readFormat(item.object, kind, 'imagePath')
           : null;
         if (image !== null) {
-          await checkImage(model, image);
+          await checkImage(client, model, image);
         }
       }
       const built = await buildRestore(
@@ -4147,9 +2878,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         client.triplesOfSubject(view),
         client.triplesOfSubject(model),
       ]);
-      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
-        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
-      }
+      assertModel(modelOwn, modelId);
       const viewClass = classOf(viewOwn);
       if (viewClass?.[1].iriKind !== 'view') {
         throw new OperationError('ObjectNotFound', `The model has no view ${operation.view}`);
@@ -5909,15 +4638,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       },
       proofs,
       actor: actorNow,
-      isModel: (own) => classesOf(own).some((mapping) => mapping.iriKind === 'model'),
+      isModel,
       lastChange,
-      rules: async () => {
-        try {
-          return await options.rules();
-        } catch (error: unknown) {
-          throw metamodelUnavailable(error);
-        }
-      },
+      rules,
       error: (code, message, issues) =>
         new OperationError(code, message, issues === undefined ? {} : { issues }),
     });
@@ -5925,7 +4648,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     const idChange = idChanges({
       client,
       actor: actorNow,
-      isModel: (own) => classesOf(own).some((mapping) => mapping.iriKind === 'model'),
+      isModel,
       lastChange,
       error: (code, message, conflicts) =>
         new OperationError(code, message, conflicts === undefined ? {} : { conflicts }),
@@ -6060,12 +4783,35 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           return buildChangePropertyKeys(model, modelId, operation, at);
         case 'setPropertyLists':
           return buildSetPropertyLists(model, modelId, operation, at);
-        default:
-          return buildText(model, modelId, operation, at);
+        case 'rename':
+        case 'setDocumentation':
+        case 'setContent':
+        case 'setPurpose':
+          return text.buildText(model, modelId, operation, at);
+        case 'setAccessType':
+        case 'setDirected':
+        case 'setStrength':
+        case 'setJunctionType':
+        case 'setSpecialization':
+        case 'setViewpoint':
+        case 'setConnectionRouter':
+        case 'setArmSettings':
+          return attributes.buildAttribute(model, modelId, operation, at);
+        case 'addProperty':
+        case 'setProperty':
+        case 'removeProperty':
+        case 'moveProperty':
+        case 'sortProperties':
+        case 'setProperties':
+          return properties.buildProperties(model, modelId, operation, at);
+        case 'setFormat':
+        case 'setLabelExpression':
+        case 'setAppearanceDefaults':
+          return formats.buildFormat(model, modelId, operation, at);
       }
     }
 
-    return { build, classesOf, lastChange };
+    return { build, lastChange };
   }
 
   const base = builderFor(healthyData);
@@ -6179,7 +4925,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             healthyData.subjectGraphsWith(RDF_TERMS.model, model),
             options.relatedTripleIds?.(model) ?? Promise.resolve([]),
           ]);
-          if (!base.classesOf(own).some((mapping) => mapping.iriKind === 'model')) {
+          if (!isModel(own)) {
             throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
           }
           return {

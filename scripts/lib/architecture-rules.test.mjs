@@ -1,6 +1,7 @@
 // The architecture rules that the development agreements cite as their checks, run as the
-// repository configures them: dependency-cruiser's rules for the HealthyData client and for the
-// web app's shared folders (§2, §5; `.dependency-cruiser.cjs`), the lint rule that keeps the
+// repository configures them: dependency-cruiser's rules for the HealthyData client, for the web
+// app's shared folders (§2, §5; `.dependency-cruiser.cjs`), and for the parts of the app-api's
+// editor (ADR-0014, #315), the lint rule that keeps the
 // app-api from slicing or building IRIs by hand (§6; `eslint.config.mjs`), the lint rule that
 // keeps the browser's storage to one module of the web (§2; ADR-0016, #301), and the one that holds
 // the specs of the GUI suite to the test that watches the content security policy (#303).
@@ -22,11 +23,21 @@ const require = createRequire(import.meta.url);
 const depcruiseConfig = require(join(REPO_ROOT, '.dependency-cruiser.cjs'));
 
 describe('the rules of dependency-cruiser', () => {
-  const RULES = ['healthydata-client-server-side-only', 'shared-web-not-to-shells'];
+  const RULES = [
+    'editor-parts-apart',
+    'healthydata-client-server-side-only',
+    'shared-web-not-to-shells',
+  ];
   /** Files laid out as in the repository, each importing the files it names. */
   const files = {
     'packages/healthydata-client/src/index.ts': [],
     'apps/app-api/src/client.ts': ['../../../packages/healthydata-client/src/index.ts'],
+    'apps/app-api/src/models/model-queries.ts': [],
+    'apps/app-api/src/models/editor/context.ts': ['../model-queries.ts', './parts/text.ts'],
+    'apps/app-api/src/models/editor/errors.ts': ['../operations.ts'],
+    'apps/app-api/src/models/editor/parts/format.ts': ['../errors.ts', './text.ts'],
+    'apps/app-api/src/models/editor/parts/text.ts': ['../../model-queries.ts'],
+    'apps/app-api/src/models/operations.ts': ['./editor/context.ts', './editor/parts/format.ts'],
     'packages/semantic-install/src/install.ts': ['../../healthydata-client/src/index.ts'],
     'scripts/smoke.ts': ['../packages/healthydata-client/src/index.ts'],
     'tests/integration/read.ts': ['../../packages/healthydata-client/src/index.ts'],
@@ -86,7 +97,7 @@ describe('the rules of dependency-cruiser', () => {
   it('are errors, which fail the check', () => {
     expect(
       RULES.map((name) => depcruiseConfig.forbidden.find((rule) => rule.name === name)?.severity),
-    ).toEqual(['error', 'error']);
+    ).toEqual(RULES.map(() => 'error'));
   });
 
   it('keep the HealthyData client to the app-api, the installation, the scripts, and the tests', () => {
@@ -94,6 +105,14 @@ describe('the rules of dependency-cruiser', () => {
       'healthydata-client-server-side-only: apps/web/src/api/store.ts -> packages/healthydata-client/src/index.ts',
       'healthydata-client-server-side-only: packages/core/src/store.ts -> packages/healthydata-client/src/index.ts',
       'healthydata-client-server-side-only: packages/editing/src/store.ts -> packages/healthydata-client/src/index.ts',
+    ]);
+  });
+
+  it("keep the parts of the app-api's editor, and what they share, from the parts and the editor", () => {
+    expect(violations.filter((line) => line.startsWith('editor'))).toEqual([
+      'editor-parts-apart: apps/app-api/src/models/editor/context.ts -> apps/app-api/src/models/editor/parts/text.ts',
+      'editor-parts-apart: apps/app-api/src/models/editor/errors.ts -> apps/app-api/src/models/operations.ts',
+      'editor-parts-apart: apps/app-api/src/models/editor/parts/format.ts -> apps/app-api/src/models/editor/parts/text.ts',
     ]);
   });
 

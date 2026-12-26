@@ -67,7 +67,7 @@ vi.mock('../src/models/overlay.ts', async (importOriginal) => {
   };
 });
 
-import { ListPlaces } from '../src/models/operations.ts';
+import { ListPlaces } from '../src/models/editor/list-places.ts';
 import { storedVersion } from '../src/models/versions.ts';
 import { BASE_IRI, operate, operationsApp, type OperationsApp } from './operations-app.ts';
 
