@@ -56,4 +56,4 @@ No Archi source was ported.
 
 - An Order ▸ or a Delete from View (keep children) right after an Undo or a Redo that takes an object of the container away or changes it is refused ([#585](https://github.com/SynArch-NL/WebArchi/issues/585)).
 - A tab that read the model between a change that its stream missed and the next `hello` does not find that it missed one ([#586](https://github.com/SynArch-NL/WebArchi/issues/586)).
-- Of a view that was closed and opened again, a nesting under way does not count, and neither does an edit that had not reached the command stack yet. Delete from View (keep children) of the container right after that deletes the nested object with it. The time for it is that of one slow answer.
+- Of a view that was closed and opened again, a nesting under way does not count, and neither does an edit that had not reached the command stack yet. Delete from View (keep children) of the container right after that deletes the nested object with it. The time for it is that of one slow answer. When the whole workbench was closed and opened again, its edits under way count only when the event stream of the new one tells of them. Both are #587.
