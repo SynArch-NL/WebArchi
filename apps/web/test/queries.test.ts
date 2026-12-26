@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-// Reads outside a component (api/queries.ts): a read that a newer read of the same query cancelled
-// is read again, as happens when a panel refetches a folder that the model tree reads after an
-// edit (iteration 10, workset 6). A read under way when the model is written is started again, so
-// that no read keeps the state before the write (iteration 10, workset 12).
+// Reads outside a component (api/queries.ts): a query whose read is cancelled is read again, as
+// happens when a panel refetches a folder that the model tree reads after an edit (iteration 10,
+// workset 6), or leaves it as the user selects something else (#582). A read under way when the
+// model is written is started again, so that no read keeps the state before the write (iteration
+// 10, workset 12).
 
 import {
   CancelledError,
@@ -18,10 +19,11 @@ import {
   nextEventSequence,
   queryKeys,
   readAgain,
+  READS_AT_MOST,
   readsEnded,
   readKindOf,
+  readQuery,
   searchPagesQuery,
-  uncancelled,
   viewOfKey,
   viewQuery,
   viewReadStartOf,
@@ -30,55 +32,226 @@ import {
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('reading a query outside a component', () => {
-  it('reads again after a cancellation, and gives up after three', async () => {
-    let calls = 0;
-    const flaky = () => {
-      calls += 1;
-      return calls < 3 ? Promise.reject(new CancelledError()) : Promise.resolve('read');
+  const FRESH = 60_000;
+  /**
+   * A folder whose reads answer the model as it was when they began, 20 ms later, and take the
+   * abort signal, as every read of the app-api does: the last observer that leaves cancels one.
+   * `reads` holds the state that each read saw.
+   */
+  function folder(state = 'before') {
+    const client = new QueryClient();
+    const model = { state };
+    const reads: string[] = [];
+    const options = {
+      queryKey: ['models', 'm', 'tree', 'functions'],
+      staleTime: FRESH as number | 'static',
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const seen = model.state;
+        reads.push(seen);
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, 20);
+          signal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new Error('aborted'));
+          });
+        });
+        return seen;
+      },
     };
-    await expect(uncancelled(flaky)).resolves.toBe('read');
-    expect(calls).toBe(3);
+    const { queryKey } = options;
+    /** Shows the folder, as the Properties panel does, until the answer is called. */
+    const show = () =>
+      new QueryObserver(client, { ...options, staleTime: FRESH }).subscribe(() => undefined);
+    /** Calls `then` whenever a read of the folder answers, before whoever waits hears of it. */
+    const onAnswer = (then: () => void) =>
+      client.getQueryCache().subscribe((event) => {
+        if (event.type === 'updated' && event.action.type === 'success') {
+          then();
+        }
+      });
+    return { client, model, reads, options, queryKey, show, onAnswer };
+  }
 
-    calls = 0;
-    await expect(
-      uncancelled(() => {
-        calls += 1;
-        return Promise.reject(new CancelledError());
-      }),
-    ).rejects.toBeInstanceOf(CancelledError);
-    expect(calls).toBe(3);
+  it('answers from the cache while the data is fresh, and joins a read under way', async () => {
+    const { client, reads, options } = folder();
+    const [first, second] = [readQuery(client, options), readQuery(client, options)];
+    await expect(Promise.all([first, second])).resolves.toEqual(['before', 'before']);
+    await expect(readQuery(client, options)).resolves.toBe('before');
+    expect(reads).toHaveLength(1);
+    client.clear();
+  });
+
+  it('reads again after a cancellation without data, and gives up in the end', async () => {
+    const { client, reads, options, queryKey } = folder();
+    const cancelNext = async (times: number) => {
+      for (let time = 0; time < times; time++) {
+        await pause(5);
+        void client.cancelQueries({ queryKey });
+      }
+    };
+    // More cancels than a user selects back and forth during one slow read, in numbers of their own:
+    // the limit is no three reads, as it was.
+    void cancelNext(5);
+    await expect(readQuery(client, options)).resolves.toBe('before');
+    expect(reads).toHaveLength(6);
+
+    client.removeQueries();
+    reads.length = 0;
+    void cancelNext(READS_AT_MOST);
+    await expect(readQuery(client, options)).rejects.toBeInstanceOf(CancelledError);
+    await pause(30);
+    expect(reads).toHaveLength(READS_AT_MOST);
+    client.clear();
   });
 
   it('passes on any other failure at once', async () => {
+    const client = new QueryClient();
     let calls = 0;
-    await expect(
-      uncancelled(() => {
+    const refused = {
+      queryKey: ['refused'],
+      queryFn: () => {
         calls += 1;
         return Promise.reject(new Error('refused'));
-      }),
-    ).rejects.toThrow('refused');
+      },
+    };
+    await expect(readQuery(client, refused)).rejects.toThrow('refused');
     expect(calls).toBe(1);
+    client.clear();
   });
 
   it('gets the answer of a read that a refetch of the same query replaced', async () => {
-    const client = new QueryClient();
-    let answer = 0;
-    const options = {
-      queryKey: ['folder'],
-      queryFn: async () => {
-        answer += 1;
-        const mine = answer;
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        return mine;
-      },
-    };
-    const read = uncancelled(() => client.query(options));
+    const { client, reads, options, queryKey } = folder();
+    await readQuery(client, options);
+    const read = readQuery(client, { ...options, staleTime: 0 });
     // A refetch that cancels the read under way, as invalidating an active query does.
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    void client.refetchQueries({ queryKey: ['folder'] }, { cancelRefetch: true });
-    await expect(read).resolves.toBeGreaterThan(0);
+    await pause(5);
+    void client.refetchQueries({ queryKey }, { cancelRefetch: true });
+    await expect(read).resolves.toBe('before');
+    expect(reads).toHaveLength(3);
     client.clear();
   });
+
+  it('reads a query marked stale again when its last observer leaves and cancels the read, and never answers the old data (#582)', async () => {
+    const { client, model, reads, options, queryKey, show } = folder();
+    await readQuery(client, options);
+    const leave = show();
+    model.state = 'after';
+    void readAgain(client, { queryKey: ['models', 'm'] });
+    const read = readQuery(client, options);
+    await pause(5);
+    leave();
+    // What TanStack Query answers to whoever waited for the read: the data from before the write.
+    expect(client.getQueryState(queryKey)).toMatchObject({ data: 'before', isInvalidated: true });
+    await expect(read).resolves.toBe('after');
+    expect(reads).toEqual(['before', 'after', 'after']);
+    expect(client.getQueryState(queryKey)).toMatchObject({ data: 'after', isInvalidated: false });
+    client.clear();
+  });
+
+  it.each([
+    ['of a caller that takes no answer from the cache', 0],
+    ['of data that grew old', 10],
+  ])(
+    'reads again after a cancelled read that no write had asked for, %s (#582)',
+    async (_of, staleTime) => {
+      const { client, model, reads, options, queryKey, show } = folder();
+      await readQuery(client, options);
+      await pause(15);
+      const leave = show();
+      model.state = 'after';
+      const read = readQuery(client, { ...options, staleTime });
+      await pause(5);
+      leave();
+      expect(client.getQueryState(queryKey)).toMatchObject({
+        data: 'before',
+        isInvalidated: false,
+      });
+      await expect(read).resolves.toBe('after');
+      expect(reads).toEqual(['before', 'after', 'after']);
+      client.clear();
+    },
+  );
+
+  it('takes an answer that came before the last observer left, without another read', async () => {
+    const { client, model, reads, options, show, onAnswer } = folder();
+    await readQuery(client, options);
+    const leave = show();
+    model.state = 'after';
+    onAnswer(leave);
+    await expect(readQuery(client, { ...options, staleTime: 0 })).resolves.toBe('after');
+    await pause(30);
+    expect(reads).toEqual(['before', 'after']);
+    client.clear();
+  });
+
+  it('reads again when another write marks the query just after the answer, and gives up in the end (#582)', async () => {
+    const { client, model, reads, options, onAnswer } = folder();
+    /** The writes that follow the next answers, each answer from before the write after it. */
+    const writes = ['second', 'third'];
+    onAnswer(() => {
+      const next = writes.shift();
+      if (next !== undefined) {
+        model.state = next;
+        void readAgain(client, { queryKey: ['models', 'm'] });
+      }
+    });
+    await expect(readQuery(client, options)).resolves.toBe('third');
+    expect(reads).toEqual(['before', 'second', 'third']);
+
+    // Every answer is from before a write: none is taken for the state after it.
+    reads.length = 0;
+    writes.push(...Array.from({ length: READS_AT_MOST }, (_each, index) => `later ${index}`));
+    await expect(readQuery(client, { ...options, staleTime: 0 })).rejects.toBeInstanceOf(
+      CancelledError,
+    );
+    await pause(30);
+    expect(reads).toHaveLength(READS_AT_MOST);
+    client.clear();
+  });
+
+  it("takes any data there is for `staleTime: 'static'`, and waits for the first read, also a cancelled one's next", async () => {
+    const { client, model, reads, options, queryKey, show } = folder();
+    const any = { ...options, staleTime: 'static' as const };
+    const leave = show();
+    const first = readQuery(client, any);
+    await pause(5);
+    leave();
+    await expect(first).resolves.toBe('before');
+    expect(reads).toHaveLength(2);
+    model.state = 'after';
+    void client.invalidateQueries({ queryKey, refetchType: 'none' });
+    await expect(readQuery(client, any)).resolves.toBe('before');
+    expect(reads).toHaveLength(2);
+    client.clear();
+  });
+
+  it.each([
+    [
+      'removed',
+      (client: QueryClient) => {
+        client.removeQueries();
+      },
+    ],
+    [
+      'reset',
+      (client: QueryClient) => {
+        void client.resetQueries();
+      },
+    ],
+  ])(
+    'reads a query no more that is %s while it is read, as at the end of the session (#582)',
+    async (_what, end) => {
+      const { client, reads, options } = folder();
+      await readQuery(client, options);
+      const read = readQuery(client, { ...options, staleTime: 0 });
+      await pause(5);
+      end(client);
+      await expect(read).rejects.toBeInstanceOf(CancelledError);
+      await pause(30);
+      expect(reads).toHaveLength(2);
+      client.clear();
+    },
+  );
 });
 
 describe('reading again after a write', () => {
@@ -96,12 +269,12 @@ describe('reading again after a write', () => {
   it('starts a first read under way again, for whoever waits for it and joins it', async () => {
     const client = new QueryClient();
     const model = { state: 'before' };
-    const first = uncancelled(() => client.query(reading(model)));
+    const first = readQuery(client, reading(model));
     await pause(5);
     model.state = 'after';
     void readAgain(client, { queryKey: ['models', 'm'] });
     // The read of the tree after the edit joins the read under way.
-    const second = uncancelled(() => client.query(reading(model)));
+    const second = readQuery(client, reading(model));
     await expect(first).resolves.toBe('after');
     await expect(second).resolves.toBe('after');
     expect(client.getQueryData(folder)).toBe('after');
@@ -113,11 +286,11 @@ describe('reading again after a write', () => {
     const model = { state: 'first' };
     await client.query(reading(model));
     model.state = 'before';
-    const refetch = uncancelled(() => client.query(reading(model)));
+    const refetch = readQuery(client, reading(model));
     await pause(5);
     model.state = 'after';
     void readAgain(client, { queryKey: ['models', 'm'] });
-    const second = uncancelled(() => client.query(reading(model)));
+    const second = readQuery(client, reading(model));
     await expect(refetch).resolves.toBe('after');
     await expect(second).resolves.toBe('after');
     client.clear();
@@ -127,7 +300,7 @@ describe('reading again after a write', () => {
     const client = new QueryClient();
     const model = { state: 'first' };
     const ended: string[] = [];
-    void uncancelled(() => client.query(reading(model))).then((state) => ended.push(state));
+    void readQuery(client, reading(model)).then((state) => ended.push(state));
     const failing = {
       queryKey: ['models', 'm', 'tree', 'gone'],
       queryFn: async () => {

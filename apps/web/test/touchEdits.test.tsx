@@ -14,8 +14,10 @@ import { LabelEditor } from '../src/views/LabelEditor.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
+import * as recorded from './fixtures/operations.ts';
+import { gate } from './gate.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 const LAYERED = '4056';
 const MODEL = fixtures.MODEL_ID;
@@ -216,6 +218,69 @@ describe("the touch shell's edits", () => {
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     });
+  });
+
+  it('renames a figure at the version that a change by someone else left, when the next selection takes the details sheet from it (#582)', async () => {
+    withRole('editor');
+    const sent: OperationRequest[] = [];
+    // Someone else changes the documentation of Client once the details sheet read it.
+    const client = fixtures.concepts['1337'];
+    const asked = { count: 0 };
+    let version = 'v-before';
+    const read = gate();
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        return HttpResponse.json({ dryRun: false, changed: true, valid: true, violations: [] });
+      }),
+      http.get(`*/api/models/${MODEL}/concepts/1337`, async () => {
+        asked.count += 1;
+        const answer = { ...client, version };
+        if (version !== 'v-before') {
+          await read.passed;
+        }
+        return HttpResponse.json(answer);
+      }),
+    );
+    const svg = await showLayered();
+    // The menu selects Client, which the details sheet then reads, and reads again.
+    rightClick(svg, onFigure(svg, 'Client'));
+    const menu = await screen.findByRole('menu', { name: 'Client' });
+    await waitFor(() => {
+      expect(asked.count).toBeGreaterThan(0);
+    });
+    await readsSettled();
+    const before = asked.count;
+    version = 'v-after';
+    FakeEventSource.opened.at(-1)?.emit('change', {
+      lastChange: { ...recorded.renameResult.lastChange, operation: 'setDocumentation' },
+      operations: ['setDocumentation'],
+    });
+    await waitFor(() => {
+      expect(asked.count).toBe(before + 1);
+    });
+    // The rename waits for that read, for the version that it expects, and the click on another
+    // figure, whose details the sheet then shows, cancels it.
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Rename' }));
+    const editor = await screen.findByRole('textbox', { name: 'Label' });
+    fireEvent.change(editor, { target: { value: 'Customer' } });
+    fireEvent.keyDown(editor, { key: 'Enter' });
+    const at = { bubbles: true, button: 0, pointerId: 1, ...onFigure(svg, 'Insurant') };
+    act(() => {
+      svg.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerType: 'mouse' }));
+      svg.dispatchEvent(new PointerEvent('pointerup', { ...at, pointerType: 'mouse' }));
+    });
+    read.open();
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'rename',
+      name: 'Customer',
+      expected: 'v-after',
+    });
+    // The cancelled read, and the one after it.
+    expect(asked.count).toBe(before + 2);
   });
 
   /**

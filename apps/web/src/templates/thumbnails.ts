@@ -15,7 +15,7 @@ import {
   type ViewInput,
 } from '@webarchi/notation';
 
-import { modelQuery, readView, viewImagesQuery } from '../api/queries.ts';
+import { modelQuery, readQuery, readView, viewImagesQuery } from '../api/queries.ts';
 import { inlineImages } from '../views/exportView.ts';
 import { textMeasure } from '../views/textMeasure.ts';
 
@@ -31,13 +31,13 @@ export async function viewScene(
 ): Promise<Scene> {
   const [content, model] = await Promise.all([
     readView(modelId, viewId),
-    client.query(modelQuery(modelId)).catch(() => undefined),
+    readQuery(client, modelQuery(modelId)).catch(() => undefined),
   ]);
   const concepts = sceneConceptsOf(content);
   const view = content.view as unknown as ViewInput;
   const paths = viewImagePaths(view, concepts);
   const images =
-    paths.length === 0 ? new Map() : await client.query(viewImagesQuery(modelId, paths));
+    paths.length === 0 ? new Map() : await readQuery(client, viewImagesQuery(modelId, paths));
   return buildScene(view, concepts, textMeasure(), sceneResourcesOf(content, model, images));
 }
 

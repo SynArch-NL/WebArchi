@@ -16,7 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
-import { folderQuery, modelQuery, treeQuery, uncancelled, viewQuery } from '../api/queries.ts';
+import { folderQuery, modelQuery, readQuery, treeQuery, viewQuery } from '../api/queries.ts';
 import { FindReplaceDialog } from '../dialog/FindReplaceDialog.tsx';
 import { ManagerDialogs } from '../dialog/ManagerDialogs.tsx';
 import { useEditingActions, useHistoryLabels, useUndoKeys } from '../editing/EditingContext.tsx';
@@ -174,19 +174,17 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     void (async () => {
       let found = viewId !== undefined;
       if (!found) {
-        const folders = await uncancelled(() => client.query(treeQuery(modelId)));
+        const folders = await readQuery(client, treeQuery(modelId));
         const views = folders.items.find((item) => item.folderType === 'diagrams');
         const contents =
-          views === undefined
-            ? undefined
-            : await uncancelled(() => client.query(folderQuery(modelId, views.id)));
+          views === undefined ? undefined : await readQuery(client, folderQuery(modelId, views.id));
         const first = contents?.items.find((item) => item.kind === 'view');
         if (first !== undefined && run.live) {
           found = true;
           navigate({ screen: 'workbench', modelId, viewId: first.id });
         }
       }
-      const read = await uncancelled(() => client.query(modelQuery(modelId)));
+      const read = await readQuery(client, modelQuery(modelId));
       if (run.live) {
         // The sheet's name field takes the mark.
         opened = true;

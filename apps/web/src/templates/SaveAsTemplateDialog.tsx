@@ -16,7 +16,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { folderQuery, treeQuery, uncancelled, useModel } from '../api/queries.ts';
+import { folderQuery, readQuery, treeQuery, useModel } from '../api/queries.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import { base64OfFile } from '../exchange/importModel.ts';
 import styles from '../exchange/ExchangeDialogs.module.css';
@@ -32,14 +32,14 @@ interface ViewEntry {
 
 /** The views of the model in the order of its tree, with the folders they are in. */
 async function viewsOf(client: QueryClient, modelId: string): Promise<ViewEntry[]> {
-  const tree = await uncancelled(() => client.query(treeQuery(modelId)));
+  const tree = await readQuery(client, treeQuery(modelId));
   const diagrams = tree.items.find((item) => item.folderType === 'diagrams');
   if (diagrams === undefined) {
     return [];
   }
   const found: ViewEntry[] = [];
   const visit = async (folderId: string, depth: number) => {
-    const content = await uncancelled(() => client.query(folderQuery(modelId, folderId)));
+    const content = await readQuery(client, folderQuery(modelId, folderId));
     for (const item of content.items) {
       if (item.kind === 'folder') {
         await visit(item.id, depth + 1);

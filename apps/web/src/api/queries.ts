@@ -39,9 +39,12 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type DefaultError,
   type Query,
   type QueryClient,
+  type QueryExecuteOptions,
   type QueryFilters,
+  type QueryKey,
 } from '@tanstack/react-query';
 import type { ReadKind } from '@webarchi/editing';
 import type { SceneImage } from '@webarchi/notation';
@@ -66,20 +69,72 @@ export function messageOf(error: unknown): string {
 export const FRESH_FOR_MS = 60_000;
 
 /**
- * Reads a query outside a component, as the model tree reads its folders. A read that a newer
- * read of the same query cancelled, such as the refetch of a panel after an edit, is read again:
- * it was replaced, not refused.
+ * How often `readQuery` reads a query before it gives up. Every read after the first follows an act
+ * of its own: the last component that shows the query left, which cancelled the read, or a write came
+ * just after the answer. So this guards against a loop and is no limit that a user meets who selects
+ * back and forth while a slow read is under way. It does not count a read that a write replaced while
+ * it was under way: the caller waits for the read that replaced it.
  */
-export async function uncancelled<T>(read: () => Promise<T>): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
+export const READS_AT_MOST = 10;
+
+/**
+ * Reads a query outside a component, as the model tree reads its folders, and answers its data
+ * from the cache or from a read, but never the data from before a read that was cancelled (#582).
+ *
+ * TanStack Query shares one read among all who ask for a query, and cancels it when the last
+ * component that shows the query leaves, such as the Properties panel at the next selection: a
+ * reader outside a component does not count. Whoever waited then gets the data from before the
+ * read, as if it were the answer, or a `CancelledError` when there is none. The read was not
+ * refused, so the query is read again. The mark of a write (`readAgain`) does not tell the data
+ * from before: a caller with `staleTime: 0` reads without one, as does one whose data grew old. So
+ * data is taken in two cases only: it is fresh by the caller's own `staleTime`, where `'static'`
+ * takes any data there is; or the query got it since the read began, and no write has marked it
+ * stale since.
+ *
+ * After `READS_AT_MOST` reads that gave nothing to take it throws a `CancelledError`, and the caller
+ * fails rather than takes the state from before a write for the one after it. Each of these reads
+ * ended by a cancel as the last component left, or by a write just after its answer. A read that a
+ * write replaces while it is under way (`startAgain`) is none of them: TanStack Query has the caller
+ * wait for the read that replaced it, for as long as such writes go on.
+ *
+ * A query that is removed or reset while it is read, at the end of the session, of the access to the
+ * model, or of the model itself, is not read again: nobody is left to read for. The caller gets the
+ * `CancelledError` of that end, which is `silent`; a silent cancel reaches it only when no other read
+ * replaced the one that it waited for.
+ */
+export async function readQuery<
+  TQueryFnData,
+  TError = DefaultError,
+  TData = TQueryFnData,
+  TQueryData = TQueryFnData,
+  TQueryKey extends QueryKey = QueryKey,
+>(
+  client: QueryClient,
+  options: QueryExecuteOptions<TQueryFnData, TError, TData, TQueryData, TQueryKey>,
+): Promise<TData> {
+  const defaulted = client.defaultQueryOptions(options);
+  const { staleTime } = defaulted;
+  for (let read = 1; read <= READS_AT_MOST; read++) {
+    // Held here, as it can leave the cache while it is read.
+    const query = client.getQueryCache().build(client, defaulted);
+    const answersBefore = query.state.dataUpdateCount;
     try {
-      return await read();
+      const data = await client.query(options);
+      const { dataUpdateCount, isInvalidated } = query.state;
+      const answered = dataUpdateCount !== answersBefore && !isInvalidated;
+      if (
+        answered ||
+        !query.isStaleByTime(typeof staleTime === 'function' ? staleTime(query) : staleTime)
+      ) {
+        return data;
+      }
     } catch (error: unknown) {
-      if (!(error instanceof CancelledError) || attempt === 3) {
+      if (!(error instanceof CancelledError) || error.silent === true) {
         throw error;
       }
     }
   }
+  throw new CancelledError();
 }
 
 /**

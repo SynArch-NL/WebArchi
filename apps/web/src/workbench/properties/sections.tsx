@@ -10,7 +10,7 @@ import { nameText, xmlText } from '@webarchi/editing';
 import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { treePathQuery, uncancelled } from '../../api/queries.ts';
+import { readQuery, treePathQuery } from '../../api/queries.ts';
 import { ClassIcon } from '../../icons.tsx';
 import { useDraft } from '../../model/draft.ts';
 import { markdownQuery, savedPreview, savePreview } from '../../model/markdownPreview.ts';
@@ -250,7 +250,7 @@ export function useRevealInTree(): (ids: string | readonly string[]) => Promise<
   return async (ids) => {
     const all = typeof ids === 'string' ? [ids] : ids;
     const reads = await Promise.allSettled(
-      all.map((id) => uncancelled(() => client.query(treePathQuery(modelId, id)))),
+      all.map((id) => readQuery(client, treePathQuery(modelId, id))),
     );
     const found = all.flatMap((id, index) => {
       const read = reads[index];

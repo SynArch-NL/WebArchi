@@ -55,7 +55,7 @@ import { defaultSize, type Point, type Scene } from '@webarchi/notation';
 import type { TFunction } from 'i18next';
 import { useRef, type RefObject } from 'react';
 
-import { conceptQuery, relationsQuery, uncancelled } from '../api/queries.ts';
+import { conceptQuery, readQuery, relationsQuery } from '../api/queries.ts';
 import { invalidateModel, type EditingActions } from '../editing/EditingContext.tsx';
 import { OperationFailure } from '../editing/operations.ts';
 import type { MenuEntry } from '../menu/ContextMenu.tsx';
@@ -277,7 +277,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     const current = diagram.current;
     const concept = current === undefined ? undefined : conceptIn(current.scene(), componentId);
     if (concept !== undefined) {
-      queries.query(relationsQuery(modelId, concept.id)).catch(() => undefined);
+      readQuery(queries, relationsQuery(modelId, concept.id)).catch(() => undefined);
     }
   };
   /**
@@ -383,9 +383,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       try {
         // A read that a gesture made meanwhile cancelled, as a selection that another figure's
         // drag changes, is read again (#498).
-        const relations = await uncancelled(() =>
-          queries.query(relationsQuery(modelId, source.id)),
-        );
+        const relations = await readQuery(queries, relationsQuery(modelId, source.id));
         const labels = new Map(
           relations.items.map((item) => [item.relationship.id, item.relationship]),
         );
@@ -474,11 +472,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       [...new Set(conceptIds)].flatMap((conceptId) =>
         conceptId === undefined
           ? []
-          : [
-              uncancelled(() => queries.query(relationsQuery(modelId, conceptId))).then(
-                (answer) => answer.items,
-              ),
-            ],
+          : [readQuery(queries, relationsQuery(modelId, conceptId)).then((answer) => answer.items)],
       ),
     );
 
@@ -823,7 +817,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
 
   /** A relationship as the model has it now, for a turn. */
   const readConcept = (id: string) =>
-    uncancelled(() => queries.query({ ...conceptQuery(modelId, id), staleTime: 0 }));
+    readQuery(queries, { ...conceptQuery(modelId, id), staleTime: 0 });
 
   /**
    * Invert Connection Direction (InvertConnectionCommand) of the connections `ids`. The
