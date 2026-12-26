@@ -44,10 +44,10 @@
   },
   "apps/app-api/src/models/operations.ts": {
     "max-lines-per-function": {
-      "count": 10
+      "count": 9
     },
     "webarchi/no-unknown-cast": {
-      "count": 35
+      "count": 27
     }
   },
   "apps/app-api/src/models/reader.ts": {

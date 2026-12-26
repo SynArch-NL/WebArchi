@@ -11,17 +11,13 @@ import { sessionOf } from '../access/route-guards.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { sendDomainError } from '../errors.ts';
 import { base64Text } from '../models/base64.ts';
+import { OperationError, type OperationErrorCode } from '../models/editor/errors.ts';
 import {
   OperationErrorResponse,
   OperationRequest,
   OperationResult,
 } from '../models/operations-contract.ts';
-import {
-  OperationError,
-  type ModelEditor,
-  type OperationCaller,
-  type OperationErrorCode,
-} from '../models/operations.ts';
+import type { ModelEditor, OperationCaller } from '../models/operations.ts';
 import { ModelParams } from '../models/read-contract.ts';
 import { fileBody } from './file-body.ts';
 
