@@ -53,6 +53,17 @@ function cells(text: string): string[] {
     .map((cell) => cell.textContent);
 }
 
+/** The actions in the row with the text, by their accessible names. */
+function actions(text: string): (string | null)[] {
+  const row = screen.getByText(text).closest('tr');
+  if (row === null) {
+    throw new Error(`No row of ${text}`);
+  }
+  return within(row)
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label'));
+}
+
 function dialog(name: string) {
   return screen.getByRole('dialog', { name });
 }
@@ -69,10 +80,17 @@ describe('the administration of users', () => {
       'No',
     ]);
     expect(screen.queryByText('Old Account')).toBeNull();
-    // The admin's own account: no Delete; the others: the four actions.
-    expect(screen.queryByRole('button', { name: 'Delete Administrator' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Delete Mila Jansen' })).toBeDefined();
-    expect(screen.getByRole('button', { name: 'Edit Mila Jansen' })).toBeDefined();
+    // The admin's own account: no Set Password... (#561) and no Delete; the others: the four actions.
+    expect(actions('admin@webarchi-smoke.test')).toEqual([
+      'Edit Administrator',
+      'End the sessions of Administrator',
+    ]);
+    expect(actions('mila@example.org')).toEqual([
+      'Edit Mila Jansen',
+      'Set the password of Mila Jansen',
+      'End the sessions of Mila Jansen',
+      'Delete Mila Jansen',
+    ]);
 
     fireEvent.click(screen.getByLabelText('Show deleted users'));
     await screen.findByText('Old Account');
@@ -83,6 +101,8 @@ describe('the administration of users', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Signed in as Administrator' }));
     const menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: 'Users...' })).toBeDefined();
+    // The way to the admin's own password, which stays.
+    expect(within(menu).getByRole('menuitem', { name: 'Change Password...' })).toBeDefined();
     // The touch shell has the administration too (T10), so the switch is offered on it.
     expect(within(menu).getByRole('menuitem', { name: 'Modern UI' })).toBeDefined();
     fireEvent.keyDown(menu, { key: 'Escape' });

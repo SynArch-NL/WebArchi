@@ -188,7 +188,7 @@ describe('access in the touch shell', () => {
 });
 
 describe('the administration of users in the touch shell', () => {
-  it("lists the users with their state, and offers each one's actions, but no delete of oneself", async () => {
+  it("lists the users with their state, and offers each one's actions, but neither a password nor a delete for oneself", async () => {
     showTouch('#/admin/users');
     const users = await screen.findByRole('list', { name: 'Users' });
     const mila = await within(users).findByRole('listitem', { name: /^mila@example\.org: / });
@@ -210,7 +210,8 @@ describe('the administration of users in the touch shell', () => {
     await waitFor(() => {
       expect(screen.queryByRole('menu')).toBeNull();
     });
-    expect(itemsOf(await menuOf('Actions of Administrator'))).not.toContain('Delete User…');
+    // The own password is the account's Change Password… (#561), as the first test above has it.
+    expect(itemsOf(await menuOf('Actions of Administrator'))).toEqual(['Edit…', 'End Sessions']);
   });
 
   it('edits a user, creates one, and shows the tombstones on request', async () => {

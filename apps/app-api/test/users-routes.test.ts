@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
 import { codeFor } from './mail-codes.ts';
@@ -423,6 +423,77 @@ describe('the user routes', () => {
     });
     expect(weak.statusCode).toBe(400);
     expect(weak.json()).toMatchObject({ code: 'WeakPassword' });
+  }, 60_000);
+
+  it('leave the password of an admin to the own route and to another admin, however the own account is named', async () => {
+    const { app, access } = appOf();
+    const admin = await tokenOf(ADMIN_EMAIL, ADMIN_PASSWORD);
+    const me = await adminId(admin);
+    const set = (token: string, userId: string, payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/users/${userId}/password`,
+        headers: auth(token),
+        payload,
+      });
+    /** The same ID with every character percent-encoded, which the router decodes. */
+    const encoded = Buffer.from(me).toString('hex').replace(/../g, '%$&');
+    const written = vi.spyOn(access.store, 'setPassword');
+    // The authentication reads the user at most once per request; the route, refusing, reads none.
+    const read = vi.spyOn(access.store, 'userById');
+    try {
+      for (const userId of [me, encoded]) {
+        // Refused before the user is read and the password is looked at: the weak one gets the same
+        // answer.
+        for (const payload of [
+          {},
+          { password: 'another password of the admin', mustChangePassword: false },
+          { password: 'short' },
+        ]) {
+          const own = await set(admin, userId, payload);
+          expect(own.statusCode, `${userId} ${JSON.stringify(payload)}`).toBe(400);
+          expect(own.json()).toMatchObject({ code: 'OwnAccount' });
+          expect(own.json()).not.toHaveProperty('password');
+        }
+      }
+      // In capitals it is no ID of the contract, so no other name of the account gets further.
+      expect((await set(admin, me.toUpperCase(), {})).statusCode).toBe(400);
+      expect(written).not.toHaveBeenCalled();
+      expect(read.mock.calls.length).toBeLessThanOrEqual(7);
+    } finally {
+      written.mockRestore();
+      read.mockRestore();
+    }
+    // The session goes on, and the password is the one it was.
+    expect(await adminId(admin)).toBe(me);
+    expect((await signIn(ADMIN_EMAIL, ADMIN_PASSWORD)).statusCode).toBe(200);
+
+    // Another admin sets it, as that of any other user.
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/users',
+      headers: auth(admin),
+      payload: {
+        email: 'second-admin@example.org',
+        displayName: 'Second admin',
+        level: 'admin',
+        password: 'the second admin password',
+        mustChangePassword: false,
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const second = await tokenOf('second-admin@example.org', 'the second admin password');
+    const byAnother = await set(second, me, {
+      password: ADMIN_PASSWORD,
+      mustChangePassword: false,
+    });
+    expect(byAnother.statusCode).toBe(200);
+    const deleted = await app.inject({
+      method: 'DELETE',
+      url: `/api/users/${created.json<{ user: UserBody }>().user.id}`,
+      headers: auth(await tokenOf(ADMIN_EMAIL, ADMIN_PASSWORD)),
+    });
+    expect(deleted.statusCode).toBe(204);
   }, 60_000);
 
   it('delete a user as a tombstone that frees the address, never the admin themselves', async () => {
