@@ -93,31 +93,6 @@ export async function openFolders(page: Page, ...path: readonly (readonly [strin
 }
 
 /**
- * Waits until the tree shows a row in an open folder. After a move, or its undo or redo, the app-api
- * names the new folder before the tree has read it: a row that is clicked in between leaves the old
- * folder with the read and takes the focus along, so that the key after the click goes nowhere
- * (#582).
- */
-export async function expectRowIn(page: Page, folder: string, text: string): Promise<void> {
-  await expect
-    .poll(() =>
-      page.locator('[role="treeitem"]').evaluateAll((rows, name) => {
-        const shown = rows.map((row) => ({
-          text: row.getAttribute('aria-label'),
-          level: Number(row.getAttribute('aria-level')),
-        }));
-        // The folder of a row is the last one above it that stands one level higher.
-        return shown.flatMap((row, index) =>
-          row.text === name
-            ? [shown.slice(0, index).findLast((above) => above.level === row.level - 1)?.text]
-            : [],
-        );
-      }, text),
-    )
-    .toEqual([folder]);
-}
-
-/**
  * Closes open folders. The tree is virtualised: a long open folder pushes the rows below it out of
  * the rendered rows, so a test closes it before it looks for a row further down.
  */

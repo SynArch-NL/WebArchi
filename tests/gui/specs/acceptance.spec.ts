@@ -17,7 +17,6 @@ import {
   middleOf,
   closeFolders,
   deleteModel,
-  expectRowIn,
   exportPassesTheChecker,
   importArchisurance,
   MUTATION_HEADERS,
@@ -103,9 +102,10 @@ test('creates, renames, moves, undoes, redoes, and deletes in the model tree', a
   await expect.poll(() => folderOf(page, id)).toBe(functions);
   await page.getByRole('button', { name: 'Redo Move Element' }).click();
   await expect.poll(() => folderOf(page, id)).toBe(processes);
-  await expectRowIn(page, 'Processes', 'Accept Claim Forms');
 
   // Delete, with the question answered by the keyboard: Yes has the focus, and Enter is its own.
+  // Without a wait for the tree, which may still read the two folders: the row that is clicked
+  // meanwhile stays shown and keeps the focus, for the key after it (#582).
   await treeRow(page, 'Accept Claim Forms', 4).click();
   await page.keyboard.press('Delete');
   const dialog = page.getByRole('dialog', { name: 'Delete' });

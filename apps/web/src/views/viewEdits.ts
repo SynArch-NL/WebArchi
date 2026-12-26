@@ -97,9 +97,9 @@ import {
   conceptQuery,
   queryKeys,
   readAgain,
+  readQuery,
   relationsQuery,
   nextEventSequence,
-  uncancelled,
   viewReadStartOf,
 } from '../api/queries.ts';
 import { prepareDelete, runDelete, type DeleteQuestion } from '../editing/deletes.ts';
@@ -1292,7 +1292,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       .map((each) => each.concept.id)
       .filter((id) => input.created?.has(id) !== true);
     try {
-      await Promise.all(read.map((id) => queries.query(relationsQuery(modelId, id))));
+      await Promise.all(read.map((id) => readQuery(queries, relationsQuery(modelId, id))));
     } catch {
       return [];
     }
@@ -1700,7 +1700,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       await Promise.all(
         dragged.items.map(async (item) => {
           if (item.kind === 'element') {
-            const response = await queries.query(relationsQuery(modelId, item.id));
+            const response = await readQuery(queries, relationsQuery(modelId, item.id));
             relationships.set(
               item.id,
               response.items.map((each) => ({
@@ -1713,7 +1713,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           } else if (item.kind === 'relationship') {
             relationships.set(
               item.id,
-              knownOf(await queries.query(conceptQuery(modelId, item.id))),
+              knownOf(await readQuery(queries, conceptQuery(modelId, item.id))),
             );
           }
         }),
@@ -1762,7 +1762,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       try {
         const children = await Promise.all(
           droppedObjects.map(async ({ objectId, elementId }): Promise<ArmObject> => {
-            const concept = await queries.query(conceptQuery(modelId, elementId));
+            const concept = await readQuery(queries, conceptQuery(modelId, elementId));
             const type = concept.type as ConceptType;
             return {
               objectId,
@@ -1891,9 +1891,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const expected: Promise<string> =
       target.kind === 'component'
         ? Promise.resolve(versionOf(target.id))
-        : uncancelled(() =>
-            queries.query({ ...conceptQuery(modelId, target.id), staleTime: 0 }),
-          ).then((read) => {
+        : readQuery(queries, { ...conceptQuery(modelId, target.id), staleTime: 0 }).then((read) => {
             if (read.name !== edit.text) {
               throw new OperationFailure(409, {
                 code: 'ConflictingChange',

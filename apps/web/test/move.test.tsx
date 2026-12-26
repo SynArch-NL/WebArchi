@@ -6,7 +6,7 @@
 // in the tree, as PasteAction moves (archi-master/tests/com.archimatetool.editor.tests/src/com/
 // archimatetool/editor/views/tree/TreeModelViewerDragDropHandlerTests.java).
 
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, TreeNode } from '@webarchi/app-api-client';
 import { delay, http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -14,10 +14,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { UndoRedo } from '../src/editing/EditingControls.tsx';
 import type { TreeItem } from '../src/model/treeItems.ts';
 import { canDrag, canDropOn, canGoInto, pasteable, type Placed } from '../src/model/treeMove.ts';
+import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
+import { gate } from './gate.ts';
 import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
@@ -125,6 +127,7 @@ function movingRoutes() {
 }
 
 const row = (name: string) => screen.getByRole('treeitem', { name });
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function press(target: Element, key: string) {
   const code = `Key${key.toUpperCase()}`;
@@ -247,6 +250,94 @@ describe('Cut and Paste in the model tree', () => {
     most = Math.max(most, clientRows().length);
     expect(clientRows()).toHaveLength(1);
     expect(most).toBe(1);
+  });
+
+  it('keeps a moved row and its focus when the click on it takes the Properties panel from the folder that is being read (#582)', async () => {
+    const actors = folderNamed('Actors');
+    const functions = folderNamed('Functions');
+    const client = actors.items.find((item) => item.text === 'Client');
+    let moved = false;
+    movingRoutes();
+    /** The reads of Functions after the move, each held until the test opens the gate. */
+    const read = gate();
+    let reads = 0;
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        if (body.dryRun === true) {
+          return HttpResponse.json(recorded.deleteDryRun);
+        }
+        moved = true;
+        return HttpResponse.json(recorded.renameResult);
+      }),
+      http.get('*/api/models/:modelId/tree/:folderId', async ({ params }) => {
+        if (moved && params.folderId === actors.folder.id) {
+          return HttpResponse.json({
+            ...actors,
+            items: actors.items.filter((item) => item !== client),
+          });
+        }
+        if (moved && params.folderId === functions.folder.id && client !== undefined) {
+          reads += 1;
+          await read.passed;
+          return HttpResponse.json({ ...functions, items: [...functions.items, client] });
+        }
+        return HttpResponse.json(fixtures.folders[String(params.folderId)]);
+      }),
+    );
+    renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+        <UndoRedo />
+        <ModelTree />
+        <PropertiesPanel />
+      </WorkbenchProvider>,
+    );
+    fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Business' }));
+    fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Actors' }));
+    fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Functions' }));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'Client' }));
+    press(row('Client'), 'x');
+    // The panel shows Functions, and with it the query that the tree reads after the move.
+    fireEvent.click(row('Functions'));
+    await screen.findByRole('heading', { name: 'Functions' });
+    press(row('Functions'), 'v');
+    await waitFor(() => {
+      expect(reads).toBe(1);
+    });
+
+    /** The folder that the tree shows Client in: the last row above it one level higher. */
+    const folderOfClient = () => {
+      const rows = screen.getAllByRole('treeitem').map((each) => ({
+        name: each.getAttribute('aria-label'),
+        level: Number(each.getAttribute('aria-level')),
+      }));
+      return rows.flatMap((each, index) =>
+        each.name === 'Client'
+          ? [rows.slice(0, index).findLast((above) => above.level === each.level - 1)?.name]
+          : [],
+      );
+    };
+    // The click takes the panel to Client, which cancels the read of Functions. The tree reads the
+    // folder again, and keeps Client where it was until that read answers.
+    expect(folderOfClient()).toEqual(['Actors']);
+    row('Client').focus();
+    fireEvent.click(row('Client'));
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    await act(() => pause(50));
+    expect(folderOfClient()).toEqual(['Actors']);
+    expect(document.activeElement).toBe(row('Client'));
+
+    read.open();
+    await waitFor(() => {
+      expect(folderOfClient()).toEqual(['Functions']);
+    });
+    expect(document.activeElement).toBe(row('Client'));
+    // The next key reaches it: Delete asks its question.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Delete', code: 'Delete' });
+    expect(await screen.findByRole('dialog', { name: 'Delete' })).toBeTruthy();
+    expect(reads).toBe(2);
   });
 
   it('offers no Paste outside the top-level folder, nor Cut for a top-level folder', async () => {

@@ -35,7 +35,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { folderQuery, treePathQuery, treeQuery, uncancelled, useModel } from '../api/queries.ts';
+import { folderQuery, readQuery, treePathQuery, treeQuery, useModel } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
 import { menuProfiles } from '../model/profiles.ts';
 import { isOutsideViewpoint } from '../model/treeItems.ts';
@@ -145,16 +145,16 @@ export function Browse({
     scrolled.current = false;
     setRevealFailed(false);
     void (async () => {
-      const where = await uncancelled(() => client.query(treePathQuery(modelId, first)));
+      const where = await readQuery(client, treePathQuery(modelId, first));
       const folders: TreeNode[] = [];
-      let items = (await uncancelled(() => client.query(treeQuery(modelId)))).items;
+      let items = (await readQuery(client, treeQuery(modelId))).items;
       for (const id of where.path) {
         const folder = items.find((each) => each.id === id);
         if (folder === undefined) {
           break;
         }
         folders.push(folder);
-        items = (await uncancelled(() => client.query(folderQuery(modelId, id)))).items;
+        items = (await readQuery(client, folderQuery(modelId, id))).items;
       }
       if (run.live) {
         if (!moved.current) {

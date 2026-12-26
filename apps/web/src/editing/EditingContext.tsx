@@ -66,9 +66,9 @@ import {
   queryKeys,
   readAgain,
   readKindOf,
+  readQuery,
   readsEnded,
   startAgain,
-  uncancelled,
   viewOfKey,
 } from '../api/queries.ts';
 import { markDeleted } from '../model/lostAccess.ts';
@@ -243,25 +243,22 @@ const viewOfGroup = (group: string | undefined): string | undefined =>
  * them under way, also one made outside a component as the model tree's folders, started again
  * (`readAgain`; #415: also what a refusal or an unknown outcome answered after the provider ended
  * asks to be read again, as a workbench opened again shows it); `mark`, only marked, so that
- * whoever shows them next reads them (#415: what else a provider that ended leaves behind); or
- * `close`, as `mark` after a read under way is cancelled, as the reads of the workbench that
- * closes are.
+ * whoever shows them next reads them (#415: what else a provider that ended leaves behind), but for
+ * a read of them under way, which is started again, as its answer from before the write would take
+ * the mark away (#582); or `close`, as `mark` after a read under way is cancelled, as the reads of
+ * the workbench that closes are.
  */
 type Invalidation = 'read' | 'mark' | 'close';
 
 /** Marks the reads that the filters name stale, as `how` says. */
 function invalidate(client: QueryClient, filters: QueryFilters, how: Invalidation): void {
-  if (how === 'read') {
-    void readAgain(client, filters);
-    return;
-  }
   if (how === 'close') {
     // A read under way began before the write. Its last observer leaves with the workbench and
     // cancels it, and TanStack Query then restores the state from before it, without the mark: so
     // it is cancelled first and marked after, and cannot answer the state before the write either.
     void client.cancelQueries(filters);
   }
-  void client.invalidateQueries({ ...filters, refetchType: 'none' });
+  void readAgain(client, how === 'read' ? filters : { ...filters, refetchType: 'none' });
 }
 
 /**
@@ -517,10 +514,10 @@ export function EditingProvider({
     /**
      * Whether the provider has ended (#415): what is read again after that, by an edit, undo, or
      * redo answered late or a hold released as its view goes, is only marked stale, for whoever
-     * shows it next. Nothing waits, no read of what the edits changed starts (only the last
-     * change's, `takeLastChange`), and no state of the provider is set, a notice included. A
-     * refusal or an unknown outcome answered late reads the model again as before the end
-     * (`reread`).
+     * shows it next. Nothing waits, no read of what the edits changed starts (one under way starts
+     * again, as for the last change, `takeLastChange`), and no state of the provider is set, a
+     * notice included. A refusal or an unknown outcome answered late reads the model again as
+     * before the end (`reread`).
      */
     let ended = false;
     /** How many times the model is being read again after edits, which `atRest` waits for. */
@@ -562,8 +559,9 @@ export function EditingProvider({
       setRevision((current) => current + 1);
     };
     /**
-     * Reads again what the edits changed; after the end, only marks it stale, and at the end itself
-     * (`close`) cancels a read of it under way first, as that read is the closing workbench's.
+     * Reads again what the edits changed; after the end, only marks it stale and starts a read of
+     * it under way again, and at the end itself (`close`) cancels such a read first, as that read is
+     * the closing workbench's.
      */
     const flush = (how: 'mark' | 'close' = 'mark') => {
       const pending = stale;
@@ -847,7 +845,7 @@ export function EditingProvider({
           }
           // The read under way, not a second one (a restarted read is waited for again); a failed
           // read shows itself on the workbench.
-          uncancelled(() => client.query({ ...modelQuery(modelId), staleTime: 'static' })).then(
+          readQuery(client, { ...modelQuery(modelId), staleTime: 'static' }).then(
             compare,
             () => undefined,
           );

@@ -17,7 +17,7 @@ import { useMemo, useState, useSyncExternalStore } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
-import { conceptQuery, uncancelled, useModel, viewQuery } from '../api/queries.ts';
+import { conceptQuery, readQuery, useModel, viewQuery } from '../api/queries.ts';
 import { ValidatorPreferences } from '../dialog/ValidatorPreferences.tsx';
 import { ClassIcon } from '../icons.tsx';
 import { useIdRepair, useInvalidIdTexts } from '../model/idRepair.ts';
@@ -158,7 +158,7 @@ export function ValidatorSheet({
       if (place.kind === 'tree') {
         // The concept is read first: one that left the model since says so, as in the classic
         // shell, where its sheet would fail.
-        await uncancelled(() => client.query(conceptQuery(modelId, place.id)));
+        await readQuery(client, conceptQuery(modelId, place.id));
         onReveal({
           kind: 'object',
           object: {
@@ -170,7 +170,7 @@ export function ValidatorSheet({
         });
         return;
       }
-      const content = await uncancelled(() => client.query(viewQuery(modelId, place.viewId)));
+      const content = await readQuery(client, viewQuery(modelId, place.viewId));
       if (place.kind === 'component' && content.versions[place.componentId] === undefined) {
         setMissing(true);
         return;

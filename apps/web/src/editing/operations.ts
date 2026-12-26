@@ -16,7 +16,7 @@ import {
   type Expected,
 } from '@webarchi/editing';
 
-import { api, modelQuery, uncancelled } from '../api/queries.ts';
+import { api, modelQuery, readQuery } from '../api/queries.ts';
 
 export { OperationFailure, type Current, type Expected } from '@webarchi/editing';
 
@@ -44,7 +44,7 @@ export function readVersions(
 const readsOf = (modelId: string, client: QueryClient): EditingReads => ({
   api,
   modelId,
-  model: () => uncancelled(() => client.query({ ...modelQuery(modelId), staleTime: 0 })),
+  model: () => readQuery(client, { ...modelQuery(modelId), staleTime: 0 }),
 });
 
 /** The targets of selected objects with their versions as they are now. */

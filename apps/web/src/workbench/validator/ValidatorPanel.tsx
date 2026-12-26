@@ -36,7 +36,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { uncancelled, useModel, viewQuery } from '../../api/queries.ts';
+import { readQuery, useModel, viewQuery } from '../../api/queries.ts';
 import { ClassIcon } from '../../icons.tsx';
 import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
@@ -171,7 +171,7 @@ export function ValidatorPanel() {
         await revealInTree(place.id);
         return;
       }
-      const content = await uncancelled(() => client.query(viewQuery(modelId, place.viewId)));
+      const content = await readQuery(client, viewQuery(modelId, place.viewId));
       if (place.kind === 'component' && content.versions[place.componentId] === undefined) {
         setMissing(true);
         return;

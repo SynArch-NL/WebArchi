@@ -29,13 +29,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { ReadKind } from '@webarchi/editing';
 import { useEffect, useRef, useState } from 'react';
 
-import {
-  folderQuery,
-  FRESH_FOR_MS,
-  modelQuery,
-  treeQuery,
-  uncancelled,
-} from '../../api/queries.ts';
+import { folderQuery, FRESH_FOR_MS, modelQuery, readQuery, treeQuery } from '../../api/queries.ts';
 import { useEditingRevision } from '../../editing/EditingContext.tsx';
 import { forgetCreated, wasCreated } from '../../model/newModel.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
@@ -80,7 +74,7 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
   const read = useRef(new Map<string, TreeItem>());
   const wasExpanded = useRef<readonly string[]>(expandedItems);
 
-  const model = async () => modelItem(await uncancelled(() => client.query(modelQuery(modelId))));
+  const model = async () => modelItem(await readQuery(client, modelQuery(modelId)));
 
   /**
    * The items of the model or a folder; an answer read just before is taken as it is, also where
@@ -89,15 +83,15 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
    */
   const readFolder = (itemId: string) =>
     itemId === MODEL_ITEM
-      ? client.query({ ...treeQuery(modelId), staleTime: FRESH_FOR_MS })
-      : client.query({ ...folderQuery(modelId, itemId), staleTime: FRESH_FOR_MS });
+      ? readQuery(client, { ...treeQuery(modelId), staleTime: FRESH_FOR_MS })
+      : readQuery(client, { ...folderQuery(modelId, itemId), staleTime: FRESH_FOR_MS });
 
   const children = async (itemId: string): Promise<{ id: string; data: TreeItem }[]> => {
     try {
       if (itemId === ROOT_ITEM) {
         return [{ id: MODEL_ITEM, data: await model() }];
       }
-      const { items } = await uncancelled(() => readFolder(itemId));
+      const { items } = await readFolder(itemId);
       for (const item of items) {
         read.current.set(item.id, item);
       }
@@ -178,12 +172,12 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     }
     forgetCreated(modelId);
     void (async () => {
-      const folders = await uncancelled(() => client.query(treeQuery(modelId)));
+      const folders = await readQuery(client, treeQuery(modelId));
       const views = folders.items.find((item) => item.folderType === 'diagrams');
       if (views === undefined) {
         return;
       }
-      const contents = await uncancelled(() => client.query(folderQuery(modelId, views.id)));
+      const contents = await readQuery(client, folderQuery(modelId, views.id));
       const first = contents.items.find((item) => item.kind === 'view');
       if (first !== undefined) {
         openView({ id: first.id, label: first.label, inactive: true });
@@ -222,9 +216,7 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     // moved from one open folder to another never shows in both while one answer is still due.
     // A read that fails here fails again in the tree's own read, which shows the failure.
     const fresh = Promise.all(
-      reread.map((id) =>
-        (id === ROOT_ITEM ? model() : uncancelled(() => readFolder(id))).catch(() => undefined),
-      ),
+      reread.map((id) => (id === ROOT_ITEM ? model() : readFolder(id)).catch(() => undefined)),
     );
     // A selected item that its open folder no longer holds, and that no other folder read holds,
     // has left the model; one that moved to another open folder stays selected.
