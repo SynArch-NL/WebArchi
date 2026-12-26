@@ -3,6 +3,7 @@ import { Type } from 'typebox';
 
 import { isGrantAdministrator, type ModelAccess } from '../access/authorization.ts';
 import type { GrantStore } from '../access/grants.ts';
+import { modelAccessOf, sessionOf } from '../access/route-guards.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { sendDomainError } from '../errors.ts';
 import {
@@ -28,20 +29,19 @@ export interface TemplateRouteDependencies {
   readonly templates: TemplateService;
   /** The largest request body: a template file, or a model saved with its thumbnails. */
   readonly bodyLimit: number;
-  /** The grants, for `access` per template (ADR-0016); without them every template is owned. */
-  readonly access?: { readonly grants: Pick<GrantStore, 'grantsOfUser'> };
+  /** The grants, for `access` per template (ADR-0016). */
+  readonly grants: Pick<GrantStore, 'grantsOfUser'>;
 }
 
 /** A template's summary in the contract's form, with the caller's standing on it. */
 function withAccess<T extends { readonly thumbnails: readonly number[] }>(
   summary: T,
-  standing: ModelAccess | undefined,
+  standing: ModelAccess,
 ): T & { thumbnails: number[]; access: { owner: boolean; manage: boolean } } {
-  const owner = standing === undefined ? true : standing.role === 'owner';
   return {
     ...summary,
     thumbnails: [...summary.thumbnails],
-    access: { owner, manage: standing === undefined ? true : standing.manage },
+    access: { owner: standing.role === 'owner', manage: standing.manage },
   };
 }
 
@@ -114,21 +114,15 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
       },
     },
     async (request, reply) => {
+      const { user } = sessionOf(request);
       try {
         const items = await deps.templates.list();
-        const session = request.session;
-        if (deps.access === undefined || session === undefined) {
-          const response: TemplateListResponse = {
-            items: items.map((item) => withAccess(item, undefined)),
-          };
-          return response;
-        }
         const owned = new Set(
-          (await deps.access.grants.grantsOfUser(session.user.iri))
+          (await deps.grants.grantsOfUser(user.iri))
             .filter((grant) => grant.role === 'owner')
             .map((grant) => grant.model),
         );
-        const administrator = isGrantAdministrator(session.user.level);
+        const administrator = isGrantAdministrator(user.level);
         const response: TemplateListResponse = {
           items: items.map((item) => {
             const owner = owned.has(item.iri);
@@ -157,9 +151,10 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
       },
     },
     async (request, reply) => {
+      const access = modelAccessOf(request);
       try {
         const summary = await deps.templates.get(request.params.templateId);
-        return withAccess(summary, request.modelAccess);
+        return withAccess(summary, access);
       } catch (error: unknown) {
         return failure(request, reply, error);
       }
@@ -247,6 +242,8 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
       },
     },
     async (request, reply) => {
+      // The template gets the caller as its owner, so none is made without one (#316).
+      sessionOf(request);
       let summary;
       try {
         summary = await deps.templates.saveModel({
@@ -290,6 +287,8 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
       },
     },
     async (request, reply) => {
+      // As for a model saved as a template: its owner is the caller.
+      sessionOf(request);
       const body = await fileBody(request, reply);
       if (body === undefined) {
         return reply;
@@ -325,6 +324,7 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
       },
     },
     async (request, reply) => {
+      const access = modelAccessOf(request);
       try {
         const summary = await deps.templates.update(request.params.templateId, {
           ...(request.body.name === undefined ? {} : { name: request.body.name }),
@@ -332,7 +332,7 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
             ? {}
             : { description: request.body.description }),
         });
-        return withAccess(summary, request.modelAccess);
+        return withAccess(summary, access);
       } catch (error: unknown) {
         return failure(request, reply, error);
       }

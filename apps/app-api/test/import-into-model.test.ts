@@ -70,7 +70,7 @@ beforeAll(async () => {
       ['m2', load(ARCHISURANCE)],
       ['m3', load(ARCHISURANCE)],
     ],
-    { stored: storedWithControlCharacter('m4') },
+    { stored: storedWithControlCharacter('m4'), grantedButGone: ['nope'] },
   );
 });
 

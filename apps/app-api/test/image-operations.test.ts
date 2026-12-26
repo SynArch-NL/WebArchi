@@ -56,7 +56,9 @@ function testModel(): ArchimateModel {
 }
 
 async function app(images: ReadonlyMap<string, Uint8Array> = new Map()): Promise<AppInstance> {
-  return (await operationsApp([['m1', testModel()]], { images: { m1: images } })).app;
+  return (
+    await operationsApp([['m1', testModel()]], { images: { m1: images }, grantedButGone: ['none'] })
+  ).app;
 }
 
 async function images(instance: AppInstance): Promise<ImagesResponse['items']> {

@@ -11,6 +11,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { errorBody } from '../errors.ts';
 import { setActor } from './actor-context.ts';
 import { localLoginOf, type SignInMethodsConfig } from './local-login.ts';
+import { createLookupCache } from './lookup-cache.ts';
 import { isPublic } from './requirement.ts';
 import { clearedSessionCookie, readCookie, sessionCookie, type CookieSettings } from './cookies.ts';
 import {
@@ -65,13 +66,11 @@ export interface AuthenticationOptions {
   readonly now?: () => number;
 }
 
+/** A user as the authentication looks it up, with what it needs of the credential. */
 interface CachedUser {
   readonly user: User | undefined;
   readonly mustChangePassword: boolean;
   readonly hasPassword: boolean;
-  /** When the lookup that read the user was asked for. */
-  readonly asked: number;
-  readonly until: number;
 }
 
 export interface Authentication {
@@ -135,14 +134,18 @@ export function allowedWithPasswordChange(method: string, url: string): boolean 
 
 export function createAuthentication(options: AuthenticationOptions): Authentication {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
-  const cache = new Map<string, CachedUser>();
+  /** The same clock in milliseconds, by which the users are kept. */
+  const nowMs = () => now() * 1000;
   /**
-   * The lookups under way, which requests for the same user that arrive together share (F2). Only
-   * the lookup that is still here when it answers is kept: `forget` takes the user's out.
+   * The users, kept for USER_CACHE_SECONDS from when they were asked for and looked up once for
+   * requests that arrive together (performance plan F2, #246; lookup-cache.ts). They are kept by the
+   * clock of the tokens, which counts whole seconds.
    */
-  const underWay = new Map<string, Promise<CachedUser>>();
-  /** A lookup asked for before this second keeps nothing: a failed write may still be committed. */
-  let heldUntil = Number.NEGATIVE_INFINITY;
+  const users = createLookupCache({
+    lookup: lookUp,
+    keptMs: USER_CACHE_SECONDS * 1000,
+    now: nowMs,
+  });
   /**
    * Raised by every change that a user read earlier may not show (a user forgotten, a write that
    * failed); a request's authentication notes it before it reads the user, and until when the
@@ -165,15 +168,14 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
   >();
   options.writes.onFailedWrite((holdMs) => {
     changes += 1;
-    cache.clear();
-    underWay.clear();
-    // One second more: the clock counts whole seconds, rounded down, so the failure may have come
-    // up to a second after `now()`.
-    heldUntil = Math.max(heldUntil, now() + Math.ceil(holdMs / 1000) + 1);
+    // A lookup asked for before then keeps nothing: the write may still be committed. One second
+    // more: the clock counts whole seconds, rounded down, so the failure may have come up to a
+    // second after `now()`.
+    users.hold((Math.ceil(holdMs / 1000) + 1) * 1000);
   });
 
-  /** The user and its credential, read from the store; the entry is kept for USER_CACHE_SECONDS. */
-  async function lookUp(userId: string, asked: number): Promise<CachedUser> {
+  /** The user and its credential, read from the store. */
+  async function lookUp(userId: string): Promise<CachedUser> {
     // One after the other on purpose: read at once, they saved about 1.5 ms of a round trip, and
     // cost about 17 ms whenever HealthyData had to open a second connection to PostgreSQL (#246,
     // #249).
@@ -187,42 +189,7 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
           user === undefined ||
           localLoginOf(options.methods, user)),
       hasPassword: credential !== undefined,
-      asked,
-      until: asked + USER_CACHE_SECONDS,
     };
-  }
-
-  /**
-   * The user, kept for USER_CACHE_SECONDS from when it was asked for, and looked up once for
-   * requests that arrive together (performance plan F2, #246). A lookup under way when the
-   * instance's own write forgets the user keeps nothing, nor one asked for within the time limit
-   * of a write that failed (#256).
-   */
-  function cachedUser(userId: string): Promise<CachedUser> {
-    const at = now();
-    const cached = cache.get(userId);
-    if (cached !== undefined && cached.until > at) {
-      return Promise.resolve(cached);
-    }
-    const pending = underWay.get(userId);
-    if (pending !== undefined) {
-      return pending;
-    }
-    const lookup: Promise<CachedUser> = lookUp(userId, at).then((entry) => {
-      // A user forgotten meanwhile may have changed after this lookup read it: nothing is kept.
-      if (underWay.get(userId) === lookup && at >= heldUntil) {
-        cache.set(userId, entry);
-      }
-      return entry;
-    });
-    underWay.set(userId, lookup);
-    const settled = () => {
-      if (underWay.get(userId) === lookup) {
-        underWay.delete(userId);
-      }
-    };
-    lookup.then(settled, settled);
-    return lookup;
   }
 
   function tokenOf(
@@ -288,19 +255,18 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     }
     // While a write that failed may still be committed, the user of a request with a body is read
     // once its body has come (`seen`); its token is checked now.
-    if (atHeaders && now() < heldUntil && announcesBody(request)) {
+    if (atHeaders && nowMs() < users.heldUntil() && announcesBody(request)) {
       seen.set(request, 'afterBody');
       return;
     }
     const changesBefore = changes;
-    const { user, mustChangePassword, hasPassword, asked, until } = await cachedUser(
-      verified.claims.userId,
-    );
-    // A user read by a lookup asked for within that time limit is not kept (`cachedUser`), and a
+    const { value, asked, until } = await users.get(verified.claims.userId);
+    const { user, mustChangePassword, hasPassword } = value;
+    // A user read by a lookup asked for within that time limit is not kept (`hold`), and a
     // request with a body does not keep it either while its body arrives: one whose headers came
     // after the limit but shared such a lookup, or one whose lookup a write that failed overtook,
     // reads its user once its body has come too.
-    if (atHeaders && asked < heldUntil && announcesBody(request)) {
+    if (atHeaders && asked < users.heldUntil() && announcesBody(request)) {
       seen.set(request, 'afterBody');
       return;
     }
@@ -389,16 +355,14 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
 
     forget(userId) {
       changes += 1;
-      cache.delete(userId);
-      // Sets the lookup under way aside: its answer is not kept, and a request after it asks again.
-      underWay.delete(userId);
+      users.forget(userId);
     },
 
     async holds(session) {
       if (session.claims.expiresAt <= now()) {
         return false;
       }
-      const { user, mustChangePassword } = await cachedUser(session.claims.userId);
+      const { user, mustChangePassword } = (await users.get(session.claims.userId)).value;
       return (
         user !== undefined &&
         user.deletedAt === undefined &&
@@ -415,10 +379,9 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
         return;
       }
       const session = request.session;
-      const at = now();
       if (
         session === undefined ||
-        (noted?.changes === changes && noted.until > at && session.claims.expiresAt > at)
+        (noted?.changes === changes && noted.until > nowMs() && session.claims.expiresAt > now())
       ) {
         return;
       }

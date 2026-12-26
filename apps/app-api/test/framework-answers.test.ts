@@ -7,7 +7,7 @@
 // body. No message names a part of the request. Over HealthyData in memory, in the app with end
 // users behind a trusted proxy, as an installation runs it, whose log takes the client and the host
 // from what that proxy forwards and not from what another peer does; the stream of events, which an
-// answer of the parser must not cut into, in the app without them.
+// answer of the parser must not cut into, in the app with the owner of a model signed in.
 //
 // Three refusals that Node's server and Fastify gave themselves are the app-api's first hook, in
 // the error shape with the request's method and path (#443): a request of HTTP 1.1 without `Host`
@@ -42,7 +42,8 @@ const AT_LIMIT = 'a'.repeat(400);
 const ABOVE_LIMIT = 'b'.repeat(401);
 
 let withUsers: OperationsApp;
-let withoutUsers: OperationsApp;
+/** The app over a model whose owner is signed in, for the stream of events. */
+let withOwner: OperationsApp;
 let port = 0;
 let streamPort = 0;
 const lines: LogLine[] = [];
@@ -63,15 +64,15 @@ beforeAll(async () => {
   });
   await withUsers.app.listen({ host: '127.0.0.1', port: 0 });
   port = (withUsers.app.server.address() as AddressInfo).port;
-  withoutUsers = await operationsApp([['m1', rulesModel()]], {
+  withOwner = await operationsApp([['m1', rulesModel()]], {
     events: { heartbeatMs: 60_000, recheckMs: 60_000 },
   });
-  await withoutUsers.app.listen({ host: '127.0.0.1', port: 0 });
-  streamPort = (withoutUsers.app.server.address() as AddressInfo).port;
+  await withOwner.app.listen({ host: '127.0.0.1', port: 0 });
+  streamPort = (withOwner.app.server.address() as AddressInfo).port;
 }, 60_000);
 
 afterAll(async () => {
-  for (const { app } of [withUsers, withoutUsers]) {
+  for (const { app } of [withUsers, withOwner]) {
     const closing = app.close();
     app.server.closeAllConnections();
     await closing;
@@ -388,7 +389,7 @@ describe("the HTTP parser's answer to a request that it cannot read", () => {
   it('cuts into no response that is under way on the connection, which it closes', async () => {
     const sent = await exchange(
       streamPort,
-      'GET /api/models/m1/events HTTP/1.1\r\nhost: 127.0.0.1\r\n\r\n',
+      `GET /api/models/m1/events HTTP/1.1\r\nhost: 127.0.0.1\r\nauthorization: Bearer ${withOwner.ownerToken ?? ''}\r\n\r\n`,
       { after: 'event: hello', send: 'FETCHALL /api/models HTTP/1.1\r\nhost: 127.0.0.1\r\n\r\n' },
     );
     expect(sent.closed).toBe(true);
@@ -460,7 +461,7 @@ describe("the refusals that Node's server and Fastify gave before the hooks", ()
     expect(answer.head.toLowerCase()).not.toContain('www-authenticate');
   });
 
-  it('closes the connection after the 417 to a request that announced a body, which is not read, with end users and without', async () => {
+  it('closes the connection after the 417 to a request that announced a body, which is not read', async () => {
     for (const to of [port, streamPort]) {
       const sent = await exchange(
         to,
@@ -522,6 +523,7 @@ describe("the refusals that Node's server and Fastify gave before the hooks", ()
       [
         'POST /api/models/m1/operations HTTP/1.1',
         'host: 127.0.0.1',
+        `authorization: Bearer ${closing.ownerToken ?? ''}`,
         'content-type: application/json',
         'content-length: 2',
         '',

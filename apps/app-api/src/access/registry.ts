@@ -48,7 +48,7 @@ export interface WriteQueueOptions {
   readonly maxWaitMs?: number;
   /**
    * Called after every write that ran, with whether it failed: a failed write's outcome may not be
-   * known, and it may be stored later. The kept roles are forgotten there (role-cache.ts, #245). A
+   * known, and it may be stored later. The kept roles are forgotten there (lookup-cache.ts, #245). A
    * failure of the hook itself changes nothing of the write's own outcome.
    */
   readonly afterEach?: (failed: boolean) => void;

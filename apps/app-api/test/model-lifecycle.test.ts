@@ -11,7 +11,8 @@ import { describe, expect, it } from 'vitest';
 import type { ModelImportResponse, ModelListResponse } from '../src/models/contract.ts';
 import type { OperationErrorResponse } from '../src/models/operations-contract.ts';
 import type { FolderResponse, TreeResponse } from '../src/models/read-contract.ts';
-import { BASE_IRI, operate, operationsApp } from './operations-app.ts';
+import { grantGone, lookUpOwner } from './fixed-owner.ts';
+import { APP_API_CLIENT, BASE_IRI, operate, operationsApp } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
@@ -127,31 +128,41 @@ describe('deleting a model', () => {
       );
     expect(left).toEqual([]);
     expect(ofM2()).toBe(before);
+    // The owner's grant went with the model; with one that was given meanwhile, it is not found.
+    grantGone(healthyData, BASE_IRI, 'm1');
     expect((await app.inject({ url: '/api/models/m1' })).statusCode).toBe(404);
     const list = (await app.inject({ url: '/api/models' })).json<ModelListResponse>();
     expect(list.items.map((item) => item.id)).toEqual(['m2']);
   });
 
   it('answers 404 for a model that is not stored', async () => {
-    const { app } = await operationsApp([['m1', archisurance]]);
+    const { app, healthyData } = await operationsApp([['m1', archisurance]], {
+      grantedButGone: ['missing', 'm3'],
+    });
     for (const url of ['/api/models/missing', '/api/models/m3']) {
       const response = await app.inject({ method: 'DELETE', url });
       expect(response.statusCode, url).toBe(404);
       expect(response.json<OperationErrorResponse>().code).toBe('ModelNotFound');
     }
     expect((await app.inject({ method: 'DELETE', url: '/api/models/m1' })).statusCode).toBe(204);
+    grantGone(healthyData, BASE_IRI, 'm1');
     expect((await app.inject({ method: 'DELETE', url: '/api/models/m1' })).statusCode).toBe(404);
   });
 
-  it('answers 503 without a client certificate: Trilibre refuses the read before the delete', async () => {
-    const { app, healthyData } = await operationsApp([['m1', archisurance]], {
-      clientCertificate: null,
-    });
+  it('answers 503 when Trilibre refuses the client certificate at the read before the delete', async () => {
+    const clients = [APP_API_CLIENT];
+    const { app, healthyData, handled } = await operationsApp([['m1', archisurance]], { clients });
+    // The owner is looked up while Trilibre still knows the client, so that its refusal meets the
+    // delete and not the read of the user or the role before it.
+    await lookUpOwner(app);
+    clients.length = 0;
+    const [callsBefore, handledBefore] = [healthyData.audit().length, handled.length];
     const response = await app.inject({ method: 'DELETE', url: '/api/models/m1' });
+    expect(handled.slice(handledBefore)).toEqual(['DELETE /api/models/:modelId']);
     expect(response.statusCode).toBe(503);
     expect(response.json<OperationErrorResponse>().code).toBe('StorageUnavailable');
     // HealthyData's 401 on the read is what the app-api reports, not something before the call.
-    const audit = healthyData.audit();
+    const audit = healthyData.audit().slice(callsBefore);
     expect(audit.length).toBeGreaterThan(0);
     expect(audit[0]?.route).toMatch(/^(GET \/triples|POST \/triples\/subjects\/search)/);
     expect(audit.every((line) => line.status === 401)).toBe(true);

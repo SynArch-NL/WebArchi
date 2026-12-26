@@ -153,18 +153,17 @@ describe('a disabled user through the app (issue #323)', { timeout: 30_000 }, ()
   const PASSWORD = 'a password of twelve or more';
   const ADMIN_EMAIL = 'admin@example.org';
   const silentLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
-  type App = OperationsApp & { access: NonNullable<OperationsApp['access']> };
   let built: OperationsApp | undefined;
   let dir: string;
   let clock = NOW;
   let passwordHash: string;
   let made = 0;
 
-  function appOf(): App {
-    if (built?.access === undefined) {
+  function appOf(): OperationsApp {
+    if (built === undefined) {
       throw new Error('the app was not built');
     }
-    return built as App;
+    return built;
   }
 
   /** A verified user of one test, with the password of the tests. */

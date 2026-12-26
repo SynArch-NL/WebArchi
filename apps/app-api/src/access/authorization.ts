@@ -26,16 +26,9 @@ import { accessOf, COPY_SOURCE_ROLE, type ModelAccess } from './requirement.ts';
 
 export { accessOf, isPublic, type AccessRequirement, type ModelAccess } from './requirement.ts';
 
-/** The standing of a caller when the app runs without end users: a test of something else. */
-export const FULL_ACCESS: ModelAccess = { role: 'owner', manage: true };
-
 /** `access` as the contracts carry it: no role is `null`. */
-export function accessResponse(access: ModelAccess | undefined): {
-  role: Role | null;
-  manage: boolean;
-} {
-  const standing = access ?? FULL_ACCESS;
-  return { role: standing.role ?? null, manage: standing.manage };
+export function accessResponse(access: ModelAccess): { role: Role | null; manage: boolean } {
+  return { role: access.role ?? null, manage: access.manage };
 }
 
 /** The levels that administer grants (decision 5.11). */

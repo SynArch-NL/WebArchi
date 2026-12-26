@@ -698,7 +698,7 @@ describe('the reads of the Label and Image tabs', { timeout: 30_000 }, () => {
       [IMAGE_PATH, true],
       ['images/large.png', false],
     ]);
-    const none = (await operationsApp([['m2', testModel()]])).app;
+    const none = (await operationsApp([['m2', testModel()]], { grantedButGone: ['other'] })).app;
     expect((await none.inject({ url: '/api/models/m2/images' })).json()).toEqual({ items: [] });
     expect((await none.inject({ url: '/api/models/other/images' })).statusCode).toBe(404);
   });

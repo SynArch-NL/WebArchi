@@ -7,6 +7,7 @@ import { safeFileName } from '@webarchi/core';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { accessResponse } from '../access/authorization.ts';
+import { modelAccessOf } from '../access/route-guards.ts';
 import { COPY_SOURCE_ROLE } from '../access/requirement.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, sendDomainError } from '../errors.ts';
@@ -141,13 +142,9 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     read: () => Promise<T>,
   ): Promise<T | undefined> {
     const { modelId } = request.params as { readonly modelId: string };
+    const access = accessResponse(modelAccessOf(request));
     const tokenOf = (fingerprint: string) =>
-      readToken({
-        release: deps.release,
-        url: request.url,
-        fingerprint,
-        access: accessResponse(request.modelAccess),
-      });
+      readToken({ release: deps.release, url: request.url, fingerprint, access });
     let token: string | undefined;
     const question = {
       unchanged: (fingerprint: string) => {
@@ -217,7 +214,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     (request, reply) =>
       answerConditionally(request, reply, async () => ({
         ...(await reader.model(request.params.modelId)),
-        access: accessResponse(request.modelAccess),
+        access: accessResponse(modelAccessOf(request)),
       })),
   );
 

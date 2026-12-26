@@ -94,7 +94,10 @@ function testModel(): ArchimateModel {
 
 async function app(): Promise<AppInstance> {
   return (
-    await operationsApp([['m1', testModel()]], { images: { m1: new Map([[IMAGE_PATH, IMAGE]]) } })
+    await operationsApp([['m1', testModel()]], {
+      images: { m1: new Map([[IMAGE_PATH, IMAGE]]) },
+      grantedButGone: ['none'],
+    })
   ).app;
 }
 

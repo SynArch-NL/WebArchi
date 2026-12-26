@@ -27,11 +27,11 @@ let clock = 1_800_000_000;
 let built: OperationsApp | undefined;
 let hash: string;
 
-function appOf(): OperationsApp & { access: NonNullable<OperationsApp['access']> } {
-  if (built?.access === undefined) {
+function appOf(): OperationsApp {
+  if (built === undefined) {
     throw new Error('the app was not built');
   }
-  return built as OperationsApp & { access: NonNullable<OperationsApp['access']> };
+  return built;
 }
 
 const addr = (name: string) => `${name}@example.org`;

@@ -5,18 +5,16 @@
 
 import { readFileSync } from 'node:fs';
 
-import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { loadArchimateFile } from '@webarchi/archimate-io';
 import { topFolder, type Folder } from '@webarchi/core';
-import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 
-import type { Session } from '../src/access/authentication.ts';
 import type { Grant } from '../src/access/grant-triples.ts';
 import { ModelCatalogError, type ModelCatalog } from '../src/models/catalog.ts';
 import type { ModelImporter } from '../src/models/import.ts';
 import { registerModelRoutes } from '../src/routes/models.ts';
 import { BASE_IRI, operationsApp, versionOf } from './operations-app.ts';
+import { fastifySignedInAs } from './route-alone.ts';
 
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
@@ -151,15 +149,10 @@ describe('the reads that ask Trilibre at once (#248)', { timeout: 60_000 }, () =
 
   /** The route of the list of models, over a catalog and grants that the test gives. */
   function modelList(list: () => Promise<unknown[]>, grantsOfUser: () => Promise<Grant[]>) {
-    const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
-    app.decorateRequest('session', undefined);
-    app.addHook('onRequest', (request, _reply, done) => {
-      request.session = { user: { iri: `${BASE_IRI}user/u`, level: 'user' } } as unknown as Session;
-      done();
-    });
+    const app = fastifySignedInAs(`${BASE_IRI}user/u`);
     registerModelRoutes(app, {
       catalog: { list } as unknown as ModelCatalog,
-      access: { grants: { grantsOfUser } },
+      grants: { grantsOfUser },
       importer: {} as ModelImporter,
       templates: { newModel: () => Promise.reject(new Error('not used')) },
       importMaxBytes: 1,

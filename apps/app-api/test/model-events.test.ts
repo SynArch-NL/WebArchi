@@ -15,17 +15,11 @@ import { modelIri } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
-import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import Fastify from 'fastify';
-import { buildApp } from '../src/app.ts';
-import { createMetamodelService } from '../src/metamodel/service.ts';
-import type { ModelReader } from '../src/models/reader.ts';
 import { createModelChanges, operationTypes, type ModelChange } from '../src/models/changes.ts';
-import { memoryClient } from './memory-client.ts';
 import { codeFor } from './mail-codes.ts';
 import { BASE_IRI, SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
 import { registerModelEventRoutes } from '../src/routes/model-events.ts';
-import { UNUSED_EDITOR, UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
+import { fastifySignedInAs } from './route-alone.ts';
 
 const ARCHISURANCE = new URL(
   '../../../packages/semantic-install/assets/generated/Archisurance.archimate',
@@ -47,11 +41,11 @@ const tokens = new Map<Name, string>();
 const ids = new Map<Name, string>();
 const silentLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
 
-function appOf(): OperationsApp & { access: NonNullable<OperationsApp['access']> } {
-  if (built?.access === undefined) {
+function appOf(): OperationsApp {
+  if (built === undefined) {
     throw new Error('the app was not built');
   }
-  return built as OperationsApp & { access: NonNullable<OperationsApp['access']> };
+  return built;
 }
 
 const emailOf = (name: Name) => `${name}@example.org`;
@@ -484,37 +478,6 @@ describe('what the writes announce', () => {
   });
 });
 
-/** The app with its event streams alone, over a stand-in reader, for the stream's own mechanics. */
-async function standAloneApp(options: {
-  readonly corsOrigins?: readonly string[];
-  readonly changes?: ReturnType<typeof createModelChanges>;
-  readonly lastChange?: () => Promise<undefined>;
-}) {
-  return buildApp({
-    config: {
-      logLevel: 'silent',
-      revision: 'test',
-      importMaxBytes: 1024,
-      corsOrigins: options.corsOrigins ?? [],
-    },
-    models: UNUSED_IMPORTER,
-    catalog: {
-      list: () => Promise.reject(new Error('unused')),
-      exportFile: () => Promise.reject(new Error('unused')),
-      validate: () => Promise.reject(new Error('unused')),
-      readModel: () => Promise.reject(new Error('unused')),
-    },
-    healthyData: memoryClient(),
-    reader: {
-      lastChange: options.lastChange ?? (() => Promise.resolve(undefined)),
-    } as unknown as ModelReader,
-    editor: UNUSED_EDITOR,
-    templates: UNUSED_TEMPLATES,
-    metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
-    events: { changes: options.changes ?? createModelChanges(), baseIri: BASE_IRI },
-  });
-}
-
 describe('the event stream of a model', () => {
   it('answers 401 without a session, 403 without a grant, and 404 for a model that is not stored', async () => {
     const anonymous = await open(undefined);
@@ -647,18 +610,23 @@ describe('the event stream of a model', () => {
       at: '2026-11-17T12:00:00.000Z',
       operation: 'rename',
     };
-    const app = await standAloneApp({
+    const app = fastifySignedInAs('someone');
+    registerModelEventRoutes(app, {
       changes,
-      lastChange: () => {
-        changes.publish({
-          kind: 'change',
-          model: modelIri(BASE_IRI, 'm1'),
-          lastChange: during,
-          operations: ['rename'],
-          origin: undefined,
-        });
-        return Promise.resolve(undefined);
+      reader: {
+        lastChange: () => {
+          changes.publish({
+            kind: 'change',
+            model: modelIri(BASE_IRI, 'm1'),
+            lastChange: during,
+            operations: ['rename'],
+            origin: undefined,
+          });
+          return Promise.resolve(undefined);
+        },
       },
+      baseIri: BASE_IRI,
+      allowed: () => Promise.resolve(true),
     });
     const address = await app.listen({ host: '127.0.0.1', port: 0 });
     try {
@@ -690,7 +658,7 @@ describe('the event stream of a model', () => {
   it('refuses to open when the caller may no longer read the model once it listens', async () => {
     const changes = createModelChanges();
     let checks = 0;
-    const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
+    const app = fastifySignedInAs('someone');
     registerModelEventRoutes(app, {
       changes,
       reader: { lastChange: () => Promise.resolve(undefined) },
@@ -717,7 +685,7 @@ describe('the event stream of a model', () => {
     const changes = createModelChanges();
     const model = modelIri(BASE_IRI, 'm1');
     let checks = 0;
-    const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
+    const app = fastifySignedInAs('someone');
     registerModelEventRoutes(app, {
       changes,
       // The grant is taken away after the first check, while the last change is still read.
@@ -748,7 +716,7 @@ describe('the event stream of a model', () => {
     const changes = createModelChanges();
     const model = modelIri(BASE_IRI, 'm1');
     let checks = 0;
-    const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
+    const app = fastifySignedInAs('someone');
     registerModelEventRoutes(app, {
       changes,
       reader: {
@@ -792,7 +760,7 @@ describe('the event stream of a model', () => {
     const changes = createModelChanges();
     let release: (allowed: boolean) => void = () => undefined;
     let opened = false;
-    const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
+    const app = fastifySignedInAs('someone');
     registerModelEventRoutes(app, {
       changes,
       reader: { lastChange: () => Promise.resolve(undefined) },
@@ -834,7 +802,7 @@ describe('the event stream of a model', () => {
     const changes = createModelChanges();
     let release: (allowed: boolean) => void = () => undefined;
     let opened = false;
-    const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
+    const app = fastifySignedInAs('someone');
     registerModelEventRoutes(app, {
       changes,
       reader: { lastChange: () => Promise.resolve(undefined) },
@@ -883,12 +851,14 @@ describe('the event stream of a model', () => {
 
   it('keeps the headers that hooks set, such as CORS for another shell', async () => {
     const shell = 'https://shell.example';
-    const app = await standAloneApp({ corsOrigins: [shell] });
+    const { app, ownerToken = '' } = await operationsApp([['m1', archisurance()]], {
+      corsOrigins: [shell],
+    });
     const address = await app.listen({ host: '127.0.0.1', port: 0 });
     try {
       const controller = new AbortController();
       const response = await fetch(`${address}/api/models/m1/events`, {
-        headers: { origin: shell },
+        headers: { origin: shell, authorization: `Bearer ${ownerToken}` },
         signal: controller.signal,
       });
       expect(response.status).toBe(200);
@@ -905,7 +875,9 @@ describe('the event stream of a model', () => {
   it('ends every open stream when the app-api stops', async () => {
     const own = await operationsApp([['m1', archisurance()]]);
     const address = await own.app.listen({ host: '127.0.0.1', port: 0 });
-    const response = await fetch(`${address}/api/models/m1/events`);
+    const response = await fetch(`${address}/api/models/m1/events`, {
+      headers: { authorization: `Bearer ${own.ownerToken ?? ''}` },
+    });
     expect(response.status).toBe(200);
     const body = response.body;
     expect(body).not.toBeNull();

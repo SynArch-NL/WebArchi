@@ -17,7 +17,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { ValidationResponse } from '../src/models/read-contract.ts';
 import type { ConceptTarget } from '../src/models/operations-contract.ts';
-import { operate, operationsApp, versionOf } from './operations-app.ts';
+import { lookUpOwner } from './fixed-owner.ts';
+import { operate, operationsApp, pastAuthorization, versionOf } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
@@ -88,6 +89,7 @@ describe('the validation route', () => {
   it('answers 503 when the rules are not loaded', async () => {
     const { app } = await operationsApp([['m1', archisurance]], {
       rules: () => Promise.reject(new Error('not loaded')),
+      grantedButGone: ['no-such-model'],
     });
     const response = await app.inject({ url: '/api/models/m1/validation' });
     expect(response.statusCode).toBe(503);
@@ -117,6 +119,7 @@ describe('the validation route', () => {
 
   it('only reads, in a bounded number of Trilibre calls', async () => {
     const { app, healthyData } = await operationsApp([['m1', archisurance]]);
+    await lookUpOwner(app);
     const before = healthyData.stored().length;
     const calls = healthyData.calls();
     const response = await app.inject({ url: '/api/models/m1/validation' });
@@ -131,7 +134,10 @@ describe('the validation route', () => {
   });
 
   it('answers 404 for an unknown model and 400 for an unknown check or ID', async () => {
-    const { app } = await operationsApp([['m1', archisurance]]);
+    const built = await operationsApp([['m1', archisurance]], {
+      grantedButGone: ['no-such-model'],
+    });
+    const { app } = built;
     const unknown = await app.inject({ url: '/api/models/no-such-model/validation' });
     expect(unknown.statusCode).toBe(404);
     expect(unknown.json<{ code: string }>().code).toBe('ModelNotFound');
@@ -140,8 +146,14 @@ describe('the validation route', () => {
     expect(check.statusCode).toBe(400);
     expect(check.json<{ code: string }>().code).toBe('InvalidRequest');
 
-    const id = await app.inject({ url: '/api/models/a%20b/validation' });
-    expect(id.statusCode).toBe(400);
-    expect(id.json<{ code: string }>().code).toBe('InvalidRequest');
+    // Nobody has a role on an ID that cannot be one: the authorization refuses it before the
+    // contract does.
+    const url = '/api/models/a%20b/validation';
+    expect((await app.inject({ url })).statusCode).toBe(403);
+    await pastAuthorization(built, async () => {
+      const id = await app.inject({ url });
+      expect(id.statusCode).toBe(400);
+      expect(id.json<{ code: string }>().code).toBe('InvalidRequest');
+    });
   });
 });

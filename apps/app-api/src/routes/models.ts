@@ -1,7 +1,8 @@
 import { DUBLIN_CORE_TERMS, type DublinCoreTerm } from '@webarchi/exchange';
 
-import { FULL_ACCESS, accessResponse, isGrantAdministrator } from '../access/authorization.ts';
+import { isGrantAdministrator } from '../access/authorization.ts';
 import type { GrantStore } from '../access/grants.ts';
+import { sessionOf } from '../access/route-guards.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, sendDomainError } from '../errors.ts';
 import {
@@ -43,8 +44,8 @@ export interface ModelRouteDependencies {
   readonly templates: Pick<TemplateService, 'newModel'>;
   /** The largest `.archimate` file that an import accepts, in bytes. */
   readonly importMaxBytes: number;
-  /** The grants, for the list per caller (ADR-0016); without them every model is listed as owned. */
-  readonly access?: { readonly grants: Pick<GrantStore, 'grantsOfUser'> };
+  /** The grants, for the list per caller (ADR-0016). */
+  readonly grants: Pick<GrantStore, 'grantsOfUser'>;
 }
 
 /**
@@ -136,27 +137,17 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
       },
     },
     async (request, reply) => {
+      const { user } = sessionOf(request);
       try {
-        const session = request.session;
-        const access = deps.access;
         // The models and the caller's grants at once (performance plan F8, #248). The models are
         // awaited first: their failure is reported at once, as when they were read one after the
         // other, without waiting for the grants.
-        const granted =
-          access === undefined || session === undefined
-            ? undefined
-            : access.grants.grantsOfUser(session.user.iri);
+        const granted = deps.grants.grantsOfUser(user.iri);
         // Handled here as well: a failure of the models leaves the grants unawaited.
-        granted?.catch(() => undefined);
+        granted.catch(() => undefined);
         const items = await deps.catalog.list();
-        if (granted === undefined || session === undefined) {
-          const response: ModelListResponse = {
-            items: items.map((item) => toSummaryResponse(item, accessResponse(FULL_ACCESS))),
-          };
-          return response;
-        }
         const roles = new Map((await granted).map((grant) => [grant.model, grant.role]));
-        const administrator = isGrantAdministrator(session.user.level);
+        const administrator = isGrantAdministrator(user.level);
         const response: ModelListResponse = {
           items: items.flatMap((item) => {
             const role = roles.get(item.iri);
@@ -348,6 +339,8 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
       },
     },
     async (request, reply) => {
+      // The model gets the caller as its owner, so none is made without one (#316).
+      sessionOf(request);
       let result: ImportResult;
       try {
         const { name, templateId } = request.body;
@@ -423,6 +416,8 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
       },
     },
     async (request, reply) => {
+      // As for a new model: its owner is the caller.
+      sessionOf(request);
       const body = await fileBody(request, reply);
       if (body === undefined) {
         return reply;

@@ -19,6 +19,7 @@ import {
   BASE_IRI,
   operate,
   operationsApp,
+  pastAuthorization,
   versionOf,
   type OperationsApp,
 } from './operations-app.ts';
@@ -93,12 +94,14 @@ interface Refusal {
 
 let context: OperationsApp | undefined;
 
-function app() {
+function built(): OperationsApp {
   if (context === undefined) {
     throw new Error('The app was not built; see the beforeAll failure.');
   }
-  return context.app;
+  return context;
 }
+
+const app = () => built().app;
 
 function importFile(text: string, query = '') {
   return app().inject({
@@ -746,10 +749,10 @@ describe('a model stored with an ID that the import refuses', { timeout: 60_000 
 });
 
 describe('a model ID that is a step in a path', () => {
-  // The contract's pattern for a model ID takes `.` and `..`; no model has such an ID, so every
-  // route of a model answers that it finds none. Without end users nothing stands before the
-  // handler. The dots are percent-encoded, as a client would otherwise resolve them itself.
-  // A request is written as it is, since a client library resolves the dots before it sends them.
+  // The contract's pattern for a model ID takes `.` and `..`; no model has such an ID, so nobody has
+  // a role on one: the authorization refuses every route of a model. Behind it, every such route
+  // answers that it finds none. The dots are percent-encoded, as a client would otherwise resolve
+  // them itself. A request is written as it is, since a client library resolves the dots before it sends them.
   async function statusAndCode(path: string, method = 'GET', body?: string) {
     const address = app().server.address();
     if (address === null || typeof address === 'string') {
@@ -762,7 +765,10 @@ describe('a model ID that is a step in a path', () => {
           port: address.port,
           path,
           method,
-          headers: body === undefined ? {} : { 'content-type': 'application/json' },
+          headers: {
+            authorization: `Bearer ${built().ownerToken ?? ''}`,
+            ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          },
         },
         (response) => {
           let text = '';
@@ -781,26 +787,33 @@ describe('a model ID that is a step in a path', () => {
     });
   }
 
-  it.each(['.', '..', '%2E', '%2e%2E'])(
-    'finds no model on any route of a model: %s',
+  /** Expects the answer on every kind of route of the model. */
+  async function expectOnEveryRoute(modelId: string, status: number, code: string) {
+    if (app().server.address() === null) {
+      await app().listen({ port: 0, host: '127.0.0.1' });
+    }
+    for (const path of ['', '/export', '/tree', '/events', '/versions?ids=a', '/validation']) {
+      expect(await statusAndCode(`/api/models/${modelId}${path}`), path).toEqual({ status, code });
+    }
+    const operation = { type: 'createFolder', parent: 'x', name: 'F' };
+    expect(
+      await statusAndCode(
+        `/api/models/${modelId}/operations`,
+        'POST',
+        JSON.stringify({ operation }),
+      ),
+    ).toEqual({ status, code });
+  }
+  const STEPS = ['.', '..', '%2E', '%2e%2E'];
+
+  it.each(STEPS)('is refused on every route of a model: %s', async (modelId) => {
+    await expectOnEveryRoute(modelId, 403, 'Forbidden');
+  });
+
+  it.each(STEPS)(
+    'finds no model on any route of a model, past the authorization: %s',
     async (modelId) => {
-      if (app().server.address() === null) {
-        await app().listen({ port: 0, host: '127.0.0.1' });
-      }
-      for (const path of ['', '/export', '/tree', '/events', '/versions?ids=a', '/validation']) {
-        expect(await statusAndCode(`/api/models/${modelId}${path}`), path).toEqual({
-          status: 404,
-          code: 'ModelNotFound',
-        });
-      }
-      const operation = { type: 'createFolder', parent: 'x', name: 'F' };
-      expect(
-        await statusAndCode(
-          `/api/models/${modelId}/operations`,
-          'POST',
-          JSON.stringify({ operation }),
-        ),
-      ).toEqual({ status: 404, code: 'ModelNotFound' });
+      await pastAuthorization(built(), () => expectOnEveryRoute(modelId, 404, 'ModelNotFound'));
     },
   );
 });

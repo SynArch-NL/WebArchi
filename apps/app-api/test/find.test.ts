@@ -199,7 +199,7 @@ describe(
     });
 
     it('refuses an empty text and an unknown model', async () => {
-      const { app } = await operationsApp([['m1', FIND_REPLACE]]);
+      const { app } = await operationsApp([['m1', FIND_REPLACE]], { grantedButGone: ['none'] });
       const empty = await app.inject({ url: '/api/models/m1/find?text=' });
       expect(empty.statusCode).toBe(400);
       const unknown = await app.inject({ url: '/api/models/none/find?text=a' });

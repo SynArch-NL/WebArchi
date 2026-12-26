@@ -1,12 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
-import { buildApp } from '../src/app.ts';
 import type { HealthyDataProbe } from '../src/healthydata/client.ts';
 import { createMetamodelService, type MetamodelStatus } from '../src/metamodel/service.ts';
-import { createModelReader } from '../src/models/reader.ts';
-import { memoryClient } from './memory-client.ts';
-import { UNUSED_EDITOR, UNUSED_TEMPLATES, UNUSED_IMPORTER } from './unused-editor.ts';
+import { operationsApp } from './operations-app.ts';
 
 let probe: HealthyDataProbe = { status: 'up', durationMs: 1 };
 let metamodel: MetamodelStatus = { status: 'loaded', durationMs: 4 };
@@ -22,24 +19,15 @@ function appUnderTest(): AppInstance {
 // Building Fastify with swagger is the slow, cold part. Do it once per file in a
 // hook, which has more time than a test, instead of inside every test.
 beforeAll(async () => {
-  app = await buildApp({
-    config: { logLevel: 'silent', revision: 'test-revision', importMaxBytes: 1024 * 1024 },
-    models: UNUSED_IMPORTER,
-    catalog: {
-      list: () => Promise.reject(new Error('unused')),
-      exportFile: () => Promise.reject(new Error('unused')),
-      validate: () => Promise.reject(new Error('unused')),
-      readModel: () => Promise.reject(new Error('unused')),
-    },
-    healthyData: { ...memoryClient(), probeHealth: () => Promise.resolve(probe) },
-    reader: createModelReader({ client: memoryClient(), baseIri: 'https://synarch.nl/id/' }),
-    editor: UNUSED_EDITOR,
-    templates: UNUSED_TEMPLATES,
+  const built = await operationsApp([], {
+    access: {},
     metamodel: {
       ...createMetamodelService(() => Promise.reject(new Error('unused'))),
       status: () => metamodel,
     },
   });
+  vi.spyOn(built.client, 'probeHealth').mockImplementation(() => Promise.resolve(probe));
+  ({ app } = built);
   await app.ready();
 });
 
@@ -59,7 +47,7 @@ describe('GET /api/health', () => {
     expect(response.json()).toEqual({
       status: 'ok',
       service: 'webarchi-app-api',
-      revision: 'test-revision',
+      revision: 'test',
       dependencies: {
         healthyData: { status: 'up', durationMs: 3.2 },
         metamodel: { status: 'loaded', durationMs: 4 },
@@ -106,6 +94,24 @@ describe('GET /api/docs/openapi.json', () => {
     expect(document.openapi).toBe('3.1.0');
     expect(Object.keys(document.paths)).toEqual([
       '/api/health',
+      '/api/session',
+      '/api/session/methods',
+      '/api/session/code',
+      '/api/session/code/verify',
+      '/api/session/password',
+      '/api/session/end-all',
+      '/api/session/oidc/start',
+      '/api/session/oidc/callback',
+      '/api/session/oidc/attempts',
+      '/api/users',
+      '/api/users/{userId}',
+      '/api/users/{userId}/password',
+      '/api/users/{userId}/sessions/end',
+      '/api/users/{userId}/identities',
+      '/api/users/{userId}/identities/{index}',
+      '/api/models/{modelId}/access',
+      '/api/models/{modelId}/access/{userId}',
+      '/api/access/cleanup',
       '/api/metamodel',
       '/api/models',
       '/api/models/{modelId}/export',
@@ -137,6 +143,7 @@ describe('GET /api/docs/openapi.json', () => {
       '/api/models/{modelId}/property-key-usage',
       '/api/models/{modelId}/property-values',
       '/api/models/{modelId}/versions',
+      '/api/models/{modelId}/events',
       '/api/models/{modelId}/import',
       '/api/models/{modelId}/operations',
     ]);

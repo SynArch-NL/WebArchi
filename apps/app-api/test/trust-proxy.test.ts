@@ -6,37 +6,17 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
-import { buildApp } from '../src/app.ts';
-import { createMetamodelService } from '../src/metamodel/service.ts';
-import { createModelReader } from '../src/models/reader.ts';
-import { memoryClient } from './memory-client.ts';
-import { UNUSED_EDITOR, UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
+import { operationsApp } from './operations-app.ts';
 
 const NGINX = '10.231.17.10';
 
-async function appWith(trustProxy: readonly string[] | undefined): Promise<AppInstance> {
-  const app = await buildApp({
-    config: {
-      logLevel: 'silent',
-      revision: 'test',
-      importMaxBytes: 1024,
-      ...(trustProxy === undefined ? {} : { trustProxy }),
-    },
-    models: UNUSED_IMPORTER,
-    catalog: {
-      list: () => Promise.reject(new Error('unused')),
-      exportFile: () => Promise.reject(new Error('unused')),
-      validate: () => Promise.reject(new Error('unused')),
-      readModel: () => Promise.reject(new Error('unused')),
-    },
-    healthyData: memoryClient(),
-    reader: createModelReader({ client: memoryClient(), baseIri: 'https://synarch.nl/id/' }),
-    editor: UNUSED_EDITOR,
-    templates: UNUSED_TEMPLATES,
-    metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
-  });
+async function appWith(trustProxy: readonly string[]): Promise<AppInstance> {
+  const { app } = await operationsApp([], { access: {}, trustProxy });
   // A route of the test only, which tells what the app-api takes for the client.
-  app.get('/test/client', (request) => ({ ip: request.ip, host: request.host }));
+  app.get('/test/client', { schema: { 'x-access': { public: true } } }, (request) => ({
+    ip: request.ip,
+    host: request.host,
+  }));
   await app.ready();
   return app;
 }
@@ -54,7 +34,7 @@ function built(app: AppInstance | undefined): AppInstance {
 
 beforeAll(async () => {
   trusting = await appWith([NGINX]);
-  plain = await appWith(undefined);
+  plain = await appWith([]);
 });
 
 // Closed only when built, so that a failing beforeAll is reported on its own.

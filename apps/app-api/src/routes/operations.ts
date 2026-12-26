@@ -6,6 +6,8 @@ import { MAX_OBJECT_DEPTH, MAX_XML_DEPTH } from '@webarchi/archimate-io';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Type, type Static } from 'typebox';
 
+import type { Session } from '../access/authentication.ts';
+import { sessionOf } from '../access/route-guards.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { sendDomainError } from '../errors.ts';
 import {
@@ -59,10 +61,10 @@ function sendResult(reply: FastifyReply, result: Static<typeof OperationResult>)
 export interface OperationRouteDependencies {
   readonly editor: ModelEditor;
   /**
-   * What the request's caller may do beyond the route's model, which the authorization checked:
-   * a paste names the model it copies from in its body (#289).
+   * Whether the user of a session may copy from a model: a paste names the model it copies from in
+   * its body, beside the route's model, which the authorization checked (#289).
    */
-  readonly callerOf: (request: FastifyRequest) => OperationCaller;
+  readonly mayCopyFrom: (session: Session, modelId: string) => Promise<boolean>;
   /** The largest request body: a restore carries every object that a delete took along. */
   readonly bodyLimit: number;
 }
@@ -136,6 +138,12 @@ function operationFailure(
 }
 
 export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDependencies): void {
+  /** What the caller may do beyond the route's model; fails for a request without a session (#316). */
+  const callerOf = (request: FastifyRequest): OperationCaller => {
+    const session = sessionOf(request);
+    return { mayCopyFrom: (modelId) => deps.mayCopyFrom(session, modelId) };
+  };
+
   app.delete(
     '/api/models/:modelId',
     {
@@ -207,6 +215,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
       },
     },
     async (request, reply) => {
+      const caller = callerOf(request);
       const body = await fileBody(request, reply);
       if (body === undefined) {
         return reply;
@@ -225,7 +234,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
             },
             dryRun: request.query.dryRun ?? false,
           },
-          deps.callerOf(request),
+          caller,
         );
       } catch (error: unknown) {
         if (!(error instanceof OperationError)) {
@@ -276,13 +285,10 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
       },
     },
     async (request, reply) => {
+      const caller = callerOf(request);
       let result: Static<typeof OperationResult>;
       try {
-        result = await deps.editor.apply(
-          request.params.modelId,
-          request.body,
-          deps.callerOf(request),
-        );
+        result = await deps.editor.apply(request.params.modelId, request.body, caller);
       } catch (error: unknown) {
         if (!(error instanceof OperationError)) {
           throw error;

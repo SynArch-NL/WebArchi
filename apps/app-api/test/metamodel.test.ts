@@ -11,13 +11,11 @@ import {
 import { profileTriples } from '@webarchi/semantic-install';
 
 import type { AppInstance } from '../src/app-instance.ts';
-import { buildApp } from '../src/app.ts';
 import { HealthyDataError, type HealthyDataClient } from '../src/healthydata/client.ts';
 import { MetamodelError, loadInstalledMetamodel } from '../src/metamodel/installed-metamodel.ts';
 import { createMetamodelService, type MetamodelService } from '../src/metamodel/service.ts';
-import { createModelReader } from '../src/models/reader.ts';
 import { memoryClient, type QuadLike } from './memory-client.ts';
-import { UNUSED_EDITOR, UNUSED_TEMPLATES, UNUSED_IMPORTER } from './unused-editor.ts';
+import { operationsApp } from './operations-app.ts';
 
 const AM = 'https://synarch.nl/ns/archimate#';
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
@@ -59,19 +57,7 @@ function useHealthyData(healthyData: HealthyDataClient): MetamodelService {
 }
 
 beforeAll(async () => {
-  app = await buildApp({
-    config: { logLevel: 'silent', revision: 'test-revision', importMaxBytes: 1024 * 1024 },
-    models: UNUSED_IMPORTER,
-    catalog: {
-      list: () => Promise.reject(new Error('unused')),
-      exportFile: () => Promise.reject(new Error('unused')),
-      validate: () => Promise.reject(new Error('unused')),
-      readModel: () => Promise.reject(new Error('unused')),
-    },
-    healthyData: memoryClient(),
-    reader: createModelReader({ client: memoryClient(), baseIri: 'https://synarch.nl/id/' }),
-    editor: UNUSED_EDITOR,
-    templates: UNUSED_TEMPLATES,
+  ({ app } = await operationsApp([], {
     metamodel: {
       get: () => service.get(),
       current: () => service.current(),
@@ -83,7 +69,7 @@ beforeAll(async () => {
         service.stop();
       },
     },
-  });
+  }));
   await app.ready();
 });
 

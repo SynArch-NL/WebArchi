@@ -76,7 +76,7 @@ function testModel(): ArchimateModel {
 }
 
 async function app(): Promise<AppInstance> {
-  return (await operationsApp([['m1', testModel()]])).app;
+  return (await operationsApp([['m1', testModel()]], { grantedButGone: ['none'] })).app;
 }
 
 async function usage(instance: AppInstance): Promise<[string, number][]> {

@@ -5,17 +5,18 @@
 // one runs holds them too, and a deletion is held the same way (issue #383). The route alone, with
 // a check that the test releases, so that the changes come while it is under way.
 
-import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import Fastify from 'fastify';
 import { modelIri } from '@webarchi/model-rdf';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createModelChanges, type ModelChanges } from '../src/models/changes.ts';
 import { registerModelEventRoutes } from '../src/routes/model-events.ts';
 import { BASE_IRI } from './operations-app.ts';
+import { fastifySignedInAs } from './route-alone.ts';
 
 const MODEL = modelIri(BASE_IRI, 'm1');
 const OTHER_MODEL = modelIri(BASE_IRI, 'm2');
+/** The user who follows the stream. */
+const USER = `${BASE_IRI}user/follower`;
 
 interface Message {
   readonly event: string;
@@ -55,7 +56,7 @@ async function openStream(options: { readonly recheckMs?: number } = {}) {
   const waiting: Release[] = [];
   let checks = 0;
   let listening = false;
-  const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
+  const app = fastifySignedInAs(USER);
   registerModelEventRoutes(app, {
     changes: {
       subscribe: (model, listener) => {
@@ -176,7 +177,7 @@ function change(operation: string, origin?: string, model = MODEL) {
   };
 }
 
-const grantChanged = { kind: 'access' as const, model: MODEL, user: 'someone' };
+const grantChanged = { kind: 'access' as const, model: MODEL, user: USER };
 /** Long enough for a message that was written to reach the test's reader. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 

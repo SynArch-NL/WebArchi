@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { userIri } from '@webarchi/core';
 import { ON_BEHALF_OF_MAX_LENGTH } from '@webarchi/healthydata-client';
 
-import { ConfigError, loadConfig } from '../src/config.ts';
+import { ConfigError, loadConfig, startSummary } from '../src/config.ts';
 
 describe('loadConfig', () => {
   it('uses development defaults that point at the smoke-stack Trilibre', () => {
@@ -460,5 +460,53 @@ describe('single sign-on (iteration 20b)', () => {
       }).localLogin,
     ).toBe(false);
     expect(refused({ ...sso, WEBARCHI_LOCAL_LOGIN: 'maybe' })).toThrow(/WEBARCHI_LOCAL_LOGIN/);
+  });
+});
+
+describe('what the log says of the configuration at start', () => {
+  it('names the files and the addresses, and nothing without them', () => {
+    expect(startSummary(loadConfig({}))).toEqual({
+      healthyData: 'https://localhost:3011/',
+      healthyDataClientCertificate: null,
+      sessionKeyFile: null,
+      sessionCookie: 'webarchi_session_dev',
+      sessionCookieSecure: true,
+      mail: null,
+      bootstrapAdminEmail: null,
+    });
+    expect(
+      startSummary(
+        loadConfig({
+          HEALTHYDATA_CLIENT_CERT_FILE: '/pki/app-api.crt',
+          HEALTHYDATA_CLIENT_KEY_FILE: '/pki/app-api.key',
+          WEBARCHI_SESSION_KEY_FILE: '/run/secrets/session_key',
+          WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'admin@example.org',
+          WEBARCHI_SMTP_URL: 'smtps://mail.example.org:465',
+          WEBARCHI_SMTP_USER: 'sender',
+          WEBARCHI_SMTP_PASSWORD_FILE: '/run/secrets/smtp_password',
+          WEBARCHI_MAIL_FROM: 'WebArchi <webarchi@example.org>',
+          WEBARCHI_PUBLIC_WEB_URL: 'https://web.example.org',
+        }),
+      ),
+    ).toMatchObject({
+      healthyDataClientCertificate: '/pki/app-api.crt',
+      sessionKeyFile: '/run/secrets/session_key',
+      mail: 'smtps://mail.example.org:465',
+      bootstrapAdminEmail: 'admin@example.org',
+    });
+  });
+
+  it('names Microsoft Graph by the mailbox that sends', () => {
+    expect(
+      startSummary(
+        loadConfig({
+          WEBARCHI_MAIL_GRAPH_TENANT_ID: 'tenant.example.org',
+          WEBARCHI_MAIL_GRAPH_CLIENT_ID: '11111111-2222-4333-8444-555555555555',
+          WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE: '/run/secrets/mail_graph_client_secret',
+          WEBARCHI_MAIL_FROM: 'webarchi@example.org',
+          WEBARCHI_PUBLIC_WEB_URL: 'https://web.example.org',
+        }),
+      ).mail,
+    ).toBe('microsoft-graph as webarchi@example.org');
   });
 });

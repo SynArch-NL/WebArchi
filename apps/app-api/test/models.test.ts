@@ -24,24 +24,20 @@ import {
 import { PROVENANCE, modelIri, templateToTriples, triplesToModel } from '@webarchi/model-rdf';
 import { nestedFoldersModel, nestedFoldersXml } from '@webarchi/core/testing';
 import { strToU8, zipSync } from 'fflate';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import type { AppInstance } from '../src/app-instance.ts';
-import { buildApp } from '../src/app.ts';
-import { HealthyDataError, type HealthyDataClient } from '../src/healthydata/client.ts';
-import { createMetamodelService } from '../src/metamodel/service.ts';
-import { createModelCatalog } from '../src/models/catalog.ts';
-import { systemActor } from '../src/models/actor.ts';
-import { createModelImporter } from '../src/models/import.ts';
+import { HealthyDataError } from '../src/healthydata/client.ts';
 import { createModelStore } from '../src/models/model-store.ts';
-import { createModelReader } from '../src/models/reader.ts';
-import { createTemplateService } from '../src/models/templates.ts';
 import { attachment } from '../src/routes/models.ts';
-import { memoryClient } from './memory-client.ts';
 import { withDeclaredSize } from './forged-archive.ts';
-import { UNUSED_EDITOR } from './unused-editor.ts';
+import {
+  BASE_IRI as BASE,
+  OWNER,
+  operationsApp,
+  pastAuthorization,
+  type OperationsApp,
+} from './operations-app.ts';
 
-const BASE = 'https://synarch.nl/id/';
 const NOW = '2026-10-09T10:00:00.000Z';
 /**
  * The limit on a file, and on what an archive unpacks to: above the 4.6 MB of the hundred thousand
@@ -60,68 +56,57 @@ const ZIPPED = new URL(
 );
 const EDGE_CASES = new URL('archi-5.5/edge-cases.archimate', FIXTURES);
 
-const healthyData = memoryClient();
-/** A failure that the next writes meet, set by a test. */
-let writeFailure: Error | undefined;
-let writes = 0;
-const client: HealthyDataClient = {
-  ...healthyData,
-  insertAll: (items, options) => {
-    writes++;
-    return writeFailure === undefined
-      ? healthyData.insertAll(items, options)
-      : Promise.reject(writeFailure);
-  },
-};
-const store = createModelStore(client, {
-  writeTimeoutMs: 1000,
-  maxBodyBytes: 64 * 1024 * 1024,
-  tripleBudget: 120_000,
-});
-let modelIds = 0;
-
 // One Fastify instance per file (docs/testing.md).
-let app: AppInstance | undefined;
+let context: OperationsApp | undefined;
 
-function appUnderTest(): AppInstance {
-  if (app === undefined) {
+function built(): OperationsApp {
+  if (context === undefined) {
     throw new Error('The app was not built; see the beforeAll failure.');
   }
-  return app;
+  return context;
 }
 
-const catalog = createModelCatalog({ client, store, baseIri: BASE });
+const appUnderTest = () => built().app;
+/** The stored triples, assets of the end users included, with their values as they are read. */
+const storedTriples = () =>
+  built()
+    .healthyData.stored()
+    .map(({ triple: { subject, predicate, object } }) => ({
+      subject,
+      predicate,
+      object: object.value,
+    }));
+const modelStore = () =>
+  createModelStore(built().client, {
+    writeTimeoutMs: 1000,
+    maxBodyBytes: 64 * 1024 * 1024,
+    tripleBudget: 120_000,
+  });
+
+/** Runs `work` while every write of a model meets the failure. */
+async function whileWritesFail(failure: Error, work: () => Promise<void>): Promise<void> {
+  const insertAll = vi.spyOn(built().client, 'insertAll').mockRejectedValue(failure);
+  try {
+    await work();
+  } finally {
+    insertAll.mockRestore();
+  }
+}
 
 beforeAll(async () => {
-  app = await buildApp({
-    config: { logLevel: 'silent', revision: 'test-revision', importMaxBytes: IMPORT_MAX_BYTES },
-    healthyData: client,
-    metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
-    models: createModelImporter({
-      store,
-      baseIri: BASE,
-      newModelId: () => `m${String(++modelIds)}`,
-      maxUnpackedBytes: IMPORT_MAX_BYTES,
-      now: () => new Date(NOW),
-    }),
-    catalog,
-    reader: createModelReader({ client, baseIri: BASE }),
-    editor: UNUSED_EDITOR,
-    templates: createTemplateService({
-      client,
-      store,
-      catalog,
-      baseIri: BASE,
-      newTemplateId: () => `t${String(++modelIds)}`,
-      maxUnpackedBytes: IMPORT_MAX_BYTES,
-      now: () => new Date(NOW),
-    }),
+  let modelIds = 0;
+  context = await operationsApp([], {
+    importMaxBytes: IMPORT_MAX_BYTES,
+    tripleBudget: 120_000,
+    newModelId: () => `m${String(++modelIds)}`,
+    now: () => new Date(NOW),
+    grantedButGone: ['no-such-model', 'broken'],
   });
-  await app.ready();
+  await context.app.ready();
 });
 
 afterAll(async () => {
-  await app?.close();
+  await context?.app.close();
 });
 
 function postFile(body: Uint8Array | string, query = '', contentType = 'application/octet-stream') {
@@ -134,8 +119,7 @@ function postFile(body: Uint8Array | string, query = '', contentType = 'applicat
 }
 
 function storedObjects(subject: string, predicate: string): string[] {
-  return healthyData
-    .stored()
+  return storedTriples()
     .filter((triple) => triple.subject === subject && triple.predicate === predicate)
     .map((triple) => triple.object);
 }
@@ -165,13 +149,13 @@ describe('POST /api/models/import', () => {
     expect(body.counts).toMatchObject({ views: 17, images: 0, triples: 7_082 + 3 });
 
     // The provenance of the model (ADR-0007).
-    // Outside a session the system actor imports (ADR-0016).
-    expect(storedObjects(body.iri, PROVENANCE.attributedTo)).toEqual([systemActor(BASE)]);
+    // The signed-in user imports (ADR-0016).
+    expect(storedObjects(body.iri, PROVENANCE.attributedTo)).toEqual([OWNER]);
     expect(storedObjects(body.iri, PROVENANCE.generatedAt)).toEqual([NOW]);
     expect(storedObjects(body.iri, PROVENANCE.source)).toEqual(['Archisurance.archimate']);
 
     // The stored model is the model of the file.
-    const stored = triplesToModel(await store.read(body.iri), body.iri);
+    const stored = triplesToModel(await modelStore().read(body.iri), body.iri);
     const loaded = loadArchimateFile(bytes).model;
     expect(compareModels({ ...loaded, version: ARCHI_MODEL_VERSION }, stored.model)).toEqual([]);
   });
@@ -203,7 +187,7 @@ describe('refused imports', () => {
   }
 
   it('refuses a file that is no model, with the problems found and nothing stored', async () => {
-    const before = healthyData.stored().length;
+    const before = storedTriples().length;
     const response = await postFile('this is no model');
 
     expect(response.statusCode).toBe(400);
@@ -214,11 +198,11 @@ describe('refused imports', () => {
       path: '/api/models/import',
     });
     expect(errorOf(response).issues?.length).toBeGreaterThan(0);
-    expect(healthyData.stored()).toHaveLength(before);
+    expect(storedTriples()).toHaveLength(before);
   });
 
   it('refuses a model file that nests deeper than the readers take, also as a small archive (#290)', async () => {
-    const before = healthyData.stored().length;
+    const before = storedTriples().length;
     // The limit is WebArchi's own, so the answer does not say that Archi cannot open the file.
     const message = 'The file nests its elements deeper than 256 levels.';
     const refusal = {
@@ -251,11 +235,11 @@ describe('refused imports', () => {
       code: 'InvalidFile',
       message: 'The file is no model that Archi opens',
     });
-    expect(healthyData.stored()).toHaveLength(before);
+    expect(storedTriples()).toHaveLength(before);
   }, 60_000);
 
   it('refuses a model file whose objects lie deeper than an edit may leave them (#360)', async () => {
-    const before = healthyData.stored().length;
+    const before = storedTriples().length;
     // The readers take the file: its innermost folder lies a level deeper than an object may.
     // Stored, it could take no part, such as its documentation, with an export in both formats
     // that opens again.
@@ -273,7 +257,7 @@ describe('refused imports', () => {
       message,
       issues: [{ code: 'NestingTooDeep', message }],
     });
-    expect(healthyData.stored()).toHaveLength(before);
+    expect(storedTriples()).toHaveLength(before);
     // A long ID, which an object may have, is shown shortened, as in the other refusals of an ID
     // from a file.
     let innermost = tooDeep.folders.find((folder) => folder.type === 'other')?.folders[0];
@@ -290,7 +274,7 @@ describe('refused imports', () => {
   }, 60_000);
 
   it('refuses an archive that declares more than the limit when unpacked, before reading it (#294)', async () => {
-    const before = healthyData.stored().length;
+    const before = storedTriples().length;
     // The limit is the app-api's on the file itself, and WebArchi's own: the answer says so.
     const message = `The archive is larger than ${String(IMPORT_MAX_BYTES)} bytes when unpacked.`;
     const refusal = {
@@ -326,7 +310,7 @@ describe('refused imports', () => {
     const refused = await postFile(tooLarge);
     expect(refused.statusCode).toBe(400);
     expect(errorOf(refused)).toMatchObject(refusal);
-    expect(healthyData.stored()).toHaveLength(before);
+    expect(storedTriples()).toHaveLength(before);
     // At the limit it is read.
     const fits = await postFile(archive(IMPORT_MAX_BYTES - model.length));
     expect(fits.statusCode, fits.body).toBe(201);
@@ -414,32 +398,27 @@ describe('refused imports', () => {
       'StorageRejected',
     ],
   ] as const)('answers a failed write %s with %i %s', async (failure, status, code) => {
-    writeFailure = failure;
-    try {
+    await whileWritesFail(failure, async () => {
       const response = await postFile(new Uint8Array(readFileSync(ARCHISURANCE)));
       expect(response.statusCode).toBe(status);
       expect(errorOf(response).code).toBe(code);
-    } finally {
-      writeFailure = undefined;
-    }
+    });
   });
 
   it("passes on Trilibre's SHACL violations", async () => {
-    writeFailure = new HealthyDataError('refused', {
+    const refusal = new HealthyDataError('refused', {
       status: 400,
       detail: 'SHACL validation failed',
       violations: [{ code: 'MinCountViolation', focusNode: 'https://synarch.nl/id/model/m9' }],
     });
-    try {
+    await whileWritesFail(refusal, async () => {
       const response = await postFile(new Uint8Array(readFileSync(ARCHISURANCE)));
       expect(response.statusCode).toBe(400);
       expect(errorOf(response)).toMatchObject({
         code: 'ValidationFailed',
         violations: [{ code: 'MinCountViolation' }],
       });
-    } finally {
-      writeFailure = undefined;
-    }
+    });
   });
 
   it('answers an unknown route in the same error shape', async () => {
@@ -465,7 +444,7 @@ describe('stored models', () => {
 
   it('lists the models under the base IRI with their provenance', async () => {
     const { id } = await importFile(ARCHISURANCE, 'Archisurance.archimate');
-    await healthyData.insertAll([
+    await built().client.insertAll([
       {
         subject: { termType: 'iri', value: 'https://example.org/model/elsewhere' },
         predicate: { termType: 'iri', value: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type' },
@@ -564,7 +543,7 @@ describe('stored models', () => {
   it('leaves a stored template out of the list, and its thumbnails out of its export', async () => {
     const loaded = loadArchimateFile(new Uint8Array(readFileSync(ZIPPED)));
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    await store.write(
+    await modelStore().write(
       templateToTriples(
         loaded.model,
         {
@@ -589,11 +568,20 @@ describe('stored models', () => {
 
   it('writes nothing while listing or exporting', async () => {
     const { id } = await importFile(ARCHISURANCE);
-    const before = { writes, stored: healthyData.stored().length };
+    const before = built().healthyData.stored();
+    const calls = built().healthyData.audit().length;
     await get('/api/models');
     await get(`/api/models/${id}`);
     await get(`/api/models/${id}/export`);
-    expect({ writes, stored: healthyData.stored().length }).toEqual(before);
+    expect(built().healthyData.stored()).toEqual(before);
+    const routes = built()
+      .healthyData.audit()
+      .slice(calls)
+      .map((line) => line.route);
+    expect(routes.length).toBeGreaterThan(0);
+    expect(
+      routes.filter((route) => !/^(GET |POST \/triples\/subjects\/search$)/.test(route)),
+    ).toEqual([]);
   });
 
   it('answers 404 for an unknown model and 400 for an ID that cannot be one', async () => {
@@ -604,15 +592,20 @@ describe('stored models', () => {
     expect(unknownSummary.statusCode).toBe(404);
     expect(unknownSummary.json<{ code: string }>().code).toBe('ModelNotFound');
 
-    const invalid = await get('/api/models/a%20b/export');
-    expect(invalid.statusCode).toBe(400);
-    expect(invalid.json<{ code: string }>().code).toBe('InvalidRequest');
+    // Nobody has a role on an ID that cannot be one: the authorization refuses it before the
+    // contract does.
+    expect((await get('/api/models/a%20b/export')).statusCode).toBe(403);
+    await pastAuthorization(built(), async () => {
+      const invalid = await get('/api/models/a%20b/export');
+      expect(invalid.statusCode).toBe(400);
+      expect(invalid.json<{ code: string }>().code).toBe('InvalidRequest');
+    });
   });
 
   it('answers 500 with a reason when the stored triples do not form a model', async () => {
     const broken = modelIri(BASE, 'broken');
     const term = (value: string) => ({ termType: 'iri' as const, value });
-    await healthyData.insertAll([
+    await built().client.insertAll([
       {
         subject: term(broken),
         predicate: term('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'),

@@ -17,8 +17,6 @@ const ADMIN_EMAIL = 'admin@example.org';
 const NEVER_STORED = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const silentLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
 
-type App = OperationsApp & { access: NonNullable<OperationsApp['access']> };
-
 let built: OperationsApp | undefined;
 let dir: string;
 let authorization: string;
@@ -26,11 +24,11 @@ let modelId: string;
 let deletedId: string;
 let liveId: string;
 
-function appOf(): App {
-  if (built?.access === undefined) {
+function appOf(): OperationsApp {
+  if (built === undefined) {
     throw new Error('the app was not built');
   }
-  return built as App;
+  return built;
 }
 
 function call(method: 'GET' | 'POST' | 'PUT', url: string, payload?: Record<string, unknown>) {

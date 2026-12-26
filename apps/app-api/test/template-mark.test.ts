@@ -29,7 +29,6 @@ const PASSWORD = 'a password of twelve or more';
 const UNKNOWN = 'not-stored';
 const silentLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
 
-type App = OperationsApp & { access: NonNullable<OperationsApp['access']> };
 type Name = 'owner' | 'other';
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
@@ -41,11 +40,11 @@ const tokens = new Map<Name, string>();
 /** The template that the owner saved of the model: the control of every test. */
 let templateId: string;
 
-function appOf(): App {
-  if (built?.access === undefined) {
+function appOf(): OperationsApp {
+  if (built === undefined) {
     throw new Error('the app was not built');
   }
-  return built as App;
+  return built;
 }
 
 function call(name: Name, method: Method, url: string, payload?: Record<string, unknown>) {

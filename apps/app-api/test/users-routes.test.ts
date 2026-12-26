@@ -36,11 +36,11 @@ interface UserBody {
   deletedAt?: string;
 }
 
-function appOf(): OperationsApp & { access: NonNullable<OperationsApp['access']> } {
-  if (built?.access === undefined) {
+function appOf(): OperationsApp {
+  if (built === undefined) {
     throw new Error('the app was not built');
   }
-  return built as OperationsApp & { access: NonNullable<OperationsApp['access']> };
+  return built;
 }
 
 const signIn = (email: string, password: string) =>
@@ -526,9 +526,6 @@ describe('the user routes of an installation without mail (ADR-0017)', () => {
     const quiet = await operationsApp([], { access: { sendsMail: false } });
     try {
       const access = quiet.access;
-      if (access === undefined) {
-        throw new Error('the app has no access');
-      }
       await bootstrapAccess({
         store: access.store,
         grants: access.grants,
@@ -912,9 +909,6 @@ describe('the external identities of a user (iteration 20b, workset O1)', () => 
     });
     try {
       const { app, access } = withProvider;
-      if (access === undefined) {
-        throw new Error('no access');
-      }
       await bootstrapAccess({
         store: access.store,
         grants: access.grants,
@@ -960,9 +954,6 @@ describe('the external identities of a user (iteration 20b, workset O1)', () => 
     });
     try {
       const { app, access } = allowed;
-      if (access === undefined) {
-        throw new Error('no access');
-      }
       await bootstrapAccess({
         store: access.store,
         grants: access.grants,

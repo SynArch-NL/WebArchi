@@ -8,20 +8,13 @@ import { readFileSync } from 'node:fs';
 import { MAX_XML_DEPTH, loadArchimateFile } from '@webarchi/archimate-io';
 import { ARCHI_MODEL_VERSION, createModel, createObject } from '@webarchi/core';
 import { parseExchangeXml, writeExchangeXml } from '@webarchi/exchange';
-import { PROVENANCE, triplesToModel } from '@webarchi/model-rdf';
+import { PROVENANCE, modelIri, triplesToModel } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import type { AppInstance } from '../src/app-instance.ts';
-import { buildApp } from '../src/app.ts';
-import { createMetamodelService } from '../src/metamodel/service.ts';
-import { createModelCatalog } from '../src/models/catalog.ts';
-import { createModelImporter, importFormatOf } from '../src/models/import.ts';
+import { importFormatOf } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
-import { createModelReader } from '../src/models/reader.ts';
-import { memoryClient } from './memory-client.ts';
-import { UNUSED_EDITOR, UNUSED_TEMPLATES } from './unused-editor.ts';
+import { BASE_IRI, operationsApp, type OperationsApp } from './operations-app.ts';
 
-const BASE = 'https://synarch.nl/id/';
 const NOW = '2026-10-18T10:00:00.000Z';
 const ARCHI_TESTS = new URL('../../../archi-master/tests/', import.meta.url);
 const ARCHISURANCE = new URL(
@@ -33,45 +26,39 @@ const SAMPLE = new URL(
   ARCHI_TESTS,
 );
 
-const healthyData = memoryClient();
-const store = createModelStore(healthyData, {
-  writeTimeoutMs: 1000,
-  maxBodyBytes: 64 * 1024 * 1024,
-  tripleBudget: 120_000,
-});
-let modelIds = 0;
-let app: AppInstance | undefined;
+let context: OperationsApp | undefined;
 
-function appUnderTest(): AppInstance {
-  if (app === undefined) {
+function built(): OperationsApp {
+  if (context === undefined) {
     throw new Error('The app was not built; see the beforeAll failure.');
   }
-  return app;
+  return context;
 }
 
+const appUnderTest = () => built().app;
+
 beforeAll(async () => {
-  app = await buildApp({
-    config: { logLevel: 'silent', revision: 'test-revision', importMaxBytes: 8 * 1024 * 1024 },
-    healthyData,
-    metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
-    models: createModelImporter({
-      store,
-      baseIri: BASE,
-      newModelId: () => `x${String(++modelIds)}`,
-      maxUnpackedBytes: 8 * 1024 * 1024,
-      now: () => new Date(NOW),
-    }),
-    catalog: createModelCatalog({ client: healthyData, store, baseIri: BASE }),
-    reader: createModelReader({ client: healthyData, baseIri: BASE }),
-    editor: UNUSED_EDITOR,
-    templates: UNUSED_TEMPLATES,
+  let modelIds = 0;
+  context = await operationsApp([], {
+    importMaxBytes: 8 * 1024 * 1024,
+    tripleBudget: 120_000,
+    newModelId: () => `x${String(++modelIds)}`,
+    now: () => new Date(NOW),
   });
-  await app.ready();
+  await context.app.ready();
 });
 
 afterAll(async () => {
-  await app?.close();
+  await context?.app.close();
 });
+
+/** The stored triples of a model. */
+const read = (iri: string) =>
+  createModelStore(built().client, {
+    writeTimeoutMs: 1000,
+    maxBodyBytes: 64 * 1024 * 1024,
+    tripleBudget: 120_000,
+  }).read(iri);
 
 function postFile(body: Uint8Array | string, query = '') {
   return appUnderTest().inject({
@@ -116,16 +103,18 @@ describe('POST /api/models/import with an exchange file', () => {
     expect(body.counts).toMatchObject({ views: 17, images: 0 });
     // The default folders and the nested connections get new IDs, which the format does not hold;
     // the rest is what Archi's reader makes of the file.
-    const stored = triplesToModel(await store.read(body.iri), body.iri);
+    const stored = triplesToModel(await read(body.iri), body.iri);
     const options = { organizations: true, language: 'en' };
     expect(writeExchangeXml(stored.model, options)).toBe(
       writeExchangeXml(parseExchangeXml(archisuranceXml), options),
     );
     expect(
-      healthyData
-        .stored()
-        .filter((triple) => triple.subject === body.iri && triple.predicate === PROVENANCE.source)
-        .map((triple) => triple.object),
+      built()
+        .healthyData.stored()
+        .filter(
+          ({ triple }) => triple.subject === body.iri && triple.predicate === PROVENANCE.source,
+        )
+        .map(({ triple }) => triple.object.value),
     ).toEqual(['Archisurance.xml']);
   });
 
@@ -173,7 +162,7 @@ describe('POST /api/models/import with an exchange file', () => {
 describe('POST /api/models/import with a text that a model file cannot hold (#445)', () => {
   // XML 1.1 holds a control character as a reference; XML 1.0, which Archi writes, does not, so
   // the export would drop it. The new model is refused, naming the object and the field.
-  const stored = () => healthyData.stored().length;
+  const stored = () => built().healthyData.stored().length;
 
   it('refuses an .archimate file in XML 1.1, writing nothing', async () => {
     const before = stored();
@@ -264,7 +253,7 @@ describe('GET /api/models/:modelId/export?format=exchange', () => {
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toBe('application/xml');
     expect(response.headers['content-disposition']).toContain('filename="Archisurance.xml"');
-    const stored = triplesToModel(await store.read(`${BASE}model/${id}`), `${BASE}model/${id}`);
+    const stored = triplesToModel(await read(modelIri(BASE_IRI, id)), modelIri(BASE_IRI, id));
     expect(response.body).toBe(
       writeExchangeXml(stored.model, { organizations: true, language: 'en' }),
     );

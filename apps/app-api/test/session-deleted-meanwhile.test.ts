@@ -30,11 +30,11 @@ let competitor: AccessStore;
 /** The deletion to commit before the next dry run of a write, once. */
 const race: { deletion: (() => Promise<unknown>) | undefined } = { deletion: undefined };
 
-function appOf(): OperationsApp & { access: NonNullable<OperationsApp['access']> } {
-  if (built?.access === undefined) {
+function appOf(): OperationsApp {
+  if (built === undefined) {
     throw new Error('the app was not built');
   }
-  return built as OperationsApp & { access: NonNullable<OperationsApp['access']> };
+  return built;
 }
 
 const addr = (name: string) => `${name}@example.org`;

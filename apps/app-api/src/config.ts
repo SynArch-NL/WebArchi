@@ -322,6 +322,28 @@ export function loadConfig(env: Environment = process.env): AppConfig {
 }
 
 /**
+ * What the start line of the log tells of the configuration: the files and addresses that an
+ * operator checks first, and nothing of what the files hold.
+ */
+export function startSummary(config: AppConfig): Readonly<Record<string, string | boolean | null>> {
+  const { mail } = config;
+  return {
+    healthyData: config.healthyDataBaseUrl.href,
+    healthyDataClientCertificate: config.healthyDataClientCertificate?.certFile ?? null,
+    sessionKeyFile: config.sessionKeyFile ?? null,
+    sessionCookie: config.sessionCookieName,
+    sessionCookieSecure: config.sessionCookieSecure,
+    mail:
+      mail === undefined
+        ? null
+        : mail.transport === 'graph'
+          ? `microsoft-graph as ${mail.from}`
+          : `${mail.smtpUrl.protocol}//${mail.smtpUrl.host}`,
+    bootstrapAdminEmail: config.bootstrapAdminEmail ?? null,
+  };
+}
+
+/**
  * The client certificate from its two variables: both or neither. The files are read at the first
  * call to HealthyData, which reports a file that is missing or unusable.
  */

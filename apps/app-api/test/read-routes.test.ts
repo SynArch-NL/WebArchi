@@ -4,13 +4,10 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import { modelToTriples } from '@webarchi/model-rdf';
+import { createModel } from '@webarchi/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
-import { buildApp } from '../src/app.ts';
-import { createHealthyDataClient } from '../src/healthydata/client.ts';
-import { createMetamodelService } from '../src/metamodel/service.ts';
 import type {
   ConceptDetails,
   FolderResponse,
@@ -19,38 +16,14 @@ import type {
   TreeResponse,
   ViewContent,
 } from '../src/models/read-contract.ts';
-import { READ_CHECK_CALLS, createModelReader } from '../src/models/reader.ts';
-import { memoryHealthyData } from '@webarchi/healthydata-client/testing';
-import { UNUSED_EDITOR, UNUSED_TEMPLATES, UNUSED_IMPORTER } from './unused-editor.ts';
+import { READ_CHECK_CALLS } from '../src/models/reader.ts';
+import { lookUpOwner } from './fixed-owner.ts';
+import { operationsApp, type OperationsApp } from './operations-app.ts';
 
-const BASE_IRI = 'https://synarch.nl/id/';
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
   import.meta.url,
 );
-
-async function appOver(fetch: typeof globalThis.fetch): Promise<AppInstance> {
-  const client = createHealthyDataClient({
-    baseUrl: new URL('http://healthydata.test'),
-    timeoutMs: 1000,
-    fetch,
-  });
-  return buildApp({
-    config: { logLevel: 'silent', revision: 'test', importMaxBytes: 1024 * 1024 },
-    healthyData: client,
-    metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
-    models: UNUSED_IMPORTER,
-    catalog: {
-      list: () => Promise.reject(new Error('unused')),
-      exportFile: () => Promise.reject(new Error('unused')),
-      validate: () => Promise.reject(new Error('unused')),
-      readModel: () => Promise.reject(new Error('unused')),
-    },
-    reader: createModelReader({ client, baseIri: BASE_IRI }),
-    editor: UNUSED_EDITOR,
-    templates: UNUSED_TEMPLATES,
-  });
-}
 
 /** The number of HealthyData calls that Server-Timing reports. */
 function reportedCalls(header: unknown): number {
@@ -63,22 +36,22 @@ const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>'
 
 describe('the read routes', () => {
   const model = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
-  const healthyData = memoryHealthyData(
-    modelToTriples(model, {
-      baseIri: BASE_IRI,
-      modelId: 'm1',
-      images: new Map([
-        ['images/a.png', PNG],
-        ['images/b.svg', SVG],
-        // A file whose extension says SVG but whose bytes are a PNG.
-        ['images/c.svg', PNG],
-      ]),
-    }),
-  );
   let app: AppInstance;
+  let healthyData: OperationsApp['healthyData'];
 
   beforeAll(async () => {
-    app = await appOver(healthyData.fetch);
+    ({ app, healthyData } = await operationsApp([['m1', model]], {
+      images: {
+        m1: new Map([
+          ['images/a.png', PNG],
+          ['images/b.svg', SVG],
+          // A file whose extension says SVG but whose bytes are a PNG.
+          ['images/c.svg', PNG],
+        ]),
+      },
+      grantedButGone: ['nope'],
+    }));
+    await lookUpOwner(app);
   });
   afterAll(async () => {
     await app.close();
@@ -390,16 +363,35 @@ describe('the read routes', () => {
 });
 
 describe('a read route while Trilibre is unreachable', () => {
+  /** The app whose owner is looked up already, and whose Trilibre fails every call after that. */
+  async function unreachable(message: string): Promise<OperationsApp> {
+    let failing = false;
+    const built = await operationsApp([['m1', createModel('Small')]], {
+      instead: () => {
+        if (failing) {
+          throw new TypeError(message);
+        }
+        return undefined;
+      },
+    });
+    await lookUpOwner(built.app);
+    failing = true;
+    return built;
+  }
+
   it('answers 503 StorageUnavailable', async () => {
-    const app = await appOver(() => Promise.reject(new TypeError('fetch failed')));
+    const { app, handled } = await unreachable('fetch failed');
+    const handledBefore = handled.length;
     const response = await app.inject({ method: 'GET', url: '/api/models/m1/tree' });
+    // The route fails, and not a hook before it, which would answer its own failure alike.
+    expect(handled.slice(handledBefore)).toEqual(['GET /api/models/:modelId/tree']);
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({ code: 'StorageUnavailable' });
     await app.close();
   });
 
   it('reports no calls for a route that makes none', async () => {
-    const app = await appOver(() => Promise.reject(new Error('Trilibre was called')));
+    const { app } = await unreachable('Trilibre was called');
     const response = await app.inject({ method: 'GET', url: '/api/models/m1/search' });
     expect(reportedCalls(response.headers['server-timing'])).toBe(0);
     await app.close();
