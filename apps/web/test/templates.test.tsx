@@ -190,7 +190,7 @@ describe('New Model From Template with the keyboard', () => {
 });
 
 describe('Manage Templates', () => {
-  it('offers changes and removal to the owner of a template or an administrator only', async () => {
+  it('offers changes and removal to the owner of a template only, and the download to every user', async () => {
     server.use(
       http.get('*/api/templates', () =>
         HttpResponse.json({
@@ -209,12 +209,210 @@ describe('Manage Templates', () => {
     expect(screen.getByRole('note').textContent).toBe(
       'Only the owner of a template may change or remove it.',
     );
-    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDefined();
     fireEvent.click(within(list).getByRole('option', { name: 'Alpha' }));
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Remove' }).disabled).toBe(false);
     expect(screen.getByLabelText<HTMLInputElement>('Name:').readOnly).toBe(false);
     expect(screen.queryByRole('note')).toBeNull();
     expect(screen.getByRole('button', { name: 'Download' })).toBeDefined();
+  });
+
+  /** The names of the files that the browser is given to save, from here on in a test. */
+  function savedFiles(): string[] {
+    const saved: string[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    return saved;
+  }
+
+  const TEMPLATE_FILE = new Uint8Array([0x50, 0x4b, 3, 4]).buffer;
+  const downloadButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Download' });
+
+  it('downloads the template of another user as its file (#560)', async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get('*/api/templates', () =>
+        HttpResponse.json({
+          items: TEMPLATES.items.map((item) => ({
+            ...item,
+            access: { owner: false, manage: false },
+          })),
+        }),
+      ),
+      http.get('*/api/templates/:templateId/export', ({ params }) => {
+        asked.push(String(params.templateId));
+        return HttpResponse.arrayBuffer(TEMPLATE_FILE);
+      }),
+    );
+    const saved = savedFiles();
+    renderWithProviders(<TemplateManagerDialog onClose={vi.fn()} />);
+    const list = await screen.findByRole('listbox', { name: 'Templates' });
+    // Nothing is chosen yet, so there is nothing to download.
+    await within(list).findByRole('option', { name: 'Beta' });
+    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+    fireEvent.click(within(list).getByRole('option', { name: 'Beta' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    await waitFor(() => {
+      expect(saved).toEqual(['Beta.architemplate']);
+    });
+    expect(asked).toEqual(['t2']);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it("shows the app-api's reason for a refused download, saves nothing, and clears it with the next", async () => {
+    withTemplates();
+    let refuse = true;
+    server.use(
+      http.get('*/api/templates/:templateId/export', () =>
+        refuse
+          ? HttpResponse.json(
+              { message: 'No template t2 is stored', code: 'TemplateNotFound' },
+              { status: 404 },
+            )
+          : HttpResponse.arrayBuffer(TEMPLATE_FILE),
+      ),
+    );
+    const saved = savedFiles();
+    renderWithProviders(<TemplateManagerDialog onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('option', { name: 'Beta' }));
+    fireEvent.click(downloadButton());
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Error downloading Beta: No template t2 is stored',
+    );
+    expect(saved).toEqual([]);
+    expect(screen.queryByRole('status')).toBeNull();
+    refuse = false;
+    fireEvent.click(downloadButton());
+    // The failure goes when the next download starts, not when it ends.
+    expect(screen.queryByRole('alert')).toBeNull();
+    await waitFor(() => {
+      expect(saved).toEqual(['Beta.architemplate']);
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('names the template that is being downloaded, takes no second download meanwhile, and goes on', async () => {
+    withTemplates();
+    const asked: string[] = [];
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get('*/api/templates/:templateId/export', async ({ params }) => {
+        asked.push(String(params.templateId));
+        await held;
+        return HttpResponse.arrayBuffer(TEMPLATE_FILE);
+      }),
+    );
+    const saved = savedFiles();
+    const onClose = vi.fn();
+    renderWithProviders(<TemplateManagerDialog onClose={onClose} />);
+    fireEvent.click(await screen.findByRole('option', { name: 'Beta' }));
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(downloadButton());
+    // Another template is chosen meanwhile: the status still names the one that is downloaded.
+    fireEvent.click(screen.getByRole('option', { name: 'Alpha' }));
+    expect(screen.getByRole('status').textContent).toBe('Downloading Beta…');
+    expect(downloadButton().disabled).toBe(true);
+    fireEvent.click(downloadButton());
+    for (const name of ['Add Template...', 'OK', 'Cancel']) {
+      expect(screen.getByRole<HTMLButtonElement>('button', { name }).disabled, name).toBe(false);
+    }
+    answer();
+    await waitFor(() => {
+      expect(saved).toEqual(['Beta.architemplate']);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+    expect(downloadButton().disabled).toBe(false);
+    expect(asked).toEqual(['t2']);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('closes on Escape while a download runs, and the file is saved all the same', async () => {
+    withTemplates();
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get('*/api/templates/:templateId/export', async () => {
+        await held;
+        return HttpResponse.arrayBuffer(TEMPLATE_FILE);
+      }),
+    );
+    const saved = savedFiles();
+    const onClose = vi.fn();
+    renderWithProviders(<TemplateManagerDialog onClose={onClose} />);
+    fireEvent.click(await screen.findByRole('option', { name: 'Beta' }));
+    fireEvent.click(downloadButton());
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+    answer();
+    await waitFor(() => {
+      expect(saved).toEqual(['Beta.architemplate']);
+    });
+  });
+
+  it('names the downloaded file after the stored name, not after one that is typed and not saved', async () => {
+    withTemplates();
+    server.use(
+      http.get('*/api/templates/:templateId/export', () => HttpResponse.arrayBuffer(TEMPLATE_FILE)),
+    );
+    const saved = savedFiles();
+    renderWithProviders(<TemplateManagerDialog onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('option', { name: 'Alpha' }));
+    fireEvent.change(screen.getByLabelText('Name:'), { target: { value: 'Never saved' } });
+    fireEvent.click(downloadButton());
+    await waitFor(() => {
+      expect(saved).toEqual(['Alpha.architemplate']);
+    });
+  });
+
+  it("names the downloaded file without the characters that a file system refuses, as the app-api's own", async () => {
+    server.use(
+      http.get('*/api/templates', () =>
+        HttpResponse.json({
+          items: TEMPLATES.items.map((item) => ({ ...item, name: 'a/b:c' })),
+        }),
+      ),
+      http.get('*/api/templates/:templateId/export', () => HttpResponse.arrayBuffer(TEMPLATE_FILE)),
+    );
+    const saved = savedFiles();
+    renderWithProviders(<TemplateManagerDialog onClose={vi.fn()} />);
+    fireEvent.click(at(await screen.findAllByRole('option', { name: 'a/b:c' }), 0));
+    fireEvent.click(downloadButton());
+    await waitFor(() => {
+      expect(saved).toEqual(['a_b_c.architemplate']);
+    });
+  });
+
+  it('names a refused file as a file that did not open', async () => {
+    withTemplates();
+    server.use(
+      http.post('*/api/templates/import', () =>
+        HttpResponse.json(
+          { message: 'Template manifest is missing.', code: 'InvalidFile' },
+          { status: 400 },
+        ),
+      ),
+    );
+    renderWithProviders(<TemplateManagerDialog onClose={vi.fn()} />);
+    await screen.findByRole('option', { name: 'Alpha' });
+    fireEvent.change(screen.getByLabelText('Add Template...'), {
+      target: { files: [new File(['PK'], 'team.architemplate')] },
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Error opening file: Template manifest is missing.',
+    );
   });
 
   it('applies a rename and a removal on OK, and takes no emptied name', async () => {
@@ -332,7 +530,9 @@ describe('Manage Templates', () => {
       target: { value: 'Gamma' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
-    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Error saving template: Trilibre is not reachable',
+    );
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
     await waitFor(() => {

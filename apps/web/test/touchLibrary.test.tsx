@@ -331,13 +331,34 @@ describe("the touch shell's library", () => {
     expect(screen.queryByRole('button', { name: 'Actions of Other' })).toBeNull();
   });
 
-  it('opens the template gallery from `+`, with its manager', async () => {
-    server.use(http.get('*/api/templates', () => HttpResponse.json({ items: [] })));
+  it("opens the template gallery from `+`, with its manager and the download of another user's template", async () => {
+    server.use(
+      http.get('*/api/templates', () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: 't1',
+              iri: 'https://synarch.nl/id/model/t1',
+              name: 'Alpha',
+              description: '',
+              modelName: 'Model A',
+              thumbnails: [],
+              access: { owner: false, manage: false },
+            },
+          ],
+        }),
+      ),
+    );
     showTouch('#/');
     await choose('New Model', 'New Model From Template…');
     const gallery = await screen.findByRole('dialog', { name: 'New ArchiMate Model' });
     fireEvent.click(within(gallery).getByRole('button', { name: 'Manage...' }));
-    expect(await screen.findByRole('dialog', { name: 'Manage Templates' })).toBeTruthy();
+    const manager = await screen.findByRole('dialog', { name: 'Manage Templates' });
+    fireEvent.click(await within(manager).findByRole('option', { name: 'Alpha' }));
+    expect(within(manager).getByRole('button', { name: 'Download' })).toBeTruthy();
+    expect(
+      within(manager).getByRole<HTMLButtonElement>('button', { name: 'Remove' }).disabled,
+    ).toBe(true);
   });
 
   it('shows the system status below the list', async () => {

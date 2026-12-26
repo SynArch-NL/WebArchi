@@ -1,6 +1,6 @@
 // The template routes and a real model that is no template (ADR-0016, decision 5.16; issue #323).
-// Every signed-in user reads every template and makes a model from one, so the mark of a template
-// is all that keeps those routes from a model: a model of another user, named as a template, is
+// Every signed-in user reads and downloads every template and makes a model from one, so the mark of
+// a template is all that keeps those routes from a model: a model of another user, named as a template, is
 // not found on any of them, is not copied, and is not listed, exactly as an ID that is not stored;
 // and the owner of a model, whom the authorization of a template's owner lets through for the
 // model's ID, changes and deletes nothing of it through the template routes. Each test has its
@@ -12,6 +12,7 @@ import { join } from 'node:path';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
 import { ARCHI_MODEL_VERSION } from '@webarchi/core';
+import { readTemplate } from '@webarchi/exchange';
 import { modelIri } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -189,14 +190,23 @@ describe('a model of another user, named as a template (issue #323)', { timeout:
         id,
         `the thumbnail of ${id}`,
       );
+      // The download is open to every signed-in user as well (#560).
+      expectNoTemplate(
+        await call('other', 'GET', `/api/templates/${id}/export`),
+        id,
+        `the download of ${id}`,
+      );
     }
-    // The same routes answer the template, with its thumbnail.
+    // The same routes answer the template, with its thumbnail and its file.
     const summary = await call('other', 'GET', `/api/templates/${templateId}`);
     expect(summary.statusCode).toBe(200);
     expect(summary.json()).toMatchObject({ id: templateId, name: 'The control' });
     const thumbnail = await call('other', 'GET', `/api/templates/${templateId}/thumbnails/1`);
     expect(thumbnail.statusCode).toBe(200);
     expect(Buffer.from(thumbnail.rawPayload)).toEqual(PNG);
+    const download = await call('other', 'GET', `/api/templates/${templateId}/export`);
+    expect(download.statusCode).toBe(200);
+    expect(readTemplate(new Uint8Array(download.rawPayload)).manifest.name).toBe('The control');
   });
 
   it('is not in the list of templates, for the other user or for its owner', async () => {
@@ -213,7 +223,6 @@ describe('a model of another user, named as a template (issue #323)', { timeout:
     const before = stored();
     for (const id of ['m1', templateId]) {
       for (const [method, url, payload] of [
-        ['GET', `/api/templates/${id}/export`, undefined],
         ['PATCH', `/api/templates/${id}`, { name: 'Taken' }],
         ['DELETE', `/api/templates/${id}`, undefined],
       ] as const) {
