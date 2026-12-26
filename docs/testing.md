@@ -173,6 +173,8 @@ The unit test `apps/app-api/test/operation-work.test.ts` counts the work of an o
 
 A test protects a rule only when it fails once the rule is broken. `scripts/lib/mutants.mjs` holds a list of one-line changes to the code, each of which breaks one rule (a mutant): the text to find in a source file, what takes its place, and the test files that must fail under it. The list started with the survivors of the quality review of 2026-12 (issue #325): the installer's verdict, what an edit makes the screen read again, the place of a new object in a list with a gap and a given place that is taken, a moved relationship judged at its old ends, the impact of a delete, the tie-break of the tree order, rules of the exchange and CSV import and export, the command stack's hooks and what it hands to its executor, the inverses of view operations, and a reference into another model. Issue #324 added the sorts by position of what is read from Trilibre, and the relationships that a delete takes along at a deleted relationship; #386 the restore form of `setConnectionEnds`.
 
+Issue #317 added the rules that hold for every gesture of the diagram engine ([ADR-0012](adr/0012-diagram-engine.md)): a cancelled press is no tap and no long press any more, a press begins one gesture, no other pointer reaches it, a click whose release never came is forgotten, a destroyed diagram hears nothing, and the waiting pointer moves are handled before the other events and calls, with the exceptions that the ADR names.
+
 ```bash
 pnpm mutants                       # every mutant, against the test files named with it
 pnpm mutants <id> [<id> ...]       # only these
