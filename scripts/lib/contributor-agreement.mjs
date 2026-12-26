@@ -9,7 +9,7 @@
 // nothing else in the folder of the agreement, neither its text nor the signature of another.
 //
 // It helps the reviewer and binds nobody: a pull request could change this check too, which the
-// review sees (CODEOWNERS).
+// review sees (AGENTS.md, "Reviews on the pull request").
 
 /** The folder of the agreement and its signatures. */
 export const AGREEMENT_FOLDER = 'docs/cla/';

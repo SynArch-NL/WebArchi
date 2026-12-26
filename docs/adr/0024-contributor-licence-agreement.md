@@ -48,7 +48,7 @@ How it is checked:
 ## Consequences
 
 - The text has not been reviewed by a lawyer. The owner is advised to have that done before the repository is published and the first signature comes in; after that, a change of the text is a new version, with new signatures.
-- The job helps the reviewer and is no barrier by itself: a pull request can change the job that checks it. Every change needs the approval of the code owner, who sees that.
+- The job helps the reviewer and is no barrier by itself: a pull request can change the job that checks it. The review that every change needs sees that, and the owner merges every pull request from outside (#592).
 - The job asks the author of the pull request, not the author of each commit in it. Work of someone else in a pull request is for its author to name (`CONTRIBUTING.md`, "Work that is not yours") and for the reviewer to notice.
 - A signature names an account of GitHub. An account that is renamed needs a new signature, and a name that was given up can be taken by someone else, who would then pass as having signed. The full name and the history of the file show whose signature it is.
 - The names of contributors are in the repository, and stay in its history. Contributors are told so before they sign.

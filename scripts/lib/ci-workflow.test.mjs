@@ -1,5 +1,5 @@
-// The workflow .github/workflows/ci.yml. The collecting job `CI result`, the one check the ruleset
-// of `main` requires: its shape, and its judgement run with bash for the cases that
+// The workflow .github/workflows/ci.yml. The collecting job `CI result`, the one check of it that
+// the ruleset of `main` requires: its shape, and its judgement run with bash for the cases that
 // matter; GitHub counts a job skipped by its `if:` as passed, so it must fail on anything but green.
 // The repository's lock of the jobs: in place, and taken by scripts/stack-lock.sh (its own tests).
 // And what guards the workflow's own skip rules (#320): the script that decides that a pull request
