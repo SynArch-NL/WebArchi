@@ -18,7 +18,7 @@ import {
   type Locator,
   type Page,
   type Route,
-} from '@playwright/test';
+} from '../test.ts';
 
 import {
   ANSWER_DRAWN_MS,

@@ -9,7 +9,7 @@
 // - from 1024 pixels, the panel beside the view does not follow a swipe.
 // The export passes Archi's checker after every flow.
 
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '../test.ts';
 
 import {
   boxOf,

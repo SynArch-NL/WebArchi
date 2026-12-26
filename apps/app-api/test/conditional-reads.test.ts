@@ -85,6 +85,10 @@ describe('conditional reads (performance plan F9, #77)', () => {
       expect(again.statusCode, url).toBe(304);
       expect(again.body, url).toBe('');
       expect(again.headers.etag, url).toBe(etag);
+      // What nginx makes of the two is the same policy too: neither names one of its own (#303).
+      for (const { headers } of [first, again]) {
+        expect(headers['content-security-policy'], url).toBeUndefined();
+      }
       expect(healthyData.calls() - before, url).toBe(1);
       // nginx makes the ETag of a compressed answer weak, and a browser sends it so.
       const weak = await app.inject({ url, headers: { 'if-none-match': `W/${String(etag)}` } });

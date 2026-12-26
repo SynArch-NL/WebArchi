@@ -1,8 +1,9 @@
 // The architecture rules that the development agreements cite as their checks, run as the
 // repository configures them: dependency-cruiser's rules for the HealthyData client and for the
 // web app's shared folders (§2, §5; `.dependency-cruiser.cjs`), the lint rule that keeps the
-// app-api from slicing or building IRIs by hand (§6; `eslint.config.mjs`), and the lint rule that
-// keeps the browser's storage to one module of the web (§2; ADR-0016, #301).
+// app-api from slicing or building IRIs by hand (§6; `eslint.config.mjs`), the lint rule that
+// keeps the browser's storage to one module of the web (§2; ADR-0016, #301), and the one that holds
+// the specs of the GUI suite to the test that watches the content security policy (#303).
 
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -187,6 +188,41 @@ describe('the lint rule against IRIs by hand in the app-api', () => {
     ]) {
       expect(refused(code), code).toBe(0);
     }
+  });
+});
+
+describe("the lint rule that holds the GUI suite's specs to the suite's own test (#303)", () => {
+  const RULE = 'no-restricted-imports';
+
+  it('is an error in every spec, of both shells, and refuses the test of Playwright itself', async () => {
+    const eslint = new ESLint({ cwd: REPO_ROOT });
+    const specs = readdirSync(join(REPO_ROOT, 'tests/gui/specs')).filter((file) =>
+      file.endsWith('.spec.ts'),
+    );
+    expect(specs).not.toEqual([]);
+    for (const spec of specs) {
+      const config = await eslint.calculateConfigForFile(join(REPO_ROOT, 'tests/gui/specs', spec));
+      expect(config.rules[RULE]?.[0], spec).toBe(2);
+    }
+    const { rules } = await eslint.calculateConfigForFile(
+      join(REPO_ROOT, 'tests/gui/specs/views.spec.ts'),
+    );
+    const refused = (code) =>
+      new Linter({ configType: 'flat' })
+        .verify(
+          code,
+          [
+            {
+              files: ['**/*.ts'],
+              languageOptions: { parser: tseslint.parser },
+              rules: { [RULE]: rules[RULE] },
+            },
+          ],
+          'tests/gui/specs/example.spec.ts',
+        )
+        .map(({ ruleId }) => ruleId);
+    expect(refused("import { expect, test } from '@playwright/test';")).toEqual([RULE]);
+    expect(refused("import { expect, test, type Page } from '../test.ts';")).toEqual([]);
   });
 });
 

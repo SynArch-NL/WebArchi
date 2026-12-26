@@ -6,7 +6,7 @@
 // and in, and the bar's `⋯` scrolls to its last entry (#204). The export passes Archi's checker
 // afterwards.
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
 import {
   boxOf,

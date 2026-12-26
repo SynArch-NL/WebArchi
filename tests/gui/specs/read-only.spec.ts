@@ -6,7 +6,7 @@
 // the grant away, and the reader's next read sends them back to the library with a message. The
 // user and the model are made and deleted by the test.
 
-import { expect, test, type Page, type Request } from '@playwright/test';
+import { expect, test, type Page, type Request } from '../test.ts';
 
 import { MUTATION_HEADERS, SIGNED_OUT, WEB_URL } from '../auth.ts';
 import { GUI_MAIL_DOMAIN, firstSignIn } from '../mailpit.ts';

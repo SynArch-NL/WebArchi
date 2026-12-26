@@ -3,8 +3,11 @@
 # runs it at every start), written into the directory of the first argument (/etc/nginx in the
 # container) for apps/web/nginx.conf to include:
 #
-#   hsts-hosts.conf   the one DNS name whose answers carry Strict-Transport-Security
-#   real-ip.conf      the proxies whose X-Forwarded-For nginx takes as the client's address
+#   hsts-hosts.conf       the one DNS name whose answers carry Strict-Transport-Security
+#   real-ip.conf          the proxies whose X-Forwarded-For nginx takes as the client's address
+#   frame-ancestors.conf  the sites that may show WebArchi in a frame (#303)
+#   session-zone.conf     how often one client may call the session routes (#303), and
+#   session-limit.conf    how many calls beyond that may come at once
 #
 #   WEBARCHI_WEB_HSTS_HOST      the one DNS name that gets the header, or empty for none: never
 #                               localhost or an address, where browsers ignore it or would upgrade
@@ -18,12 +21,23 @@
 #                               address from X-Forwarded-For only on a connection from one of them,
 #                               and then the rightmost address that is none of them, so that a
 #                               client cannot choose its own address by sending the header.
+#   WEBARCHI_WEB_FRAME_ANCESTORS  origins, comma-separated, of the sites that may show WebArchi in a
+#                               frame, such as https://portal.example.org; empty for none. Only sites
+#                               of the installation's own domain are supported: the session cookie is
+#                               SameSite=Strict, so on a site of another domain nobody stays signed in
+#                               (infra/docker/README.md, "The web"). No value opens it to every site.
+#   WEBARCHI_WEB_SESSION_RATE   calls of the session routes per second and client, 1 to 1000;
+#                               default 10. Ten seconds' worth may come at once. A client is an
+#                               IPv4 address or the network (/64) of an IPv6 one, which
+#                               apps/web/nginx.conf makes of the address.
 set -eu
 
 dir="${1:-/etc/nginx}"
 host="${WEBARCHI_WEB_HSTS_HOST:-}"
 max_age="${WEBARCHI_WEB_HSTS_MAX_AGE:-86400}"
 proxies="${WEBARCHI_WEB_TRUSTED_PROXY:-}"
+framing="${WEBARCHI_WEB_FRAME_ANCESTORS:-}"
+rate="${WEBARCHI_WEB_SESSION_RATE:-10}"
 
 case "$host" in
   '' | *[!A-Za-z0-9.-]*)
@@ -32,6 +46,13 @@ case "$host" in
 esac
 case "$max_age" in
   '' | *[!0-9]*) echo "web-config: WEBARCHI_WEB_HSTS_MAX_AGE is no number: $max_age" >&2; exit 2 ;;
+esac
+case "$rate" in
+  [1-9] | [1-9][0-9] | [1-9][0-9][0-9] | 1000) ;;
+  *)
+    echo "web-config: WEBARCHI_WEB_SESSION_RATE is no whole number from 1 to 1000: $rate" >&2
+    exit 2
+    ;;
 esac
 
 # Every entry an IPv4 or IPv6 address, or a CIDR range: hexadecimal digits, dots, colons, and one
@@ -77,6 +98,40 @@ for entry in $proxies; do
   esac
   trusted="$trusted $entry"
 done
+
+# Every entry an origin: https, a name of lowercase letters, digits, hyphens, and dots, and an
+# optional port, and nothing after it. So no wildcard, no scheme or keyword alone, and nothing that
+# ends the directive and starts another one: what is let through stands in the policy as it is. Not
+# http: to a browser that is another site than WebArchi's own, on which nobody stays signed in.
+ancestors=''
+for entry in $framing; do
+  entry="$(printf '%s' "$entry" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+  [ -n "$entry" ] || continue
+  origin=yes
+  case "$entry" in
+    https://*) ;;
+    *) origin=no ;;
+  esac
+  site="${entry#https://}"
+  name="${site%%:*}"
+  case "$name" in
+    '' | *[!a-z0-9.-]* | [.-]* | *[.-] | *..* | *.-* | *-.*) origin=no ;;
+  esac
+  case "$site" in
+    *:*)
+      port="${site#*:}"
+      case "$port" in
+        '' | *[!0-9]* | 0* | ??????*) origin=no ;;
+        *) [ "$port" -le 65535 ] || origin=no ;;
+      esac
+      ;;
+  esac
+  if [ "$origin" = no ]; then
+    echo "web-config: WEBARCHI_WEB_FRAME_ANCESTORS holds no origin such as https://portal.example.org: $entry" >&2
+    exit 2
+  fi
+  ancestors="$ancestors $entry"
+done
 IFS="$old_ifs"
 set +f
 
@@ -97,3 +152,23 @@ set +f
     echo 'real_ip_recursive on;'
   fi
 } > "$dir/real-ip.conf"
+
+{
+  echo '# Written by web-config.sh at start: the sites that may show WebArchi in a frame.'
+  if [ -n "$ancestors" ]; then
+    printf 'default "%s";\n' "${ancestors# }"
+  else
+    echo "default \"'none'\";"
+  fi
+} > "$dir/frame-ancestors.conf"
+
+{
+  echo '# Written by web-config.sh at start: the calls of the session routes per client.'
+  # 10 MB hold about 80,000 addresses; beyond them the one that called longest ago is forgotten.
+  printf 'limit_req_zone $session_client zone=webarchi_session:10m rate=%sr/s;\n' "$rate"
+} > "$dir/session-zone.conf"
+
+{
+  echo '# Written by web-config.sh at start: ten seconds of those calls may come at once.'
+  printf 'limit_req zone=webarchi_session burst=%s nodelay;\n' "$((rate * 10))"
+} > "$dir/session-limit.conf"

@@ -312,7 +312,8 @@ describe('the read routes', () => {
     const etag = png.response.headers.etag;
     expect(etag).toMatch(/^"[\w-]{43}"$/);
     expect(png.response.headers['x-content-type-options']).toBe('nosniff');
-    expect(png.response.headers['content-security-policy']).toContain('sandbox');
+    const policy = png.response.headers['content-security-policy'];
+    expect(policy).toBe("default-src 'none'; style-src 'unsafe-inline'; sandbox");
     const svg = await get('/api/models/m1/image?path=images%2Fb.svg');
     expect(svg.response.headers['content-type']).toBe('image/svg+xml');
     expect(svg.response.body).toBe('<svg xmlns="http://www.w3.org/2000/svg"/>');
@@ -325,6 +326,11 @@ describe('the read routes', () => {
     expect(same.response.statusCode).toBe(304);
     expect(same.response.rawPayload.length).toBe(0);
     expect(same.response.headers.etag).toBe(etag);
+    // A browser puts the headers of the 304 in the place of those that it stored with the image, and
+    // the web's nginx adds a page's policy to an answer that names none (#303).
+    expect(same.response.headers['content-security-policy']).toBe(policy);
+    expect(same.response.headers['x-content-type-options']).toBe('nosniff');
+    expect(same.response.headers['cache-control']).toBe('private, no-cache');
     const other = await get('/api/models/m1/image?path=images%2Fb.svg', {
       'if-none-match': String(etag),
     });

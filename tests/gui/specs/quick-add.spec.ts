@@ -4,7 +4,7 @@
 // test imports and deletes again, never on the demo model. After every flow the export passes
 // Archi's checker.
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
 import {
   boxOf,
