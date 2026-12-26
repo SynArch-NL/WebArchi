@@ -13,13 +13,13 @@ The owner's decision of 2026-12-26 on issue #561, its option 1. `POST /api/users
 - **Tests:**
   - `apps/app-api/test/users-routes.test.ts`: the refusal for the ID as it is and percent-encoded, with a generated, a given, and a weak password; the ID in capitals, which is none; nothing written, the session and the password as they were; and another admin who sets the password.
   - `apps/web/test/admin.test.tsx` and `apps/web/test/touchAccount.test.tsx`: every action of the own row and of another user's, and "Change Password..." in the admin's own menu.
-  - The smoke suite's step on the management of users asks for the refusal, with the password that the admin has, so that another answer fails that step alone. The GUI flows `admin-users` and `touch-shell-account` read the actions of the own row.
+  - The smoke suite's step on the management of users asks for the refusal, with the password that the admin has, so that the suite can still sign in when the refusal is lost. The GUI flows `admin-users` and `touch-shell-account` read the actions of the own row.
   - The reviewed access table (`apps/app-api/test/access-table.ts`) says whose password the route sets.
 - **Documents:** [ADR-0017](../adr/0017-email-login-and-one-time-codes.md), "The password of an admin", with what follows for an admin who does not know the current password; a sentence in [ADR-0016](../adr/0016-end-user-authentication-and-https.md); a row in the [ADR index](../adr/README.md); decision 5.18, the rules, the route table, and the screens of the [authentication plan](../end-user-authentication-plan.md); `docs/testing.md`; and the inventory of `docs/touch-shell-plan.md`.
 
 ## Comparable places checked
 
-- **The routes of `users.ts` that change an account** were each read for what they do with the own one. The level, the state, the password, and the deletion of the own account are refused, each with `400 OwnAccount`, and the contract says so at each of the three routes. The other changes stay as they were.
+- **The routes of `users.ts` that change an account** were each read for what they do with the own one. The level, the state, the password, and the deletion of the own account are refused, each with `400 OwnAccount`, and the contract says so at each of the three routes.
 - **The suites:** neither the smoke suite nor a GUI flow set the admin's own password through this route. The access matrix calls it for a guest that it makes, and changes the password of every role, the admin's included, through `POST /api/session/password` with the current one. So no step had to go another way.
 - **The break-glass** (`docs/testing.md`) sets the password from its file and asks for a change at the next sign-in, which the own route makes. It does not use this route, and its text stays.
 
@@ -36,4 +36,4 @@ Nothing ported; Archi has no users.
 
 ## Known limitations and follow-up
 
-- An installation that sends no mail and has one admin has the break-glass on the host as the only way for that admin to set a password without the current one (ADR-0017).
+- An installation that sends no mail and has one admin has the break-glass on the host as the only way for that admin to set a password without the current one. It works for the admin who holds the first admin's address (ADR-0017).

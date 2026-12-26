@@ -3595,8 +3595,9 @@ await step(
       'the directory does not show the tombstone on request',
     );
     const { json: me } = await getJson(`${APP_API_URL}/api/session`);
-    // The password that the admin has, so that an answer other than the refusal fails this step
-    // alone: the suite still signs in with it.
+    // The password that the admin has, so that the suite and the GUI tests can still sign in when
+    // the refusal is lost. A password that is set ends the admin's session all the same, so the
+    // steps after this one that use it then fail too.
     const ownPassword = await fetch(`${APP_API_URL}/api/users/${me.user.id}/password`, {
       method: 'POST',
       headers: JSON_HEADERS,

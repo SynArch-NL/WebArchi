@@ -439,9 +439,12 @@ describe('the user routes', () => {
     /** The same ID with every character percent-encoded, which the router decodes. */
     const encoded = Buffer.from(me).toString('hex').replace(/../g, '%$&');
     const written = vi.spyOn(access.store, 'setPassword');
+    // The authentication reads the user at most once per request; the route, refusing, reads none.
+    const read = vi.spyOn(access.store, 'userById');
     try {
       for (const userId of [me, encoded]) {
-        // Refused before the password is looked at: the weak one gets the same answer.
+        // Refused before the user is read and the password is looked at: the weak one gets the same
+        // answer.
         for (const payload of [
           {},
           { password: 'another password of the admin', mustChangePassword: false },
@@ -456,8 +459,10 @@ describe('the user routes', () => {
       // In capitals it is no ID of the contract, so no other name of the account gets further.
       expect((await set(admin, me.toUpperCase(), {})).statusCode).toBe(400);
       expect(written).not.toHaveBeenCalled();
+      expect(read.mock.calls.length).toBeLessThanOrEqual(7);
     } finally {
       written.mockRestore();
+      read.mockRestore();
     }
     // The session goes on, and the password is the one it was.
     expect(await adminId(admin)).toBe(me);
