@@ -10,6 +10,9 @@
 // says beside the screens that the app-api does not answer. Only a page that knows nothing of its
 // session yet, or no longer since another tab changed it, shows the failure in place of the
 // screens. An answer decides as ever: the login after a 401, and the screens of another user anew.
+//
+// A sign-out takes the screens away at once, and the login shows once the app-api has answered it:
+// until then `Leaving.tsx` stands in their place, and the session is not read.
 
 import { onlineManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SessionUser } from '@webarchi/app-api-client';
@@ -17,9 +20,11 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
+import { readFailedAgain, useAnsweredAgain } from '../api/answeredAgain.ts';
 import { messageOf } from '../api/queries.ts';
 import { ErrorBoundary } from '../ErrorBoundary.tsx';
 import { ChangePasswordDialog } from './ChangePasswordDialog.tsx';
+import { Leaving } from './Leaving.tsx';
 import { LoginScreen } from './LoginScreen.tsx';
 import { attachSessionGuard, sessionOptions } from './session.ts';
 import styles from './Session.module.css';
@@ -36,6 +41,9 @@ export function SessionGate({ children }: { readonly children: ReactNode }) {
   const client = useQueryClient();
   useEffect(() => attachSessionGuard(client), [client]);
   const session = useQuery(sessionOptions());
+  useAnsweredAgain(session.isRefetchError, () => {
+    readFailedAgain(client);
+  });
 
   if (session.isPending) {
     return (
@@ -63,6 +71,9 @@ export function SessionGate({ children }: { readonly children: ReactNode }) {
   }
   if (session.data.kind === 'anonymous') {
     return <LoginScreen ended={session.data.ended === true} />;
+  }
+  if (session.data.kind === 'leaving') {
+    return <Leaving everywhere={session.data.everywhere} />;
   }
   const { user } = session.data;
   // A read that waits for the browser's connection has no answer either, and no error yet. One
@@ -104,6 +115,12 @@ export function SessionGate({ children }: { readonly children: ReactNode }) {
  * An open sheet or picker of the touch shell leaves the rest of the page inert. In the body, as
  * React Aria's top layer, the message stays usable beside it, and a press on it is none outside the
  * sheet, which would close that with what was typed.
+ *
+ * While a dialog of the browser (`showModal`) is open, everything outside it is inert, this message
+ * too: it shows dimmed behind the dialog, cannot be put away, and a screen reader does not find it
+ * until the dialog closes. So the user who must change the password first, in a dialog that does
+ * not close, never hears it. That is left so: the dialog keeps what was typed and tells itself when
+ * what it sends fails, and a message moved into whichever dialog is open would come and go with it.
  */
 function Unanswered({ message }: { readonly message: string }) {
   const { t } = useTranslation();

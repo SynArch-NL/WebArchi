@@ -46,5 +46,5 @@ Mutations, over the 21 unit tests:
 
 ## Known limitations
 
-- A panel whose own later read fails still shows its failure in place of its content: the Properties panel of the workbench, and the details of an object or a view in the touch shell. When nothing of the app-api answers, a dialog that such a panel opened goes with it, such as New Multiple in the user properties. Its content comes back by itself once the session is answered, but not what was typed in the dialog. This is work of its own, outside this issue.
-- While a modal dialog of the browser is open, the message shows behind it, dimmed, and can be dismissed only after the dialog closes.
+- A panel whose own later read fails still shows its failure in place of its content, in both shells: the Properties and the other panels of the workbench, the details and the lists of the touch shell, and the lists of the library, the administration, and some dialogs. When nothing of the app-api answers, a dialog that such a panel opened goes with it, such as New Multiple in the user properties. The content comes back by itself when the read of the session failed too and is answered, but not what was typed. [#596](https://github.com/SynArch-NL/WebArchi/issues/596) holds this work with its places.
+- While a modal dialog of the browser is open, the message shows behind it, dimmed. It can be dismissed only after the dialog closes, and a screen reader does not find it until then. The dialog in which a user must change the password first does not close, so there the message is never told.

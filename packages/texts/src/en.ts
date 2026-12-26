@@ -1366,6 +1366,18 @@ export const en = {
     unanswered:
       'The App API does not answer as it should. Your screens stay, and WebArchi keeps asking; until it answers, an edit may not be stored. The error: {{message}}',
     offline: 'The browser is offline.',
+    // In place of the screens from a sign-out until the app-api has answered it (#580).
+    leaving: {
+      asking: 'Signing you out…',
+      heading: 'You are still signed in',
+      here: 'The App API has not confirmed the sign-out yet. WebArchi keeps asking while this page is open. Until the sign-in screen shows, this browser stays signed in, also after a reload.',
+      everywhere:
+        'The App API has not confirmed the sign-out everywhere yet. WebArchi keeps asking while this page is open. Until the sign-in screen shows, this browser stays signed in, also after a reload, and so do your other browsers. To sign out of this browser alone, reload the page and choose Sign Out.',
+      shared:
+        'On a computer that others use, wait for the sign-in screen, or delete the cookies of this site in the browser.',
+      error: 'The error: {{message}}',
+      noAnswer: 'The App API did not answer in time.',
+    },
     expired: 'Your session has ended. Sign in again to continue.',
     login: {
       heading: 'Sign in',

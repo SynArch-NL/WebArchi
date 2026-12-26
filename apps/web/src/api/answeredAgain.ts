@@ -1,0 +1,45 @@
+// What the web does by itself once the app-api answers again after a moment without an answer
+// (#580). Two reads tell: the session's (session/SessionGate.tsx) and the open model's
+// (model/OpenModel.tsx). While a later read of one of them fails, it is read again every
+// `READ_AGAIN_MS`; when it is answered, every read that the screens show as failed is made again,
+// once. No other read repeats itself, so that an app-api that starts gets two small calls from
+// each page, and then what failed. The model tree, which reads outside a component, does its own
+// part (workbench/tree/ModelTree.tsx).
+
+import type { QueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
+
+/**
+ * How long after a read of the session or of the open model that failed it is made again, while the
+ * user looks at the page: so the page learns by itself that the app-api answers again. A user who
+ * returns to the window has it made at once.
+ */
+export const READ_AGAIN_MS = 15_000;
+
+/**
+ * Makes the reads that the screens show as failed again: they would say otherwise until the user
+ * next returns to the window. A read that is under way already, as those that the return to the
+ * window started, is left to end.
+ */
+export function readFailedAgain(client: QueryClient): void {
+  void client.refetchQueries(
+    { type: 'active', predicate: ({ state }) => state.status === 'error' },
+    { cancelRefetch: false },
+  );
+}
+
+/**
+ * Calls `then` when a later read that failed is answered: when `failed`, the `isRefetchError` of its
+ * query, goes from true to false. A first read that is tried again counts as pending meanwhile, and
+ * not as answered.
+ */
+export function useAnsweredAgain(failed: boolean, then: () => void): void {
+  const before = useRef(failed);
+  useEffect(() => {
+    const answered = before.current && !failed;
+    before.current = failed;
+    if (answered) {
+      then();
+    }
+  }, [failed, then]);
+}
