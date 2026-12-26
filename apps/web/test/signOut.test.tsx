@@ -22,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, importArchimateFile } from '../src/api/queries.ts';
 import { App } from '../src/App.tsx';
 import { ASK_AGAIN_MS } from '../src/session/Leaving.tsx';
+import { changePassword } from '../src/session/session.ts';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { addTemplateFile } from '../src/templates/templatesApi.ts';
@@ -556,6 +557,65 @@ describe.each(SIGN_OUTS)(
       expect(asked.tries).toBe(2);
       expect(shown()).toEqual(STILL_SIGNED_IN);
       await fifteenSeconds();
+      expect(shown()).toEqual(SIGN_IN);
+    });
+
+    it('and gives the end that is asked for after the change fifteen seconds as well', async () => {
+      await signedIn();
+      const answer = held('post', '*/api/models');
+      const made = expectData(postApiModels({ client: api, body: {} }));
+      const hanging = gateOf();
+      const asked = answers(
+        signOut,
+        ended,
+        async () => {
+          await hanging.passed;
+          return ended();
+        },
+        ended,
+      );
+      await choose(signOut.entry);
+      screen.getByText(/A change of yours is still being stored/);
+      answer.open();
+      await made;
+      await settled();
+      expect(asked.tries).toBe(2);
+      screen.getByText('Signing you out…');
+      await fifteenSeconds();
+      expect(shown()).toEqual(STILL_SIGNED_IN);
+      screen.getByText('The error: The App API did not answer in time.');
+      await fifteenSeconds();
+      expect(asked.tries).toBe(3);
+      expect(shown()).toEqual(SIGN_IN);
+      hanging.open();
+    });
+
+    it('and after a change of the own password, whose answer brings no screens back', async () => {
+      const { client } = await signedIn();
+      const answer = gateOf();
+      server.use(
+        http.post('*/api/session/password', async () => {
+          await answer.passed;
+          return HttpResponse.json(session);
+        }),
+      );
+      const changed = changePassword(client, {
+        currentPassword: ADMIN_PASSWORD,
+        newPassword: 'another long password',
+      });
+      const end = gateOf();
+      answers(signOut, async () => {
+        await end.passed;
+        return ended();
+      });
+      await choose(signOut.entry);
+      // The change is answered with a new session while the sign-out waits for its own answer.
+      answer.open();
+      await act(() => changed);
+      await settled();
+      expect(shown()).toEqual({ screens: false, signIn: false, stillSignedIn: false });
+      end.open();
+      await settled();
       expect(shown()).toEqual(SIGN_IN);
     });
 

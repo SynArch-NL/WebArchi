@@ -54,14 +54,31 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
     let gone = false;
     let next: ReturnType<typeof setTimeout> | undefined;
     const call = new AbortController();
-    const limit = setTimeout(() => {
-      call.abort(new Error(t('session.leaving.noAnswer')));
-    }, ASK_AGAIN_MS);
-    void askForTheEnd(all, call.signal, () => {
-      clearTimeout(limit);
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    /** Every call for the end has the limit; the wait for a change between two of them has none. */
+    const limited = () => {
+      limit = setTimeout(() => {
+        call.abort(new Error(t('session.leaving.noAnswer')));
+      }, ASK_AGAIN_MS);
+    };
+    const waits = (answered: boolean) => {
       if (!gone) {
-        setTries((tries) => ({ ...tries, answered: true }));
+        // The app-api has answered, so what an earlier try said no longer holds.
+        setTries(({ started: tried }) => ({ started: tried, asking: true, answered }));
       }
+    };
+    limited();
+    void askForTheEnd(all, call.signal, {
+      onWait: () => {
+        clearTimeout(limit);
+        waits(true);
+      },
+      onAsk: () => {
+        if (!gone) {
+          limited();
+          waits(false);
+        }
+      },
     })
       .then(
         () => {

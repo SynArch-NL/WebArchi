@@ -266,21 +266,23 @@ export function signOutEverywhere(client: QueryClient): void {
  * Asks the app-api to end the session, here or everywhere, and throws unless it answered so before
  * `signal` ends the call. A sign-out comes after the changes of this page that are under way: while
  * a call that changes something has no answer yet, the end is asked for once more after it. That
- * wait has no limit of its own, as the browser and the proxy end such a call; `onAnswered` tells that
- * the app-api has answered and that the page waits for them.
+ * wait has no limit of its own, as the browser and the proxy end such a call: `onWait` tells that the
+ * app-api has answered and that the wait begins, and `onAsk` that it is over and the next call for the
+ * end goes out, which has a limit again.
  */
 export async function askForTheEnd(
   everywhere: boolean,
   signal: AbortSignal,
-  onAnswered: () => void,
+  { onWait, onAsk }: { readonly onWait: () => void; readonly onAsk: () => void },
 ): Promise<void> {
   await askOnce(everywhere, signal);
   for (let changes = changesOver(); changes !== undefined; changes = changesOver()) {
-    onAnswered();
+    onWait();
     const stopped = new Promise((resolve) => {
       signal.addEventListener('abort', resolve, { once: true });
     });
     await Promise.race([changes, stopped]);
+    onAsk();
     // Once the page has gone on without this try, this throws without a call.
     await askOnce(everywhere, signal);
   }
@@ -323,8 +325,11 @@ export async function changePassword(
   );
   const user: SessionUser = data.user;
   // The user stays, with a new session: the queries and the content stay too. The sessions that
-  // the change ended elsewhere end there by their 401.
-  become(client, { kind: 'signedIn', user });
+  // the change ended elsewhere end there by their 401. A user who signs out meanwhile goes on doing
+  // so: the sign-out waits for this change, and asks for the end of the new session.
+  if (client.getQueryData<SessionState>(SESSION_KEY)?.kind !== 'leaving') {
+    become(client, { kind: 'signedIn', user });
+  }
   return user;
 }
 
