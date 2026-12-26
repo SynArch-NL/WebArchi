@@ -175,6 +175,8 @@ A test protects a rule only when it fails once the rule is broken. `scripts/lib/
 
 Issue #317 added the rules that hold for every gesture of the diagram engine ([ADR-0012](adr/0012-diagram-engine.md)): a cancelled press is no tap and no long press any more, a press begins one gesture, no other pointer reaches it, a click whose release never came is forgotten, a destroyed diagram hears nothing, and the waiting pointer moves are handled before the other events and calls, with the exceptions that the ADR names.
 
+Its split into modules added the rules of the viewport presenter, which part of the view the screen shows, with tests that were written before the code moved (`packages/diagram/test/viewport-presenter.test.ts`): the host hears of each new viewport once, the wheel and the mouse move the view only as the ADR says, the handles follow the scale, a pinch shows its picture and gives the page back as it was, and the calls of the host reveal and fit what they are asked for.
+
 Issue #315 added the rules of the queries that the reader, the editor, and the deletion share, and of what goes with them:
 
 - **The queries:** a large set of objects is searched in chunks, a subject that several chunks find is answered once, and a query answers objects of its own model only (a mutant for each query that `apps/app-api/test/two-models.test.ts` holds).
