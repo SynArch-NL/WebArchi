@@ -5,179 +5,57 @@
 // not read yet, an import that updates the view, an edit made before the view was closed and opened
 // again, and another tab's change; new objects, and objects of the view that were nested there. And
 // when they are made on the view as shown: once the view has read the objects, after a step or an edit
-// that brings none or was refused, and after another tab's change that brings none. Each is held to
+// that was refused, and after another tab's change that brings none. Each is held to
 // what the app-api stores (`storedView.ts`), which is what Archi's list of children holds after the same
 // commands (DeleteDiagramObjectCommand and CreateDiagramObjectCommand with ObjectPositionAction and
 // DeleteContainerAction). The view's own edits that add objects are tested in `views.test.tsx`
-// (#476), and the touch shell in `touchMenus.test.tsx`.
+// (#476), the steps that take objects away or change them in `afterUndo.test.tsx` (#585), and the
+// touch shell in `touchMenus.test.tsx`.
 
-import type { QueryClient } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Operation } from '@webarchi/app-api-client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { closeExchangeDialog, openModelImport } from '../src/exchange/exchangeDialogs.ts';
+import { openModelImport } from '../src/exchange/exchangeDialogs.ts';
 import { setModelImportOptions } from '../src/exchange/importModel.ts';
-import { Workbench } from '../src/workbench/Workbench.tsx';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
-import { useLayoutHeight } from './layoutHeight.ts';
-import { readsSettled, renderWithProviders, useFixtureServer } from './render.tsx';
 import {
-  IMPORTED_NOTE,
-  LAYERED,
-  SERVICES,
-  storedAndRead as storedAndReadBy,
-  storedView,
-  type StoredView,
-} from './storedView.ts';
+  AFTER,
+  BEFORE,
+  bringToFront,
+  click,
+  deleteKeeping,
+  drag,
+  drawnAt,
+  drawnOf,
+  drawNote,
+  figure,
+  FIRST,
+  HOLDING,
+  host,
+  nextTask,
+  open,
+  openView,
+  PROCESSES,
+  redo,
+  reopenView,
+  row,
+  SECOND,
+  select,
+  storedAndRead,
+  tellChange,
+  THIRD,
+  types,
+  undo,
+  useLayeredView,
+} from './layeredView.tsx';
+import { IMPORTED_NOTE, LAYERED, SERVICES, type StoredView } from './storedView.ts';
 
-/** The objects of External Business Services, in their stored order. */
-const [FIRST, SECOND, THIRD] = ['4081', '4079', '4080'] as const;
 /** The name in the model tree of the element that the third shows. */
 const THIRD_NAME = 'Customer Information Service';
-/** Business processes and internal actors / roles: an object, one that holds four, and another. */
-const PROCESSES = '4082';
-const [BEFORE, HOLDING, AFTER] = ['4094', '4088', '4095'] as const;
 
-useLayoutHeight(4000);
-useFixtureServer();
-beforeEach(() => {
-  window.localStorage.clear();
-  // Without snapping, so that a drag lands where the pointer went.
-  window.localStorage.setItem(
-    'webarchi.diagram.grid.v1',
-    JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
-  );
-  FakeEventSource.opened.length = 0;
-  vi.stubGlobal('EventSource', FakeEventSource);
-});
-afterEach(() => {
-  act(() => {
-    closeExchangeDialog();
-  });
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
-const host = () => {
-  const found = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
-  if (found === null) {
-    throw new Error('No view');
-  }
-  return found;
-};
-const canvas = () => host().querySelector('svg');
-const row = (title: string) => {
-  const found = [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
-    (each) => each.title === title,
-  );
-  if (found === undefined) {
-    throw new Error(`No tree row ${title}`);
-  }
-  return found;
-};
-/** Opens a folder of the model tree, or a view. */
-const open = async (title: string) => {
-  await waitFor(() => {
-    expect(row(title)).toBeTruthy();
-  });
-  fireEvent.click(row(title));
-  fireEvent.doubleClick(row(title));
-};
-/** The objects among `ids` in the order in which the view draws them, the last in front. */
-const drawnOf = (ids: readonly string[]) =>
-  [...(canvas()?.querySelectorAll('[data-id]') ?? [])]
-    .map((node) => node.getAttribute('data-id') ?? '')
-    .filter((id) => ids.includes(id));
-const nextTask = () =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, 0);
-  });
-const figure = (id: string) => canvas()?.querySelector(`[data-id="${id}"]`) ?? null;
-/** The point well inside an object, where the view draws it now. */
-const pointIn = (id: string) => {
-  const place = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(
-    figure(id)?.getAttribute('transform') ?? '',
-  );
-  if (place === null) {
-    throw new Error(`No figure ${id}`);
-  }
-  return { clientX: Number(place[1]) + 12, clientY: Number(place[2]) + 12 };
-};
-const point = (type: string, at: { clientX: number; clientY: number }) => {
-  canvas()?.dispatchEvent(
-    new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at }),
-  );
-};
-const click = (id: string) => {
-  const at = pointIn(id);
-  point('pointerdown', at);
-  point('pointerup', at);
-  return at;
-};
-/** Chooses the entry of a path in the view's menu of an object, which it selects. */
-const choose = async (id: string, ...path: readonly [string, RegExp][]) => {
-  fireEvent.contextMenu(canvas() ?? host(), click(id));
-  for (const [menu, entry] of path) {
-    fireEvent.click(
-      within(await screen.findByRole('menu', { name: menu })).getByRole('menuitem', {
-        name: entry,
-      }),
-    );
-  }
-};
-const bringToFront = (id: string) =>
-  choose(id, ['View menu', /^Order/], ['Order', /^Bring to Front/]);
-const deleteKeeping = (id: string) => choose(id, ['View menu', /^Delete from View \(keep/]);
-/** Drags an object over a distance on the canvas. */
-const drag = (id: string, dx: number, dy: number) => {
-  const at = pointIn(id);
-  const to = { clientX: at.clientX + dx, clientY: at.clientY + dy };
-  point('pointerdown', at);
-  point('pointermove', to);
-  point('pointerup', to);
-};
-const undo = () => {
-  fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
-};
-const redo = () => {
-  fireEvent.keyDown(window, { key: 'y', ctrlKey: true });
-};
-
-/** The query client of the workbench that `openView` rendered last. */
-let client: QueryClient;
-/** The workbench with the Layered View open, over the view as stored. */
-async function openView(): Promise<StoredView> {
-  const stored = storedView();
-  ({ client } = renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />));
-  await open('Layered View');
-  await waitFor(() => {
-    expect(figure(FIRST)).not.toBeNull();
-  });
-  FakeEventSource.opened.at(-1)?.emit('hello', { stream: 'S1', lastChange: null });
-  await readsSettled();
-  return stored;
-}
-/** Closes the view's tab and opens the view again. */
-const reopenView = async () => {
-  const tab = [...document.querySelectorAll('.dv-default-tab')].find(
-    (each) => each.textContent === 'Layered View',
-  );
-  fireEvent.click(tab?.querySelector('.dv-default-tab-action') ?? document.body);
-  await waitFor(() => {
-    expect(document.querySelector(`[data-view="${LAYERED}"]`)).toBeNull();
-  });
-  await open('Layered View');
-  await waitFor(() => {
-    expect(figure(FIRST)).not.toBeNull();
-  });
-  await readsSettled();
-};
-/** Makes an edit, or undoes one, and waits until the view has read itself after its answer. */
-const storedAndRead = (stored: StoredView, make: () => void | Promise<void>) =>
-  storedAndReadBy(client, stored, make);
-const types = (stored: StoredView) => stored.sent.map((operation) => operation.type);
+useLayeredView();
 
 /** Something that brings an object into External Business Services. */
 interface Coming {
@@ -186,18 +64,9 @@ interface Coming {
   readonly object: string;
   /** What an Undo or a Redo sends, when it is no `restore`. */
   readonly sends?: 'reparentComponents';
+  /** Whether the view shows it at once, as an Undo or a Redo of an edit of its own (#566). */
+  readonly shown?: true;
 }
-/** Puts a note of the palette in that group. */
-const drawNote = () => {
-  fireEvent.click(
-    within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', {
-      name: 'Note',
-    }),
-  );
-  for (const type of ['pointerdown', 'pointerup']) {
-    point(type, { clientX: 620, clientY: 230 });
-  }
-};
 const createNote = async (stored: StoredView): Promise<string> => {
   await storedAndRead(stored, drawNote);
   const note = stored.childrenOf(SERVICES).at(-1) ?? '';
@@ -211,13 +80,6 @@ const deleteThird = (stored: StoredView) =>
   });
 /** The place of the other group's object in External Business Services, in a free part of it. */
 const IN_SERVICES = { x: 560, y: 43, width: 115, height: 40 };
-/** Tells of a change that another tab made, by the types of its operations. */
-const tellChange = (...operations: string[]) => {
-  FakeEventSource.opened.at(-1)?.emit('change', {
-    lastChange: { by: 'someone', at: '2026-12-26T10:00:00.000Z', operation: operations[0] },
-    operations,
-  });
-};
 /** A change that another tab makes, as an object that comes. */
 const someoneElse = (object: string, start: (stored: StoredView) => void) => (stored: StoredView) =>
   Promise.resolve({
@@ -227,6 +89,21 @@ const someoneElse = (object: string, start: (stored: StoredView) => void) => (st
     },
   });
 
+/** Deletes the element of the third in the model tree, which an Undo brings back. */
+const undoInTree = async (stored: StoredView): Promise<Coming> => {
+  await open('Business');
+  await open('Products');
+  await waitFor(() => {
+    expect(row(THIRD_NAME)).toBeTruthy();
+  });
+  fireEvent.click(row(THIRD_NAME));
+  fireEvent.keyDown(row(THIRD_NAME), { key: 'Delete', code: 'Delete' });
+  const dialog = await screen.findByRole('dialog', { name: 'Delete' });
+  await storedAndRead(stored, () => {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes' }));
+  });
+  return { start: undo, object: THIRD };
+};
 /** The ways in which an object comes into the group, each once the view shows the state before. */
 type Way = readonly [string, (stored: StoredView) => Promise<Coming>];
 const steps: readonly Way[] = [
@@ -234,32 +111,16 @@ const steps: readonly Way[] = [
     'an Undo of Delete from View',
     async (stored) => {
       await deleteThird(stored);
-      return { start: undo, object: THIRD };
+      return { start: undo, object: THIRD, shown: true };
     },
   ],
-  [
-    'an Undo of a delete in the model tree',
-    async (stored) => {
-      await open('Business');
-      await open('Products');
-      await waitFor(() => {
-        expect(row(THIRD_NAME)).toBeTruthy();
-      });
-      fireEvent.click(row(THIRD_NAME));
-      fireEvent.keyDown(row(THIRD_NAME), { key: 'Delete', code: 'Delete' });
-      const dialog = await screen.findByRole('dialog', { name: 'Delete' });
-      await storedAndRead(stored, () => {
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Yes' }));
-      });
-      return { start: undo, object: THIRD };
-    },
-  ],
+  ['an Undo of a delete in the model tree', undoInTree],
   [
     'a Redo of a create',
     async (stored) => {
       const note = await createNote(stored);
       await storedAndRead(stored, undo);
-      return { start: redo, object: note };
+      return { start: redo, object: note, shown: true };
     },
   ],
   [
@@ -269,7 +130,7 @@ const steps: readonly Way[] = [
         drag(THIRD, 700, 0);
       });
       expect(stored.childrenOf(SERVICES)).toEqual([FIRST, SECOND]);
-      return { start: undo, object: THIRD, sends: 'reparentComponents' };
+      return { start: undo, object: THIRD, sends: 'reparentComponents', shown: true };
     },
   ],
   [
@@ -280,7 +141,7 @@ const steps: readonly Way[] = [
       });
       expect(stored.childrenOf(SERVICES)).toEqual([FIRST, SECOND, THIRD, AFTER]);
       await storedAndRead(stored, undo);
-      return { start: redo, object: AFTER, sends: 'reparentComponents' };
+      return { start: redo, object: AFTER, sends: 'reparentComponents', shown: true };
     },
   ],
 ];
@@ -330,27 +191,26 @@ const others: readonly Way[] = [
   ],
 ];
 
-/**
- * Selects an object, so that the gesture on it opens no Properties of its own: these read the view as
- * they open, since the tests' query client takes no answer for fresh.
- */
-const select = async (id: string) => {
-  click(id);
-  await readsSettled();
-};
 const selectFirst = () => select(FIRST);
-/** Where the view draws an object now, if it does. */
-const drawnAt = (id: string) => figure(id)?.getAttribute('transform');
-/** Starts what brings the object, and waits until it is made and the screen does not show it yet. */
-const comeUnread = async (stored: StoredView, { start, object }: Coming) => {
-  const onScreen = stored.holdRead();
+/** Starts what brings the object, and says that the screen shows it at once, or as before. */
+const startsAtOnce = ({ start, object, shown }: Coming) => {
   const before = drawnAt(object);
   start();
+  if (shown === true) {
+    expect(drawnAt(object)).toBeDefined();
+    expect(drawnAt(object)).not.toBe(before);
+  } else {
+    expect(drawnAt(object)).toBe(before);
+  }
+};
+/** Starts what brings the object, and waits until it is made and the view has not read it yet. */
+const comeUnread = async (stored: StoredView, coming: Coming) => {
+  const onScreen = stored.holdRead();
+  startsAtOnce(coming);
   await waitFor(() => {
     expect(onScreen.begun()).toBe(true);
   });
-  expect(stored.childrenOf(SERVICES)).toContain(object);
-  expect(drawnAt(object)).toBe(before);
+  expect(stored.childrenOf(SERVICES)).toContain(coming.object);
 };
 /** The first object of the group is in front of all that the group held, in the model and drawn. */
 const firstInFront = async (stored: StoredView, siblings: readonly string[]) => {
@@ -395,12 +255,12 @@ describe('a gesture right after objects came into the view by another way than i
     'Order ▸ Bring to Front counts the object of %s under way, as Archi does',
     async (_way, prepare) => {
       const stored = await openView();
-      const { start, object, sends = 'restore' } = await prepare(stored);
+      const coming = await prepare(stored);
+      const { object, sends = 'restore' } = coming;
       await selectFirst();
       const answer = stored.holdAnswer(sends);
-      const before = drawnAt(object);
       const made = types(stored).length;
-      start();
+      startsAtOnce(coming);
       await waitFor(() => {
         expect(types(stored).slice(made)).toEqual([sends]);
       });
@@ -409,7 +269,6 @@ describe('a gesture right after objects came into the view by another way than i
       await bringToFront(FIRST);
       await nextTask();
       expect(types(stored).slice(made)).toEqual([sends]);
-      expect(drawnAt(object)).toBe(before);
       answer.open();
       await waitFor(() => {
         expect(types(stored).at(-1)).toBe('reorderComponents');
@@ -490,9 +349,10 @@ describe('a gesture right after objects came into the view by another way than i
 
   it('Order ▸ after an Undo whose answer was lost counts what it may have brought back', async () => {
     const stored = await openView();
-    await deleteThird(stored);
+    // The Undo of an edit that the view did not make, so that the view shows nothing of it.
+    const coming = await undoInTree(stored);
     stored.loseAnswer('restore');
-    await comeUnread(stored, { start: undo, object: THIRD });
+    await comeUnread(stored, coming);
     await bringToFront(FIRST);
     await firstInFront(stored, [FIRST, SECOND, THIRD]);
   });
@@ -507,17 +367,14 @@ describe('a gesture right after objects came into the view by another way than i
     await firstInFront(stored, [FIRST, SECOND, THIRD]);
   });
 
-  it('Order ▸ is made on the view as shown after an Undo that brings no object, as before', async () => {
+  it('Order ▸ is made on the view as shown once the view has read an Undo that brings no object', async () => {
     const stored = await openView();
-    // A drag in another group, whose Undo the view has not read when the Order is asked for.
     await storedAndRead(stored, () => {
       drag(AFTER, 0, 12);
     });
-    const onScreen = stored.holdRead();
-    undo();
-    await waitFor(() => {
-      expect(onScreen.begun()).toBe(true);
-    });
+    // Until the read, it reads the view itself after every Undo (#585, `afterUndo.test.tsx`).
+    await storedAndRead(stored, undo);
+    await selectFirst();
     await orderedAsShown(stored, FIRST);
     await firstInFront(stored, [FIRST, SECOND, THIRD]);
   });

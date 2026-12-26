@@ -16,8 +16,11 @@
 // conflict, after which the panel reads the object again.
 //
 // An undo or redo expects exactly the version its command produced, and returns an object to an
-// earlier version: after one, the object's own changes are forgotten, so that a read of the
-// earlier version is not taken for a stale one.
+// earlier version. After one, the changes of a concept, a folder, or the model are forgotten, so that
+// a read of the earlier version is not taken for a stale one. Those of a view and its components are
+// followed (#566), as a view shows what an undo or redo leaves of it at once, before its read: a
+// gesture made on that scene expects the version of the read, and is moved on to the one after the
+// step. What no view shows of the step is `drawing`, so a gesture on it meets the conflict.
 //
 // An operation may change objects whose versions it does not expect: a change of property keys
 // changes every object with the keys, an import the objects it updates, a deleted specialization
@@ -346,7 +349,7 @@ export const OWN_VERSIONS_OF: {
   // Its `expected` is the version of the whole content of the model, a hash that no object has
   // and no answer gives: there is nothing to move it on to. It is an inverse only, which the
   // stack sends as it is; its answer names the objects that it sets back with their versions
-  // before, and the client forgets their own changes, as after every undo and redo.
+  // before, and the client forgets their own changes (`followStep`).
   replaceModel: NO_OBJECT_VERSIONS,
   // A new ID for an object (issue #372): the object is a new target after it, as a created one is,
   // and the objects that refer to it change that reference only, which no edit depends on; the
@@ -360,6 +363,21 @@ export const OWN_VERSIONS_OF: {
     answered: () => ['other'],
   },
 };
+
+/**
+ * The operation types that change what a gesture on a component is built on in the scene: its place, its
+ * container, its bendpoints, or its ends. An undo or redo of one is `drawing` for the components that no
+ * view shows as it leaves them. The order among the siblings is not among it: only the gestures that
+ * name every child depend on it, and after an undo or redo they are made on a read of their own (#585).
+ */
+const IN_THE_SCENE: ReadonlySet<SingleType> = new Set<SingleType>([
+  'setBounds',
+  'reparentComponents',
+  'setBendpoints',
+  'reconnect',
+  'invertRelationships',
+  'setConnectionEnds',
+]);
 
 /** The decision for an operation type that expects versions, or changes objects without. */
 function entryOf(
@@ -521,10 +539,73 @@ export class OwnVersions {
     this.replacedBy.set(key, versions);
   }
 
-  /** Forgets the own changes of the objects that an undo or redo changed. */
-  forget(answered: readonly { readonly target: Target }[]): void {
-    for (const { target } of answered) {
+  /**
+   * Forgets the own changes of what an undo or a redo names whose answer was lost: it may have led the
+   * objects back to an earlier version, which the read after it then shows, and which is not to be moved
+   * on to the later one.
+   */
+  forgetNamed(sent: Operation): void {
+    for (const { target } of expectations(sent)) {
       this.replacedBy.delete(keyOf(target));
+    }
+  }
+
+  /**
+   * Follows an undo or a redo, which `sent` the operation that its command answered: the versions that
+   * it led to of views and their components, as `record` follows those of an edit (#566). `shown` names
+   * the components that a view shows as the step leaves them; another whose place, bendpoints, or ends
+   * the step changed is `drawing`. The own changes of the other objects that it changed are
+   * forgotten, and so are those of every object after the undo or redo of an import, which does not
+   * tell what it changes. An object that it brings back into a view has the version from before it
+   * left, to which its own changes still lead.
+   */
+  followStep(
+    sent: Operation,
+    answered: readonly {
+      readonly target: Target;
+      readonly version: string;
+      readonly previous?: string;
+    }[],
+    shown: readonly string[] = [],
+  ): void {
+    const everything = singlesOf(sent).some(({ type }) => type === 'replaceModel');
+    for (const { target } of answered) {
+      if (everything || (target.kind !== 'component' && target.kind !== 'view')) {
+        this.replacedBy.delete(keyOf(target));
+      }
+    }
+    if (everything) {
+      return;
+    }
+    const seen = new Set(shown);
+    /** What the step changed of the objects that it names, with the version that it expects of each. */
+    const named = new Map<string, { readonly before: string; readonly changes: OwnChange[] }>();
+    for (const { target, expected, type } of expectations(sent)) {
+      const change: OwnChange =
+        target.kind === 'component' && IN_THE_SCENE.has(type) && !seen.has(target.id)
+          ? 'drawing'
+          : (decisionOf(type)?.changes ?? 'other');
+      const earlier = named.get(keyOf(target));
+      named.set(keyOf(target), {
+        before: earlier?.before ?? expected,
+        changes: [...(earlier?.changes ?? []), change],
+      });
+    }
+    const alongside = [...answeredChanges(sent)];
+    for (const { target, version, previous } of answered) {
+      if (target.kind !== 'component' && target.kind !== 'view') {
+        continue;
+      }
+      const known = named.get(keyOf(target));
+      if (known !== undefined) {
+        this.replace(keyOf(target), known.before, version, known.changes);
+      } else if (previous !== undefined) {
+        // Changed without being named, such as the connections of a turned relationship.
+        const changes = alongside.map((change) =>
+          change === 'drawing' && seen.has(target.id) ? 'other' : change,
+        );
+        this.replace(keyOf(target), previous, version, changes);
+      }
     }
   }
 }

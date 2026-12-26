@@ -1,0 +1,197 @@
+// The Layered View of Archisurance in the classic shell, over the view as it is stored
+// (`storedView.ts`), with what a user does there: a press, a drag, a choice of the view's menu, an
+// Undo, and a Redo. For the tests of a gesture right after an edit that did not come from the view's
+// own gestures, such as an Undo (#506, #566, #585).
+
+import type { QueryClient } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, vi } from 'vitest';
+
+import { closeExchangeDialog } from '../src/exchange/exchangeDialogs.ts';
+import { Workbench } from '../src/workbench/Workbench.tsx';
+import { FakeEventSource } from './fakeEventSource.ts';
+import * as fixtures from './fixtures/archisurance.ts';
+import { useLayoutHeight } from './layoutHeight.ts';
+import { readsSettled, renderWithProviders, useFixtureServer } from './render.tsx';
+import {
+  LAYERED,
+  storedAndRead as storedAndReadBy,
+  storedView,
+  type StoredView,
+} from './storedView.ts';
+
+/** The objects of External Business Services, in their stored order. */
+export const [FIRST, SECOND, THIRD] = ['4081', '4079', '4080'] as const;
+/** Business processes and internal actors / roles: an object, one that holds four, and another. */
+export const PROCESSES = '4082';
+export const [BEFORE, HOLDING, AFTER] = ['4094', '4088', '4095'] as const;
+
+/** Sets up the tests of a file for the view: its server, its event stream, and a clean browser. */
+export function useLayeredView(): void {
+  useLayoutHeight(4000);
+  useFixtureServer();
+  beforeEach(() => {
+    window.localStorage.clear();
+    // Without snapping, so that a drag lands where the pointer went.
+    window.localStorage.setItem(
+      'webarchi.diagram.grid.v1',
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    FakeEventSource.opened.length = 0;
+    vi.stubGlobal('EventSource', FakeEventSource);
+  });
+  afterEach(() => {
+    act(() => {
+      closeExchangeDialog();
+    });
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+}
+
+export const host = () => {
+  const found = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+  if (found === null) {
+    throw new Error('No view');
+  }
+  return found;
+};
+export const canvas = () => host().querySelector('svg');
+export const row = (title: string) => {
+  const found = [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+    (each) => each.title === title,
+  );
+  if (found === undefined) {
+    throw new Error(`No tree row ${title}`);
+  }
+  return found;
+};
+/** Opens a folder of the model tree, or a view. */
+export const open = async (title: string) => {
+  await waitFor(() => {
+    expect(row(title)).toBeTruthy();
+  });
+  fireEvent.click(row(title));
+  fireEvent.doubleClick(row(title));
+};
+/** The objects among `ids` in the order in which the view draws them, the last in front. */
+export const drawnOf = (ids: readonly string[]) =>
+  [...(canvas()?.querySelectorAll('[data-id]') ?? [])]
+    .map((node) => node.getAttribute('data-id') ?? '')
+    .filter((id) => ids.includes(id));
+export const nextTask = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+export const figure = (id: string) => canvas()?.querySelector(`[data-id="${id}"]`) ?? null;
+/** The point well inside an object, where the view draws it now. */
+export const pointIn = (id: string) => {
+  const place = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(
+    figure(id)?.getAttribute('transform') ?? '',
+  );
+  if (place === null) {
+    throw new Error(`No figure ${id}`);
+  }
+  return { clientX: Number(place[1]) + 12, clientY: Number(place[2]) + 12 };
+};
+export const point = (type: string, at: { clientX: number; clientY: number }) => {
+  canvas()?.dispatchEvent(
+    new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at }),
+  );
+};
+export const click = (id: string) => {
+  const at = pointIn(id);
+  point('pointerdown', at);
+  point('pointerup', at);
+  return at;
+};
+/** Chooses the entry of a path in the view's menu of an object, which it selects. */
+export const choose = async (id: string, ...path: readonly [string, RegExp][]) => {
+  fireEvent.contextMenu(canvas() ?? host(), click(id));
+  for (const [menu, entry] of path) {
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: menu })).getByRole('menuitem', {
+        name: entry,
+      }),
+    );
+  }
+};
+export const bringToFront = (id: string) =>
+  choose(id, ['View menu', /^Order/], ['Order', /^Bring to Front/]);
+export const deleteKeeping = (id: string) => choose(id, ['View menu', /^Delete from View \(keep/]);
+/** Drags an object over a distance on the canvas. */
+export const drag = (id: string, dx: number, dy: number) => {
+  const at = pointIn(id);
+  const to = { clientX: at.clientX + dx, clientY: at.clientY + dy };
+  point('pointerdown', at);
+  point('pointermove', to);
+  point('pointerup', to);
+};
+export const undo = () => {
+  fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+};
+export const redo = () => {
+  fireEvent.keyDown(window, { key: 'y', ctrlKey: true });
+};
+
+/** The query client of the workbench that `openView` rendered last. */
+let client: QueryClient;
+/** The workbench with the Layered View open, over the view as stored. */
+export async function openView(): Promise<StoredView> {
+  const stored = storedView();
+  ({ client } = renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />));
+  await open('Layered View');
+  await waitFor(() => {
+    expect(figure(FIRST)).not.toBeNull();
+  });
+  FakeEventSource.opened.at(-1)?.emit('hello', { stream: 'S1', lastChange: null });
+  await readsSettled();
+  return stored;
+}
+/** Closes the view's tab and opens the view again. */
+export const reopenView = async () => {
+  const tab = [...document.querySelectorAll('.dv-default-tab')].find(
+    (each) => each.textContent === 'Layered View',
+  );
+  fireEvent.click(tab?.querySelector('.dv-default-tab-action') ?? document.body);
+  await waitFor(() => {
+    expect(document.querySelector(`[data-view="${LAYERED}"]`)).toBeNull();
+  });
+  await open('Layered View');
+  await waitFor(() => {
+    expect(figure(FIRST)).not.toBeNull();
+  });
+  await readsSettled();
+};
+/** Makes an edit, or undoes one, and waits until the view has read itself after its answer. */
+export const storedAndRead = (stored: StoredView, make: () => void | Promise<void>) =>
+  storedAndReadBy(client, stored, make);
+export const types = (stored: StoredView) => stored.sent.map((operation) => operation.type);
+/** Where the view draws an object now, if it does. */
+export const drawnAt = (id: string) => figure(id)?.getAttribute('transform');
+/** Tells of a change that another tab made, by the types of its operations. */
+export const tellChange = (...operations: string[]) => {
+  FakeEventSource.opened.at(-1)?.emit('change', {
+    lastChange: { by: 'someone', at: '2026-12-26T10:00:00.000Z', operation: operations[0] },
+    operations,
+  });
+};
+/** Puts a note of the palette in External Business Services. */
+export const drawNote = () => {
+  fireEvent.click(
+    within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', {
+      name: 'Note',
+    }),
+  );
+  for (const type of ['pointerdown', 'pointerup']) {
+    point(type, { clientX: 620, clientY: 230 });
+  }
+};
+/**
+ * Selects an object, so that the gesture on it opens no Properties of its own: these read the view as
+ * they open, since the tests' query client takes no answer for fresh.
+ */
+export const select = async (id: string) => {
+  click(id);
+  await readsSettled();
+};

@@ -36,10 +36,10 @@ describe("the versions of this client's own edits", () => {
     expect(own.rebase(rename('theirs'))).toEqual(rename('theirs'));
   });
 
-  it('forgets the changes of an object that an undo or redo changed', () => {
+  it('forgets the changes of a concept that an undo or redo changed', () => {
     const own = new OwnVersions();
     own.record(rename('v1'), [{ target: actor, version: 'v2' }]);
-    own.forget([{ target: actor }]);
+    own.followStep(rename('v2'), [{ target: actor, version: 'v1' }]);
     expect(own.rebase(rename('v1'))).toEqual(rename('v1'));
   });
 
@@ -692,8 +692,143 @@ describe("the versions of this client's own edits", () => {
       const versions = new OwnVersions();
       versions.record({ type: 'importCsv', elements: '' }, answered);
       // The undo, a replaceModel, gives the actor back at v1.
-      versions.forget([{ target: actor }]);
+      const undo = {
+        type: 'replaceModel',
+        model: { eClass: 'ArchimateModel' },
+        expected: '',
+      } as Extract<Operation, { type: 'replaceModel' }>;
+      versions.followStep(undo, [{ target: actor, version: 'v1', previous: 'v2' }]);
       expect(versions.rebase(rename('v1'))).toEqual(rename('v1'));
+      // Of a component too, which another step would be followed of.
+      const component = { kind: 'component', id: 'k' } as const;
+      versions.record({ type: 'importModel', file: '', update: true, updateAll: true }, [
+        { target: component, version: 'k2', previous: 'k1' },
+      ]);
+      versions.followStep(undo, [{ target: component, version: 'k1', previous: 'k2' }]);
+      const moved = gestures(component, 'k2').setBounds;
+      expect(versions.rebase(moved)).toEqual(moved);
+    });
+
+    describe('an undo or redo of an edit of a view (#566)', () => {
+      const other = { kind: 'component', id: 'other' } as const;
+      const view = { kind: 'view', id: 'v' } as const;
+      type Follow = Parameters<OwnVersions['followStep']>;
+      /** The versions after an own drag of the connection from c1 to c2, and its undo to c1. */
+      const undone = (...[sent, answered, shown]: Follow) => {
+        const versions = new OwnVersions();
+        versions.record(gestures(connection, 'c1').setBounds, [
+          { target: connection, version: 'c2' },
+        ]);
+        versions.followStep(sent, answered, shown);
+        return versions;
+      };
+      const undo = gestures(connection, 'c2').setBounds;
+      const back = [{ target: connection, version: 'c1' }];
+
+      it('moves a gesture on that is built on what the view shows of it', () => {
+        const versions = undone(undo, back, [connection.id]);
+        for (const [name, gesture] of Object.entries(gestures(connection, 'c2'))) {
+          expect(versions.rebase(gesture), name).toEqual(
+            gestures(connection, 'c1')[name as keyof ReturnType<typeof gestures>],
+          );
+        }
+        // One built on the read from before the edit is right again as it is.
+        const drag = gestures(connection, 'c1').setBounds;
+        expect(versions.rebase(drag)).toEqual(drag);
+        // After a redo, both lead on to the version that the redo gives back.
+        versions.followStep(drag, [{ target: connection, version: 'c2' }], [connection.id]);
+        expect(versions.rebase(drag)).toEqual(gestures(connection, 'c2').setBounds);
+        expect(versions.rebase(undo)).toEqual(undo);
+      });
+
+      it('keeps a gesture on what no view shows of it, and moves on what depends on nothing', () => {
+        const versions = undone(undo, back, []);
+        for (const gesture of Object.values(gestures(connection, 'c2'))) {
+          expect(versions.rebase(gesture), gesture.type).toEqual(gesture);
+        }
+        for (const edit of Object.values(unrelated(connection, 'c2'))) {
+          expect(versions.rebase(edit), edit.type).toEqual({ ...edit, expected: 'c1' });
+        }
+      });
+
+      it('moves a drag on over an order that it took back, on which only the gestures on all children depend', () => {
+        const versions = undone(gestures(connection, 'c2').reorderComponents, back, []);
+        expect(versions.rebase(undo)).toEqual(gestures(connection, 'c1').setBounds);
+      });
+
+      it('moves a gesture on over a format that it took back, which no scene has to show', () => {
+        const versions = undone(unrelated(connection, 'c2').setFormat, back);
+        expect(versions.rebase(undo)).toEqual(gestures(connection, 'c1').setBounds);
+      });
+
+      it('keeps an edit by the place of a property from the list that it put back', () => {
+        const versions = undone(
+          {
+            type: 'addProperty',
+            target: connection,
+            expected: 'c2',
+            key: 'a',
+            value: 'b',
+            index: 0,
+          },
+          back,
+        );
+        const byIndex: Operation = {
+          type: 'setProperty',
+          target: connection,
+          expected: 'c2',
+          index: 0,
+          value: 'x',
+        };
+        expect(versions.rebase(byIndex)).toEqual(byIndex);
+      });
+
+      it('follows the connections of a turned relationship, those that the view shows as turned', () => {
+        const turn: Operation = {
+          type: 'invertRelationships',
+          targets: [{ target: { kind: 'concept', id: 'rel' }, expected: 'rel2' }],
+        };
+        const versions = undone(
+          turn,
+          [
+            { target: { kind: 'concept', id: 'rel' }, version: 'rel1' },
+            { target: connection, version: 'c1', previous: 'c2' },
+            { target: other, version: 'o1', previous: 'o2' },
+          ],
+          [connection.id],
+        );
+        const bent = gestures(connection, 'c2').setBendpoints;
+        expect(versions.rebase(bent)).toEqual(gestures(connection, 'c1').setBendpoints);
+        const elsewhere = gestures(other, 'o2').setBendpoints;
+        expect(versions.rebase(elsewhere)).toEqual(elsewhere);
+      });
+
+      it("follows the view's own version, and what leads to an object that it brings back", () => {
+        const router = (expected: string): Operation => ({
+          type: 'setConnectionRouter',
+          target: view,
+          connectionRouterType: 2,
+          expected,
+        });
+        const versions = undone(router('w2'), [{ target: view, version: 'w1' }]);
+        expect(versions.rebase(router('w2'))).toEqual(router('w1'));
+        // The component was dragged, deleted, and brought back with the version of its drag.
+        versions.followStep(
+          { type: 'restore', targets: [connection], objects: [], targetPositions: {} },
+          [{ target: connection, version: 'c2' }],
+          [connection.id],
+        );
+        expect(versions.rebase(gestures(connection, 'c1').setBounds)).toEqual(undo);
+      });
+
+      it('forgets what it names when its answer was lost', () => {
+        const versions = new OwnVersions();
+        const drag = gestures(connection, 'c1').setBounds;
+        versions.record(drag, [{ target: connection, version: 'c2' }]);
+        versions.forgetNamed(undo);
+        // It was stored: the read after it has c1 again, which is not led on to c2.
+        expect(versions.rebase(drag)).toEqual(drag);
+      });
     });
   });
 });

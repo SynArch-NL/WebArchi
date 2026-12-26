@@ -6556,7 +6556,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await waitFor(() => {
       expect(notices()).toContainEqual(
         expect.stringContaining(
-          'Bring to Front was not done: the view could not be read again to show the new objects that it waited for.',
+          'Bring to Front was not done: the view could not be read again after the changes before it.',
         ),
       );
     });

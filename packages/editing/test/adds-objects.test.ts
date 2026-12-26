@@ -1,13 +1,13 @@
-// Which operations bring objects into a container of a view that exists (#476, #506): those that add
-// objects to it, in the view's own edits and in the forms in which an Undo or a Redo brings objects
-// back, which the app-api answers as inverses; and the nestings. That these are the forms it answers is
-// held in the app-api (`apps/app-api/test/adds-objects.test.ts`), and so is each operation that its
-// round trip runs (`round-trip.test.ts`).
+// Which operations add objects to a view that exists (#476, #506), in the view's own edits and in the
+// forms in which an Undo or a Redo brings objects back, which the app-api answers as inverses; and which
+// types of another tab's operations may bring objects into a container, the nestings among them. That
+// these are the forms the app-api answers is held there (`apps/app-api/test/adds-objects.test.ts`), and
+// so is each operation that its round trip runs (`round-trip.test.ts`).
 
 import type { Operation } from '@webarchi/app-api-client';
 import { describe, expect, it } from 'vitest';
 
-import { addsObjects, bringsObjects, mayBringObjects } from '../src/adds-objects.ts';
+import { addsObjects, mayBringObjects } from '../src/adds-objects.ts';
 
 type Restore = Extract<Operation, { type: 'restore' }>;
 
@@ -109,24 +109,6 @@ describe('the objects that an operation brings into a view that exists', () => {
     ],
   ])('an operation adds objects to the view: %s', (_name, operation, adds) => {
     expect(addsObjects(operation)).toBe(adds);
-  });
-
-  it.each<readonly [string, Operation, boolean]>([
-    ['a nesting', reparent, true],
-    [
-      'Delete from View (keep children), which nests the children in the container above',
-      { type: 'compound', operations: [reparent, deletion] },
-      true,
-    ],
-    ['a restore of an object in a view', restore({ container: inView, object: note }), true],
-    ['a restore of a connection', restore({ container: inGroup, object: shown }), false],
-    [
-      'a compound of a rename and a delete',
-      { type: 'compound', operations: [rename, deletion] },
-      false,
-    ],
-  ])('an operation brings objects into a container: %s', (_name, operation, brings) => {
-    expect(bringsObjects(operation)).toBe(brings);
   });
 
   it.each<readonly [string, readonly string[], boolean]>([

@@ -691,10 +691,12 @@ export const en = {
     dropped: '{{label}} was not done: an edit before it was not done.',
     laterDroppedOne: 'The edit of this view after it was not done either.',
     laterDropped: 'The {{count}} edits of this view after it were not done either.',
-    newObjectsNotRead:
-      '{{label}} was not done: the view could not be read again to show the new objects that it waited for.',
+    childrenNotRead:
+      '{{label}} was not done: the view could not be read again after the changes before it.',
     viewFrozen:
       'The view is being read again after an edit whose outcome is not known; it takes no change until then.',
+    stepWaits:
+      'The change was not made: an Undo or a Redo before it still waits for its turn. Make it again once the view shows the result.',
     viewGone: 'The view no longer exists; its tab is closed.',
     undoFailed: 'Undo {{label}} was not possible, so it has left the undo history: {{reason}}',
     redoFailed: 'Redo {{label}} was not possible, so it has left the redo history: {{reason}}',

@@ -693,7 +693,13 @@ The client side of editing is tested in `packages/editing/test` without a DOM: t
 
 The objects that an operation changes without expecting their versions (issue #365) are held in the app-api. `own-versions.test.ts` runs every operation type that expects no version, and those that change objects beyond the versions they expect, on a stored model, each in a run that changes such objects: each object that it changes is in its answer with the version it had, and an edit of it after the operation, built on the read before, is no conflict, while a gesture on a view made before an own turn or import still meets one. The round trip of every operation (`round-trip.test.ts`) holds the answer of an operation of every type to the same, recorded as the client records it unless it is an inverse, and `changed-objects.test.ts` holds the objects that an import answers to the versions of every object of the model.
 
-Which operations bring objects into a container of a view that exists (issue #506), new or nested there, which the web asks before Order ▸ and Delete from View (keep children), is held there too: `adds-objects.test.ts` runs each kind of edit that adds objects to a view, takes them away, or nests them, its Undo, and its Redo on a stored model, and holds `addsObjects` and `bringsObjects` of the editing package to what they do. The round trip holds every operation that it runs to the same. A type that brings objects only in a case that neither of them runs is left to the review.
+Which operations bring objects into a container of a view that exists (issue #506), new or nested there, which the web asks before Order ▸ and Delete from View (keep children), is held there too: `adds-objects.test.ts` runs each kind of edit that adds objects to a view, takes them away, or nests them, its Undo, and its Redo on a stored model, and holds `addsObjects` of the editing package, and `mayBringObjects` for the types that an event names, to what they do. The round trip holds every operation that it runs to the same. A type that brings objects only in a case that neither of them runs is left to the review.
+
+What a view shows of an Undo or a Redo at once (issue #566) is held in three places:
+
+- `apps/web/test/ownScene.test.ts` holds what each edit changed on the scene, both ways, to the scene before the edit and the one after it.
+- `apps/app-api/test/own-versions.test.ts` runs the edits that a view shows at once on a stored model, each with its Undo, its Redo, and its Undo again, and holds the versions that a gesture after each of them expects to those that are stored.
+- `apps/web/test/afterUndo.test.tsx` makes the gestures in the workbench, before the view has read itself, and holds what is stored to where they were dropped. Its view as stored (`storedView.ts`) refuses an edit that expects another version, and its helpers (`layeredView.tsx`) serve the tests of issue #506 too.
 
 ## Local development
 
