@@ -325,9 +325,11 @@ export async function changePassword(
   );
   const user: SessionUser = data.user;
   // The user stays, with a new session: the queries and the content stay too. The sessions that
-  // the change ended elsewhere end there by their 401. A user who signs out meanwhile goes on doing
-  // so: the sign-out waits for this change, and asks for the end of the new session.
-  if (client.getQueryData<SessionState>(SESSION_KEY)?.kind !== 'leaving') {
+  // the change ended elsewhere end there by their 401. Only while the page has the user signed in: a
+  // sign-out that is under way waits for this change and asks for the end of the new session, and one
+  // that has ended stands, also when the rest of this answer comes after it.
+  const now = client.getQueryData<SessionState>(SESSION_KEY);
+  if (now?.kind === 'signedIn' && now.user.id === user.id) {
     become(client, { kind: 'signedIn', user });
   }
   return user;

@@ -619,6 +619,38 @@ describe.each(SIGN_OUTS)(
       expect(shown()).toEqual(SIGN_IN);
     });
 
+    it('and stands when the rest of the answer to a change of the own password comes after it', async () => {
+      const { client } = await signedIn();
+      const rest = gateOf();
+      // The head of the answer comes at once, with the cookie, and its body later: the mocked
+      // server hands an answer over as a whole.
+      const send = globalThis.fetch;
+      vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+        if (!(input instanceof Request && input.url.endsWith('/api/session/password'))) {
+          return send(input, init);
+        }
+        const answer = HttpResponse.json(session);
+        const whole = answer.text();
+        vi.spyOn(answer, 'text').mockImplementation(async () => {
+          await rest.passed;
+          return whole;
+        });
+        return Promise.resolve(answer);
+      });
+      const changed = changePassword(client, {
+        currentPassword: ADMIN_PASSWORD,
+        newPassword: 'another long password',
+      });
+      await settled();
+      answers(signOut, ended);
+      await choose(signOut.entry);
+      expect(shown()).toEqual(SIGN_IN);
+      rest.open();
+      await act(() => changed);
+      await settled();
+      expect(shown()).toEqual(SIGN_IN);
+    });
+
     it('and waits for no read', async () => {
       await signedIn();
       const answer = held('get', '*/api/models');
