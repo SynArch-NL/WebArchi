@@ -5,6 +5,8 @@
 // (decision 5.12). Workset 5; the grants of a
 // deleted user with the admin's takeover of the models the user owned alone, the models a user
 // owns, and the orphan cleanup come with the grants (workset 6a).
+// An admin never changes the level or the state of their own account, sets its password (#561), or
+// deletes it (400 OwnAccount): another admin does, and the password has a route of its own.
 
 import { ACCESS_ID_PATTERN } from '@webarchi/core';
 import { Type, type Static } from 'typebox';
@@ -701,7 +703,8 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
         description:
           'For admins: a new password, given within the policy or generated and answered once; ' +
           'the user must change it at the next login unless mustChangePassword is false. Every ' +
-          'session of the user ends.',
+          'session of the user ends. An admin never sets their own password here (400 ' +
+          'OwnAccount): they change it as every user does (POST /api/session/password).',
         tags: ['users'],
         params: UserParams,
         body: PasswordSetRequest,
@@ -718,8 +721,23 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
     },
     async (request, reply) => {
       const session = sessionOf(request);
+      const { userId } = request.params;
+      // The own route asks for the current password where the session does not prove the address
+      // (ADR-0017). An ID has one form (`ACCESS_ID_PATTERN`), and the router has decoded it.
+      if (userId === session.user.id) {
+        return reply
+          .code(400)
+          .send(
+            errorBody(
+              request,
+              400,
+              'An admin never sets their own password here; they change it as every user does',
+              'OwnAccount',
+            ),
+          );
+      }
       try {
-        const stored = await storedUser(request.params.userId);
+        const stored = await storedUser(userId);
         if (stored.deletedAt !== undefined) {
           throw new AccessError('UserNotFound', `User ${stored.id} is deleted`);
         }
