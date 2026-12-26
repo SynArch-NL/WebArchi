@@ -6,7 +6,11 @@
 // followed, but after an inverse, which the client sends as an undo or a redo and after which it
 // forgets the objects that the answer names. This holds what each operation here changes: a type
 // that changes objects only in a case that no operation here makes is held by the contract runs of
-// `own-versions.test.ts` where it has one, and by the review.
+// `own-versions.test.ts` where it has one, and by the review. And each operation here that adds an
+// object to a view that exists, or nests one in another container, is one that the editing package
+// takes for one (`addsObjects`, `bringsObjects`, issue #506). That holds what the operations here do
+// too: none of the restores and imports here brings an object into a view that exists, which
+// `adds-objects.test.ts` holds.
 
 import { readFileSync } from 'node:fs';
 
@@ -20,6 +24,7 @@ import {
   type ArchimateModel,
   type ModelObject,
 } from '@webarchi/core';
+import { addsObjects, bringsObjects } from '@webarchi/editing';
 import { modelIri, triplesToModel } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
@@ -33,6 +38,8 @@ import {
 } from '../src/models/operations-contract.ts';
 import {
   BASE_IRI,
+  broughtIntoViews,
+  objectsOfViews,
   operate,
   operationsApp,
   unansweredChanges,
@@ -630,11 +637,20 @@ describe('the round trip of every operation', { timeout: 60_000 }, () => {
      */
     const operated = async (operation: Operation, inverse = false): Promise<OperationResult> => {
       const before = versionsOfEveryObject(healthyData);
+      const held = objectsOfViews(healthyData);
       const response = await operate(app, operation);
       expect(response.statusCode, `${operation.type}: ${response.body}`).toBe(200);
       const answer = response.json<OperationResult>();
       const after = versionsOfEveryObject(healthyData);
       expect(unansweredChanges(before, after, operation, answer), operation.type).toEqual([]);
+      const came = broughtIntoViews(held, objectsOfViews(healthyData));
+      const sent = operation as Parameters<typeof addsObjects>[0];
+      if (came.added.length > 0) {
+        expect(addsObjects(sent), operation.type).toBe(true);
+      }
+      if (came.brought.length > 0) {
+        expect(bringsObjects(sent), operation.type).toBe(true);
+      }
       if (!inverse) {
         expect(unfollowedChanges(before, after, operation, answer), operation.type).toEqual([]);
       }

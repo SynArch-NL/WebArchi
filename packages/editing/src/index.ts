@@ -1,6 +1,7 @@
 // The client side of editing a model through the app-api, for any shell: a shell sends
 // operations, never triples, and holds no rules of its own (AGENTS.md, ADR-0014).
 
+export * from './adds-objects.ts';
 export * from './arm.ts';
 export * from './command-stack.ts';
 export * from './component-in.ts';

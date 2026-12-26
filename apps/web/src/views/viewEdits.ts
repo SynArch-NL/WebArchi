@@ -28,7 +28,9 @@
 //   edited then (EDIT_NAME_ON_NEW_OBJECT); a gesture that depends on every child of a container
 //   (Order ▸, Delete from View (keep children)) counts them before that, as Archi does: in its turn
 //   it reads the view itself and is made on that read (ADR-0014, #476), and what is asked for after
-//   it is stored after it, as Archi's command stack holds it (#510);
+//   it is stored after it, as Archi's command stack holds it (#510); it counts the objects that come
+//   into a container by another way than the view's own edits in the same way, such as those that an
+//   Undo brings back or that another tab nests in it (#506);
 // - a question that an edit asks the user first ends with the view: once nobody can answer it any
 //   more, it has the answer that chooses nothing, and what waits behind it goes on (#510).
 // Each shell brings its presentation: the engine's mount with its own options, what a selection
@@ -68,6 +70,7 @@ import {
 } from '@webarchi/core';
 import type { Creation, Diagram, DiagramOptions, Selection } from '@webarchi/diagram';
 import {
+  addsObjects,
   armOperations,
   armPlan,
   componentIn,
@@ -284,27 +287,6 @@ function knownOf(item: {
 }
 
 /**
- * Whether an edit adds objects to the view (not only connections): a new object, a paste, or a
- * drop of the model tree, which the view shows only after it reads the view again (#476).
- */
-export function addsObjects(operation: Operation): boolean {
-  switch (operation.type) {
-    case 'paste':
-      return true;
-    case 'addComponents':
-      return operation.components.some(
-        ({ object }) =>
-          object.eClass !== 'DiagramModelArchimateConnection' &&
-          object.eClass !== 'DiagramModelConnection',
-      );
-    case 'compound':
-      return operation.operations.some((each) => addsObjects(each));
-    default:
-      return false;
-  }
-}
-
-/**
  * The engine's options of the view's edits, which a shell puts among the engine's options: the
  * callbacks of the edits, and whether the engine is read-only to begin with, which the user's
  * access to the model decides for both shells (#300).
@@ -512,8 +494,9 @@ export interface ViewEdits {
   /**
    * Runs a gesture that depends on every child of a container (Order ▸, Delete from View (keep
    * children)) as the edit that `make` gives for a view; none when it gives nothing. While the view
-   * shows every object of its own edits, that is the view as shown. Otherwise Archi counts the new
-   * objects, which it shows at once, and this view shows them only after its read (ADR-0014, #476):
+   * shows every object of its own edits, and lacks none that came by another way, such as an Undo
+   * (`EditingActions.mayLackObjects`, #506), that is the view as shown. Otherwise Archi counts the
+   * new objects, which it shows at once, and this view shows them only after its read (ADR-0014, #476):
    * the gesture takes its place in the view's order and shows at once what it leaves of the view as
    * shown, and in its turn, once the edits before it are answered, it reads the view and is made on
    * that read, with the versions of that read. The edits of the view asked for after it are stored
@@ -1126,6 +1109,16 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       storedSizeOf: (id) => readBoundsOf(stored.view, id),
     };
   };
+  /**
+   * Whether a container of the view as shown may lack objects that the model holds: new ones of the
+   * view's own edits (`unshown`, #476), or those that came by another way since the read shown began,
+   * new or nested there (#506).
+   */
+  const mayLackObjects = () => {
+    const read = shownRead.current;
+    const began = read === undefined ? undefined : readStartOfScene.current.get(read);
+    return unshown.current.size > 0 || editing.mayLackObjects(began);
+  };
   /** Runs a gesture that depends on every child of a container (see `ViewEdits.runOnChildren`). */
   const runOnChildren: ViewEdits['runOnChildren'] = (label, make, options) => {
     const current = diagram.current;
@@ -1133,7 +1126,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       return;
     }
     const seen = make({ scene: current.scene(), versionOf, storedSizeOf });
-    if (unshown.current.size === 0) {
+    if (!mayLackObjects()) {
       if (seen !== undefined) {
         void runShown(label, seen.operation, seen.after());
       }

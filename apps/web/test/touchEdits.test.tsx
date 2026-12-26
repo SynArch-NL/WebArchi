@@ -84,6 +84,20 @@ function onFigure(svg: SVGSVGElement, text: string) {
   return { clientX: model.x * (k ?? 1) + (dx ?? 0), clientY: model.y * (k ?? 1) + (dy ?? 0) };
 }
 
+/** The inverse that the app-api answers for the delete of Client's figure from the view. */
+const RESTORE_CLIENT: OperationResult['inverse'] = {
+  type: 'restore',
+  targets: [{ kind: 'component', id: '4071' }],
+  objects: [
+    {
+      container: { kind: 'component', id: '4065' },
+      position: 1,
+      object: { eClass: 'DiagramModelArchimateObject', id: '4071', archimateElement: '1337' },
+    },
+  ],
+  targetPositions: {},
+};
+
 const itemsOf = (menu: HTMLElement) =>
   within(menu)
     .getAllByRole('menuitem')
@@ -166,10 +180,7 @@ describe("the touch shell's edits", () => {
   it('deletes from the view by the menu, and offers to undo it', async () => {
     withRole('editor');
     const sent: OperationRequest[] = [];
-    const inverse = {
-      type: 'restore',
-      snapshot: 'the deleted figure',
-    } as unknown as OperationResult['inverse'];
+    const inverse = RESTORE_CLIENT;
     server.use(
       http.post('*/api/models/:modelId/operations', async ({ request }) => {
         sent.push((await request.json()) as OperationRequest);
@@ -290,10 +301,7 @@ describe("the touch shell's edits", () => {
   async function deleteThenUndo(...refusals: Response[]) {
     withRole('editor');
     const sent: OperationRequest[] = [];
-    const inverse = {
-      type: 'restore',
-      snapshot: 'the deleted figure',
-    } as unknown as OperationResult['inverse'];
+    const inverse = RESTORE_CLIENT;
     server.use(
       http.post('*/api/models/:modelId/operations', async ({ request }) => {
         sent.push((await request.json()) as OperationRequest);
@@ -789,7 +797,7 @@ describe("the touch shell's edits", () => {
           valid: true,
           violations: [],
           versions: [{ target: { kind: 'view', id: LAYERED }, version: 'v2' }],
-          inverse: { type: 'restore', snapshot: 'the deleted figure' },
+          inverse: RESTORE_CLIENT,
         }),
       ),
     );
@@ -827,7 +835,7 @@ describe("the touch shell's edits", () => {
           valid: true,
           violations: [],
           versions: [{ target: { kind: 'view', id: LAYERED }, version: 'v2' }],
-          inverse: { type: 'restore', snapshot: 'the deleted figure' },
+          inverse: RESTORE_CLIENT,
         }),
       ),
     );

@@ -19,7 +19,13 @@ import {
 } from '@webarchi/core';
 import { expectations, OwnVersions } from '@webarchi/editing';
 import type { ClientCertificate } from '@webarchi/healthydata-client';
-import { modelIri, modelToTriples, refOf, type RdfTriple } from '@webarchi/model-rdf';
+import {
+  modelIri,
+  modelToTriples,
+  refOf,
+  triplesToModel,
+  type RdfTriple,
+} from '@webarchi/model-rdf';
 import { Compile } from 'typebox/compile';
 import { expect, vi } from 'vitest';
 
@@ -580,6 +586,57 @@ export function unfollowedChanges(
       ? []
       : [`${key}: ${String(moved)}, ${String(now)} after`];
   });
+}
+
+/**
+ * The objects that each view of a stored model holds, at any depth and without its connections, each
+ * with its container: by the view's Archi ID, those of the objects.
+ */
+export function objectsOfViews(
+  healthyData: MemoryHealthyData,
+  modelId = 'm1',
+): Map<string, ReadonlyMap<string, string>> {
+  const { model } = triplesToModel(
+    healthyData.stored().map(({ triple }) => triple),
+    modelIri(BASE_IRI, modelId),
+  );
+  const idOf = (object: ModelObject) => (object as unknown as { id: string }).id;
+  const views = new Map<string, ReadonlyMap<string, string>>();
+  visitModel(model, (object) => {
+    if (object.eClass !== 'ArchimateDiagramModel' && object.eClass !== 'SketchModel') {
+      return;
+    }
+    const held = new Map<string, string>();
+    const hold = (container: ModelObject) => {
+      for (const child of (container as { children?: readonly ModelObject[] }).children ?? []) {
+        held.set(idOf(child), idOf(container));
+        hold(child);
+      }
+    };
+    hold(object);
+    views.set(idOf(object), held);
+  });
+  return views;
+}
+
+/**
+ * What came into the views that a stored model had before, by the Archi IDs of the objects: those
+ * that a view did not hold (`added`), and with them those that it held in another container
+ * (`brought`).
+ */
+export function broughtIntoViews(
+  before: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  after: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): { readonly added: string[]; readonly brought: string[] } {
+  const brought = [...before].flatMap(([view, held]) =>
+    [...(after.get(view) ?? [])]
+      .filter(([id, container]) => held.get(id) !== container)
+      .map(([id]) => ({ id, added: !held.has(id) })),
+  );
+  return {
+    added: brought.filter(({ added }) => added).map(({ id }) => id),
+    brought: brought.map(({ id }) => id),
+  };
 }
 
 /** Whether the read model of an object finds it. */
