@@ -68,6 +68,7 @@ function domainsOver(error: Error) {
     'the list of the models': () => catalog.list(),
     'the export of a model': () => catalog.exportFile('m1'),
     'the templates': () => templates.list(),
+    'the download of a template': () => templates.exportFile('t1'),
     'a new model': () => importer.createModel(),
     'a change in the store': () =>
       store.change(() => Promise.resolve({ deleteTripleIds: ['1'], insert: [] })),

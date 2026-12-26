@@ -53,4 +53,4 @@ Mutations:
 
 ## Known limitations
 
-None. Private templates and collections of templates per user stay with #339.
+None. Collections of templates per user are a question of #339. A template that is private to who added it is no open work: it was an option of #560 that the owner did not take.

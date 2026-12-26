@@ -15,7 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { download } from '../download.ts';
+import { messageOf } from '../api/queries.ts';
 import styles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
 import own from './TemplateDialogs.module.css';
@@ -23,7 +23,7 @@ import {
   addTemplateFile,
   TemplateFailure,
   deleteTemplate,
-  templateExportUrl,
+  downloadTemplate,
   templateKeys,
   updateTemplate,
   useTemplates,
@@ -55,6 +55,10 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
   const stored = useRef(new Map<string, { name: string; description: string }>());
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  /** What the dialog does runs to its end before the next: its buttons wait for it. */
+  const busy = saving || downloading;
+  /** The last failure, in the words of what failed. */
   const [failure, setFailure] = useState<string | undefined>(undefined);
 
   // The dialog works on a copy, made once the templates are read.
@@ -110,7 +114,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
       }
       onClose();
     } catch (error: unknown) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      setFailure(t('templates.manager.failed', { message: messageOf(error) }));
     } finally {
       setRemoved(left);
       setSaving(false);
@@ -156,13 +160,21 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
       ]);
       setChosen(template.id);
     } catch (error: unknown) {
-      setFailure(
-        t('templates.manager.openFailed', {
-          message: error instanceof Error ? error.message : String(error),
-        }),
-      );
+      setFailure(t('templates.manager.openFailed', { message: messageOf(error) }));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const save = async (template: Row) => {
+    setDownloading(true);
+    setFailure(undefined);
+    try {
+      await downloadTemplate(template.key, template.name);
+    } catch (error: unknown) {
+      setFailure(t('templates.manager.downloadFailed', { message: messageOf(error) }));
+    } finally {
+      setDownloading(false);
     }
   };
 
@@ -173,7 +185,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
-        if (!saving) {
+        if (!busy) {
           void cancel();
         }
       }}
@@ -218,7 +230,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             <button
               type="button"
               className={styles.button}
-              disabled={saving}
+              disabled={busy}
               onClick={() => fileInput.current?.click()}
             >
               {t('templates.manager.add')}
@@ -226,7 +238,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             <button
               type="button"
               className={styles.button}
-              disabled={selected === undefined || !selected.owner || saving}
+              disabled={selected === undefined || !selected.owner || busy}
               onClick={() => {
                 if (selected !== undefined) {
                   setRows(list.filter((row) => row.key !== selected.key));
@@ -302,34 +314,25 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             <button
               type="button"
               className={styles.button}
-              onClick={() => {
-                void fetch(templateExportUrl(selected.key))
-                  .then(async (response) => {
-                    if (!response.ok) {
-                      throw new Error(t('templates.manager.downloadFailed'));
-                    }
-                    download(await response.blob(), `${selected.name || 'template'}.architemplate`);
-                  })
-                  .catch((error: unknown) => {
-                    setFailure(error instanceof Error ? error.message : String(error));
-                  });
-              }}
+              disabled={busy}
+              onClick={() => void save(selected)}
             >
               {t('templates.manager.download')}
             </button>
           )}
+          {downloading ? <p role="status">{t('templates.manager.downloading')}</p> : null}
         </div>
       </div>
       {failure === undefined ? null : (
         <p role="alert" className={own.problem}>
-          {t('templates.manager.failed', { message: failure })}
+          {failure}
         </p>
       )}
       <div className={styles.buttons}>
         <button
           type="button"
           className={styles.button}
-          disabled={saving}
+          disabled={busy}
           onClick={() => void apply()}
         >
           {t('templates.manager.ok')}
@@ -337,7 +340,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
         <button
           type="button"
           className={styles.button}
-          disabled={saving}
+          disabled={busy}
           onClick={() => void cancel()}
         >
           {t('templates.manager.cancel')}

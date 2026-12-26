@@ -1,6 +1,6 @@
 // The templates of the app-api (iteration 17) as TanStack queries and mutations: the list with
-// the numbers of the thumbnails, a new model from a template, Save As Template, and the edits of
-// the template manager. The web holds no truth of its own about them.
+// the numbers of the thumbnails, a new model from a template, Save As Template, and the edits and
+// the download of the template manager. The web holds no truth of its own about them.
 
 import {
   AppApiError,
@@ -9,9 +9,11 @@ import {
   getApiTemplates,
   pathSegment,
 } from '@webarchi/app-api-client';
+import { safeFileName } from '@webarchi/core';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, queryKeys, readAgain } from '../api/queries.ts';
+import { download } from '../download.ts';
 
 export const templateKeys = {
   templates: ['templates'] as const,
@@ -55,20 +57,23 @@ export class TemplateFailure extends AppApiError {
   }
 }
 
-async function send(
-  url: string,
-  init: Omit<RequestInit, 'headers'> & { readonly headers?: Record<string, string> },
-): Promise<unknown> {
+type Init = Omit<RequestInit, 'headers'> & { readonly headers?: Record<string, string> };
+
+/** The answer of the app-api to a request; a refusal is thrown with the reason that it gives. */
+async function answerOf(url: string, init: Init): Promise<Response> {
   const response = await fetch(url, {
     ...init,
     headers: { accept: 'application/json', ...init.headers },
   });
-  const body: unknown =
-    response.status === 204 ? undefined : await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new TemplateFailure(response.status, body);
+    throw new TemplateFailure(response.status, await response.json().catch(() => ({})));
   }
-  return body;
+  return response;
+}
+
+async function send(url: string, init: Init): Promise<unknown> {
+  const response = await answerOf(url, init);
+  return response.status === 204 ? undefined : await response.json().catch(() => ({}));
 }
 
 /** Save As Template: the model with the web's thumbnails. */
@@ -103,6 +108,17 @@ export async function updateTemplate(
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(changes),
   })) as TemplateSummary;
+}
+
+/**
+ * Asks the app-api for the .architemplate file of a template and saves it, under a file name that
+ * follows the name of the template as the app-api's own does.
+ */
+export async function downloadTemplate(templateId: string, name: string): Promise<void> {
+  const response = await answerOf(templateExportUrl(templateId), {
+    headers: { accept: 'application/octet-stream, application/json' },
+  });
+  download(await response.blob(), `${safeFileName(name, 'template')}.architemplate`);
 }
 
 export async function deleteTemplate(templateId: string): Promise<void> {

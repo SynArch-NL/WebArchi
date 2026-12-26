@@ -362,14 +362,25 @@ export function createTemplateService(options: TemplateServiceOptions): Template
     return summary;
   }
 
-  /** The stored template: its mark and its model with every image, thumbnails included. */
+  /**
+   * The stored template: its mark and its model with every image, thumbnails included. The mark is
+   * read before the model, with the own triples of the template, so an ID that is no template is
+   * refused after that one call (ADR-0011). The read of the model is checked against the same
+   * triples, and the mark that counts is that of the state that was read.
+   */
   async function readStored(id: string): Promise<{ mark: TemplateMark; stored: StoredModel }> {
     const subject = templateIri(id);
-    const triples = await guarded(() => options.store.read(subject, storedExtra));
-    const mark = templateMarkOf(triples.filter((triple) => triple.subject === subject));
-    if (mark === undefined) {
-      throw new TemplateError('TemplateNotFound', `No template ${id} is stored`);
-    }
+    const markIn = (triples: Parameters<typeof templateMarkOf>[0]): TemplateMark => {
+      const mark = templateMarkOf(triples);
+      if (mark === undefined) {
+        throw new TemplateError('TemplateNotFound', `No template ${id} is stored`);
+      }
+      return mark;
+    };
+    const own = await guarded(() => options.client.triplesOfSubject(subject));
+    markIn(own);
+    const triples = await guarded(() => options.store.read(subject, storedExtra, own));
+    const mark = markIn(triples.filter((triple) => triple.subject === subject));
     try {
       return { mark, stored: triplesToModel(triples, subject) };
     } catch (error: unknown) {

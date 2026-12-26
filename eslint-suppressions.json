@@ -250,9 +250,6 @@
   "apps/web/src/templates/TemplateManagerDialog.tsx": {
     "max-lines-per-function": {
       "count": 1
-    },
-    "webarchi/fetch-in-one-module": {
-      "count": 1
     }
   },
   "apps/web/src/templates/templatesApi.ts": {

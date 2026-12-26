@@ -26,7 +26,7 @@ const SUPPRESSIONS = 'eslint-suppressions.json';
  */
 const LISTED = {
   // #318: the web calls the app-api through its generated client, and bytes through one module.
-  'webarchi/fetch-in-one-module': 7,
+  'webarchi/fetch-in-one-module': 6,
   // None since #305: every dialog calls useModalDialog.
   'webarchi/show-modal-in-dialog-hook': 0,
   // #314 (the read model and the scene), #315 (the editor of the app-api), and #318.

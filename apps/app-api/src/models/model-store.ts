@@ -14,6 +14,7 @@ import {
   UNAUTHORIZED,
   type HealthyDataClient,
   type HealthyDataViolation,
+  type StoredTriple,
   type TermInput,
   type TripleChange,
   type TripleInput,
@@ -108,9 +109,14 @@ export interface ModelStore {
   /**
    * The triples of a model: those of the model resource and of every resource with `mdl:model`
    * set to it, those of the mapping and those that `extra` reads (`rdfOf`). Empty when no such
-   * model is stored.
+   * model is stored. `before` are the model's own triples of a caller that has just read them: the
+   * first of the two reads by which the read is checked, which is then not made again.
    */
-  read(modelIri: string, extra?: ExtraObject): Promise<RdfTriple[]>;
+  read(
+    modelIri: string,
+    extra?: ExtraObject,
+    before?: readonly StoredTriple[],
+  ): Promise<RdfTriple[]>;
   /**
    * Writes a change in one transaction: a dry run, then the commit with its hash. When another
    * write touched the same subject graphs in between, the change is built again from a new read
@@ -247,13 +253,13 @@ export function createModelStore(
       }
     },
 
-    async read(modelIri, extra) {
+    async read(modelIri, extra, before) {
       // The model's own triples before and after its pages, as the read models check a read
       // (ADR-0011, ADR-0014): when a write came in between, the read is repeated once.
       const readOwn = () => client.triplesOfSubject(modelIri);
       let read;
       try {
-        read = await readOneState(await readOwn(), readOwn, () =>
+        read = await readOneState(before ?? (await readOwn()), readOwn, () =>
           client.subjectGraphsWith(RDF_TERMS.model, modelIri),
         );
       } catch (error: unknown) {
