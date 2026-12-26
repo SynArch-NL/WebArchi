@@ -15,7 +15,7 @@ No code or tests change, and nothing was ported from Archi.
 ## Validation
 
 - GitHub reports no errors in the changed `CODEOWNERS` on this branch.
-- `pnpm docs:check` passes.
+- `pnpm docs:check` gives the same output as on `main`: it was run in a checkout without the Archi sources, where it cannot find their paths, and names nothing of this change. CI runs it with them.
 - The combination was tested before in a separate, private repository: a change to a file with a code owner waited for the owner although the ruleset asks for no other approval, another change merged on the check alone, and an approval lapsed after a push.
 - Not performed: the stack and GUI tests, as nothing that they run changes.
 
