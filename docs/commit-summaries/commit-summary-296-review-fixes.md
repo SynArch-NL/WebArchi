@@ -31,7 +31,7 @@ The findings of the agent's own review of pull request #581: twenty findings (ni
 
 ## Also changed
 
-- At most five changes of a password of one user are under way at once; beyond them the answer is `429` with `Retry-After`.
+- Of one user, at most five changes of a password that need the current one are under way at once, and at most five that need none; beyond them the answer is `429` with `Retry-After`.
 - An attempt ends with its request (`duringAttempt`).
 
 ## Comparable places checked

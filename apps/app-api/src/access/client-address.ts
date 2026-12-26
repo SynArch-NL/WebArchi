@@ -5,7 +5,9 @@
 // provider commonly gives one connection, and whoever has it may use any of its addresses. The
 // neighbours of a provider that gives less, a /56 or a /64, are one client together, as those
 // behind one IPv4 address are. Where every client reaches the app-api with one address, as behind a
-// proxy that is not among the trusted ones, all of them are one client.
+// proxy that is not among the trusted ones, all of them are one client. The web's nginx counts the
+// calls of the session routes by the same client (`$client_network` of apps/web/nginx.conf), and
+// scripts/lib/web-config.test.mjs holds the two to each other.
 
 import { isIPv6 } from 'node:net';
 
