@@ -14,8 +14,8 @@ import { hashPassword } from '../src/access/password.ts';
 import { issueToken } from '../src/access/session-token.ts';
 import {
   CODE_REQUEST_LIMITS,
-  CURRENT_PASSWORD_LIMIT,
   FAILURE_LIMITS,
+  SESSIONS_END_LIMIT,
   VERIFICATION_MAIL_LIMITS,
 } from '../src/access/rate-limit.ts';
 import { codeFor, latestCode } from './mail-codes.ts';
@@ -27,8 +27,8 @@ const WRONG = 'not the password at all';
 const PAIR_FAILURES = FAILURE_LIMITS.pairPerMinute.times;
 const PAIR_PAUSE = FAILURE_LIMITS.pairPerMinute.seconds;
 /** The wrong current passwords of a user that end its sessions, and their window. */
-const FAILURES = CURRENT_PASSWORD_LIMIT.times;
-const WINDOW = CURRENT_PASSWORD_LIMIT.seconds;
+const FAILURES = SESSIONS_END_LIMIT.times;
+const WINDOW = SESSIONS_END_LIMIT.seconds;
 /** A client of its own per number, so that no count per client holds a parallel attempt up. */
 const clientOf = (number: number) => `198.51.100.${String(number)}`;
 let clock = 1_800_000_000;

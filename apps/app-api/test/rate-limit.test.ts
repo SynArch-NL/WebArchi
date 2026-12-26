@@ -9,9 +9,9 @@ import { CODE_TRIES, CODE_TRIES_PER_CLIENT } from '../src/access/codes.ts';
 import {
   ADDRESS_PLACES,
   CODE_REQUEST_LIMITS,
-  CURRENT_PASSWORD_LIMIT,
   FAILURE_LIMITS,
   KEYS_KEPT,
+  SESSIONS_END_LIMIT,
   UNDER_WAY_RETRY_SECONDS,
   VERIFICATION_MAIL_LIMITS,
   addressPlace,
@@ -162,7 +162,7 @@ describe('the limits on failed attempts (#296)', () => {
       address: { times: 3, seconds: QUARTER },
       addressPerDay: { times: 10, seconds: DAY },
     });
-    expect(CURRENT_PASSWORD_LIMIT).toEqual({ times: 5, seconds: QUARTER });
+    expect(SESSIONS_END_LIMIT).toEqual({ times: 5, seconds: QUARTER });
   });
 
   it('refuse a pair for the rest of the minute after five failures in it, in any case of the address', () => {

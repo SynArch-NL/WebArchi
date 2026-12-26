@@ -77,7 +77,7 @@ export const VERIFICATION_MAIL_LIMITS = {
  * The wrong current passwords of a user that end the user's sessions (#297), whatever clients they
  * come from: a count apart from the ones above.
  */
-export const CURRENT_PASSWORD_LIMIT = { times: 5, seconds: QUARTER } as const satisfies Limit;
+export const SESSIONS_END_LIMIT = { times: 5, seconds: QUARTER } as const satisfies Limit;
 
 /**
  * How many keys a count keeps, the last counted ones: beyond it the key that was counted longest

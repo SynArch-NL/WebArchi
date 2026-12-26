@@ -30,8 +30,8 @@ import { IPV6_CLIENT_TEXT, clientOf } from '../access/client-address.ts';
 import { CODE_TRIES, CODE_TRIES_PER_CLIENT, codeMail, type CodeStore } from '../access/codes.ts';
 import {
   CODE_REQUEST_LIMITS,
-  CURRENT_PASSWORD_LIMIT,
   FAILURE_LIMITS,
+  SESSIONS_END_LIMIT,
   VERIFICATION_MAIL_LIMITS,
   createFailureCount,
   createVerificationMailLimiter,
@@ -259,13 +259,13 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
   // from the limits on failed sign-ins (#297; ADR-0017), and from whatever clients they come: five
   // in fifteen minutes end every session of the user. Failures at the sign-in, which anyone may
   // cause, end none; the changes under way count towards it.
-  const wrongCurrentPasswords = createFailureCount(CURRENT_PASSWORD_LIMIT);
+  const wrongCurrentPasswords = createFailureCount(SESSIONS_END_LIMIT);
   // The codes that password sign-ins mail to verify an address, counted per address and apart from
   // the code requests (#297; ADR-0017).
   const verificationMails = createVerificationMailLimiter();
   // The changes under way that need no current password, per user, as those that need it are
   // counted above. None of these is a failure, so what is under way is all that it counts.
-  const changesUnderWay = createFailureCount(CURRENT_PASSWORD_LIMIT);
+  const changesUnderWay = createFailureCount(SESSIONS_END_LIMIT);
   const localLoginOff = (request: FastifyRequest, reply: FastifyReply) =>
     reply
       .code(403)
@@ -747,11 +747,11 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           'current password answers 401 InvalidCredentials and counts as a failed sign-in at the ' +
           "user's address from this client address, within the same limits (POST /api/session): " +
           'while they refuse, the change answers 429 with Retry-After before the password is ' +
-          `verified; the wrong current password that makes ${limitText(CURRENT_PASSWORD_LIMIT)} of ` +
+          `verified; the wrong current password that makes ${limitText(SESSIONS_END_LIMIT)} of ` +
           'the user, from whatever clients, ends every session of the user, this one included (401 ' +
           "Unauthenticated), and the user's changes under way count towards that limit (429 " +
           'while they would exceed it, and for the ones of the sessions that ended so). Of the ' +
-          `changes that need no current password ${String(CURRENT_PASSWORD_LIMIT.times)} of a user ` +
+          `changes that need no current password ${String(SESSIONS_END_LIMIT.times)} of a user ` +
           'may be under way at once (429 with Retry-After beyond them). ' +
           'Refused with 403 LocalLoginOff for a user whom the password does not take: the local ' +
           "login off and the user not the first admin's break-glass (iteration 20b).",
