@@ -1,10 +1,11 @@
 // The web's content security policy (#303, ADR-0016) as the browser holds a page to it. Every other
 // flow of the suite runs under it too and fails on anything that it stops (`../test.ts`); these
-// flows look at the policy itself: that it stops what does not belong to the page and that the suite
-// sees that, that ordinary documentation has it stop nothing, and that only a site that the
-// installation names shows WebArchi in a frame, with the user signed in. The smoke stack names one
-// (`WEBARCHI_WEB_FRAME_ANCESTORS` of `infra/docker/docker-compose.test.yml`); the pages of both
-// sites are made here, as nothing listens there.
+// flows look at the policy itself: that it stops what does not belong to the page, a script or a
+// form that the browser sends, and that the suite sees that, that ordinary documentation has it stop
+// nothing, and that only a site that the installation names shows WebArchi in a frame, with the user
+// signed in. The smoke stack names one (`WEBARCHI_WEB_FRAME_ANCESTORS` of
+// `infra/docker/docker-compose.test.yml`); the pages of both sites are made here, as nothing listens
+// there.
 
 import { expect, test, type Page } from '../test.ts';
 
@@ -71,6 +72,30 @@ test('runs no script that is put into the page, and the suite sees that it was s
   expect(ran).toBeUndefined();
   await expect.poll(() => policyViolations.length).toBe(2);
   expect(policyViolations.splice(0).join('\n')).toContain("script-src 'self'");
+});
+
+test('lets the browser send no form, as the forms of the web are sent by its script', async ({
+  page,
+  policyViolations,
+}) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Models' })).toBeVisible();
+  const sent: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST') {
+      sent.push(request.url());
+    }
+  });
+  await page.evaluate(() => {
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.action = '/api/models';
+    document.body.append(form);
+    form.submit();
+  });
+  await expect.poll(() => policyViolations.length).toBe(1);
+  expect(policyViolations.splice(0).join('\n')).toContain("form-action 'none'");
+  expect(sent).toEqual([]);
 });
 
 test('renders documentation with an aligned table without anything for the policy to stop', async ({

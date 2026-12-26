@@ -90,6 +90,11 @@ describe("the preview's own settings", () => {
       settings({ WEBARCHI_WEB_TRUSTED_PROXY: ' 192.0.2.1, 10.0.0.0/8, fd00:1234::/32 ' })
         .trustedProxy,
     ).toBe('192.0.2.1, 10.0.0.0/8, fd00:1234::/32');
+    // Handed on without the white space around an entry, also what the web's shell does not know as
+    // such, a no-break space (#303).
+    expect(
+      settings({ WEBARCHI_WEB_TRUSTED_PROXY: '192.0.2.1,\u00a010.0.0.0/8,' }).trustedProxy,
+    ).toBe('192.0.2.1, 10.0.0.0/8');
   });
 
   it("let a set variable turn the file's proxies off, empty included", () => {

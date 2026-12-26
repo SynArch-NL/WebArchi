@@ -236,14 +236,22 @@ describe("the headers of the web's answers (apps/web/nginx.conf, #303)", () => {
         )
         .map(({ name, args }) => [name, args[0] ?? '']),
     );
-  /** The directives of a policy, each with its sources. */
-  const policy = (/** @type {string} */ text) =>
-    Object.fromEntries(
-      text.split(';').map((directive) => {
-        const [name = '', ...sources] = directive.trim().split(/\s+/);
-        return [name, sources];
-      }),
-    );
+  /** What the map of a variable is made from. */
+  const source = (/** @type {string} */ variable) =>
+    named('map').find(({ args }) => args[1] === variable)?.args[0];
+  /**
+   * The directives of a policy, each with its sources. None stands twice: a browser would take the
+   * first and pass over the second.
+   */
+  const policy = (/** @type {string} */ text) => {
+    const directives = text.split(';').map((directive) => {
+      const [name = '', ...sources] = directive.trim().split(/\s+/);
+      return /** @type {const} */ ([name, sources]);
+    });
+    const names = directives.map(([name]) => name);
+    expect(names).toEqual([...new Set(names)]);
+    return Object.fromEntries(directives);
+  };
 
   it('are set for the whole server and in no location, which would inherit none of them', () => {
     const headers = named('add_header');
@@ -267,11 +275,25 @@ describe("the headers of the web's answers (apps/web/nginx.conf, #303)", () => {
     const servers = named('server');
     expect(servers).toHaveLength(2);
     expect(new Set(headers.map(({ within }) => within[0]))).toEqual(new Set([servers[0]]));
-    expect(mapped('$cache_control')).toEqual({
-      default: 'no-cache',
-      '~^/api/': '',
-      '~^/assets/': 'public, max-age=31536000, immutable',
+  });
+
+  it('say how long to keep a file and to come back over TLS, and neither with the redirect from plain HTTP', () => {
+    // `$https` is `on`, or empty for a request that came without TLS.
+    expect(source('$hsts')).toBe('$https');
+    expect(mapped('$hsts')).toEqual({ default: '', on: '$hsts_of_host' });
+    expect(source('$hsts_of_host')).toBe('$host');
+    expect(mapped('$hsts_of_host')).toEqual({
+      default: '',
+      include: '/etc/nginx/hsts-hosts.conf',
     });
+    expect(source('$cache_control')).toBe('$https $uri');
+    // In this order, as the first pattern that fits counts.
+    expect(Object.entries(mapped('$cache_control'))).toEqual([
+      ['default', ''],
+      ['~^on /api/', ''],
+      ['~^on /assets/', 'public, max-age=31536000, immutable'],
+      ['~^on ', 'no-cache'],
+    ]);
   });
 
   it("hold a page to the web's own files, and leave who may frame it to the installation", () => {
@@ -285,7 +307,7 @@ describe("the headers of the web's answers (apps/web/nginx.conf, #303)", () => {
       'object-src': ["'none'"],
       'worker-src': ["'none'"],
       'base-uri': ["'none'"],
-      'form-action': ["'self'"],
+      'form-action': ["'none'"],
       'frame-ancestors': ['$frame_ancestors'],
     });
     // Beside its files, two styles by their hashes (apps/web/test/contentSecurityPolicy.test.tsx).
@@ -294,9 +316,7 @@ describe("the headers of the web's answers (apps/web/nginx.conf, #303)", () => {
     expect(page).not.toContain('unsafe-');
     // An answer with a policy of its own keeps it, and gets only the rule on frames beside it.
     expect(policy(own)).toEqual({ 'frame-ancestors': ['$frame_ancestors'] });
-    expect(conf.find(({ args }) => args[1] === '$content_security_policy')?.args[0]).toBe(
-      '$upstream_http_content_security_policy',
-    );
+    expect(source('$content_security_policy')).toBe('$upstream_http_content_security_policy');
     expect(
       named('include').map(({ args, within }) => [args[0], within.at(-1)?.args[1]]),
     ).toContainEqual(['/etc/nginx/frame-ancestors.conf', '$frame_ancestors']);
@@ -306,13 +326,15 @@ describe("the headers of the web's answers (apps/web/nginx.conf, #303)", () => {
     ]);
   });
 
-  it('limit the calls of the session routes alone, and never the end of a session', () => {
+  it('limit the calls of the session routes alone, and never the read or the end of a session', () => {
     const limited = named('include').filter(({ args }) => args[0]?.endsWith('session-limit.conf'));
     expect(limited.map(({ within }) => within.map(({ args }) => args.join(' ')))).toEqual([
       ['', '/api/', '/api/session'],
     ]);
+    expect(source('$session_client')).toBe('$request_method $uri');
     expect(mapped('$session_client')).toEqual({
-      default: '$binary_remote_addr',
+      default: '$client_network',
+      'GET /api/session': '',
       'DELETE /api/session': '',
       'POST /api/session/end-all': '',
     });
@@ -320,6 +342,35 @@ describe("the headers of the web's answers (apps/web/nginx.conf, #303)", () => {
     expect(
       named('include').find(({ args }) => args[0]?.endsWith('session-zone.conf'))?.within,
     ).toEqual([]);
+  });
+
+  it('count a client of the session routes by its IPv4 address or its IPv6 network (/64)', () => {
+    expect(source('$client_network')).toBe('$binary_remote_addr');
+    const { default: otherwise, ...patterns } = mapped('$client_network');
+    expect(otherwise).toBe('$binary_remote_addr');
+    /** What nginx counts an address by, which it has as bytes: the first pattern that fits. */
+    const counted = (/** @type {readonly number[]} */ ...bytes) => {
+      const address = String.fromCharCode(...bytes);
+      for (const [pattern, value] of Object.entries(patterns)) {
+        const found = new RegExp(pattern.replace(/^~/, '')).exec(address);
+        if (found !== null) {
+          return [...(found.groups?.[value.slice(1)] ?? '')].map((byte) => byte.charCodeAt(0));
+        }
+      }
+      return bytes;
+    };
+    expect(counted(203, 0, 113, 10)).toEqual([203, 0, 113, 10]);
+    // 2001:db8:a00:a::/64, whose bytes 0x0a are line feeds to a pattern, and one byte beside it.
+    const network = [0x20, 0x01, 0x0d, 0xb8, 0x0a, 0x00, 0x00, 0x0a];
+    expect(counted(...network, 0, 0, 0, 0, 0, 0, 0, 1)).toEqual(network);
+    expect(counted(...network, 0x0a, 0xff, 0x80, 0x0a, 0, 0x0d, 0xff, 0x0a)).toEqual(network);
+    const next = [...network.slice(0, 7), 0x0b];
+    expect(counted(...next, 0, 0, 0, 0, 0, 0, 0, 1)).toEqual(next);
+    // ::ffff:203.0.113.10 is that IPv4 address, and ::1 no such one.
+    const zeros = [0, 0, 0, 0, 0, 0, 0, 0];
+    expect(counted(...zeros, 0, 0, 0xff, 0xff, 203, 0, 113, 10)).toEqual([203, 0, 113, 10]);
+    expect(counted(...zeros, 0, 0, 0xff, 0xff, 10, 10, 10, 10)).toEqual([10, 10, 10, 10]);
+    expect(counted(...zeros, 0, 0, 0, 0, 0, 0, 0, 1)).toEqual(zeros);
   });
 
   it("answer a refused call of the session routes in the app-api's error shape", () => {

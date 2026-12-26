@@ -64,7 +64,7 @@ describe('the content security policy and React Aria', () => {
 describe('a call of the session routes that nginx refuses', () => {
   useFixtureServer();
 
-  it('reads as too many attempts where the session is read and where a user signs in, and goes on at the next try', async () => {
+  it('reads as too many attempts on the sign-in screen, which goes on at the next try', async () => {
     // What nginx answers, with the values of its variables.
     const answer = (/return 429 '(\{[^']*\})';/.exec(NGINX)?.[1] ?? '')
       .replace('$request_method', 'GET')
@@ -77,17 +77,21 @@ describe('a call of the session routes that nginx refuses', () => {
         { statusCode: 401, code: 'Unauthenticated', message: 'Sign in first' },
         { status: 401 },
       );
-    server.use(http.get('*/api/session', refusal), http.post('*/api/session', refusal));
+    // The read of the session is not counted, so nginx never refuses it (`$session_client`).
+    server.use(
+      http.get('*/api/session', signedOut),
+      http.get('*/api/session/methods', refusal, { once: true }),
+      http.post('*/api/session', refusal),
+    );
     renderWithProviders(
       <SessionGate>
         <p>The models</p>
       </SessionGate>,
     );
     expect((await screen.findByRole('alert')).textContent).toContain(
-      'The session could not be read: Too many attempts; try again later',
+      'The ways to sign in could not be read: Too many attempts; try again later',
     );
     // The gate stands before both shells, so that both show it (ADR-0020).
-    server.use(http.get('*/api/session', signedOut));
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByRole('heading', { name: 'Sign in' });
     fireEvent.change(screen.getByLabelText('E-mail address'), {

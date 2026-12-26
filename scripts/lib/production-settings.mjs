@@ -9,7 +9,7 @@
 //              start the stack
 //   WEB_FRAME_ANCESTORS, WEB_SESSION_RATE
 //              the sites that may show the stack's web in a frame, and the calls of its session
-//              routes per client address (scripts/lib/web-edge-settings.mjs)
+//              routes per client (scripts/lib/web-edge-settings.mjs)
 //
 // The proxies in front of the web are no setting: the web publishes on the host's loopback
 // interface only, so every connection comes from a process on the host, through net-web's gateway,

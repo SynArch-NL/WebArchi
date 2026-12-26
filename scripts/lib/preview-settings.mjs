@@ -11,7 +11,7 @@
 //                      "The web")
 //   WEB_FRAME_ANCESTORS, WEB_SESSION_RATE
 //                      the sites that may show the preview in a frame, and the calls of its session
-//                      routes per client address (scripts/lib/web-edge-settings.mjs)
+//                      routes per client (scripts/lib/web-edge-settings.mjs)
 //
 // WEBARCHI_PREVIEW_WEB_NAME, when not empty, and WEBARCHI_WEB_TRUSTED_PROXY,
 // WEBARCHI_WEB_FRAME_ANCESTORS, and WEBARCHI_WEB_SESSION_RATE, when set at all, in the environment win
@@ -26,6 +26,7 @@ import { refuseRepeatedKey } from './secret-file.mjs';
 import {
   NO_WEB_EDGE_SETTINGS,
   WEB_EDGE_SETTINGS_KEYS,
+  listed,
   webEdgeSettings,
 } from './web-edge-settings.mjs';
 
@@ -48,13 +49,11 @@ export function isDnsName(name) {
  * The proxies, comma-separated: each an IP address, or a CIDR range of at least /8 (IPv4) or /16
  * (IPv6), as infra/docker/web-config.sh takes them, so that a mistake fails before a rebuild. An
  * entry with a space inside, a comma forgotten, is refused rather than joined into another address.
+ * Handed on is what was checked: the entries without the white space around them.
  */
 export function checkTrustedProxies(value) {
-  for (const raw of value.split(',')) {
-    const entry = raw.trim();
-    if (entry === '') {
-      continue;
-    }
+  const entries = listed(value);
+  for (const entry of entries) {
     const [address = '', prefix, ...rest] = entry.split('/');
     const family = isIP(address);
     const least = family === 6 ? 16 : 8;
@@ -70,7 +69,7 @@ export function checkTrustedProxies(value) {
       );
     }
   }
-  return value.trim();
+  return entries.join(', ');
 }
 
 export function previewSettingsFile(cacheDir) {

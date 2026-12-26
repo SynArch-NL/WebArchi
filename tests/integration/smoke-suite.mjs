@@ -2305,6 +2305,8 @@ await step('web redirects a plain-HTTP request on its TLS port to https', async 
   assert(response.status === 301, `the plain request answered ${response.status}`);
   const location = response.headers.get('location');
   assert(location === `${new URL(WEB_URL).origin}/`, `the redirect goes to ${location}`);
+  const kept = response.headers.get('cache-control');
+  assert(kept === null, `the redirect says Cache-Control: ${kept}`);
   return location;
 });
 
@@ -2325,9 +2327,10 @@ await step('web sends no Strict-Transport-Security from localhost', async () => 
 });
 
 // The security headers (#303, ADR-0016) come with everything that nginx sends: a page, a file, the
-// app-api's answers, its refusals, and nginx's own error pages. The smoke stack names one site that
-// may show the web in a frame, WEBARCHI_WEB_FRAME_ANCESTORS of its compose file. The GUI suite runs
-// under the policy and holds the pages to it.
+// app-api's answers, its refusals, nginx's own error pages, and a 304, whose headers a browser puts
+// in the place of the stored ones. The smoke stack names one site that may show the web in a frame,
+// WEBARCHI_WEB_FRAME_ANCESTORS of its compose file. The GUI suite runs under the policy and holds
+// the pages to it.
 await step('web sends its security headers with every answer, its errors included', async () => {
   const framedBy = 'frame-ancestors https://localhost:9443';
   const read = async (path, headers = {}) => {
@@ -2343,21 +2346,28 @@ await step('web sends its security headers with every answer, its errors include
     page.body,
   )?.[1];
   assert(script !== undefined, 'index.html loads no script');
-  const directives = page.policy.split(';').map((directive) => directive.trim());
-  for (const directive of [
-    "default-src 'none'",
-    "script-src 'self'",
-    "img-src 'self' data: blob:",
-    "connect-src 'self'",
-    "object-src 'none'",
-    "worker-src 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-    framedBy,
-  ]) {
-    assert(directives.includes(directive), `/ has the policy ${page.policy}, not ${directive}`);
-  }
-  assert(!page.policy.includes('unsafe-'), `/ has the policy ${page.policy}`);
+  // The whole policy, so that no directive stands twice, of which a browser takes the first. The
+  // hashes of the two styles are the unit tests'.
+  const directives = page.policy
+    .replaceAll(/'sha256-[^']+'/g, "'sha256'")
+    .split(';')
+    .map((directive) => directive.trim());
+  assert(
+    directives.toSorted().join('; ') ===
+      [
+        "base-uri 'none'",
+        "connect-src 'self'",
+        "default-src 'none'",
+        "form-action 'none'",
+        framedBy,
+        "img-src 'self' data: blob:",
+        "object-src 'none'",
+        "script-src 'self'",
+        "style-src 'self' 'sha256' 'sha256'",
+        "worker-src 'none'",
+      ].join('; '),
+    `/ has the policy ${page.policy}`,
+  );
   const seen = [];
   for (const [path, status, type] of [
     ['/', 200, 'text/html'],
@@ -2381,7 +2391,8 @@ await step('web sends its security headers with every answer, its errors include
     }
     seen.push(`${path} ${status}`);
   }
-  // What a browser may keep is as before: a file whose name holds its hash, and no error.
+  // What a browser may keep: a file whose name holds its hash, and no error; the page it asks for
+  // again.
   const kept = async (path) => (await read(path)).response.headers.get('cache-control');
   assert((await kept('/')) === 'no-cache', '/ may be kept');
   assert((await kept(script)) === 'public, max-age=31536000, immutable', `${script} is not kept`);
@@ -2401,44 +2412,68 @@ await step('web sends its security headers with every answer, its errors include
     shown.response.headers.get('x-content-type-options') === 'nosniff',
     `${image} is sent with ${shown.response.headers.get('x-content-type-options')}`,
   );
-  return `${seen.join(', ')}, and an image with its own policy; ${framedBy}`;
+  // Asked again with its ETag, each of them answers 304 with the headers of its 200: nginx's own
+  // files, a read of the app-api, and the image.
+  for (const path of [
+    '/',
+    script,
+    `/api/models/${model.id}`,
+    `/api/models/${model.id}/image?path=${encodeURIComponent(image)}`,
+  ]) {
+    const first = await read(path);
+    const again = await read(path, { 'if-none-match': first.response.headers.get('etag') ?? '' });
+    assert(again.response.status === 304, `${path} answered its ETag ${again.response.status}`);
+    for (const name of [
+      'content-security-policy',
+      'x-content-type-options',
+      'referrer-policy',
+      'cache-control',
+    ]) {
+      const sent = again.response.headers.get(name);
+      assert(
+        sent !== null && sent === first.response.headers.get(name),
+        `the 304 of ${path} is sent with ${name}: ${sent}`,
+      );
+    }
+  }
+  return `${seen.join(', ')}, four 304s, and an image with its own policy; ${framedBy}`;
 });
 
-// The rate of the session routes (#303, ADR-0016), counted by the client's address: 10 a second and
-// 100 at once in the smoke stack, as wherever nothing else is set. The calls come from inside the
-// web container through its loopback, the trusted proxy, under addresses of this step's own, so
-// that the suites' calls from the host keep their count.
-await step('web refuses the calls of the session routes beyond its rate, per client', () => {
+// The rate of the session routes (#303, ADR-0016), counted by the client: 10 a second and 100 at
+// once in the smoke stack, as wherever nothing else is set. The calls come from inside the web
+// container through its loopback, the trusted proxy, under addresses of this step's own, so that
+// the suites' calls from the host keep their count.
+await step('web refuses the calls of the session routes beyond its rate, per client', async () => {
   const web = serviceContainer('test', 'web');
   assert(web !== null, 'the smoke stack runs no web');
-  /** The answers to `count` calls, one after another on one connection. */
-  const call = (client, method, path, count) => {
-    const output = execFileSync(
-      'docker',
-      [
-        'exec',
-        web,
-        'curl',
-        '--silent',
-        '--insecure',
-        '--request',
-        method,
-        '--header',
-        `X-Forwarded-For: ${client}`,
-        '--write-out',
-        '\\n%{http_code} %header{retry-after}\\n',
-        `https://127.0.0.1${path}?call=[1-${count}]`,
-      ],
-      { encoding: 'utf8', timeout: 60_000 },
-    );
+  /** The answers to one call of each client in the list, one after another on one connection. */
+  const call = (method, path, clients) => {
+    const output = execFileSync('docker', ['exec', '--interactive', web, 'curl', '--config', '-'], {
+      input: clients
+        .map((client, index) =>
+          [
+            `url = "https://127.0.0.1${path}?call=${index + 1}"`,
+            `request = "${method}"`,
+            `header = "X-Forwarded-For: ${client}"`,
+            String.raw`write-out = "\n%{http_code} %header{retry-after}\n"`,
+            'insecure',
+            'silent',
+          ].join('\n'),
+        )
+        .join('\nnext\n'),
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
     const lines = output.trimEnd().split('\n');
-    assert(lines.length === 2 * count, `${lines.length} lines of ${count} answers`);
-    return Array.from({ length: count }, (_, index) => {
+    assert(lines.length === 2 * clients.length, `${lines.length} lines of ${clients.length} calls`);
+    return clients.map((_, index) => {
       const [status = '', retryAfter = ''] = (lines[2 * index + 1] ?? '').split(' ');
       return { status, retryAfter, body: lines[2 * index] ?? '' };
     });
   };
-  const answers = call('203.0.113.20', 'GET', '/api/session/methods', 300);
+  const times = (count, client) => Array.from({ length: count }, () => client);
+  const since = new Date(Date.now() - 2_000).toISOString();
+  const answers = call('GET', '/api/session/methods', times(300, '203.0.113.20'));
   const refused = answers.filter(({ status }) => status === '429');
   assert(
     answers.slice(0, 100).every(({ status }) => status === '200'),
@@ -2465,15 +2500,59 @@ await step('web refuses the calls of the session routes beyond its rate, per cli
   );
   assert(!Number.isNaN(Date.parse(timestamp)), `a refused call answered the time ${timestamp}`);
   assert(retryAfter === '1', `a refused call answered Retry-After: ${retryAfter}`);
-  const [other] = call('203.0.113.21', 'GET', '/api/session/methods', 1);
+  const [other] = call('GET', '/api/session/methods', ['203.0.113.21']);
   assert(other?.status === '200', `another client's call answered HTTP ${other?.status}`);
-  // The end of a session is not counted, or a limit would keep the session alive.
-  const ends = call('203.0.113.22', 'DELETE', '/api/session', 300);
-  assert(
-    ends.every(({ status }) => status === '401'),
-    'an end of a session was refused by the rate',
-  );
-  return `${refused.length} of ${answers.length} calls refused; another client and ${ends.length} ends of a session pass`;
+  // An IPv6 client is counted by its network (/64), whichever of its addresses a call comes from.
+  const network = call(
+    'GET',
+    '/api/session/methods',
+    Array.from({ length: 300 }, (_, index) => `2001:db8:0:20::${(index + 1).toString(16)}`),
+  ).filter(({ status }) => status === '429');
+  assert(network.length > 0, 'none of 300 calls from one IPv6 network was refused');
+  const [neighbour] = call('GET', '/api/session/methods', ['2001:db8:0:21::1']);
+  assert(neighbour?.status === '200', `another network's call answered HTTP ${neighbour?.status}`);
+  // Neither the read of a session nor its end is counted: a limit would take the screens of a user
+  // who is signed in, or keep a session alive.
+  for (const method of ['GET', 'DELETE']) {
+    const passed = call(method, '/api/session', times(300, '203.0.113.22'));
+    assert(
+      passed.every(({ status }) => status === '401'),
+      `a ${method} of the session was refused by the rate`,
+    );
+  }
+  // Where an operator finds a refusal: nginx's error log names the client and the path, without the
+  // query, and the access log the path with 429 and no time of the app-api.
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const logs = spawnSync('docker', ['logs', '--since', since, web], {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    assert(logs.status === 0, `docker logs of the web failed: ${logs.stderr}`);
+    const warned = logs.stderr
+      .split('\n')
+      .find((line) => line.includes('limiting requests') && line.includes('203.0.113.20'));
+    const logged = logs.stdout
+      .split('\n')
+      .find((line) => line.startsWith('203.0.113.20 ') && line.includes('" 429 '));
+    if (warned !== undefined && logged !== undefined) {
+      assert(
+        /\[warn\] .* by zone "webarchi_session", client: 203\.0\.113\.20, .*request: "GET \/api\/session\/methods HTTP\/2\.0"/.test(
+          warned,
+        ),
+        `nginx's error log names a refusal as ${warned}`,
+      );
+      assert(
+        logged.includes('"GET /api/session/methods HTTP/2.0"') &&
+          logged.includes('upstream_time=- '),
+        `nginx's access log names a refusal as ${logged}`,
+      );
+      break;
+    }
+    assert(Date.now() < deadline, "the web's logs name no refused call");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return `${refused.length} of ${answers.length} calls of one client refused, and ${network.length} of 300 from one IPv6 network; other clients, and 300 reads and ends of a session each, pass`;
 });
 
 // The client's address behind a proxy (the brief of 2026-11-02 for Caddy on the host; infra/docker/

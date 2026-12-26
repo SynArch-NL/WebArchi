@@ -1,6 +1,7 @@
-// The two settings of the web's edge (scripts/lib/web-edge-settings.mjs, #303) by their values, each
-// of them also given to infra/docker/web-config.sh, which checks them again at the start of the web:
-// the two take the same ones, so that what a start of a stack lets through never stops its web.
+// The two settings of the web's edge (scripts/lib/web-edge-settings.mjs, #303) by their values. What
+// the check hands on of a value that it takes is given to infra/docker/web-config.sh, which checks
+// it again at the start of the web, so that what a start of a stack lets through never stops its
+// web; a value that it refuses is refused there too.
 
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -39,17 +40,28 @@ describe("the settings of the web's edge", () => {
   };
 
   it.each([
-    '',
-    'https://portal.example.org',
-    'https://portal.example.org:8443',
-    ' https://portal.example.org , https://a-b.example.org:65535,',
+    ['', ''],
+    [' , ', ''],
+    ['https://portal.example.org', 'https://portal.example.org'],
+    ['https://portal.example.org:8443', 'https://portal.example.org:8443'],
+    [
+      ' https://portal.example.org , https://a-b.example.org:65535,',
+      'https://portal.example.org, https://a-b.example.org:65535',
+    ],
+    // White space that the shell does not know as such, as a list copied from a document has it: a
+    // no-break space and an ideographic one, around an entry and at the ends.
+    [
+      '\u00a0https://portal.example.org,\u00a0https://a.example.org\u3000,https://b.example.org\ufeff',
+      'https://portal.example.org, https://a.example.org, https://b.example.org',
+    ],
     // The one site of a smoke stack, and a name without a dot in a network of its own.
-    'https://localhost:9443',
-    'https://intranet',
-    'https://xn--bcher-kva.example.org',
-  ])('takes a list of origins, or none: "%s"', (value) => {
-    expect(checkFrameAncestors(value, 'the preview')).toBe(value.trim());
-    expect(web({ WEBARCHI_WEB_FRAME_ANCESTORS: value })).toEqual({ status: 0, stderr: '' });
+    ['https://localhost:9443', 'https://localhost:9443'],
+    ['https://intranet', 'https://intranet'],
+    ['https://xn--bcher-kva.example.org', 'https://xn--bcher-kva.example.org'],
+  ])('takes a list of origins, or none: %j', (value, taken) => {
+    const handedOn = checkFrameAncestors(value, 'the preview');
+    expect(handedOn).toBe(taken);
+    expect(web({ WEBARCHI_WEB_FRAME_ANCESTORS: handedOn })).toEqual({ status: 0, stderr: '' });
   });
 
   it.each([

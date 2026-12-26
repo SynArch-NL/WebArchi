@@ -77,7 +77,9 @@ Do not run any additional permanent Docker or dev server environment without an 
 
 ### The installation's own values stay out of Git
 
-The values of an installation (the preview's DNS name and the proxies in front of it, its first admin's address, the mail's tenant, application, sender, and secret, the DNS credentials, the host's addresses, the user's accounts and mailboxes) are not in the repository: not in code, compose files, tests, documents, commit summaries, commit messages, pull request texts and reviews, or issues (the user's request of 2026-11-02). They live in the git-ignored files under `.cache/`: `preview-settings` (the keys in `scripts/lib/preview-settings.mjs`), `preview-dns-credentials`, `preview-mail-credentials`, and `preview-notes.md` for the installation's own notes. Documents and pull requests write placeholders (`<preview-name>`, `<sender>`) and examples from RFC 2606 (`example.org`); test data uses the same. What the repository defines itself (its compose networks and their addresses, the smoke stack's documented non-secrets, the RDF namespace) is no installation value.
+The values of an installation (the preview's DNS name, the proxies in front of it, the sites that may show it in a frame, its first admin's address, the mail's tenant, application, sender, and secret, the DNS credentials, the host's addresses, the user's accounts and mailboxes) are not in the repository: not in code, compose files, tests, documents, commit summaries, commit messages, pull request texts and reviews, or issues (the user's request of 2026-11-02).
+
+They live in the git-ignored files under `.cache/`: `preview-settings` (the keys in `scripts/lib/preview-settings.mjs`), `preview-dns-credentials`, `preview-mail-credentials`, and `preview-notes.md` for the installation's own notes. Documents and pull requests write placeholders (`<preview-name>`, `<sender>`) and examples from RFC 2606 (`example.org`); test data uses the same. What the repository defines itself (its compose networks and their addresses, the smoke stack's documented non-secrets, the RDF namespace) is no installation value.
 
 ## Trilibre always follows the current `main`
 

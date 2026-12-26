@@ -6,7 +6,7 @@
 #   hsts-hosts.conf       the one DNS name whose answers carry Strict-Transport-Security
 #   real-ip.conf          the proxies whose X-Forwarded-For nginx takes as the client's address
 #   frame-ancestors.conf  the sites that may show WebArchi in a frame (#303)
-#   session-zone.conf     how often one client address may call the session routes (#303), and
+#   session-zone.conf     how often one client may call the session routes (#303), and
 #   session-limit.conf    how many calls beyond that may come at once
 #
 #   WEBARCHI_WEB_HSTS_HOST      the one DNS name that gets the header, or empty for none: never
@@ -26,8 +26,10 @@
 #                               of the installation's own domain are supported: the session cookie is
 #                               SameSite=Strict, so on a site of another domain nobody stays signed in
 #                               (infra/docker/README.md, "The web"). No value opens it to every site.
-#   WEBARCHI_WEB_SESSION_RATE   calls of the session routes per second and client address, 1 to
-#                               1000; default 10. Ten seconds' worth may come at once.
+#   WEBARCHI_WEB_SESSION_RATE   calls of the session routes per second and client, 1 to 1000;
+#                               default 10. Ten seconds' worth may come at once. A client is an
+#                               IPv4 address or the network (/64) of an IPv6 one, which
+#                               apps/web/nginx.conf makes of the address.
 set -eu
 
 dir="${1:-/etc/nginx}"
@@ -161,7 +163,7 @@ set +f
 } > "$dir/frame-ancestors.conf"
 
 {
-  echo '# Written by web-config.sh at start: the calls of the session routes per client address.'
+  echo '# Written by web-config.sh at start: the calls of the session routes per client.'
   # 10 MB hold about 80,000 addresses; beyond them the one that called longest ago is forgotten.
   printf 'limit_req_zone $session_client zone=webarchi_session:10m rate=%sr/s;\n' "$rate"
 } > "$dir/session-zone.conf"
