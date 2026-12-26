@@ -11,7 +11,7 @@ export const SMOKE_MAILPIT_URL = process.env.WEBARCHI_SMOKE_MAILPIT_URL ?? 'http
  * @param {string | null | undefined} text
  */
 export function codeIn(text) {
-  return /^Uw code is (\d{6})\.\r?$/m.exec(text ?? '')?.[1];
+  return /^Uw code is (\d{8})\.\r?$/m.exec(text ?? '')?.[1];
 }
 
 /**

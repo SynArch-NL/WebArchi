@@ -33,6 +33,13 @@ const withoutSession = () => {
   server.use(http.get('*/api/session', () => refused(401, 'Unauthenticated', 'Sign in first')));
 };
 
+/** The refusal of an attempt beyond a limit, with the seconds to wait. */
+const tooMany = (seconds: number) =>
+  HttpResponse.json(
+    { statusCode: 429, message: 'Try again later', code: 'TooManyAttempts' },
+    { status: 429, headers: { 'retry-after': String(seconds) } },
+  );
+
 const gate = () =>
   renderWithProviders(
     <SessionGate>
@@ -119,7 +126,7 @@ describe('the session', () => {
     expect(screen.getByRole('status').textContent).toBe(
       'We sent a code to admin@webarchi-smoke.test. It is valid for ten minutes.',
     );
-    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '000000' } });
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '00000000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     expect((await screen.findByRole('alert')).textContent).toBe(
       'The code is wrong or no longer valid.',
@@ -131,6 +138,102 @@ describe('the session', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await screen.findByRole('heading', { name: 'Models' });
   });
+
+  it('takes a code of eight digits, grouped or not, and sends no other (#296)', async () => {
+    withoutSession();
+    const sent: unknown[] = [];
+    server.use(
+      http.post('*/api/session/code/verify', async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json(session);
+      }),
+    );
+    gate();
+    await screen.findByRole('heading', { name: 'Sign in' });
+    fireEvent.change(screen.getByLabelText('E-mail address'), {
+      target: { value: 'admin@webarchi-smoke.test' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'E-mail Me a Code Instead' }));
+    await screen.findByRole('heading', { name: 'Enter your code' });
+    // Six digits, as the codes mailed before had: told apart from a wrong code, and not sent.
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '246810' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'A code has eight digits. Enter the one in the newest mail, or send another one.',
+    );
+    expect(sent).toEqual([]);
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: ' 2468 1012 ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByRole('heading', { name: 'Models' });
+    expect(sent).toEqual([{ email: 'admin@webarchi-smoke.test', code: ADMIN_CODE }]);
+  });
+
+  it('tells the wait after too many attempts, as the app-api names it (#296)', async () => {
+    withoutSession();
+    gate();
+    await screen.findByRole('heading', { name: 'Sign in' });
+    fireEvent.change(screen.getByLabelText('E-mail address'), {
+      target: { value: 'admin@webarchi-smoke.test' },
+    });
+    for (const [seconds, wait] of [
+      [1, 'Wait a minute, then try again.'],
+      [60, 'Wait a minute, then try again.'],
+      [61, 'Try again in 2 minutes.'],
+      [15 * 60, 'Try again in 15 minutes.'],
+      [119 * 60, 'Try again in 119 minutes.'],
+      [119 * 60 + 1, 'Try again in 2 hours.'],
+      [23 * 60 * 60 + 1, 'Try again in 24 hours.'],
+    ] as const) {
+      server.use(http.post('*/api/session/code', () => tooMany(seconds)));
+      fireEvent.click(screen.getByRole('button', { name: 'E-mail Me a Code Instead' }));
+      await waitFor(() => {
+        expect(screen.getByRole('alert').textContent).toBe(`Too many attempts. ${wait}`);
+      });
+    }
+  });
+
+  it.each([
+    { entered: '246810', said: /^A code has eight digits\./ },
+    { entered: '00000000', said: /^The code is wrong or no longer valid\.$/ },
+  ])(
+    'tells the wait of a refused Send Another Code, and nothing of the code $entered tried before it (#296)',
+    async ({ entered, said }) => {
+      withoutSession();
+      gate();
+      await screen.findByRole('heading', { name: 'Sign in' });
+      fireEvent.change(screen.getByLabelText('E-mail address'), {
+        target: { value: 'admin@webarchi-smoke.test' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'E-mail Me a Code Instead' }));
+      await screen.findByRole('heading', { name: 'Enter your code' });
+      const tryCode = async () => {
+        fireEvent.change(screen.getByLabelText('Code'), { target: { value: entered } });
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+        await waitFor(() => {
+          expect(screen.getByRole('alert').textContent).toMatch(said);
+        });
+      };
+      await tryCode();
+      server.use(http.post('*/api/session/code', () => tooMany(80_000)));
+      fireEvent.click(screen.getByRole('button', { name: 'Send Another Code' }));
+      await waitFor(() => {
+        expect(screen.getByRole('alert').textContent).toBe(
+          'Too many attempts. Try again in 23 hours.',
+        );
+      });
+      expect(screen.queryByText(/A new code is on its way/)).toBeNull();
+      // A request that is taken leaves no message about the code before it either.
+      await tryCode();
+      server.use(
+        http.post('*/api/session/code', () =>
+          HttpResponse.json({ message: 'on its way' }, { status: 202 }),
+        ),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Send Another Code' }));
+      await screen.findByText('A new code is on its way; the one before no longer works.');
+      expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
 
   it('asks a password sign-in with an unverified address for the mailed code, and says why', async () => {
     withoutSession();
@@ -217,6 +320,44 @@ describe('the session', () => {
     await screen.findByRole('heading', { name: 'Models' });
     expect(screen.queryByRole('heading', { name: 'Change Password' })).toBeNull();
   });
+
+  it.each([
+    { shown: 'required after the sign-in', mustChangePassword: true },
+    { shown: 'opened from the menu', mustChangePassword: false },
+  ])(
+    'tells the wait after too many attempts in the dialog $shown, as the sign-in screen does (#296)',
+    async ({ mustChangePassword }) => {
+      server.use(
+        http.get('*/api/session', () =>
+          HttpResponse.json({ ...session, user: { ...session.user, mustChangePassword } }),
+        ),
+      );
+      gate();
+      if (!mustChangePassword) {
+        fireEvent.click(await screen.findByRole('button', { name: 'Signed in as Administrator' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Change Password...' }));
+      }
+      await screen.findByRole('heading', { name: 'Change Password' });
+      fireEvent.change(screen.getByLabelText('Current password'), {
+        target: { value: ADMIN_PASSWORD },
+      });
+      for (const field of ['New password', 'Repeat the new password']) {
+        fireEvent.change(screen.getByLabelText(field), {
+          target: { value: 'a brand new password 1' },
+        });
+      }
+      for (const [seconds, wait] of [
+        [840, 'Try again in 14 minutes.'],
+        [1, 'Wait a minute, then try again.'],
+      ] as const) {
+        server.use(http.post('*/api/session/password', () => tooMany(seconds)));
+        fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+        await waitFor(() => {
+          expect(screen.getByRole('alert').textContent).toBe(`Too many attempts. ${wait}`);
+        });
+      }
+    },
+  );
 
   it('asks no current password after a sign-in by code, also for a required change (ADR-0017)', async () => {
     let sent: { currentPassword?: string; newPassword?: string } | undefined;

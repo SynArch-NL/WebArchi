@@ -2,7 +2,8 @@
 // the trusted proxies whose X-Forwarded-For nginx's real_ip module takes (the brief of
 // 2026-11-02 for Caddy on the host), the sites that may show the web in a frame, and the rate of the
 // session routes (#303), with the values of the stacks' compose files; and what apps/web/nginx.conf
-// says of the headers of every answer and of that rate. Which values the last two settings take is
+// says of the headers of every answer, of that rate, and of the client that it counts, which is the
+// one of the app-api's own limits (#296). Which values the last two settings take is
 // tested in web-edge-settings.test.mjs. What nginx then does with all of it is the smoke suite's:
 // its steps on the trusted proxy, on the security headers, and on the calls of the session routes.
 
@@ -14,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { clientOf } from '../../apps/app-api/src/access/client-address.ts';
 import { composeBlock, composeService, composeValue, unquote } from './compose-text.mjs';
 import { nginxDirectives } from './nginx-text.mjs';
 
@@ -344,33 +346,85 @@ describe("the headers of the web's answers (apps/web/nginx.conf, #303)", () => {
     ).toEqual([]);
   });
 
-  it('count a client of the session routes by its IPv4 address or its IPv6 network (/64)', () => {
-    expect(source('$client_network')).toBe('$binary_remote_addr');
+  /** What nginx counts an address by, which it has as bytes: the first pattern that fits. */
+  const counted = (/** @type {readonly number[]} */ ...bytes) => {
     const { default: otherwise, ...patterns } = mapped('$client_network');
     expect(otherwise).toBe('$binary_remote_addr');
-    /** What nginx counts an address by, which it has as bytes: the first pattern that fits. */
-    const counted = (/** @type {readonly number[]} */ ...bytes) => {
-      const address = String.fromCharCode(...bytes);
-      for (const [pattern, value] of Object.entries(patterns)) {
-        const found = new RegExp(pattern.replace(/^~/, '')).exec(address);
-        if (found !== null) {
-          return [...(found.groups?.[value.slice(1)] ?? '')].map((byte) => byte.charCodeAt(0));
-        }
+    const address = String.fromCharCode(...bytes);
+    for (const [pattern, value] of Object.entries(patterns)) {
+      const found = new RegExp(pattern.replace(/^~/, '')).exec(address);
+      if (found !== null) {
+        return [...(found.groups?.[value.slice(1)] ?? '')].map((byte) => byte.charCodeAt(0));
       }
-      return bytes;
-    };
+    }
+    return bytes;
+  };
+
+  it('count a client of the session routes by its IPv4 address or the first 48 bits of its IPv6 one', () => {
+    expect(source('$client_network')).toBe('$binary_remote_addr');
     expect(counted(203, 0, 113, 10)).toEqual([203, 0, 113, 10]);
-    // 2001:db8:a00:a::/64, whose bytes 0x0a are line feeds to a pattern, and one byte beside it.
-    const network = [0x20, 0x01, 0x0d, 0xb8, 0x0a, 0x00, 0x00, 0x0a];
-    expect(counted(...network, 0, 0, 0, 0, 0, 0, 0, 1)).toEqual(network);
-    expect(counted(...network, 0x0a, 0xff, 0x80, 0x0a, 0, 0x0d, 0xff, 0x0a)).toEqual(network);
-    const next = [...network.slice(0, 7), 0x0b];
-    expect(counted(...next, 0, 0, 0, 0, 0, 0, 0, 1)).toEqual(next);
+    // 2001:db8:a0a::/48, whose bytes 0x0a are line feeds to a pattern, and one byte beside it.
+    const network = [0x20, 0x01, 0x0d, 0xb8, 0x0a, 0x0a];
+    expect(counted(...network, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)).toEqual(network);
+    expect(counted(...network, 0, 0x0a, 0x0a, 0xff, 0x80, 0x0a, 0, 0x0d, 0xff, 0x0a)).toEqual(
+      network,
+    );
+    const next = [...network.slice(0, 5), 0x0b];
+    expect(counted(...next, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)).toEqual(next);
     // ::ffff:203.0.113.10 is that IPv4 address, and ::1 no such one.
-    const zeros = [0, 0, 0, 0, 0, 0, 0, 0];
-    expect(counted(...zeros, 0, 0, 0xff, 0xff, 203, 0, 113, 10)).toEqual([203, 0, 113, 10]);
-    expect(counted(...zeros, 0, 0, 0xff, 0xff, 10, 10, 10, 10)).toEqual([10, 10, 10, 10]);
-    expect(counted(...zeros, 0, 0, 0, 0, 0, 0, 0, 1)).toEqual(zeros);
+    const zeros = [0, 0, 0, 0, 0, 0];
+    expect(counted(...zeros, 0, 0, 0, 0, 0xff, 0xff, 203, 0, 113, 10)).toEqual([203, 0, 113, 10]);
+    expect(counted(...zeros, 0, 0, 0, 0, 0xff, 0xff, 10, 10, 10, 10)).toEqual([10, 10, 10, 10]);
+    expect(counted(...zeros, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)).toEqual(zeros);
+  });
+
+  it("count the same client as the app-api's own limits, however an address is written (#296)", () => {
+    // Each list is one client: the addresses as the app-api gets them, and the bytes that nginx has
+    // of them. Written out by hand, so that neither side's reading of an address is the measure.
+    /** @type {readonly (readonly (readonly [written: string, bytes: string])[])[]} */
+    const clients = [
+      [
+        ['203.0.113.10', 'cb00710a'],
+        ['::ffff:203.0.113.10', '00000000000000000000ffffcb00710a'],
+        ['::FFFF:CB00:710A', '00000000000000000000ffffcb00710a'],
+        ['0:0:0:0:0:ffff:cb00:710a', '00000000000000000000ffffcb00710a'],
+      ],
+      [
+        ['203.0.113.11', 'cb00710b'],
+        ['::ffff:203.0.113.11', '00000000000000000000ffffcb00710b'],
+      ],
+      [
+        ['2001:db8:a0a::1', '20010db80a0a00000000000000000001'],
+        ['2001:DB8:A0A:0:0:0:0:1', '20010db80a0a00000000000000000001'],
+        ['2001:0db8:0a0a:0a0a:0a0a:0a0a:0a0a:0a0a', '20010db80a0a0a0a0a0a0a0a0a0a0a0a'],
+        ['2001:db8:a0a:ffff:ffff:ffff:ffff:ffff', '20010db80a0affffffffffffffffffff'],
+        ['2001:db8:a0a:1:2:3:192.0.2.1', '20010db80a0a000100020003c0000201'],
+      ],
+      [['2001:db8:a0b::1', '20010db80a0b00000000000000000001']],
+      [['2001:db8:a09:ffff:ffff:ffff:ffff:ffff', '20010db80a09ffffffffffffffffffff']],
+      // The network of ::1, which begins as an IPv4 address in the form of an IPv6 one does.
+      [
+        ['::1', '00000000000000000000000000000001'],
+        ['::203.0.113.10', '000000000000000000000000cb00710a'],
+        ['::fffe:203.0.113.10', '00000000000000000000fffecb00710a'],
+        ['::1:ffff:cb00:710a', '00000000000000000001ffffcb00710a'],
+      ],
+      [['64:ff9b::203.0.113.10', '0064ff9b0000000000000000cb00710a']],
+    ];
+    const addresses = clients.flat();
+    const written = clients.map((client) => client.map(([address]) => address));
+    /** The addresses that have the same key, in the order of the first of them. */
+    const grouped = (/** @type {(address: string, bytes: string) => string} */ keyOf) => {
+      /** @type {Map<string, string[]>} */
+      const groups = new Map();
+      for (const [address, bytes] of addresses) {
+        const key = keyOf(address, bytes);
+        groups.set(key, [...(groups.get(key) ?? []), address]);
+      }
+      return [...groups.values()];
+    };
+    expect(grouped((address) => clientOf(address))).toEqual(written);
+    expect(grouped((_, bytes) => counted(...Buffer.from(bytes, 'hex')).join('.'))).toEqual(written);
   });
 
   it("answer a refused call of the session routes in the app-api's error shape", () => {

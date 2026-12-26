@@ -4,7 +4,7 @@
 // that is not verified yet answers EmailNotVerified, and the app-api has then mailed a code: the
 // screen goes to the code step, whose code signs in and verifies the address. The hash route stays
 // as it is, so the screen the link named opens after the sign-in. The refusals of the app-api each
-// have their own text.
+// have their own text; after too many attempts it tells the wait that the app-api named.
 //
 // Since iteration 20b the screen shows what GET /api/session/methods offers: the provider's button,
 // a plain navigation to the start route with the hash route to return to, beside the password and
@@ -34,18 +34,35 @@ import {
   type Credentials,
   type SsoReason,
 } from './session.ts';
+import { tooManyMessage } from './tooManyAttempts.ts';
 import styles from './Session.module.css';
 
+/** What was entered as a code is none, as a code has eight digits: not sent, so it costs no try. */
+class NoCodeError extends Error {}
+
+/** The code as it is sent, however its digits were grouped. */
+function codeOf(entered: string): string {
+  const code = entered.replace(/\s+/g, '');
+  if (!/^\d{8}$/.test(code)) {
+    throw new NoCodeError('A code has eight digits');
+  }
+  return code;
+}
+
 function loginMessage(error: unknown, t: TFunction, provider: string): string {
+  if (error instanceof NoCodeError) {
+    return t('session.code.form');
+  }
+  const tooMany = tooManyMessage(error, t);
+  if (tooMany !== undefined) {
+    return tooMany;
+  }
   if (error instanceof AppApiError) {
     if (error.code === 'InvalidCredentials') {
       return t('session.login.invalid');
     }
     if (error.code === 'InvalidCode') {
       return t('session.code.invalid');
-    }
-    if (error.code === 'TooManyAttempts') {
-      return t('session.login.tooMany');
     }
     if (error.code === 'NoUsers') {
       return t('session.login.noUsers');
@@ -95,7 +112,8 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
     mutationFn: (address: string) => requestCode(address),
   });
   const verify = useMutation({
-    mutationFn: (credentials: CodeCredentials) => signInWithCode(client, credentials),
+    mutationFn: async ({ email: address, code: entered }: CodeCredentials) =>
+      signInWithCode(client, { email: address, code: codeOf(entered) }),
   });
 
   useEffect(() => {
@@ -116,6 +134,8 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
 
   const askForCode = (codeReason: CodeReason) => {
     setResent(false);
+    // What the code step says of a code entered before is over: the answer to this request shows.
+    verify.reset();
     ask.mutate(email.trim(), {
       onSuccess: () => {
         if (step === 'password') {
@@ -180,7 +200,7 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
           aria-labelledby={headingId}
           onSubmit={(event) => {
             event.preventDefault();
-            verify.mutate({ email: email.trim(), code: code.trim() });
+            verify.mutate({ email: email.trim(), code });
           }}
         >
           <h2 id={headingId} className={styles.heading}>
@@ -199,7 +219,6 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
               name="code"
               inputMode="numeric"
               autoComplete="one-time-code"
-              pattern="\s*\d{6}\s*"
               maxLength={12}
               required
               value={code}

@@ -28,8 +28,8 @@
 #                               (infra/docker/README.md, "The web"). No value opens it to every site.
 #   WEBARCHI_WEB_SESSION_RATE   calls of the session routes per second and client, 1 to 1000;
 #                               default 10. Ten seconds' worth may come at once. A client is an
-#                               IPv4 address or the network (/64) of an IPv6 one, which
-#                               apps/web/nginx.conf makes of the address.
+#                               IPv4 address or the first 48 bits of an IPv6 one, as for the
+#                               app-api's own limits; apps/web/nginx.conf makes it of the address.
 set -eu
 
 dir="${1:-/etc/nginx}"

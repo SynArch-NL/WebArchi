@@ -78,7 +78,7 @@ test('verifies a made user at the first sign-in with the mailed code, then makes
     const code = await codeFor(email, asked);
     await page
       .getByLabel('Code', { exact: true })
-      .fill(String((Number(code) + 1) % 1_000_000).padStart(6, '0'));
+      .fill(String((Number(code) + 1) % 100_000_000).padStart(8, '0'));
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('alert')).toHaveText('The code is wrong or no longer valid.');
     await page.getByLabel('Code', { exact: true }).fill(code);

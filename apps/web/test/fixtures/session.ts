@@ -8,7 +8,7 @@ import type { SessionResponse } from '@webarchi/app-api-client';
 /** The password the fixture server takes for the admin; any other is refused. */
 export const ADMIN_PASSWORD = 'the admin password';
 /** The one-time code the fixture server takes for the admin (ADR-0017). */
-export const ADMIN_CODE = '246810';
+export const ADMIN_CODE = '24681012';
 
 export const session: SessionResponse = {
   user: {

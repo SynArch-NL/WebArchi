@@ -80,13 +80,19 @@ export const RENEWABLE_SECRETS = Object.freeze([
 /** The update of a stack as its package script, for a message. */
 const UPDATE_COMMANDS = Object.freeze({
   preview: 'pnpm stack:session pnpm stack:preview:update',
+  test: 'pnpm stack:session pnpm stack:test:up',
   production: 'pnpm stack:prod:update',
   demo: 'pnpm stack:demo:update',
 });
 
+/** The command that updates a stack, or starts the smoke stack anew, which has no update. */
+export function updateCommand(stackName) {
+  return UPDATE_COMMANDS[stackName];
+}
+
 /** The command that writes a lost generated secret of a stack anew: its update with the flag. */
 export function newSecretCommand(stackName, name) {
-  return `${UPDATE_COMMANDS[stackName]} -- ${NEW_SECRET_FLAG} ${name}`;
+  return `${updateCommand(stackName)} -- ${NEW_SECRET_FLAG} ${name}`;
 }
 
 /**

@@ -1370,6 +1370,8 @@ export const en = {
       signingIn: 'Signing in…',
       invalid: 'The e-mail address or the password is wrong.',
       tooMany: 'Too many attempts. Wait a minute, then try again.',
+      tooManyMinutes: 'Too many attempts. Try again in {{minutes}} minutes.',
+      tooManyHours: 'Too many attempts. Try again in {{hours}} hours.',
       noUsers:
         'This installation has no users yet. The app-api creates the first administrator at its start from its password file.',
       failed: 'Signing in failed: {{message}}',
@@ -1402,6 +1404,7 @@ export const en = {
       resent: 'A new code is on its way; the one before no longer works.',
       back: 'Use the Password Instead',
       invalid: 'The code is wrong or no longer valid.',
+      form: 'A code has eight digits. Enter the one in the newest mail, or send another one.',
       mailUnavailable: 'This installation sends no mail, so signing in by code is not available.',
     },
     user: {

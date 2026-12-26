@@ -17,9 +17,11 @@
 // `installer` with `installer-started` when that is there (the installer started in this start),
 // makes `inspect-fails` from `inspect-fails-after`, and is killed with the signal that `interrupt`
 // names (`TERM`, `INT`), as an update that is interrupted; `compose down` removes the installer's
-// container (issue #401). As Compose does for every command, it refuses a `compose` call
-// while a variable that the compose file it is given requires (written `${NAME:?...}`) is unset or
-// empty; Compose itself is never run here.
+// container (issue #401). The switch `app-api` has `docker ps` name a container of the app-api,
+// whose environment holds what the switch `admin-reset` holds for the break-glass, and which
+// `docker restart` restarts with the switch `restarts` only (issue #296). As Compose does for every
+// command, it refuses a `compose` call while a variable that the compose file it is given requires
+// (written `${NAME:?...}`) is unset or empty; Compose itself is never run here.
 //
 // No test here may reach a real Docker: the stand-in is first on the PATH and is asked before
 // anything runs, and DOCKER_HOST names a socket that does not exist.
@@ -85,6 +87,9 @@ if [ "$1" = ps ]; then
     if [ "$argument" = label=com.docker.compose.service=ca ] && [ -f "$dir/root.pem" ]; then
       echo stand-in-ca
     fi
+    if [ "$argument" = label=com.docker.compose.service=app-api ] && [ -f "$dir/app-api" ]; then
+      echo stand-in-app-api
+    fi
     if [ "$argument" = label=com.docker.compose.service=semantic-install ] && [ -f "$dir/installer" ] && printf '%s\n' "$@" | grep -qxF -- --all; then
       cut -d' ' -f1 "$dir/installer"
     fi
@@ -97,6 +102,13 @@ if [ "$1" = inspect ] && [ -f "$dir/installer" ]; then
     exit 1
   fi
   cut -d' ' -f2- "$dir/installer"
+  exit 0
+fi
+if [ "$1 $2" = "exec stand-in-app-api" ]; then
+  cat "$dir/admin-reset" 2>/dev/null || echo
+  exit 0
+fi
+if [ "$1" = restart ] && [ -f "$dir/restarts" ]; then
   exit 0
 fi
 if [ "$1" = compose ]; then
@@ -289,6 +301,9 @@ describe.runIf(process.platform === 'linux')(
         'installs',
         'nested-down',
         'nested-out',
+        'app-api',
+        'admin-reset',
+        'restarts',
       ]) {
         rmSync(join(bin, name), { force: true });
       }
@@ -368,6 +383,74 @@ describe.runIf(process.platform === 'linux')(
       const result = stack(['preview', 'stop']);
       expect(result.status).toBe(0);
       expect(result.stderr).toContain(`${cache} (WEBARCHI_CACHE_DIR)`);
+    });
+
+    describe('clear-limits (issue #296)', () => {
+      const STACK_NAMES = ['preview', 'test', 'production', 'demo'];
+
+      it('restarts the container of the app-api and nothing else, without the lock or a file of the stack', () => {
+        writeFileSync(join(bin, 'app-api'), '');
+        for (const stackName of STACK_NAMES) {
+          volumes(stackName);
+          rmSync(join(bin, 'calls'), { force: true });
+          // The stand-in restarts nothing, so that the wait for a real app-api never begins.
+          const result = stack([stackName, 'clear-limits'], { lock: false });
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain(`${stackName}: docker restart failed`);
+          const [asked, ...then] = calls().filter((call) => !call.startsWith('ps '));
+          expect(asked).toMatch(
+            /^exec stand-in-app-api node -e .* WEBARCHI_BOOTSTRAP_ADMIN_RESET$/,
+          );
+          expect(then).toEqual(['restart stand-in-app-api']);
+          expect(calls()[0]).toContain(
+            `label=com.docker.compose.project=webarchi-${stackName === 'test' ? 'smoke' : stackName}`,
+          );
+          expect(generatedThere(stackName)).toEqual([]);
+        }
+      });
+
+      it('restarts nothing while the break-glass is on in the container', () => {
+        writeFileSync(join(bin, 'app-api'), '');
+        writeFileSync(join(bin, 'admin-reset'), 'true\n');
+        for (const [stackName, update] of [
+          ['preview', 'pnpm stack:session pnpm stack:preview:update'],
+          ['test', 'pnpm stack:session pnpm stack:test:up'],
+          ['production', 'pnpm stack:prod:update'],
+          ['demo', 'pnpm stack:demo:update'],
+        ]) {
+          rmSync(join(bin, 'calls'), { force: true });
+          const result = stack([stackName, 'clear-limits'], { lock: false });
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain(`Run ${update} without the variable`);
+          expect(calls().filter((call) => call.startsWith('restart '))).toEqual([]);
+        }
+      });
+
+      // The preview and the smoke stack are asked at an address that a real one may answer at, so
+      // the wait for them is not run here; the smoke suite runs that of the smoke stack.
+      it.each(['production', 'demo'])(
+        "waits for the app-api of the hosted stack %s through its web, for which it needs the CA's root",
+        (stackName) => {
+          writeFileSync(join(bin, 'app-api'), '');
+          writeFileSync(join(bin, 'restarts'), '');
+          const result = stack([stackName, 'clear-limits'], { lock: false });
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain(
+            "whether it serves again could not be checked: the CA's root was not exported",
+          );
+          expect(calls().at(-1)).toBe('restart stand-in-app-api');
+        },
+      );
+
+      it('changes nothing of a stack whose app-api does not run', () => {
+        for (const stackName of STACK_NAMES) {
+          rmSync(join(bin, 'calls'), { force: true });
+          const result = stack([stackName, 'clear-limits'], { lock: false });
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain('the app-api does not run');
+          expect(calls().filter((call) => !call.startsWith('ps '))).toEqual([]);
+        }
+      });
     });
 
     describe('stop, down and destroy', () => {

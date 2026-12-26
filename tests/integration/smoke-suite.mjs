@@ -8,10 +8,11 @@
 
 import '../../scripts/lib/require-stack-lock.mjs';
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 import {
   MAX_OBJECT_DEPTH,
@@ -154,7 +155,7 @@ const READ_BUDGET_MS = 10_000;
  * The floor of passed steps (scripts/lib/smoke-runner.mjs): a run on the smoke stack skips no step
  * and passes every one, so a run below it left steps out. Raise it when the suite grows.
  */
-const MINIMUM_PASSED_STEPS = 156;
+const MINIMUM_PASSED_STEPS = 157;
 const { results, step } = createRunner();
 
 async function get(url, { accept = 'application/json', authorization, dispatcher } = {}) {
@@ -2441,8 +2442,9 @@ await step('web sends its security headers with every answer, its errors include
 
 // The rate of the session routes (#303, ADR-0016), counted by the client: 10 a second and 100 at
 // once in the smoke stack, as wherever nothing else is set. The calls come from inside the web
-// container through its loopback, the trusted proxy, under addresses of this step's own, so that
-// the suites' calls from the host keep their count.
+// container through its loopback, the trusted proxy, under addresses of this step's own
+// (203.0.113.20 to .23, and two IPv6 networks), so that the suites' calls from the host, and the
+// steps that name another client, keep their count.
 await step('web refuses the calls of the session routes beyond its rate, per client', async () => {
   const web = serviceContainer('test', 'web');
   assert(web !== null, 'the smoke stack runs no web');
@@ -2502,14 +2504,22 @@ await step('web refuses the calls of the session routes beyond its rate, per cli
   assert(retryAfter === '1', `a refused call answered Retry-After: ${retryAfter}`);
   const [other] = call('GET', '/api/session/methods', ['203.0.113.21']);
   assert(other?.status === '200', `another client's call answered HTTP ${other?.status}`);
-  // An IPv6 client is counted by its network (/64), whichever of its addresses a call comes from.
+  // The client is the one of the app-api's own limits (#296): the first 48 bits of an IPv6 address,
+  // whichever of its networks (/64) and addresses a call comes from.
   const network = call(
     'GET',
     '/api/session/methods',
-    Array.from({ length: 300 }, (_, index) => `2001:db8:0:20::${(index + 1).toString(16)}`),
+    Array.from({ length: 300 }, (_, index) => `2001:db8:20:${(index + 1).toString(16)}::1`),
   ).filter(({ status }) => status === '429');
   assert(network.length > 0, 'none of 300 calls from one IPv6 network was refused');
-  const [neighbour] = call('GET', '/api/session/methods', ['2001:db8:0:21::1']);
+  // And an IPv4 address, also in the form of an IPv6 one: a hundred calls of each are within the
+  // rate, and both together are not.
+  const forms = call('GET', '/api/session/methods', [
+    ...times(100, '203.0.113.23'),
+    ...times(100, '::ffff:203.0.113.23'),
+  ]).filter(({ status }) => status === '429');
+  assert(forms.length > 0, 'an IPv4 address in the form of an IPv6 one has a count of its own');
+  const [neighbour] = call('GET', '/api/session/methods', ['2001:db8:21::1']);
   assert(neighbour?.status === '200', `another network's call answered HTTP ${neighbour?.status}`);
   // Neither the read of a session nor its end is counted: a limit would take the screens of a user
   // who is signed in, or keep a session alive.
@@ -2552,7 +2562,7 @@ await step('web refuses the calls of the session routes beyond its rate, per cli
     assert(Date.now() < deadline, "the web's logs name no refused call");
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  return `${refused.length} of ${answers.length} calls of one client refused, and ${network.length} of 300 from one IPv6 network; other clients, and 300 reads and ends of a session each, pass`;
+  return `${refused.length} of ${answers.length} calls of one client refused, ${network.length} of 300 from one IPv6 network, and ${forms.length} of 200 from one IPv4 address in two forms; other clients, and 300 reads and ends of a session each, pass`;
 });
 
 // The client's address behind a proxy (the brief of 2026-11-02 for Caddy on the host; infra/docker/
@@ -3426,7 +3436,7 @@ await step(
     const strays = await mailsTo({ to: unknown, after: asked });
     assert(strays.length === 0, `${strays.length} mail(s) went to the unknown address`);
 
-    const wrongCode = String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+    const wrongCode = String((Number(code) + 1) % 100_000_000).padStart(8, '0');
     const wrong = await post('/api/session/code/verify', {
       email: SMOKE_USER.email,
       code: wrongCode,
@@ -3467,7 +3477,7 @@ await step(
 );
 
 await step(
-  'app-api answers a fourth code request for one address in fifteen minutes with 429, and mails nothing for an unknown one',
+  "app-api answers one client's fourth code request for an address in fifteen minutes with 429, and mails nothing for an unknown one",
   async () => {
     const email = `smoke-many-codes-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
     const asked = Date.now();
@@ -3757,7 +3767,8 @@ await step(
 // The access matrix and the other checks of workset 6b: the owner's matrix model, shared with the
 // reader and the editor, and a template of it; every route as every role; the list per role;
 // the editor's provenance; the owner's grant of an import; two concurrent creates of one address;
-// the limit on failed logins, also behind a forged X-Forwarded-For; and the admin's takeover.
+// the limit on failed logins of one client at one address, also behind a forged X-Forwarded-For;
+// the limits cleared on the host; and the admin's takeover.
 const MATRIX = { modelId: undefined, templateId: undefined };
 const roleFetch = (role, url, init = {}) =>
   fetch(url, {
@@ -4142,7 +4153,7 @@ await step('two concurrent creates of one address give one user and one EmailTak
 });
 
 await step(
-  'five wrong passwords refuse a throw-away address for a minute, also behind a forged X-Forwarded-For',
+  'five wrong passwords at a throw-away address refuse their client for the minute, also behind a forged X-Forwarded-For, and no other client',
   async () => {
     const email = `smoke-throwaway-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
     const attempt = (headers = {}) =>
@@ -4176,7 +4187,79 @@ await step(
       forged.status === 429,
       `the attempt behind a forged X-Forwarded-For answered HTTP ${forged.status}`,
     );
-    return `5 x 401 InvalidCredentials, then 429 TooManyAttempts with Retry-After ${String(retryAfter)}, also when forged`;
+    // Another client, as the smoke stack's trusted proxy, the web container's loopback, names it:
+    // its attempts are its own, whatever the first one did at the address (#296). Its address is
+    // this step's own, as the web's rate and the app-api's limits count by it.
+    const web = serviceContainer('test', 'web');
+    assert(web !== null, 'the smoke stack runs no web');
+    const elsewhere = execFileSync(
+      'docker',
+      [
+        'exec',
+        web,
+        'curl',
+        '--silent',
+        '--insecure',
+        '--output',
+        '/dev/null',
+        '--write-out',
+        '%{http_code}',
+        '--header',
+        'X-Forwarded-For: 203.0.113.30',
+        '--header',
+        'Content-Type: application/json',
+        '--data',
+        JSON.stringify({ email, password: 'not the password', bearer: true }),
+        'https://127.0.0.1/api/session',
+      ],
+      { encoding: 'utf8', timeout: 30_000 },
+    ).trim();
+    assert(elsewhere === '401', `the attempt of another client answered HTTP ${elsewhere}`);
+    return `5 x 401 InvalidCredentials, then 429 TooManyAttempts with Retry-After ${String(retryAfter)}, also when forged; 401 for another client`;
+  },
+);
+
+// The way on the host (#296): the app-api alone restarts, and its limits are gone with its memory.
+await step(
+  'pnpm stack:test:clear-limits clears the limits on signing in, and ends no session',
+  async () => {
+    const email = `smoke-cleared-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
+    // Three code requests refuse the fourth for a quarter of an hour, longer than this step takes.
+    const request = async () => {
+      const response = await fetch(
+        `${APP_API_URL}/api/session/code`,
+        anonymous({
+          method: 'POST',
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ email }),
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        }),
+      );
+      await response.json();
+      return response.status;
+    };
+    const before = [await request(), await request(), await request(), await request()];
+    assert(
+      before.join(',') === '202,202,202,429',
+      `the code requests before answered HTTP ${before.join(', ')}`,
+    );
+    const { token } = await APP_API_SESSION.current();
+    // Not a synchronous call, which would keep this process from seeing that the app-api closes the
+    // connections it holds open: the next call would then go out on a closed one. A command that
+    // fails rejects with what it said.
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts', 'stack.mjs'), 'test', 'clear-limits'],
+      { timeout: 180_000 },
+    );
+    const after = await request();
+    assert(after === 202, `the code request after answered HTTP ${after}`);
+    const session = await fetch(`${APP_API_URL}/api/session`, {
+      headers: { accept: 'application/json', authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(session.status === 200, `the session from before answered HTTP ${session.status}`);
+    return `3 x 202 and 429 before, 202 after; ${stdout.trim().split('\n').at(-1)}`;
   },
 );
 

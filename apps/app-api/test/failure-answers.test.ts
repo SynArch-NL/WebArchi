@@ -875,7 +875,7 @@ describe('a failure of the storage, with end users', () => {
       const answered = await failed(app, name, {
         method: 'POST',
         url: '/api/session/code/verify',
-        payload: { email: ADMIN_EMAIL, code: '123456' },
+        payload: { email: ADMIN_EMAIL, code: '12345678' },
       });
 
       expectRouteFailure(answered, name, 503, 'StorageUnavailable');

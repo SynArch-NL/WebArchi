@@ -85,7 +85,7 @@ describe('the break-glass of a disabled admin (issue #323)', { timeout: 30_000 }
     expect((await post('/api/session/code', { email: ADMIN_EMAIL })).statusCode).toBe(202);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(access.mailer.sent.length).toBe(mailed);
-    const verify = await post('/api/session/code/verify', { email: ADMIN_EMAIL, code: '123456' });
+    const verify = await post('/api/session/code/verify', { email: ADMIN_EMAIL, code: '12345678' });
     expect(verify.statusCode).toBe(403);
     expect(verify.json()).toMatchObject({ code: 'LocalLoginOff' });
   });

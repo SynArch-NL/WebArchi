@@ -128,7 +128,15 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
       origin: [...corsOrigins],
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
       allowedHeaders: ['content-type', 'if-none-match', 'authorization', STREAM_HEADER],
-      exposedHeaders: ['content-disposition', 'etag', 'location', 'server-timing', SESSION_HEADER],
+      exposedHeaders: [
+        'content-disposition',
+        'etag',
+        'location',
+        // The seconds to wait after a 429, which the shared client reads.
+        'retry-after',
+        'server-timing',
+        SESSION_HEADER,
+      ],
       credentials: false,
       maxAge: 600,
     });
