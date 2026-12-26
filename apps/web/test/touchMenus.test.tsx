@@ -8,6 +8,7 @@
 // after a paste or `⊕`'s new element, and what is asked for after it (#476, #510), and right after an
 // Undo that brings an object back (#506).
 
+import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
@@ -24,8 +25,8 @@ import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
-import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
-import { SERVICES, storedView } from './storedView.ts';
+import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { SERVICES, storedAndRead, storedView } from './storedView.ts';
 
 const LAYERED = '4056';
 const MODEL = fixtures.MODEL_ID;
@@ -84,11 +85,13 @@ function recordOperations(extra: Partial<OperationResult> = {}): OperationReques
   return sent;
 }
 
+/** The query client of the app that `showLayered` rendered last. */
+let client: QueryClient;
 /** Shows the Layered View in the touch shell, and answers with its engine's SVG. */
 async function showLayered() {
   window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
   switchShell('touch');
-  renderWithProviders(<App />);
+  ({ client } = renderWithProviders(<App />));
   let svg: SVGSVGElement | null = null;
   await waitFor(() => {
     svg = document.querySelector<SVGSVGElement>(`[data-view="${LAYERED}"] > div > svg`);
@@ -577,13 +580,10 @@ describe("the rest of the touch shell's menus", () => {
       const svg = await showLayered();
       const [first = '', second = '', third = ''] = stored.childrenOf(SERVICES);
       rightClick(svg, pointOf(svg, third));
-      const reads = stored.reads();
-      await choose('Customer Information Service', 'Delete from View');
-      await waitFor(() => {
-        expect(stored.childrenOf(SERVICES)).toEqual([first, second]);
-        expect(stored.reads()).toBeGreaterThan(reads);
-      });
-      await readsSettled();
+      await storedAndRead(client, stored, () =>
+        choose('Customer Information Service', 'Delete from View'),
+      );
+      expect(stored.childrenOf(SERVICES)).toEqual([first, second]);
       const onScreen = stored.holdRead();
       fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
       await waitFor(() => {

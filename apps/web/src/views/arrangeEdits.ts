@@ -13,9 +13,9 @@
 // (`viewEdits.ts`), as one command under the label of its menu entry. The engine shows what each
 // leaves at once, as it shows its own drags (`ownScene.ts`, ADR-0014, #448), so that a gesture
 // right after it is built on it. Order ▸ and Delete from View (keep children) depend on every child
-// of a container, so right after an own edit that added objects, which the view shows only after
-// its read, they are made on the view as stored, which holds the new objects, and so count them
-// among the children, as Archi does (`runOnChildren`, ADR-0014, #476).
+// of a container, so while a container may hold objects that the view shows only after its read, of
+// an own edit or come by another way, they are made on the view as stored, which holds them, and so
+// count them among the children, as Archi does (`runOnChildren`, ADR-0014, #476, #506).
 
 import { aspectRatioSize } from '@webarchi/core';
 import type { Diagram } from '@webarchi/diagram';
@@ -235,8 +235,9 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
      * Order ▸ (Archi: ObjectPositionAction): the selected objects move among the children of their
      * containers as Archi's list moves them, one after the other; every child of a changed
      * container gets its new place, as one reorderComponents. The selection is the one asked for;
-     * the children are those of the view with the objects that its own edits added (#476). It moves
-     * no object on the canvas and none to another container, so an edit after it stands without it.
+     * the children are those of the view that `runOnChildren` gives, which holds also the objects
+     * that the screen does not show yet (#476, #506). It moves no object on the canvas and none to
+     * another container, so an edit after it stands without it.
      */
     reorder: (kind) => {
       const selected = diagram.current?.selection().ids;
@@ -307,8 +308,8 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
      * Delete from View (keep children) (Archi: DeleteContainerAction): the children of every
      * selected container move to its container, at the same place on the canvas, and then the
      * container leaves the view; as one compound of reparentComponents and delete. The selection is
-     * the one asked for; the children are those of the view with the objects that its own edits
-     * added (#476).
+     * the one asked for; the children are those of the view that `runOnChildren` gives, as for
+     * Order ▸ (#476, #506).
      */
     deleteKeepChildren: () => {
       const selected = diagram.current?.selection().ids;

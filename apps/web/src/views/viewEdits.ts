@@ -29,8 +29,8 @@
 //   (Order ▸, Delete from View (keep children)) counts them before that, as Archi does: in its turn
 //   it reads the view itself and is made on that read (ADR-0014, #476), and what is asked for after
 //   it is stored after it, as Archi's command stack holds it (#510); it counts the objects that come
-//   into the view by another way than its own edits in the same way, such as those that an Undo
-//   brings back (#506);
+//   into a container by another way than the view's own edits in the same way, such as those that an
+//   Undo brings back or that another tab nests in it (#506);
 // - a question that an edit asks the user first ends with the view: once nobody can answer it any
 //   more, it has the answer that chooses nothing, and what waits behind it goes on (#510).
 // Each shell brings its presentation: the engine's mount with its own options, what a selection
@@ -1110,8 +1110,9 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     };
   };
   /**
-   * Whether the view as shown may lack objects that the model holds: new ones of its own edits
-   * (`unshown`, #476), or those that came by another way since the read shown began (#506).
+   * Whether a container of the view as shown may lack objects that the model holds: new ones of the
+   * view's own edits (`unshown`, #476), or those that came by another way since the read shown began,
+   * new or nested there (#506).
    */
   const mayLackObjects = () => {
     const read = shownRead.current;

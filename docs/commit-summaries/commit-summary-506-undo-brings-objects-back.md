@@ -19,12 +19,14 @@ Every path outside the view's own edits that can add objects to an open view:
 | Undo of a delete in the model tree: an element or a folder with elements that the view shows | `restore` | counted |
 | Undo of a delete of another view that this one refers to | `restore`, which brings the reference back | counted |
 | Redo of a create, a paste, a drop from the model tree, the Magic Connector's or `⊕`'s new element | `restore`, or a compound with one | counted |
-| An import into the model that updates the view, its Undo, and its Redo | `importModel`, `replaceModel` | counted |
+| An import into the model, its Undo, and its Redo | `importModel`, `replaceModel` | counted, whatever they change, as the operation does not tell |
+| The Undo of a CSV import | `replaceModel` | counted for the same reason, although it brings no object |
 | Another tab's change, also a paste made there | an event with the types of its operations (ADR-0019) | counted when a type can add objects |
 | Changes that the event stream missed | a `hello` with another last change | counted, as they are not known |
 | An Undo whose answer was lost | as the Undo | counted, as it may have been stored |
 | Generate View, a duplicate of a view, and the Undo of a delete of a view | a view of its own, which is not open | not counted |
-| Undo or Redo of a move, a nesting, an Order ▸, a format, a name, or a connection | no object comes into the view | not counted once answered ([#566](https://github.com/SynArch-NL/WebArchi/issues/566)) |
+| A nesting by another tab, and the Undo or Redo of a nesting | an event with `reparentComponents`, or `reparentComponents` itself: an object of the view comes into another container | counted since the review of the pull request (`commit-summary-506-review-fixes.md`) |
+| Undo or Redo of a move, an Order ▸, a format, a name, or a connection | no object comes into a container | not counted once answered ([#585](https://github.com/SynArch-NL/WebArchi/issues/585)) |
 | A CSV import, a duplicate of an element, a new ID for a stored object | no object comes into the view | not counted |
 
 There is no other way in which the web restores objects: a `restore` is sent only as an inverse.
@@ -58,7 +60,7 @@ Archi has one user and shows every command at once, so it knows no such wait, an
 - `apps/web/test/touchMenus.test.tsx`: both gestures after an Undo in the touch shell.
 - `apps/web/test/touchEdits.test.tsx`: its made-up inverse of a delete has the form of the contract now, which the editing reads; what the tests check is the same.
 - `packages/editing/test/adds-objects.test.ts`: the forms of the operations, and the types of an event.
-- `apps/app-api/test/adds-objects.test.ts`: a new object, a paste, the deletes, a generated view, and an import, each with its Undo and its Redo on a stored model: `addsObjects` says what they do to the views. The round trip of every operation (`round-trip.test.ts`) fails for a type that adds an object to a view and that `addsObjects` does not know.
+- `apps/app-api/test/adds-objects.test.ts`: a new object, a paste, the deletes, a generated view, and an import, each with its Undo and its Redo on a stored model: `addsObjects` says what they do to the views. The round trip of every operation (`round-trip.test.ts`) fails for an operation that adds an object to a view as it runs there and that `addsObjects` does not know: an `addComponents` and a `paste`. A type that adds one only in another case is left to the table and the review.
 - Mutations, over the tests of these files (38 of the web, 22 of the editing package, 8 of the app-api):
   - the view counts only its own edits, as before: 20 of the web's fail;
   - an Undo or a Redo under way does not count: 4; an answered one does not: 11; one whose answer was lost does not: 1;
@@ -76,5 +78,6 @@ Archi has one user and shows every command at once, so it knows no such wait, an
 
 ## Known limitations and follow-up
 
-- An Undo or Redo that takes objects away, answered and not read yet, still leaves them on the scene that the gesture is made on. An Order ▸ right after an Undo of a create names the object that is gone, so it is refused, with a notice, and the model is read again. Nothing wrong is stored. It is so on `main` too.
+- An Undo or Redo that takes an object of the container away or changes it, answered and not read yet, still leaves it as it was on the scene that the gesture is made on: after the Undo of a create, of a drag of a sibling, or of an Order ▸, and after the Redo of a delete. An Order ▸ or a Delete from View (keep children) names the object that is gone or changed, so it is refused, with a notice, and the model is read again. Nothing wrong is stored. It is so on `main` too ([#585](https://github.com/SynArch-NL/WebArchi/issues/585)).
+- Changes that the event stream missed count only when the tab finds that it missed some, which it does not when it read the model in between ([#586](https://github.com/SynArch-NL/WebArchi/issues/586)).
 - A drag right after an Undo of a shown edit ([#566](https://github.com/SynArch-NL/WebArchi/issues/566)), and an Undo that overtakes an edit that waits in the view's order ([#567](https://github.com/SynArch-NL/WebArchi/issues/567)), stay as they are. The entries of the menus still follow the scene shown ([#507](https://github.com/SynArch-NL/WebArchi/issues/507)): the object that was in front until the Undo gets no Bring to Front before the read.

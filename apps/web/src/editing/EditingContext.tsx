@@ -38,12 +38,13 @@ import {
 } from '@webarchi/app-api-client';
 import {
   addsObjects,
+  bringsObjects,
   CommandStack,
   DroppedEdit,
   EVERYTHING_READ,
   historyKeeps,
   HistoryStepFailed,
-  mayAddObjects,
+  mayBringObjects,
   OwnVersions,
   outcomeOf,
   READ_KINDS,
@@ -212,9 +213,10 @@ export interface EditingActions {
   readonly turnBehind: () => Turn | undefined;
   /**
    * Whether a view as read by a read that began at `began`, in the order of events that the reads of
-   * views share, may lack objects that came into it since (#506): by an Undo or a Redo, from when it is
-   * asked for, by an import into the model, or by another tab's change. The view itself counts those
-   * of its own edits from when they are asked for (#476).
+   * views share, may lack objects that came into one of its containers since (#506): by an Undo or a
+   * Redo, from when it is asked for, by an edit that adds objects, from when the stack gets it, or by
+   * another tab's change. The view itself counts the new objects of its own edits from when they are
+   * asked for (#476), and shows its own nestings at once.
    */
   readonly mayLackObjects: (began: number | undefined) => boolean;
   /**
@@ -565,7 +567,7 @@ export function EditingProvider({
    * hands to the stack, which the stack gives back to run it (#448).
    */
   const shownBy = useRef(new WeakMap<Operation, readonly string[]>());
-  /** The objects that come into the open views, by whatever edit or change (#506). */
+  /** The objects that come into the containers of the open views, by whatever way (#506). */
   const [objects] = useState(() => new AddedObjects());
   const [{ stack, hold, tryFlush, remote, reread, takeLastChange, life, check }] = useState(() => {
     /** The reads marked stale by the edits since the last flush. */
@@ -829,7 +831,8 @@ export function EditingProvider({
     const own = new OwnVersions();
     const stack = new CommandStack<Operation, OperationResult>(async (operation, step, group) => {
       const sent = step === 'run' ? own.rebase(operation) : operation;
-      const adds = addsObjects(sent);
+      // The view shows the nestings of its own edits at once, and an Undo's or a Redo's after its read.
+      const brings = step === 'run' ? addsObjects(sent) : bringsObjects(sent);
       try {
         const result = await applyOperation(modelId, sent);
         if (group !== undefined) {
@@ -841,7 +844,7 @@ export function EditingProvider({
           own.forget(result.versions);
         }
         if (result.changed) {
-          if (adds) {
+          if (brings) {
             objects.added();
           }
           takeLastChange(result.lastChange);
@@ -862,7 +865,7 @@ export function EditingProvider({
         // change it (ADR-0016), reads the model and its `access` again; so does an edit whose
         // outcome is not known, which may have been stored (`rereadsAfter`).
         unread ||= outcomeUnknown(error);
-        if (adds && outcomeUnknown(error)) {
+        if (brings && outcomeUnknown(error)) {
           objects.added();
         }
         if (rereadsAfter(error)) {
@@ -939,7 +942,7 @@ export function EditingProvider({
           );
         },
         change: (data) => {
-          if (mayAddObjects(data.operations)) {
+          if (mayBringObjects(data.operations)) {
             objects.added();
           }
           takeLastChange(data.lastChange);
@@ -1050,7 +1053,12 @@ export function EditingProvider({
         shownBy.current.set(operation, shown);
       }
       try {
-        const start = () => stack.run(label, operation, hooks, group);
+        // The view that made it counts its new objects itself, but not once it is closed and opened
+        // again (#506).
+        const start = () => {
+          const made = stack.run(label, operation, hooks, group);
+          return addsObjects(operation) ? objects.during(made) : made;
+        };
         if (group !== undefined) {
           return await start();
         }
@@ -1065,7 +1073,7 @@ export function EditingProvider({
         return undefined;
       }
     },
-    [stack, notify, canEdit, inTurn],
+    [stack, notify, canEdit, inTurn, objects],
   );
   const step = useCallback(
     async (which: 'undo' | 'redo') => {

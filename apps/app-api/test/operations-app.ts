@@ -589,41 +589,55 @@ export function unfollowedChanges(
 }
 
 /**
- * The objects that each view of a stored model holds, at any depth and without its connections: by
- * the view's Archi ID, those of the objects.
+ * The objects that each view of a stored model holds, at any depth and without its connections, each
+ * with its container: by the view's Archi ID, those of the objects.
  */
 export function objectsOfViews(
   healthyData: MemoryHealthyData,
   modelId = 'm1',
-): Map<string, ReadonlySet<string>> {
+): Map<string, ReadonlyMap<string, string>> {
   const { model } = triplesToModel(
     healthyData.stored().map(({ triple }) => triple),
     modelIri(BASE_IRI, modelId),
   );
-  const views = new Map<string, ReadonlySet<string>>();
+  const idOf = (object: ModelObject) => (object as unknown as { id: string }).id;
+  const views = new Map<string, ReadonlyMap<string, string>>();
   visitModel(model, (object) => {
     if (object.eClass !== 'ArchimateDiagramModel' && object.eClass !== 'SketchModel') {
       return;
     }
-    const held = new Set<string>();
+    const held = new Map<string, string>();
     const hold = (container: ModelObject) => {
       for (const child of (container as { children?: readonly ModelObject[] }).children ?? []) {
-        held.add((child as unknown as { id: string }).id);
+        held.set(idOf(child), idOf(container));
         hold(child);
       }
     };
     hold(object);
-    views.set((object as unknown as { id: string }).id, held);
+    views.set(idOf(object), held);
   });
   return views;
 }
 
-/** The objects that came into the views that a stored model had before, by their Archi IDs. */
-export const addedToViews = (
-  before: ReadonlyMap<string, ReadonlySet<string>>,
-  after: ReadonlyMap<string, ReadonlySet<string>>,
-): string[] =>
-  [...before].flatMap(([view, held]) => [...(after.get(view) ?? [])].filter((id) => !held.has(id)));
+/**
+ * What came into the views that a stored model had before, by the Archi IDs of the objects: those
+ * that a view did not hold (`added`), and with them those that it held in another container
+ * (`brought`).
+ */
+export function broughtIntoViews(
+  before: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  after: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): { readonly added: string[]; readonly brought: string[] } {
+  const brought = [...before].flatMap(([view, held]) =>
+    [...(after.get(view) ?? [])]
+      .filter(([id, container]) => held.get(id) !== container)
+      .map(([id]) => ({ id, added: !held.has(id) })),
+  );
+  return {
+    added: brought.filter(({ added }) => added).map(({ id }) => id),
+    brought: brought.map(({ id }) => id),
+  };
+}
 
 /** Whether the read model of an object finds it. */
 export async function exists(app: AppInstance, target: Target, modelId = 'm1') {

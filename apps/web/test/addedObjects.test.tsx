@@ -1,14 +1,19 @@
 // @vitest-environment happy-dom
 
-// Order ▸ and Delete from View (keep children) right after objects came into the open view by
-// another way than the view's own edits (#506): an Undo or a Redo, under way or answered and not
-// read yet, an import that updates the view, and another tab's change. Each is held to what the
-// app-api stores (`storedView.ts`), which is what Archi's list of children holds after the same
+// Order ▸ and Delete from View (keep children) right after objects came into a container of the open
+// view by another way than the view's own edits (#506): an Undo or a Redo, under way or answered and
+// not read yet, an import that updates the view, an edit made before the view was closed and opened
+// again, and another tab's change; new objects, and objects of the view that were nested there. And
+// when they are made on the view as shown: once the view has read the objects, after a step or an edit
+// that brings none or was refused, and after another tab's change that brings none. Each is held to
+// what the app-api stores (`storedView.ts`), which is what Archi's list of children holds after the same
 // commands (DeleteDiagramObjectCommand and CreateDiagramObjectCommand with ObjectPositionAction and
 // DeleteContainerAction). The view's own edits that add objects are tested in `views.test.tsx`
 // (#476), and the touch shell in `touchMenus.test.tsx`.
 
+import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { Operation } from '@webarchi/app-api-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { closeExchangeDialog, openModelImport } from '../src/exchange/exchangeDialogs.ts';
@@ -18,7 +23,14 @@ import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { readsSettled, renderWithProviders, useFixtureServer } from './render.tsx';
-import { IMPORTED_NOTE, LAYERED, SERVICES, storedView, type StoredView } from './storedView.ts';
+import {
+  IMPORTED_NOTE,
+  LAYERED,
+  SERVICES,
+  storedAndRead as storedAndReadBy,
+  storedView,
+  type StoredView,
+} from './storedView.ts';
 
 /** The objects of External Business Services, in their stored order. */
 const [FIRST, SECOND, THIRD] = ['4081', '4079', '4080'] as const;
@@ -118,6 +130,14 @@ const choose = async (id: string, ...path: readonly [string, RegExp][]) => {
 const bringToFront = (id: string) =>
   choose(id, ['View menu', /^Order/], ['Order', /^Bring to Front/]);
 const deleteKeeping = (id: string) => choose(id, ['View menu', /^Delete from View \(keep/]);
+/** Drags an object over a distance on the canvas. */
+const drag = (id: string, dx: number, dy: number) => {
+  const at = pointIn(id);
+  const to = { clientX: at.clientX + dx, clientY: at.clientY + dy };
+  point('pointerdown', at);
+  point('pointermove', to);
+  point('pointerup', to);
+};
 const undo = () => {
   fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
 };
@@ -125,10 +145,12 @@ const redo = () => {
   fireEvent.keyDown(window, { key: 'y', ctrlKey: true });
 };
 
+/** The query client of the workbench that `openView` rendered last. */
+let client: QueryClient;
 /** The workbench with the Layered View open, over the view as stored. */
 async function openView(): Promise<StoredView> {
   const stored = storedView();
-  renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
+  ({ client } = renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />));
   await open('Layered View');
   await waitFor(() => {
     expect(figure(FIRST)).not.toBeNull();
@@ -137,17 +159,24 @@ async function openView(): Promise<StoredView> {
   await readsSettled();
   return stored;
 }
-/** Makes an edit, or undoes one, and waits until it is stored and the view has read itself after it. */
-const storedAndRead = async (stored: StoredView, make: () => void | Promise<void>) => {
-  const answers = stored.statuses.length;
-  const reads = stored.reads();
-  await make();
+/** Closes the view's tab and opens the view again. */
+const reopenView = async () => {
+  const tab = [...document.querySelectorAll('.dv-default-tab')].find(
+    (each) => each.textContent === 'Layered View',
+  );
+  fireEvent.click(tab?.querySelector('.dv-default-tab-action') ?? document.body);
   await waitFor(() => {
-    expect(stored.statuses.length).toBeGreaterThan(answers);
-    expect(stored.reads()).toBeGreaterThan(reads);
+    expect(document.querySelector(`[data-view="${LAYERED}"]`)).toBeNull();
+  });
+  await open('Layered View');
+  await waitFor(() => {
+    expect(figure(FIRST)).not.toBeNull();
   });
   await readsSettled();
 };
+/** Makes an edit, or undoes one, and waits until the view has read itself after its answer. */
+const storedAndRead = (stored: StoredView, make: () => void | Promise<void>) =>
+  storedAndReadBy(client, stored, make);
 const types = (stored: StoredView) => stored.sent.map((operation) => operation.type);
 
 /** Something that brings an object into External Business Services. */
@@ -155,19 +184,22 @@ interface Coming {
   readonly start: () => void;
   /** The object that comes. */
   readonly object: string;
+  /** What an Undo or a Redo sends, when it is no `restore`. */
+  readonly sends?: 'reparentComponents';
 }
-/** A note of the palette in that group. */
-const createNote = async (stored: StoredView): Promise<string> => {
+/** Puts a note of the palette in that group. */
+const drawNote = () => {
   fireEvent.click(
     within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', {
       name: 'Note',
     }),
   );
-  await storedAndRead(stored, () => {
-    for (const type of ['pointerdown', 'pointerup']) {
-      point(type, { clientX: 620, clientY: 230 });
-    }
-  });
+  for (const type of ['pointerdown', 'pointerup']) {
+    point(type, { clientX: 620, clientY: 230 });
+  }
+};
+const createNote = async (stored: StoredView): Promise<string> => {
+  await storedAndRead(stored, drawNote);
   const note = stored.childrenOf(SERVICES).at(-1) ?? '';
   expect(stored.childrenOf(SERVICES)).toEqual([FIRST, SECOND, THIRD, note]);
   return note;
@@ -177,19 +209,21 @@ const deleteThird = (stored: StoredView) =>
     click(THIRD);
     fireEvent.keyDown(host(), { key: 'Delete' });
   });
-/** Another tab's paste, which the stream tells as `event`, or which it missed. */
-const someoneElse = (event: 'change' | 'hello') => (stored: StoredView) =>
+/** The place of the other group's object in External Business Services, in a free part of it. */
+const IN_SERVICES = { x: 560, y: 43, width: 115, height: 40 };
+/** Tells of a change that another tab made, by the types of its operations. */
+const tellChange = (...operations: string[]) => {
+  FakeEventSource.opened.at(-1)?.emit('change', {
+    lastChange: { by: 'someone', at: '2026-12-26T10:00:00.000Z', operation: operations[0] },
+    operations,
+  });
+};
+/** A change that another tab makes, as an object that comes. */
+const someoneElse = (object: string, start: (stored: StoredView) => void) => (stored: StoredView) =>
   Promise.resolve({
-    object: 'their-note',
+    object,
     start: () => {
-      const lastChange = { by: 'someone', at: '2026-12-26T10:00:00.000Z', operation: 'paste' };
-      stored.addNote('their-note', SERVICES);
-      FakeEventSource.opened
-        .at(-1)
-        ?.emit(
-          event,
-          event === 'change' ? { lastChange, operations: ['paste'] } : { lastChange, stream: 'S2' },
-        );
+      start(stored);
     },
   });
 
@@ -228,6 +262,27 @@ const steps: readonly Way[] = [
       return { start: redo, object: note };
     },
   ],
+  [
+    'an Undo of a nesting',
+    async (stored) => {
+      await storedAndRead(stored, () => {
+        drag(THIRD, 700, 0);
+      });
+      expect(stored.childrenOf(SERVICES)).toEqual([FIRST, SECOND]);
+      return { start: undo, object: THIRD, sends: 'reparentComponents' };
+    },
+  ],
+  [
+    'a Redo of a nesting',
+    async (stored) => {
+      await storedAndRead(stored, () => {
+        drag(AFTER, 0, -180);
+      });
+      expect(stored.childrenOf(SERVICES)).toEqual([FIRST, SECOND, THIRD, AFTER]);
+      await storedAndRead(stored, undo);
+      return { start: redo, object: AFTER, sends: 'reparentComponents' };
+    },
+  ],
 ];
 const others: readonly Way[] = [
   [
@@ -249,27 +304,53 @@ const others: readonly Way[] = [
       };
     },
   ],
-  ["another tab's change", someoneElse('change')],
-  ['a missed change of another tab', someoneElse('hello')],
+  [
+    "another tab's paste",
+    someoneElse('their-note', (stored) => {
+      stored.byAnother.addNote('their-note', SERVICES);
+      tellChange('paste');
+    }),
+  ],
+  [
+    "another tab's nesting",
+    someoneElse(AFTER, (stored) => {
+      stored.byAnother.place(AFTER, IN_SERVICES, SERVICES);
+      tellChange('reparentComponents');
+    }),
+  ],
+  [
+    'a missed change of another tab',
+    someoneElse('their-note', (stored) => {
+      stored.byAnother.addNote('their-note', SERVICES);
+      FakeEventSource.opened.at(-1)?.emit('hello', {
+        lastChange: { by: 'someone', at: '2026-12-26T10:00:00.000Z', operation: 'paste' },
+        stream: 'S2',
+      });
+    }),
+  ],
 ];
 
 /**
- * Selects the first object, so that the gesture on it opens no Properties of its own: these read the
- * view as they open, since the tests' query client takes no answer for fresh.
+ * Selects an object, so that the gesture on it opens no Properties of its own: these read the view as
+ * they open, since the tests' query client takes no answer for fresh.
  */
-const selectFirst = async () => {
-  click(FIRST);
+const select = async (id: string) => {
+  click(id);
   await readsSettled();
 };
-/** Starts what brings the object, and waits until it is made and the screen lacks it still. */
+const selectFirst = () => select(FIRST);
+/** Where the view draws an object now, if it does. */
+const drawnAt = (id: string) => figure(id)?.getAttribute('transform');
+/** Starts what brings the object, and waits until it is made and the screen does not show it yet. */
 const comeUnread = async (stored: StoredView, { start, object }: Coming) => {
   const onScreen = stored.holdRead();
+  const before = drawnAt(object);
   start();
   await waitFor(() => {
     expect(onScreen.begun()).toBe(true);
   });
   expect(stored.childrenOf(SERVICES)).toContain(object);
-  expect(figure(object)).toBeNull();
+  expect(drawnAt(object)).toBe(before);
 };
 /** The first object of the group is in front of all that the group held, in the model and drawn. */
 const firstInFront = async (stored: StoredView, siblings: readonly string[]) => {
@@ -281,6 +362,18 @@ const firstInFront = async (stored: StoredView, siblings: readonly string[]) => 
   await waitFor(() => {
     expect(drawnOf(inOrder)).toEqual(inOrder);
   });
+};
+
+/** Bring to Front of an object is made on the view as shown: it reads nothing of its own. */
+const orderedAsShown = async (stored: StoredView, id: string) => {
+  const answer = stored.holdAnswer('reorderComponents');
+  const reads = stored.reads();
+  await bringToFront(id);
+  await waitFor(() => {
+    expect(types(stored).at(-1)).toBe('reorderComponents');
+  });
+  expect(stored.reads()).toBe(reads);
+  answer.open();
 };
 
 describe('a gesture right after objects came into the view by another way than its own edits (#506)', () => {
@@ -302,19 +395,21 @@ describe('a gesture right after objects came into the view by another way than i
     'Order ▸ Bring to Front counts the object of %s under way, as Archi does',
     async (_way, prepare) => {
       const stored = await openView();
-      const { start, object } = await prepare(stored);
+      const { start, object, sends = 'restore' } = await prepare(stored);
       await selectFirst();
-      const answer = stored.holdAnswer('restore');
+      const answer = stored.holdAnswer(sends);
+      const before = drawnAt(object);
+      const made = types(stored).length;
       start();
       await waitFor(() => {
-        expect(types(stored).at(-1)).toBe('restore');
+        expect(types(stored).slice(made)).toEqual([sends]);
       });
       const siblings = stored.childrenOf(SERVICES);
       expect(siblings).toContain(object);
       await bringToFront(FIRST);
       await nextTask();
-      expect(types(stored).at(-1)).toBe('restore');
-      expect(figure(object)).toBeNull();
+      expect(types(stored).slice(made)).toEqual([sends]);
+      expect(drawnAt(object)).toBe(before);
       answer.open();
       await waitFor(() => {
         expect(types(stored).at(-1)).toBe('reorderComponents');
@@ -408,39 +503,128 @@ describe('a gesture right after objects came into the view by another way than i
     await storedAndRead(stored, undo);
     expect(figure(THIRD)).not.toBeNull();
     await selectFirst();
-    const answer = stored.holdAnswer('reorderComponents');
-    const reads = stored.reads();
-    await bringToFront(FIRST);
-    await waitFor(() => {
-      expect(types(stored).at(-1)).toBe('reorderComponents');
-    });
-    expect(stored.reads()).toBe(reads);
-    answer.open();
+    await orderedAsShown(stored, FIRST);
     await firstInFront(stored, [FIRST, SECOND, THIRD]);
   });
 
   it('Order ▸ is made on the view as shown after an Undo that brings no object, as before', async () => {
     const stored = await openView();
     // A drag in another group, whose Undo the view has not read when the Order is asked for.
-    const at = pointIn(AFTER);
     await storedAndRead(stored, () => {
-      point('pointerdown', at);
-      point('pointermove', { ...at, clientY: at.clientY + 12 });
-      point('pointerup', { ...at, clientY: at.clientY + 12 });
+      drag(AFTER, 0, 12);
     });
     const onScreen = stored.holdRead();
     undo();
     await waitFor(() => {
       expect(onScreen.begun()).toBe(true);
     });
-    const answer = stored.holdAnswer('reorderComponents');
-    const reads = stored.reads();
-    await bringToFront(FIRST);
-    await waitFor(() => {
-      expect(types(stored).at(-1)).toBe('reorderComponents');
-    });
-    expect(stored.reads()).toBe(reads);
-    answer.open();
+    await orderedAsShown(stored, FIRST);
     await firstInFront(stored, [FIRST, SECOND, THIRD]);
   });
+
+  it('Order ▸ is made on the view as shown after a nesting of its own, which it shows at once', async () => {
+    const stored = await openView();
+    const onScreen = stored.holdRead();
+    drag(AFTER, 0, -180);
+    await waitFor(() => {
+      expect(onScreen.begun()).toBe(true);
+    });
+    expect(types(stored)).toEqual(['reparentComponents']);
+    await orderedAsShown(stored, FIRST);
+    await firstInFront(stored, [FIRST, SECOND, THIRD, AFTER]);
+  });
+
+  it('Order ▸ is made on the view as shown after an Undo that was refused', async () => {
+    const stored = await openView();
+    await storedAndRead(stored, () => {
+      drag(AFTER, 0, 12);
+    });
+    // Someone else moved the object of that edit, which the stream has not told yet.
+    const shownAt = drawnAt(AFTER);
+    stored.byAnother.place(AFTER, { x: 582, y: 20, width: 115, height: 40 });
+    undo();
+    await waitFor(() => {
+      expect(stored.statuses.at(-1)).toBe(409);
+      expect(drawnAt(AFTER)).not.toBe(shownAt);
+    });
+    await selectFirst();
+    await orderedAsShown(stored, FIRST);
+    await waitFor(() => {
+      expect(stored.childrenOf(SERVICES)).toEqual([SECOND, THIRD, FIRST]);
+    });
+  });
+
+  it('Order ▸ is made on the view as shown after a create that was refused', async () => {
+    const stored = await openView();
+    // Someone else deleted the group that the note goes into, which the stream has not told yet.
+    stored.byAnother.remove(SERVICES);
+    drawNote();
+    await waitFor(() => {
+      expect(stored.statuses.at(-1)).toBe(409);
+      expect(figure(SERVICES)).toBeNull();
+    });
+    await select(BEFORE);
+    await orderedAsShown(stored, BEFORE);
+    await waitFor(() => {
+      expect(stored.childrenOf(PROCESSES)).toEqual([HOLDING, AFTER, BEFORE]);
+    });
+  });
+
+  it("Order ▸ meets the conflict with another tab's change that brings no object", async () => {
+    const stored = await openView();
+    await selectFirst();
+    const onScreen = stored.holdRead();
+    stored.byAnother.place(SECOND, { x: 24, y: 43, width: 103, height: 60 });
+    tellChange('setBounds');
+    await waitFor(() => {
+      expect(onScreen.begun()).toBe(true);
+    });
+    await bringToFront(FIRST);
+    expect(await screen.findByText(/perhaps by someone else/)).toBeTruthy();
+    expect(types(stored)).toEqual(['reorderComponents']);
+    expect(stored.statuses).toEqual([409]);
+    expect(stored.childrenOf(SERVICES)).toEqual([FIRST, SECOND, THIRD]);
+  });
+
+  it('Order ▸ leaves a sibling where another tab nested it, without a conflict', async () => {
+    const stored = await openView();
+    await selectFirst();
+    const onScreen = stored.holdRead();
+    stored.byAnother.place(SECOND, { x: 10, y: 30, width: 103, height: 60 }, PROCESSES);
+    tellChange('reparentComponents');
+    await waitFor(() => {
+      expect(onScreen.begun()).toBe(true);
+    });
+    await bringToFront(FIRST);
+    await firstInFront(stored, [FIRST, THIRD]);
+    expect(stored.childrenOf(PROCESSES)).toEqual([BEFORE, HOLDING, AFTER, SECOND]);
+  });
+
+  it.each([
+    ['Order ▸ Bring to Front', true],
+    ['Delete from View (keep children)', false],
+  ])(
+    '%s counts the new object of an edit under way when the view was closed and opened again',
+    async (_gesture, order) => {
+      const stored = await openView();
+      const store = stored.holdStore('addComponents');
+      drawNote();
+      await waitFor(() => {
+        expect(types(stored)).toEqual(['addComponents']);
+      });
+      await reopenView();
+      await (order ? bringToFront(FIRST) : deleteKeeping(SERVICES));
+      await nextTask();
+      expect(types(stored)).toEqual(['addComponents']);
+      store.open();
+      await waitFor(() => {
+        expect(stored.statuses).toEqual([200, 200]);
+      });
+      const note = (stored.sent[0] as Extract<Operation, { type: 'addComponents' }>).components[0]
+        ?.object.id as string;
+      expect(stored.childrenOf(order ? SERVICES : LAYERED).slice(-4)).toEqual(
+        order ? [SECOND, THIRD, note, FIRST] : [FIRST, SECOND, THIRD, note],
+      );
+    },
+  );
 });

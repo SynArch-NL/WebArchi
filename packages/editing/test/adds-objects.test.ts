@@ -1,12 +1,13 @@
-// Which operations add objects to a view that exists (#476, #506): the view's own edits, and the
-// forms in which an Undo or a Redo brings objects back, which the app-api answers as inverses. That
-// these are the forms it answers, and that no type of the contract is missing, is held in the
-// app-api (`apps/app-api/test/adds-objects.test.ts` and `round-trip.test.ts`).
+// Which operations bring objects into a container of a view that exists (#476, #506): those that add
+// objects to it, in the view's own edits and in the forms in which an Undo or a Redo brings objects
+// back, which the app-api answers as inverses; and the nestings. That these are the forms it answers is
+// held in the app-api (`apps/app-api/test/adds-objects.test.ts`), and so is each operation that its
+// round trip runs (`round-trip.test.ts`).
 
 import type { Operation } from '@webarchi/app-api-client';
 import { describe, expect, it } from 'vitest';
 
-import { addsObjects, mayAddObjects } from '../src/adds-objects.ts';
+import { addsObjects, bringsObjects, mayBringObjects } from '../src/adds-objects.ts';
 
 type Restore = Extract<Operation, { type: 'restore' }>;
 
@@ -28,6 +29,10 @@ const rename: Extract<Operation, { type: 'rename' }> = {
   name: 'New',
   expected: 'v',
 };
+const deletion: Extract<Operation, { type: 'delete' }> = {
+  type: 'delete',
+  targets: [{ target: { kind: 'component', id: 'g1' }, expected: 'v' }],
+};
 const reparent: Extract<Operation, { type: 'reparentComponents' }> = {
   type: 'reparentComponents',
   moves: [
@@ -40,7 +45,7 @@ const reparent: Extract<Operation, { type: 'reparentComponents' }> = {
   ],
 };
 
-describe('the objects that an operation adds to a view that exists', () => {
+describe('the objects that an operation brings into a view that exists', () => {
   it.each<readonly [string, Operation, boolean]>([
     [
       'an addComponents of an object',
@@ -95,14 +100,33 @@ describe('the objects that an operation adds to a view that exists', () => {
       false,
     ],
     ['a rename', rename, false],
+    ['a delete', deletion, false],
     ['a nesting', reparent, false],
     [
       'an import into the model',
       { type: 'importModel', file: '', update: true, updateAll: false },
       true,
     ],
-  ])('%s: %s', (_name, operation, adds) => {
+  ])('an operation adds objects to the view: %s', (_name, operation, adds) => {
     expect(addsObjects(operation)).toBe(adds);
+  });
+
+  it.each<readonly [string, Operation, boolean]>([
+    ['a nesting', reparent, true],
+    [
+      'Delete from View (keep children), which nests the children in the container above',
+      { type: 'compound', operations: [reparent, deletion] },
+      true,
+    ],
+    ['a restore of an object in a view', restore({ container: inView, object: note }), true],
+    ['a restore of a connection', restore({ container: inGroup, object: shown }), false],
+    [
+      'a compound of a rename and a delete',
+      { type: 'compound', operations: [rename, deletion] },
+      false,
+    ],
+  ])('an operation brings objects into a container: %s', (_name, operation, brings) => {
+    expect(bringsObjects(operation)).toBe(brings);
   });
 
   it.each<readonly [string, readonly string[], boolean]>([
@@ -113,10 +137,12 @@ describe('the objects that an operation adds to a view that exists', () => {
     ['the undo of an import', ['replaceModel'], true],
     ['a type that this client does not know', ['rename', 'fromANewerAppApi'], true],
     ['an operation without its types', [], true],
+    ['a nesting', ['reparentComponents'], true],
+    ['Delete from View (keep children)', ['reparentComponents', 'delete'], true],
     ['a move', ['setBounds'], false],
     ['a delete and a rename', ['delete', 'rename'], false],
     ['a generated view', ['generateView'], false],
-  ])("another tab's operation, by its types: %s", (_name, types, may) => {
-    expect(mayAddObjects(types)).toBe(may);
+  ])("another tab's operation may, by its types: %s", (_name, types, may) => {
+    expect(mayBringObjects(types)).toBe(may);
   });
 });

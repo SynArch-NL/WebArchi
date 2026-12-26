@@ -1,16 +1,28 @@
 // The app-api over one view as it is stored, for a test of what an edit leaves of it: the Layered
 // View of Archisurance, whose objects a delete takes out and its inverse puts back at their places,
 // as the app-api's do (`gatherDeletion`, `restore`). It keeps the place of each object among its
-// siblings, with the gap that a delete leaves, and answers each edit with an inverse, and a version
-// of an object that follows from its content, so that an edit built on another state meets a conflict.
+// siblings, with the gap that a delete leaves. The version of an object follows from its content, so
+// that an edit built on another state meets a conflict. Each edit is answered with its inverse, the
+// versions of the objects that it made or changed, and the model's last change.
 
-import type { Operation, OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import type { QueryClient } from '@tanstack/react-query';
+import { waitFor } from '@testing-library/react';
+import type {
+  LastChange,
+  ModelDetails,
+  Operation,
+  OperationRequest,
+  OperationResult,
+} from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
+import { expect } from 'vitest';
 
+import { sameChange } from '../src/api/modelEvents.ts';
+import { queryKeys } from '../src/api/queries.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { gate, type Gate } from './gate.ts';
-import { server } from './render.tsx';
+import { readsSettled, server } from './render.tsx';
 
 export const LAYERED = '4056';
 /** Its group External Business Services, which has three objects. */
@@ -42,6 +54,8 @@ export interface StoredView {
   readonly statuses: number[];
   /** The IDs of the objects in a container, the view itself by its ID, in their order. */
   readonly childrenOf: (container: string) => string[];
+  /** Holds the next operation of a type before it is stored. */
+  readonly holdStore: (type: Operation['type']) => Gate;
   /** Holds the answer of the next operation of a type, which is stored by then. */
   readonly holdAnswer: (type: Operation['type']) => Gate;
   /** Loses the answer of the next operation of a type, which is stored all the same. */
@@ -53,8 +67,45 @@ export interface StoredView {
   readonly holdRead: () => Gate & { readonly begun: () => boolean };
   /** How many times the view was read. */
   readonly reads: () => number;
-  /** Stores a note at the end of a container, as someone else's edit does. */
-  readonly addNote: (id: string, container: string) => void;
+  /** Calls `tell` as each read of the view begins, until the function that it gives is called. */
+  readonly onRead: (tell: () => void) => () => void;
+  /** The last change that the last answer told. */
+  readonly lastChange: () => LastChange | undefined;
+  /** What someone else stores in the view, which no operation of the test's own tells. */
+  readonly byAnother: {
+    /** A note at the end of a container. */
+    readonly addNote: (id: string, container: string) => void;
+    /** New bounds of an object, and with a container a place at the end of it. */
+    readonly place: (id: string, bounds: Bounds, container?: string) => void;
+    /** An object taken out of the view, with what it holds. */
+    readonly remove: (id: string) => void;
+  };
+}
+
+/**
+ * Makes an edit, or undoes one, and waits until the view has read itself after the answer: until a
+ * read of the view began while the query client held the last change that the answer told, and every
+ * read ended. The status is counted before the answer is on its way, and the Properties read the view
+ * as an object is selected, so neither of the two tells that the edit is answered.
+ */
+export async function storedAndRead(
+  client: QueryClient,
+  stored: StoredView,
+  make: () => void | Promise<void>,
+): Promise<void> {
+  const answers = stored.statuses.length;
+  let readAfter = false;
+  const end = stored.onRead(() => {
+    const model = client.getQueryData<ModelDetails>(queryKeys.model(fixtures.MODEL_ID));
+    readAfter ||=
+      stored.statuses.length > answers && sameChange(model?.lastChange, stored.lastChange());
+  });
+  await make();
+  await waitFor(() => {
+    expect(readAfter).toBe(true);
+  });
+  end();
+  await readsSettled();
 }
 
 /** Answers the reads and the edits of the Layered View from now on (see the header). */
@@ -89,6 +140,15 @@ export function storedView(): StoredView {
   };
   const placeAtEnd = (container: string) =>
     Math.max(-1, ...childrenOf(container).map((id) => objects.get(id)?.position ?? 0)) + 1;
+  /** The place that an inverse gives an object back, or the end when another object has it. */
+  const placeOrEnd = (container: string, wanted: number | undefined) =>
+    wanted === undefined || childrenOf(container).some((id) => objects.get(id)?.position === wanted)
+      ? placeAtEnd(container)
+      : wanted;
+  const forget = (id: string) => {
+    childrenOf(id).forEach(forget);
+    objects.delete(id);
+  };
   const expecting = (id: string, expected: string): StoredObject => {
     const object = objects.get(id);
     if (object === undefined || versionOf(id) !== expected) {
@@ -131,10 +191,6 @@ export function storedView(): StoredView {
             object: treeOf(id) as { eClass: string },
           })),
         ];
-        const forget = (id: string) => {
-          childrenOf(id).forEach(forget);
-          objects.delete(id);
-        };
         ids.forEach(forget);
         return {
           type: 'restore',
@@ -146,7 +202,7 @@ export function storedView(): StoredView {
       case 'restore': {
         const restored = operation.objects.filter(({ container }) => container.kind !== 'folder');
         for (const { container, position, object } of restored) {
-          store(object, container.id, position ?? placeAtEnd(container.id));
+          store(object, container.id, placeOrEnd(container.id, position));
         }
         return {
           type: 'delete',
@@ -158,6 +214,9 @@ export function storedView(): StoredView {
       }
       case 'addComponents': {
         for (const { container, object } of operation.components) {
+          if (container.kind === 'component' && !objects.has(container.id)) {
+            throw new Refused(`${container.id} is not in the view`);
+          }
           store(object, container.id, placeAtEnd(container.id));
         }
         return {
@@ -184,15 +243,14 @@ export function storedView(): StoredView {
         const moves = operation.type === 'setBounds' ? operation.changes : operation.moves;
         const before = moves.map((move, index) => {
           const object = expecting(move.target.id, move.expected);
-          const container =
-            operation.type === 'reparentComponents'
-              ? (operation.moves[index]?.container.id ?? LAYERED)
-              : object.container;
+          const nested = operation.type === 'setBounds' ? undefined : operation.moves[index];
           objects.set(move.target.id, {
             own: { ...object.own, bounds: { eClass: 'Bounds', ...move.bounds } },
-            container,
+            container: nested?.container.id ?? object.container,
             position:
-              operation.type === 'reparentComponents' ? placeAtEnd(container) : object.position,
+              nested === undefined
+                ? object.position
+                : placeOrEnd(nested.container.id, nested.position),
           });
           return { target: move.target, object };
         });
@@ -204,10 +262,14 @@ export function storedView(): StoredView {
           ? { type: 'setBounds', changes: back }
           : {
               type: 'reparentComponents',
-              moves: back.map((move, index) => ({
-                ...move,
-                container: containerRef(before[index]?.object.container ?? LAYERED),
-              })),
+              moves: back
+                .map((move, index) => ({
+                  ...move,
+                  container: containerRef(before[index]?.object.container ?? LAYERED),
+                  position: before[index]?.object.position ?? 0,
+                }))
+                .reverse(),
+              restore: true,
             };
       }
       case 'importModel': {
@@ -235,6 +297,17 @@ export function storedView(): StoredView {
       placeAtEnd(container),
     );
   };
+  const place = (id: string, bounds: Bounds, container?: string) => {
+    const object = objects.get(id);
+    if (object === undefined) {
+      throw new Error(`The view has no ${id}`);
+    }
+    objects.set(id, {
+      own: { ...object.own, bounds: { eClass: 'Bounds', ...bounds } },
+      container: container ?? object.container,
+      position: container === undefined ? object.position : placeAtEnd(container),
+    });
+  };
   const applyAll = (operation: Operation): Operation => {
     if (operation.type !== 'compound') {
       return apply(operation);
@@ -245,13 +318,30 @@ export function storedView(): StoredView {
 
   const sent: Operation[] = [];
   const statuses: number[] = [];
+  const stores = new Map<Operation['type'], Gate>();
   const answers = new Map<Operation['type'], Gate>();
   const lost = new Set<Operation['type']>();
   let heldRead: { gate: Gate; begun: boolean } | undefined;
   let reads = 0;
+  const tellRead = new Set<() => void>();
+  let lastChange: LastChange | undefined;
+  /** Holds what an operation of a type waits for, once. */
+  const holdNext = (held: Map<Operation['type'], Gate>, type: Operation['type']): Gate => {
+    const next = gate();
+    held.set(type, next);
+    return next;
+  };
+  const passHeld = async (held: Map<Operation['type'], Gate>, type: Operation['type']) => {
+    const next = held.get(type);
+    held.delete(type);
+    await next?.passed;
+  };
   server.use(
     http.get(`*/api/models/:modelId/views/${LAYERED}`, async () => {
       reads += 1;
+      for (const tell of tellRead) {
+        tell();
+      }
       const held = heldRead?.begun === false ? heldRead : undefined;
       if (held !== undefined) {
         held.begun = true;
@@ -292,6 +382,8 @@ export function storedView(): StoredView {
         });
       }
       sent.push(operation);
+      await passHeld(stores, operation.type);
+      const before = new Map([...objects.keys()].map((id) => [id, versionOf(id)]));
       let inverse: Operation;
       try {
         inverse = applyAll(operation);
@@ -305,25 +397,29 @@ export function storedView(): StoredView {
           { status: 409 },
         );
       }
-      const held = answers.get(operation.type);
-      answers.delete(operation.type);
-      await held?.passed;
+      // The objects that it made or changed; one that is gone has no version.
+      const versions = [...objects.keys()]
+        .filter((id) => before.get(id) !== versionOf(id))
+        .map((id) => ({ target: component(id), version: versionOf(id) }));
+      await passHeld(answers, operation.type);
       if (lost.delete(operation.type)) {
         return HttpResponse.error();
       }
       statuses.push(200);
-      return HttpResponse.json({ ...answer, inverse });
+      lastChange = {
+        by: 'https://example.org/actor/own',
+        at: new Date(Date.UTC(2026, 0, 1, 0, 0, statuses.length)).toISOString(),
+        operation: operation.type,
+      };
+      return HttpResponse.json({ ...answer, versions, inverse, lastChange });
     }),
   );
   return {
     sent,
     statuses,
     childrenOf,
-    holdAnswer: (type) => {
-      const held = gate();
-      answers.set(type, held);
-      return held;
-    },
+    holdStore: (type) => holdNext(stores, type),
+    holdAnswer: (type) => holdNext(answers, type),
     loseAnswer: (type) => {
       lost.add(type);
     },
@@ -333,6 +429,13 @@ export function storedView(): StoredView {
       return { ...held.gate, begun: () => held.begun };
     },
     reads: () => reads,
-    addNote,
+    onRead: (tell) => {
+      tellRead.add(tell);
+      return () => {
+        tellRead.delete(tell);
+      };
+    },
+    lastChange: () => lastChange,
+    byAnother: { addNote, place, remove: forget },
   };
 }
