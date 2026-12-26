@@ -197,7 +197,7 @@ The touch shell is complete when every row has its place (the user's requirement
 | Exchange | Another model into the model, with its options and the status log; CSV into the model | The open model's `⋯` | T9 |
 | Templates | New from a template in the gallery, from a file, Manage (add, remove, rename, describe, download), Save As Template with thumbnails | `+` in the library's bar, and the open model's `⋯` | T9 |
 | Access | The grants of a model: change a role, remove one, give one to a found user; the last owner kept | A model's `⋯` in the library (`☰`), and the open model's `⋯` | T10 |
-| Administration | The users with deleted ones shown on request, New User with its password choices, Clean Up Grants, Edit, Set Password, Identities, End Sessions, Delete with the takeover, the sign-in attempts to link | `⋯` → Users, for admins | T10 |
+| Administration | The users with deleted ones shown on request, New User with its password choices, Clean Up Grants, Edit, Identities, End Sessions, and for every user but oneself Set Password (#561) and Delete with the takeover, the sign-in attempts to link | `⋯` → Users, for admins | T10 |
 | Live updates | Another tab's or user's edits read through the event stream, a reconnecting stream, reads on a return to the window, a view frozen while its outcome is unknown, a deleted view closed | The same, shared | T2 |
 | Keyboard | The classic shell's shortcuts | The same, where the function exists, with each function's issue | T2 to T10 |
 | Theme | Light and dark from the system | The same | T2 |

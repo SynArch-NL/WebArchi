@@ -3,9 +3,10 @@
 // Password..." or "Set Password...", "Sign Out Everywhere", and "Sign Out". The classic shell shows
 // them in its user menu (`UserMenu.tsx`), the touch shell in `⋯`. A session that began through the
 // provider says so (iteration 20b); a user who signed in that way and has no password is offered
-// none to set, an admin sets one (the plan's section 10.3); and the password entries show only where
-// the session says the local login takes the user (`localLogin`: on, or the first admin's
-// break-glass), as the web decides nothing itself (AGENTS.md).
+// none to set, an admin sets one, for an admin another admin (the plan's section 10.3, #561); and
+// the password entries show only where the session says the local login takes the user
+// (`localLogin`: on, or the first admin's break-glass), as the web decides nothing itself
+// (AGENTS.md).
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
