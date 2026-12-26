@@ -20,7 +20,7 @@ The findings of the agent's own review of pull request #578 (correctness, securi
 - **The part of `docs/testing.md` on a running stack's log** (P3) says where to look when a user reports "Too many attempts", and names nginx's line of a refused call. That line is a case of `scripts/lib/web-error-log.test.mjs`, and the smoke step reads it, and the access log's, on the running web.
 - **The README's account of `web-config.sh`** (P3) refers to the script's header for its variables and files.
 - **The README stated as a fact that a reverse proxy leaves the headers as they are** (P3). It is a demand now, with what follows from a policy of the proxy's own.
-- **The numbers of the rate held only for calls spread over a minute** (P3). ADR-0016 and the README give the calls per sign-in, two with a password, three with a code, and four through a provider, and the time in which a hundred people behind one address can all sign in: some ten, twenty, and thirty seconds.
+- **The numbers of the rate held only for calls spread over a minute** (P3). ADR-0016 and the README give the calls per sign-in, two with a password, three with a code, and four through a provider, and the time over which a hundred people behind one address stay below the rate: some ten, twenty, and thirty seconds.
 - **The sites that may show an installation in a frame** (P3) are among the values that stay out of Git for production and the demo too, and in `AGENTS.md`.
 - **The row of the smoke step on the headers** (P3) names what it expects of `Cache-Control`.
 
