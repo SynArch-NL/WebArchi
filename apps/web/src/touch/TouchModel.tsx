@@ -690,8 +690,15 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         }}
       />
       <Notices />
+      {/* A later read that fails, as when the app-api does not answer for a moment, leaves the view
+          with what was typed in it, as the workbench its panels (#580). */}
+      {model.isRefetchError ? (
+        <p role="alert" className={styles.notReadAgain}>
+          {t('workbench.notReadAgain', { message: model.error.message })}
+        </p>
+      ) : null}
       <main ref={stage} className={styles.stage}>
-        {model.isError ? (
+        {model.isLoadingError ? (
           <p role="alert" className={styles.error}>
             {t('touch.view.modelFailed', { message: model.error.message })}
           </p>

@@ -1,9 +1,9 @@
 // The session (ADR-0016, iteration 20 workset 7; ADR-0017, iteration 20c): the login in place of
 // the screens with the link to a model kept, a wrong password told, the user in the header,
 // signing out, the first sign-in of a made user with the code that verifies its address and the
-// forced change of a given password, and the sign-in by a code mailed instead of a password. These
-// tests start without the storage state of the others; the codes are read from the smoke stack's
-// Mailpit.
+// forced change of a given password, and the sign-in by a code mailed instead of a password; and
+// the screens that stay while the app-api does not answer (#580). These tests start without the
+// storage state of the others, but the last; the codes are read from the smoke stack's Mailpit.
 
 import { expect, test } from '../test.ts';
 
@@ -15,7 +15,7 @@ import {
   WEB_URL,
 } from '../auth.ts';
 import { GUI_MAIL_DOMAIN, codeFor } from '../mailpit.ts';
-import { DEMO_MODEL } from '../support.ts';
+import { DEMO_MODEL, returnAfterAMinute, stopAnswering } from '../support.ts';
 
 test.use({ storageState: SIGNED_OUT });
 
@@ -166,4 +166,38 @@ test('signs a user without a password in by a mailed code, and lets it set a fir
     expect(deleted.status()).toBe(204);
     await admin.dispose();
   }
+});
+
+test.describe('while the app-api does not answer', () => {
+  test.use({ storageState: ADMIN_STORAGE_STATE });
+
+  test('keeps the workbench and what was typed, says so, and goes on after an answer (#580)', async ({
+    page,
+  }) => {
+    await page.goto(`/#/models/${DEMO_MODEL}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    const filter = page.getByRole('searchbox', { name: 'Filter the model tree' });
+    await filter.fill('Client');
+    await page.getByRole('button', { name: 'Signed in as Administrator' }).click();
+    await page.getByRole('menuitem', { name: 'Change Password...' }).click();
+    const typed = page.getByLabel('New password', { exact: true });
+    await typed.fill('typed and not sent');
+
+    const answerAgain = await stopAnswering(page);
+    await returnAfterAMinute(page);
+    const notice = page.getByText('The App API does not answer as it should.');
+    await expect(notice).toBeVisible();
+    const modelFailed = page.getByText('The model could not be read again:');
+    await expect(modelFailed).toBeVisible();
+    await expect(typed).toHaveValue('typed and not sent');
+    await expect(filter).toHaveValue('Client');
+
+    await answerAgain();
+    await returnAfterAMinute(page);
+    await expect(notice).toHaveCount(0);
+    await expect(modelFailed).toHaveCount(0);
+    await expect(typed).toHaveValue('typed and not sent');
+    await expect(filter).toHaveValue('Client');
+  });
 });

@@ -85,6 +85,8 @@ export const en = {
     allModels: 'All models',
     loading: 'Opening the model…',
     failed: 'The model could not be opened: {{message}}',
+    // Beside the open model in both shells, when a later read of it fails (#580).
+    notReadAgain: 'The model could not be read again: {{message}}',
     resetLayout: 'Reset layout',
     readOnly: 'You may read this model, not change it.',
     panels: {
@@ -1360,6 +1362,10 @@ export const en = {
     checking: 'Checking your session…',
     failed: 'The session could not be read: {{message}}',
     retry: 'Try again',
+    // Over the screens of a signed-in user, when a later read of the session fails (#580).
+    unanswered:
+      'The App API does not answer as it should. Your screens stay, and WebArchi keeps asking; until it answers, an edit may not be stored. The error: {{message}}',
+    offline: 'The browser is offline.',
     expired: 'Your session has ended. Sign in again to continue.',
     login: {
       heading: 'Sign in',

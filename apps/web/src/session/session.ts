@@ -158,12 +158,30 @@ function follow(client: QueryClient, before: SessionState | undefined, now: Sess
   keepContentOf(user);
 }
 
+/**
+ * Reads again what the screens show as failed: the app-api answers again, and the reads that failed
+ * with the session's would say otherwise until the user next returns to the window (#580).
+ */
+function readFailedAgain(client: QueryClient): void {
+  void client.refetchQueries({
+    type: 'active',
+    predicate: ({ queryKey, state }) => queryKey[0] !== SESSION_KEY[0] && state.status === 'error',
+  });
+}
+
 /** Puts the session to a state that a call of this page made, and has the web follow it. */
 function become(client: QueryClient, state: SessionState): void {
   const before = client.getQueryData<SessionState>(SESSION_KEY);
   client.setQueryData(SESSION_KEY, state);
   follow(client, before, state);
 }
+
+/**
+ * How long after a read of the session that failed it is read again, while the user looks at the
+ * page: so the page learns by itself that the app-api answers again, and whether the session held
+ * (#580). A user who returns to the window has it read at once.
+ */
+export const READ_AGAIN_MS = 15_000;
 
 export function sessionOptions() {
   return queryOptions({
@@ -173,8 +191,15 @@ export function sessionOptions() {
       // The session may be another's than the page had: it expired, or the page came back from
       // the sign-in provider or from a sign-in in another tab as another user.
       follow(client, client.getQueryData<SessionState>(SESSION_KEY), state);
+      if (client.getQueryState(SESSION_KEY)?.status === 'error') {
+        readFailedAgain(client);
+      }
       return state;
     },
+    // For the screens of a signed-in user, which stay when a read fails. The login needs no
+    // session, and a page without either offers to try again.
+    refetchInterval: ({ state }) =>
+      state.status === 'error' && state.data?.kind === 'signedIn' ? READ_AGAIN_MS : false,
   });
 }
 
