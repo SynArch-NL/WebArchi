@@ -1116,9 +1116,10 @@ describe('reading again what an edit changed, once the hand is still', () => {
     if (actors === undefined) {
       throw new Error('The fixtures have no folder with Client');
     }
-    // The folder answers as it was when its read began; from the second read on, late.
+    // The folder answers as it was when its read began; from the second read on, once let go.
     let renamed = false;
     let reads = 0;
+    const answers = gate();
     server.use(
       http.get(`*/api/models/${fixtures.MODEL_ID}/tree/${actors.folder.id}`, async () => {
         const items = actors.items.map((item) =>
@@ -1126,7 +1127,7 @@ describe('reading again what an edit changed, once the hand is still', () => {
         );
         reads += 1;
         if (reads > 1) {
-          await pause(100);
+          await answers.passed;
         }
         return HttpResponse.json({ ...actors, items });
       }),
@@ -1159,9 +1160,95 @@ describe('reading again what an edit changed, once the hand is still', () => {
     // The rename is answered while that read is under way, which began before it.
     renamed = true;
     held.answer(HttpResponse.json(recorded.renameResult));
+    await waitFor(() => {
+      expect(client.getQueryState(folder.queryKey)?.isInvalidated).toBe(true);
+    });
+    answers.open();
     await tree;
-    // A workbench opened again reads the folder as the rename left it.
+    // A workbench opened again reads the folder as the rename left it: that read was started again,
+    // once, and nothing else is read.
     expect(await names()).toContain('Client (renamed)');
+    expect(reads).toBe(4);
+  });
+
+  /**
+   * Three moves, of which the first is under way, as the workbench closes and opens again on the
+   * same model, whose reads are still fresh.
+   */
+  async function reopenedWithThreeMoves() {
+    const held = heldOperations();
+    const reads = countReads();
+    const { client } = renderWithProviders(<Reopen />);
+    await screen.findByText('Layered View');
+    for (let move = 1; move <= 3; move++) {
+      fireEvent.click(button('Move'));
+    }
+    await waitFor(() => {
+      expect(held.requests).toBe(1);
+    });
+    client.setDefaultOptions({ queries: { retry: false, staleTime: FRESH_FOR_MS } });
+    /** Answers the three moves, one after the other; `between` runs before each, with its number. */
+    const answerAll = async (between: (answer: number) => void) => {
+      for (let answer = 1; answer <= 3; answer++) {
+        await waitFor(() => {
+          expect(held.requests).toBe(answer);
+        });
+        between(answer);
+        held.answer(HttpResponse.json(moveResult));
+      }
+    };
+    return { client, reads, answerAll };
+  }
+
+  it('reads once what a workbench opened again shows, after the last of the edits that waited as the first one closed (#582, #423)', async () => {
+    const { client, reads, answerAll } = await reopenedWithThreeMoves();
+    fireEvent.click(button('Reopen'));
+    await screen.findByText('Layered View');
+    const before = reads.view;
+    const { queryKey } = viewQuery(fixtures.MODEL_ID, LAYERED);
+    await answerAll((answer) => {
+      // Marked from the first answer on, for what opens the view while the others wait.
+      expect(client.getQueryState(queryKey)?.isInvalidated).toBe(answer > 1);
+      expect(reads.view).toBe(before);
+    });
+    await waitFor(() => {
+      expect(reads.view).toBe(before + 1);
+    });
+    await pause(50);
+    expect(reads.view).toBe(before + 1);
+    expect(client.getQueryState(queryKey)).toMatchObject({
+      isInvalidated: false,
+      fetchStatus: 'idle',
+    });
+  });
+
+  it('starts a read under way in a workbench opened again once more, after the last of those edits and not after each (#582)', async () => {
+    const { client, reads, answerAll } = await reopenedWithThreeMoves();
+    // The view is being read as the edits are answered.
+    const view = gate();
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}/views/${LAYERED}`, async () => {
+        reads.view += 1;
+        await view.passed;
+        return HttpResponse.json(fixtures.views[LAYERED]);
+      }),
+    );
+    client.removeQueries({ queryKey: viewQuery(fixtures.MODEL_ID, LAYERED).queryKey });
+    const before = reads.view;
+    fireEvent.click(button('Reopen'));
+    await waitFor(() => {
+      expect(reads.view).toBe(before + 1);
+    });
+    await answerAll(() => {
+      expect(reads.view).toBe(before + 1);
+    });
+    await waitFor(() => {
+      expect(reads.view).toBe(before + 2);
+    });
+    view.open();
+    await screen.findByText('Layered View');
+    await pause(50);
+    expect(reads.view).toBe(before + 2);
   });
 
   it('only marks the model after a refusal answered after the end: nothing is read, no notice and no state is set (#415)', async () => {

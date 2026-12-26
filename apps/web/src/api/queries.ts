@@ -40,7 +40,6 @@ import {
   useQuery,
   useQueryClient,
   type DefaultError,
-  type InvalidateQueryFilters,
   type Query,
   type QueryClient,
   type QueryExecuteOptions,
@@ -70,9 +69,11 @@ export function messageOf(error: unknown): string {
 export const FRESH_FOR_MS = 60_000;
 
 /**
- * How often `readQuery` reads a query before it gives up. Every read after the first follows a
- * cancel or a write of its own, so this guards against a loop and is no limit that a user meets who
- * selects back and forth while a slow read is under way.
+ * How often `readQuery` reads a query before it gives up. Every read after the first follows an act
+ * of its own: the last component that shows the query left, which cancelled the read, or a write came
+ * just after the answer. So this guards against a loop and is no limit that a user meets who selects
+ * back and forth while a slow read is under way. It does not count a read that a write replaced while
+ * it was under way: the caller waits for the read that replaced it.
  */
 export const READS_AT_MOST = 10;
 
@@ -90,9 +91,16 @@ export const READS_AT_MOST = 10;
  * takes any data there is; or the query got it since the read began, and no write has marked it
  * stale since.
  *
- * After `READS_AT_MOST` reads that gave nothing to take it throws a `CancelledError`: a query that
- * is cancelled or written again and again ends, and the caller fails rather than takes the state
- * from before a write for the one after it.
+ * After `READS_AT_MOST` reads that gave nothing to take it throws a `CancelledError`, and the caller
+ * fails rather than takes the state from before a write for the one after it. Each of these reads
+ * ended by a cancel as the last component left, or by a write just after its answer. A read that a
+ * write replaces while it is under way (`startAgain`) is none of them: TanStack Query has the caller
+ * wait for the read that replaced it, for as long as such writes go on.
+ *
+ * A query that is removed or reset while it is read, at the end of the session, of the access to the
+ * model, or of the model itself, is not read again: nobody is left to read for. The caller gets the
+ * `CancelledError` of that end, which is `silent`; a silent cancel reaches it only when no other read
+ * replaced the one that it waited for.
  */
 export async function readQuery<
   TQueryFnData,
@@ -121,7 +129,7 @@ export async function readQuery<
         return data;
       }
     } catch (error: unknown) {
-      if (!(error instanceof CancelledError)) {
+      if (!(error instanceof CancelledError) || error.silent === true) {
         throw error;
       }
     }
@@ -160,10 +168,9 @@ export function startAgain(query: Query): void {
 /**
  * Marks the queries of `filters` stale after a write, so that what shows them reads them again.
  * A read under way is started again (`startAgain`), so that a folder of the model tree read again
- * after an edit cannot show the model as it was before. With `refetchType: 'none'` in the filters,
- * nothing else is read: what shows the other queries keeps them, marked.
+ * after an edit cannot show the model as it was before.
  */
-export function readAgain(client: QueryClient, filters: InvalidateQueryFilters): Promise<void> {
+export function readAgain(client: QueryClient, filters: QueryFilters): Promise<void> {
   const restarted = new Set<Query>();
   for (const query of client.getQueryCache().findAll({ ...filters, fetchStatus: 'fetching' })) {
     restarted.add(query);

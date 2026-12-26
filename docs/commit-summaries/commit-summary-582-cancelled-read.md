@@ -1,6 +1,6 @@
 # Commit summary: a moved element stays in the model tree when a click ends the read of its new folder (#582)
 
-Closes #582.
+Closes #582 and #511.
 
 ## Scope
 
@@ -16,23 +16,34 @@ After a move the tree reads its open folders again and takes the answers togethe
 
 - `apps/web/src/api/queries.ts`: `readQuery(client, options)` replaces `uncancelled`. It takes data in two cases only: the data is fresh by the caller's own `staleTime`, or the query got it since the read began and no write has marked it stale since. Otherwise it reads again. After ten reads without such data it throws a `CancelledError`, and never hands out the old data.
 - Every read outside a component uses it: the model tree, Show in Model, the Validator, Save As Template with its thumbnails, the touch shell's Browse, new model, and validator sheet, the versions that edits expect, and the relationships that connections read.
-- Six reads used no helper at all and now do: those of ARM and of a drop from the model tree (`viewEdits.ts`, which #511 names too), the rules' read of the relationships under the pointer (`connectionEdits.ts`), and the two of a thumbnail.
-- `apps/web/src/editing/EditingContext.tsx`: an edit that is answered after its workbench closed marks what it changed as stale. A read that is under way at that moment is now started again, as its answer from before the edit would take the mark away. `readQuery` made this needed: it reads a folder again whose read the closing workbench cancelled.
+- Seven reads used no helper at all and now do: the four of ARM and of a drop from the model tree (`viewEdits.ts`), which are the defect of #511, the rules' read of the relationships under the pointer (`connectionEdits.ts`), and the two of a thumbnail (`thumbnails.ts`).
+- `apps/web/src/editing/EditingContext.tsx`: an edit that is answered after its workbench closed marks what it changed as stale. A read that is under way at that moment is now started again, as its answer from before the edit would take the mark away. `readQuery` made this needed: it reads a folder again whose read the closing workbench cancelled. The [second review's fixes](commit-summary-582-review-fixes-2.md) start such a read again once, after the last of the edits, and not after each.
 - `tests/gui/specs/acceptance.spec.ts`: a comment says why the flow clicks the moved row without a wait for the tree. The flow stays as it was, so it shows a return of the defect.
 
 ## Behaviour that differs otherwise
 
-- A rename in a view, in both shells, expects the version that the concept has now. A selection elsewhere right after it could make it expect the version from before someone else's change, and be refused as a conflict.
-- A read is cancelled and made again where it was cancelled and its old data taken: one request more in that case, none in any other.
+- Three kinds of edits read the version that they expect past the cache (`staleTime: 0`): a rename in a view (`viewEdits.ts`), Invert Connection Direction (`connectionEdits.ts`), and an edit that expects the model's own version, such as a rename of the model in the model tree (`operations.ts`). In both shells, a selection elsewhere right after such an edit could make it expect the version from before someone else's change, and be refused as a conflict. Each now expects the version that is stored.
+- More requests than before, one for each time that it happens:
+  - after a cancelled read whose old data was taken;
+  - after a cancelled read without old data, in the seven reads that used no helper and failed then;
+  - after a write that came just after the answer, which was taken as it was;
+  - for a folder that the model tree of a closing workbench waits for, whose read the closing cancelled; and once more for it when edits are answered after the closing.
+- Fewer requests than before: a query that is removed or reset while it is read, as at the end of the session, is not read again.
 
 ## Tests
 
 - `apps/web/test/move.test.tsx`: the tree with the Properties panel, a move, and a click on the moved row while its new folder is read. The row stays in its old folder, then stands in the new one, keeps the focus throughout, and Delete asks its question.
-- `apps/web/test/queries.test.ts`: `readQuery` for a query marked stale whose last observer leaves; for one without a mark (`staleTime: 0`, and data that grew old); an answer that is in before the observer leaves; a write just after the answer; `'static'`; a query removed or reset while it is read; another failure; and the end after ten reads.
+- `apps/web/test/queries.test.ts`: `readQuery` for a query marked stale whose last observer leaves; for one without a mark (`staleTime: 0`, and data that grew old); an answer that is in before the observer leaves; a write just after the answer; `'static'`; a query removed or reset while it is read, which is not read again; another failure; and the end after ten reads.
 - `apps/web/test/touchEdits.test.tsx`: the touch shell's rename of a figure, with a change by someone else and a click on another figure during its read.
 - `apps/web/test/editing.test.tsx`: an edit answered after the workbench closed, while a folder is read again.
 
-Mutations: with `readQuery` taking any data, as `uncancelled` did, the tests of the tree, of the touch shell, and four of `readQuery` fail. Without the count of the answers the two tests without a mark fail, without the mark the one with a write just after the answer, with the caller's `staleTime` ignored those of the cache and `'static'`, and without the change in `EditingContext.tsx` its own test.
+Mutations, over these four files:
+
+- With `readQuery` taking any data, as `uncancelled` did, seven tests fail: that of the tree, that of the touch shell, that of `editing.test.tsx`, and four of `readQuery`.
+- Without the count of the answers, the two tests of a query without a mark fail.
+- Without the mark, the one with a write just after the answer fails.
+- With the caller's `staleTime` ignored, seven fail: those of the cache and of `'static'`, three of `move.test.tsx`, and two of `editing.test.tsx`.
+- Without the change in `EditingContext.tsx`, its own test fails.
 
 ## Validation
 
@@ -45,4 +56,4 @@ Mutations: with `readQuery` taking any data, as `uncancelled` did, the tests of 
 ## Known limitations
 
 - A read whose last component leaves is still cancelled and made again, rather than kept: the reader outside a component is no observer of TanStack Query.
-- #511 asks for a test per read of ARM and of the drop from the model tree. These reads now go through `readQuery`; the tests are still to be written there.
+- What a workbench opened again on a model shows after an edit of the closed one is answered: its model tree is not told (#423).

@@ -9,9 +9,11 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
+  conceptQuery,
   IMAGE_LOAD_LIMIT_MS,
   imageUrl,
   newImageVersion,
+  relationsQuery,
   viewImagesQuery,
 } from '../src/api/queries.ts';
 import { clearCopy, heldCopy } from '../src/views/clipboard.ts';
@@ -1628,6 +1630,218 @@ describe('dropping objects of the tree on a view', () => {
     // The model too, in a type of its own that a view reads while the drag is over it (#414).
     expect([...data.keys()]).toEqual([TREE_DRAG_FORMAT, treeDragModelFormat(fixtures.MODEL_ID)]);
     expect(dataTransfer.effectAllowed).toBe('copyMove');
+  });
+
+  describe('while another figure is dragged during a read that the drop or ARM waits for (#511)', () => {
+    const CUSTOMER = [{ id: '521', kind: 'element', type: 'BusinessRole' }];
+    /** Insurer is assigned to Create Contract, of which the view shows Insurer alone. */
+    const ASSIGNMENT = {
+      ...fixtures.concepts['1381'],
+      id: '774',
+      source: {
+        id: '514',
+        kind: 'element',
+        type: 'BusinessRole',
+        name: 'Insurer',
+        label: 'Insurer',
+      },
+      target: {
+        id: '612',
+        kind: 'element',
+        type: 'BusinessProcess',
+        name: 'Create Contract',
+        label: 'Create Contract',
+      },
+    };
+
+    /**
+     * Holds the first read of a concept, or of its relationships, which the Properties panel makes as
+     * it shows the concept; every other read answers. What shows the query cancels the read as it
+     * leaves, so the read held never answers.
+     */
+    function heldFirstRead(client: QueryClient, of: 'concept' | 'relations', conceptId: string) {
+      const reads = { count: 0 };
+      const passed = async (kind: typeof of, id: string) => {
+        if (kind === of && id === conceptId) {
+          reads.count += 1;
+          if (reads.count === 1) {
+            await new Promise(() => undefined);
+          }
+        }
+      };
+      server.use(
+        http.get('*/api/models/:modelId/concepts/:conceptId/relations', async ({ params }) => {
+          const id = params.conceptId as string;
+          await passed('relations', id);
+          return HttpResponse.json(fixtures.relations[id] ?? { items: [] });
+        }),
+        http.get('*/api/models/:modelId/concepts/:conceptId', async ({ params }) => {
+          const id = params.conceptId as string;
+          await passed('concept', id);
+          return HttpResponse.json(id === ASSIGNMENT.id ? ASSIGNMENT : fixtures.concepts[id]);
+        }),
+      );
+      const query = of === 'concept' ? conceptQuery : relationsQuery;
+      const { queryKey } = query(fixtures.MODEL_ID, conceptId);
+      const asked = vi.spyOn(client, 'query');
+      return {
+        /** The panel reads the query. */
+        begun: () =>
+          waitFor(() => {
+            expect(reads.count).toBe(1);
+          }),
+        /** The drop, or ARM, waits for the panel's read, and then another figure is dragged. */
+        dragged: async () => {
+          await waitFor(() => {
+            expect(asked).toHaveBeenCalledWith(expect.objectContaining({ queryKey }));
+          });
+          expect(reads.count).toBe(1);
+          dragFigure('Handle Claim', 40, 20);
+          // The drag selects that figure, so the panel leaves the query, which cancels its read.
+          await waitFor(() => {
+            expect(client.getQueryCache().find({ queryKey })?.getObserversCount()).toBe(0);
+          });
+        },
+      };
+    }
+
+    /**
+     * Opens the folders of the path in the model tree and selects its last object. Each is looked for
+     * below the one before it, as Relations has a folder Business of its own.
+     */
+    const selectInTree = async (...path: readonly string[]) => {
+      let above: Element | undefined;
+      for (const [index, title] of path.entries()) {
+        const found = await waitFor(() => {
+          const rows = [...document.querySelectorAll('[role="treeitem"]')];
+          const below = above === undefined ? rows : rows.slice(rows.indexOf(above) + 1);
+          const next = below.find((each) => each.getAttribute('title') === title);
+          if (next === undefined) {
+            throw new Error(`No tree row ${title}`);
+          }
+          return next;
+        });
+        if (index === path.length - 1) {
+          fireEvent.click(found);
+        } else {
+          fireEvent.doubleClick(found);
+        }
+        above = found;
+      }
+    };
+    /** The Analysis tab, which shows the relationships, stays the one shown for every selection. */
+    const showAnalysis = async () => {
+      pressOn('Client');
+      await waitFor(() => {
+        expect(propertyTabs()).toContain('Analysis');
+      });
+      openPropertyTab('analysis');
+    };
+    const notices = () =>
+      screen
+        .queryAllByRole('alert')
+        .map((each) => each.textContent)
+        .filter((text) => text !== '');
+    /** The edits sent so far that add what was dropped, without the drag of the other figure. */
+    const adding = (sent: readonly OperationRequest[]) =>
+      sent.map((body) => body.operation).filter((operation) => operation.type !== 'setBounds');
+    /** The point inside a figure. */
+    const inside = (text: string) => {
+      const figure = layer(0).find((node) => node.textContent === text);
+      const at = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+      return { clientX: Number(at?.[1]) + 5, clientY: Number(at?.[2]) + 5 };
+    };
+    /** Takes the relationship that ARM offers first. */
+    const chooseInArm = async (between: string) => {
+      const dialog = await screen.findByRole('dialog', { name: 'New Relationship' });
+      expect(dialog.textContent).toContain(between);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    };
+
+    it('adds a dropped element with its connections, during the read of its relationships', async () => {
+      const client = await openLayeredView();
+      const sent = operationsRoute(added);
+      await showAnalysis();
+      const read = heldFirstRead(client, 'relations', '521');
+      await selectInTree('Business', 'Actors', 'Customer');
+      await read.begun();
+      dispatchDrag(viewHost(), 'drop', dragData(CUSTOMER), OUTSIDE);
+      await read.dragged();
+      await waitFor(() => {
+        expect(adding(sent)).toHaveLength(1);
+      });
+      const [operation] = adding(sent);
+      // Customer, and its connections to the five services that the view shows.
+      expect(operation?.type === 'addComponents' ? operation.components : []).toHaveLength(6);
+      expect(notices()).toEqual([]);
+    });
+
+    it('adds a dropped relationship with the end that the view does not show, during the read of it', async () => {
+      const client = await openLayeredView();
+      const sent = operationsRoute(added);
+      const read = heldFirstRead(client, 'concept', ASSIGNMENT.id);
+      await selectInTree(
+        'Relations',
+        'Business',
+        'Actors',
+        'Assignment relation (Insurer - Create Contract)',
+      );
+      await read.begun();
+      const relationship = { kind: 'relationship', type: 'AssignmentRelationship' };
+      dispatchDrag(viewHost(), 'drop', dragData([{ id: ASSIGNMENT.id, ...relationship }]), OUTSIDE);
+      await read.dragged();
+      await waitFor(() => {
+        expect(adding(sent)).toHaveLength(1);
+      });
+      const [operation] = adding(sent);
+      expect(operation?.type === 'addComponents' ? operation.components : []).toMatchObject([
+        { object: { archimateElement: ASSIGNMENT.target.id } },
+        { object: { archimateRelationship: ASSIGNMENT.id } },
+      ]);
+      expect(notices()).toEqual([]);
+    });
+
+    it('offers ARM for an element dropped into another one, during the read of that element', async () => {
+      const client = await openLayeredView();
+      const sent = operationsRoute(added);
+      const read = heldFirstRead(client, 'concept', '521');
+      await selectInTree('Business', 'Actors', 'Customer');
+      await read.begun();
+      dispatchDrag(viewHost(), 'drop', dragData(CUSTOMER), inside('Client'));
+      await read.dragged();
+      await chooseInArm("'Client' and 'Customer'");
+      await waitFor(() => {
+        expect(adding(sent)).toHaveLength(1);
+      });
+      const [operation] = adding(sent);
+      expect(operation?.type === 'compound' ? operation.operations : []).toMatchObject([
+        { type: 'addComponents' },
+        { type: 'createRelationship', source: '1337', target: '521' },
+        { type: 'addComponents' },
+      ]);
+    });
+
+    it('offers ARM for an element moved into another one, during the read of its relationships', async () => {
+      const client = await openLayeredView();
+      const sent = operationsRoute(added);
+      const read = heldFirstRead(client, 'relations', '1337');
+      await showAnalysis();
+      await read.begun();
+      const from = inside('Client');
+      const to = inside('Archisurance');
+      dragFigure('Client', to.clientX - from.clientX, to.clientY - from.clientY);
+      await read.dragged();
+      await chooseInArm("'Archisurance' and 'Client'");
+      await waitFor(() => {
+        expect(adding(sent)).toHaveLength(1);
+      });
+      const [operation] = adding(sent);
+      expect(operation?.type === 'compound' ? operation.operations : []).toMatchObject([
+        { type: 'reparentComponents' },
+        { type: 'createRelationship', source: '275', target: '1337' },
+        { type: 'addComponents' },
+      ]);
+    });
   });
 });
 

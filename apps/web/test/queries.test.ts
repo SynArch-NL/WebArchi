@@ -89,9 +89,11 @@ describe('reading a query outside a component', () => {
         void client.cancelQueries({ queryKey });
       }
     };
-    void cancelNext(2);
+    // More cancels than a user selects back and forth during one slow read, in numbers of their own:
+    // the limit is no three reads, as it was.
+    void cancelNext(5);
     await expect(readQuery(client, options)).resolves.toBe('before');
-    expect(reads).toHaveLength(3);
+    expect(reads).toHaveLength(6);
 
     client.removeQueries();
     reads.length = 0;
@@ -236,17 +238,20 @@ describe('reading a query outside a component', () => {
         void client.resetQueries();
       },
     ],
-  ])('reads a query anew that is %s while it is read', async (_what, end) => {
-    const { client, model, reads, options } = folder();
-    await readQuery(client, options);
-    const read = readQuery(client, { ...options, staleTime: 0 });
-    await pause(5);
-    model.state = 'after';
-    end(client);
-    await expect(read).resolves.toBe('after');
-    expect(reads).toEqual(['before', 'before', 'after']);
-    client.clear();
-  });
+  ])(
+    'reads a query no more that is %s while it is read, as at the end of the session (#582)',
+    async (_what, end) => {
+      const { client, reads, options } = folder();
+      await readQuery(client, options);
+      const read = readQuery(client, { ...options, staleTime: 0 });
+      await pause(5);
+      end(client);
+      await expect(read).rejects.toBeInstanceOf(CancelledError);
+      await pause(30);
+      expect(reads).toHaveLength(2);
+      client.clear();
+    },
+  );
 });
 
 describe('reading again after a write', () => {
