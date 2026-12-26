@@ -4,7 +4,9 @@
 // question open (#457): the gesture is dropped as the edits that wait are, its picker or question
 // closes, nothing is sent after the refusal, and the view is read again. And `⊕`'s gesture holds
 // its place in the view's order from the moment it is made: a drag while it reads the
-// relationships is sent after its connection (#498).
+// relationships is sent after its connection (#498). And its picker or question ends with the view
+// (#510): once nobody can answer it any more, the edits behind it go on without its connection; and
+// the questions of two gestures come one after the other.
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
@@ -72,19 +74,33 @@ async function showLayered() {
   return svg as unknown as SVGSVGElement;
 }
 
-/** The point of the window on a figure's label, through the viewport of the view. */
-function onFigure(svg: SVGSVGElement, text: string) {
-  const figure = [...svg.querySelectorAll(':scope > g > g:first-child > g')].find(
-    (node) => node.textContent === text,
-  );
-  const place = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+/** The point of the window beside where a node of the drawing is, through the viewport of the view. */
+function windowPoint(svg: SVGSVGElement, node: Element | null | undefined, dx: number, dy: number) {
+  const place = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(node?.getAttribute('transform') ?? '');
   const viewport = /translate\(([-\d.e]+),([-\d.e]+)\) scale\(([-\d.e]+)\)/.exec(
     svg.querySelector(':scope > g')?.getAttribute('transform') ?? '',
   );
-  const [dx, dy, k] = [1, 2, 3].map((index) => Number(viewport?.[index] ?? (index === 3 ? 1 : 0)));
-  const model = { x: Number(place?.[1] ?? 0) + 20, y: Number(place?.[2] ?? 0) + 8 };
-  return { clientX: model.x * (k ?? 1) + (dx ?? 0), clientY: model.y * (k ?? 1) + (dy ?? 0) };
+  const [left, top, k] = [1, 2, 3].map((index) =>
+    Number(viewport?.[index] ?? (index === 3 ? 1 : 0)),
+  );
+  const model = { x: Number(place?.[1] ?? 0) + dx, y: Number(place?.[2] ?? 0) + dy };
+  return { clientX: model.x * (k ?? 1) + (left ?? 0), clientY: model.y * (k ?? 1) + (top ?? 0) };
 }
+
+/** The point of the window on a figure's label. */
+const onFigure = (svg: SVGSVGElement, text: string) =>
+  windowPoint(
+    svg,
+    [...svg.querySelectorAll(':scope > g > g:first-child > g')].find(
+      (node) => node.textContent === text,
+    ),
+    20,
+    8,
+  );
+
+/** The point of the window on the connect handle (`⊕`) of the selection. */
+const onHandle = (svg: SVGSVGElement) =>
+  windowPoint(svg, svg.querySelector('[data-connect-handle]'), 0, 0);
 
 /** The menu of a figure, opened by a right click of the mouse on it. */
 async function menuOf(svg: SVGSVGElement, text: string) {
@@ -380,11 +396,14 @@ describe("a refusal while `⊕`'s gesture is open in the touch shell (#457)", ()
   });
 });
 
-/** Drags Insurant with the mouse, the user's own edit of the view. */
-function dragInsurant(svg: SVGSVGElement) {
-  const from = onFigure(svg, 'Insurant');
-  const to = { clientX: from.clientX + 40, clientY: from.clientY + 20 };
-  const mouse = (type: string, at: { clientX: number; clientY: number }) => {
+interface WindowPoint {
+  readonly clientX: number;
+  readonly clientY: number;
+}
+
+/** Drags with the mouse from a point of the window to another. */
+function dragMouse(svg: SVGSVGElement, from: WindowPoint, to: WindowPoint) {
+  const mouse = (type: string, at: WindowPoint) => {
     svg.dispatchEvent(
       new PointerEvent(type, {
         bubbles: true,
@@ -400,6 +419,12 @@ function dragInsurant(svg: SVGSVGElement) {
     mouse('pointermove', to);
     mouse('pointerup', to);
   });
+}
+
+/** Drags Insurant with the mouse, the user's own edit of the view. */
+function dragInsurant(svg: SVGSVGElement) {
+  const from = onFigure(svg, 'Insurant');
+  dragMouse(svg, from, { clientX: from.clientX + 40, clientY: from.clientY + 20 });
 }
 
 /** The engine's SVG of the Layered View that is shown. */
@@ -435,62 +460,84 @@ describe("a refusal while `⊕`'s gesture is open, and an edit after it, in the 
   });
 });
 
-describe("a drag while `⊕`'s gesture reads the relationships in the touch shell (#498)", () => {
-  /** The app-api whose relations are answered, with none, only after `release`; what is sent. */
-  function heldRelations() {
-    let releaseRelations: () => void = () => undefined;
-    const relationsHeld = new Promise<void>((resolve) => {
-      releaseRelations = resolve;
-    });
-    const relationsAsked = { count: 0 };
-    const sent: OperationRequest[] = [];
-    server.use(
-      http.post('*/api/models/:modelId/operations', async ({ request }) => {
-        const body = (await request.json()) as OperationRequest;
-        sent.push(body);
-        const result: OperationResult = {
-          dryRun: body.dryRun === true,
-          changed: true,
-          valid: true,
-          violations: [],
-          versions: [],
-          inverse: body.operation,
-        };
-        return HttpResponse.json(result);
-      }),
-      http.get('*/api/models/:modelId/search', () =>
-        HttpResponse.json(fixtures.searches['types=BusinessActor']),
-      ),
-      http.get('*/api/models/:modelId/concepts/:conceptId/relations', async () => {
-        relationsAsked.count += 1;
-        await relationsHeld;
-        return HttpResponse.json({ items: [] });
-      }),
-    );
-    return {
-      sent,
-      relationsAsked,
-      releaseRelations: () => {
-        releaseRelations();
-      },
-    };
-  }
-  /** Opens `⊕`'s gesture from Client, and drags Insurant while it reads; nothing is sent yet. */
-  async function draggedWhileReading(held: ReturnType<typeof heldRelations>) {
-    const svg = await showLayered();
-    fireEvent.click(
-      within(await menuOf(svg, 'Client')).getByRole('menuitem', { name: 'Connect…' }),
-    );
-    await waitFor(() => {
-      expect(held.relationsAsked.count).toBeGreaterThan(0);
-    });
-    // While the relationships of Client are read: a drag of Insurant with the mouse.
-    dragInsurant(svg);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(held.sent).toEqual([]);
-    held.releaseRelations();
-  }
+/**
+ * The app-api whose relations are answered only after `releaseRelations`: none, or with `existing` an
+ * association between Client and Archisurance and one between Client and Board; what is sent.
+ */
+function heldRelations(options: { readonly existing?: boolean } = {}) {
+  let releaseRelations: () => void = () => undefined;
+  const relationsHeld = new Promise<void>((resolve) => {
+    releaseRelations = resolve;
+  });
+  const relationsAsked = { count: 0 };
+  const sent: OperationRequest[] = [];
+  server.use(
+    http.post('*/api/models/:modelId/operations', async ({ request }) => {
+      const body = (await request.json()) as OperationRequest;
+      sent.push(body);
+      const result: OperationResult = {
+        dryRun: body.dryRun === true,
+        changed: true,
+        valid: true,
+        violations: [],
+        versions: [],
+        inverse: body.operation,
+      };
+      return HttpResponse.json(result);
+    }),
+    http.get('*/api/models/:modelId/search', () =>
+      HttpResponse.json(fixtures.searches['types=BusinessActor']),
+    ),
+    http.get('*/api/models/:modelId/concepts/:conceptId/relations', async ({ params }) => {
+      relationsAsked.count += 1;
+      await relationsHeld;
+      const conceptId = String(params.conceptId);
+      return HttpResponse.json({
+        items:
+          options.existing === true
+            ? [
+                associationOf(
+                  'existing-association',
+                  { id: '275', name: 'Archisurance' },
+                  conceptId,
+                ),
+                associationOf(
+                  'existing-board-association',
+                  { id: '402', name: 'Board' },
+                  conceptId,
+                ),
+              ]
+            : [],
+      });
+    }),
+  );
+  return {
+    sent,
+    relationsAsked,
+    releaseRelations: () => {
+      releaseRelations();
+    },
+  };
+}
+/** Opens `⊕`'s gesture from Client, and drags Insurant while it reads; nothing is sent yet. */
+async function draggedBeforeRead(held: ReturnType<typeof heldRelations>) {
+  const svg = await showLayered();
+  fireEvent.click(within(await menuOf(svg, 'Client')).getByRole('menuitem', { name: 'Connect…' }));
+  await waitFor(() => {
+    expect(held.relationsAsked.count).toBeGreaterThan(0);
+  });
+  // While the relationships of Client are read: a drag of Insurant with the mouse.
+  dragInsurant(svg);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(held.sent).toEqual([]);
+}
+/** The same, and then the relationships are read. */
+async function draggedWhileReading(held: ReturnType<typeof heldRelations>) {
+  await draggedBeforeRead(held);
+  held.releaseRelations();
+}
 
+describe("a drag while `⊕`'s gesture reads the relationships in the touch shell (#498)", () => {
   it('sends the connection before the drag', async () => {
     const held = heldRelations();
     try {
@@ -546,6 +593,137 @@ describe("a drag while `⊕`'s gesture reads the relationships in the touch shel
         expect(notices()).toContainEqual(
           expect.stringContaining('The targets cannot be worked out'),
         );
+      });
+    } finally {
+      held.releaseRelations();
+    }
+  });
+});
+
+describe("a question of `⊕`'s gesture when the view closes in the touch shell (#510)", () => {
+  /** The picker of `⊕`, and in it the element or the new element of a name chosen. */
+  const picker = () => screen.findByRole('dialog', { name: 'Connect from Client' });
+  const chosen = async (name: string, row: string | RegExp) => {
+    const open = await picker();
+    fireEvent.change(within(open).getByRole('searchbox'), { target: { value: name } });
+    const [first] = await within(open).findAllByRole('button', { name: row });
+    if (first === undefined) {
+      throw new Error(`No row ${String(row)}`);
+    }
+    fireEvent.click(first);
+    return screen.findByRole('dialog', { name: `Connect Client to ${name}` });
+  };
+  const newConnection = async (question: HTMLElement) => {
+    fireEvent.click(within(question).getByRole('button', { name: 'Associated to' }));
+    return screen.findByRole('dialog', { name: 'New Connection' });
+  };
+  const ARCHISURANCE = 'Archisurance, Business Actor, in this view';
+  const BOARD = 'Board, Business Actor';
+  /** Closes the touch shell's view: the user leaves it, or takes it to the classic shell. */
+  const leave = {
+    'the user leaves it': () => {
+      window.location.hash = `#/models/${MODEL}`;
+    },
+    'the classic shell takes it over': () => {
+      switchShell('classic');
+    },
+  } as const;
+  const closed = async (how: keyof typeof leave) => {
+    // The classic shell draws the view with an engine of its own.
+    const before = shownSvg();
+    act(leave[how]);
+    await waitFor(() => {
+      expect(before.isConnected).toBe(false);
+    });
+  };
+
+  it.each<readonly [string, keyof typeof leave, () => Promise<unknown>]>([
+    ['the picker', 'the user leaves it', picker],
+    ['the picker', 'the classic shell takes it over', picker],
+    [
+      'the question of the relationship',
+      'the user leaves it',
+      () => chosen('Archisurance', ARCHISURANCE),
+    ],
+    [
+      'the question of the relationship to a new element',
+      'the user leaves it',
+      () => chosen('Broker', /as Location$/),
+    ],
+    [
+      "Archi's New Connection question",
+      'the user leaves it',
+      async () => newConnection(await chosen('Archisurance', ARCHISURANCE)),
+    ],
+    [
+      "Archi's New Connection question for an element that the view does not show",
+      'the classic shell takes it over',
+      async () => newConnection(await chosen('Board', BOARD)),
+    ],
+  ])(
+    'sends the drag behind %s, open when %s, and makes no connection',
+    async (_name, how, open) => {
+      const held = heldRelations({ existing: true });
+      await draggedWhileReading(held);
+      await open();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(held.sent).toEqual([]);
+      await closed(how);
+      await waitFor(() => {
+        expect(held.sent.map((each) => each.operation.type)).toEqual(['setBounds']);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(held.sent).toHaveLength(1);
+    },
+  );
+
+  it('opens no picker for a view that closed while it read, and sends the drag behind it', async () => {
+    const held = heldRelations();
+    await draggedBeforeRead(held);
+    await closed('the user leaves it');
+    held.releaseRelations();
+    await waitFor(() => {
+      expect(held.sent.map((each) => each.operation.type)).toEqual(['setBounds']);
+    });
+    expect(screen.queryByRole('dialog', { name: 'Connect from Client' })).toBeNull();
+  });
+});
+
+describe("the questions of two of `⊕`'s gestures in the touch shell (#510)", () => {
+  it('come one after the other, and both connections are made before the drag behind them', async () => {
+    const held = heldRelations({ existing: true });
+    try {
+      const svg = await showLayered();
+      const client = onFigure(svg, 'Client');
+      dragMouse(svg, client, client);
+      // `⊕` of the selected Client onto Archisurance, twice, before the relationships are read.
+      dragMouse(svg, onHandle(svg), onFigure(svg, 'Archisurance'));
+      dragMouse(svg, onHandle(svg), onFigure(svg, 'Archisurance'));
+      await waitFor(() => {
+        expect(held.relationsAsked.count).toBeGreaterThan(0);
+      });
+      dragInsurant(svg);
+      held.releaseRelations();
+      const answer = async (question: string, choice: string) => {
+        fireEvent.click(
+          within(await screen.findByRole('dialog', { name: question })).getByRole('button', {
+            name: choice,
+          }),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      };
+      // Which relationship, of each gesture; then whether to reference the one that exists.
+      await answer('Connect Client to Archisurance', 'Associated to');
+      await answer('Connect Client to Archisurance', 'Associated to');
+      await answer('New Connection', 'Reference Association relation');
+      expect(held.sent.map((each) => each.operation.type)).toEqual(['addComponents']);
+      await answer('New Connection', 'New relationship');
+      await waitFor(() => {
+        expect(held.sent.map((each) => each.operation.type)).toEqual([
+          'addComponents',
+          'compound',
+          'setBounds',
+        ]);
       });
     } finally {
       held.releaseRelations();

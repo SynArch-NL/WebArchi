@@ -1643,10 +1643,9 @@ function ViewEditor({
           }}
           onClose={() => {
             setMagicMenu(undefined);
-            // The menu closes before it reports a choice: the choice wins, a close alone ends it.
-            nextTask(magicCloseTimer, () => {
-              magicClosed.current();
-            });
+            // The menu closes before it reports a choice: the choice wins, a close alone ends it. By
+            // then the next question's menu may be open, which stays (#510).
+            nextTask(magicCloseTimer, magicClosed.current);
           }}
         />
       )}

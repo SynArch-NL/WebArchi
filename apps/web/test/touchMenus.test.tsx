@@ -5,7 +5,7 @@
 // a failed Show in Model, Generate View For… and Ctrl+G, Delete from View (keep children),
 // Find/Replace from the canvas's menu, Shift+Delete, Alt+Enter, Shift+F10 and the menu key, and a
 // reader's edit keys, and a reader's folder view without handles to drag by (#357); Order ▸ right
-// after a paste or `⊕`'s new element (#476).
+// after a paste or `⊕`'s new element, and what is asked for after it (#476, #510).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
@@ -382,7 +382,7 @@ describe("the rest of the touch shell's menus", () => {
     });
   });
 
-  it('waits with Order ▸ right after a paste until the view shows the pasted object, as Archi counts it (#476)', async () => {
+  it('makes Order ▸ right after a paste on the view as stored with the pasted object, as Archi counts it, and a move of the keys asked for after it, and an Undo after both, in that order (#476, #510)', async () => {
     withRole('editor');
     // The paste's answer waits until the view as read holds the pasted object.
     const sent: OperationRequest[] = [];
@@ -437,6 +437,10 @@ describe("the rest of the touch shell's menus", () => {
     rightClick(svg, pointOf(svg, '4096'));
     await choose('External Application Services', 'Order…');
     await choose('Order…', 'Bring to Front');
+    // Asked for while the Order waits: a move by the keys, once they rest, and then an Undo.
+    fireEvent.keyDown(canvas, { key: 'ArrowRight' });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(sent).toHaveLength(1);
     const content = JSON.parse(JSON.stringify(fixtures.views[LAYERED])) as {
@@ -455,8 +459,15 @@ describe("the rest of the touch shell's menus", () => {
     );
     release();
     await waitFor(() => {
-      expect(sent).toHaveLength(2);
+      expect(sent).toHaveLength(4);
     });
+    // The Undo undoes the move, the edit asked for last.
+    expect(sent.map((body) => body.operation.type)).toEqual([
+      'paste',
+      'reorderComponents',
+      'setBounds',
+      'setBounds',
+    ]);
     const order = (
       sent[1]?.operation as { changes: { target: { id: string }; position: number }[] }
     ).changes.map(({ target }) => target.id);
@@ -464,7 +475,7 @@ describe("the rest of the touch shell's menus", () => {
     expect(order.slice(-2)).toEqual(['pasted-client', '4096']);
   });
 
-  it("waits with Order ▸ right after `⊕`'s new element until the view shows it, as Archi counts it (#476)", async () => {
+  it("makes Order ▸ right after `⊕`'s new element on the view as stored with it, as Archi counts it (#476)", async () => {
     withRole('editor');
     // The new element's answer waits until the view as read holds it.
     const sent: OperationRequest[] = [];
