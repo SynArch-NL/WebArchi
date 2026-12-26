@@ -4,7 +4,7 @@
 // it"): the screens go at once, and the sign-in screen shows once the app-api has answered. Until
 // then the page says that the user is still signed in, reads no session, and asks again, every
 // fifteen seconds and by a button. What the browser keeps of the user goes with the answer too, and
-// the other tabs hear of the sign-out then. A call that was under way does not undo it.
+// the other tabs hear of the sign-out then. A sign-out comes after the changes of the page that are under way.
 
 import { focusManager, onlineManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
@@ -444,31 +444,35 @@ describe('Sign Out Everywhere that the app-api has not answered (#580)', () => {
   });
 });
 
-describe.each(SIGN_OUTS)('$entry holds (#580)', (signOut) => {
-  /** Holds the answer to the next call of a route of the app-api. */
-  const held = (method: 'get' | 'post', path: string) => {
-    const answer = gateOf();
-    server.use(
-      http[method](path, async () => {
-        await answer.passed;
-        return HttpResponse.json({ id: 'a-new-one', items: [] });
-      }),
-    );
-    return answer;
-  };
-  const file = () => new File(['<archimate:model/>'], 'a.archimate');
+describe.each(SIGN_OUTS)(
+  '$entry comes after the changes of the page that are under way (#580)',
+  (signOut) => {
+    /** Holds the answer to the next call of a route of the app-api. */
+    const held = (method: 'get' | 'post', path: string) => {
+      const answer = gateOf();
+      server.use(
+        http[method](path, async () => {
+          await answer.passed;
+          return HttpResponse.json({ id: 'a-new-one', items: [] });
+        }),
+      );
+      return answer;
+    };
+    const file = () => new File(['<archimate:model/>'], 'a.archimate');
 
-  it.each([
-    {
-      call: 'an edit',
-      path: '*/api/models',
-      make: () => expectData(postApiModels({ client: api, body: {} })),
-    },
-    { call: 'an import', path: '*/api/models/import', make: () => importArchimateFile(file()) },
-    { call: 'a new template', path: '*/api/templates/import', make: () => addTemplateFile(file()) },
-  ])(
-    'also when $call that was under way answers after it: the end is asked for once more then',
-    async ({ path, make }) => {
+    it.each([
+      {
+        call: 'an edit',
+        path: '*/api/models',
+        make: () => expectData(postApiModels({ client: api, body: {} })),
+      },
+      { call: 'an import', path: '*/api/models/import', make: () => importArchimateFile(file()) },
+      {
+        call: 'a new template',
+        path: '*/api/templates/import',
+        make: () => addTemplateFile(file()),
+      },
+    ])('after $call: the end is asked for once more then', async ({ path, make }) => {
       await signedIn();
       const answer = held('post', path);
       const made = make();
@@ -483,92 +487,111 @@ describe.each(SIGN_OUTS)('$entry holds (#580)', (signOut) => {
       expect(asked.tries).toBe(2);
       expect(shown()).toEqual(SIGN_IN);
       expect(window.localStorage.getItem(USER_KEY)).toBeNull();
-    },
-  );
+    });
 
-  it('also when edits wait for one another: the end is asked for until none is under way', async () => {
-    await signedIn();
-    const first = held('post', '*/api/models');
-    const second = held('post', '*/api/models/:modelId/operations');
-    const made = expectData(postApiModels({ client: api, body: {} })).then(() =>
-      expectOk(
-        postApiModelsByModelIdOperations({
-          client: api,
-          path: { modelId: 'a-new-one' },
-          body: { operation: { type: 'compound', operations: [] } },
+    it('after edits that wait for one another: the end is asked for until none is under way', async () => {
+      await signedIn();
+      const first = held('post', '*/api/models');
+      const second = held('post', '*/api/models/:modelId/operations');
+      const made = expectData(postApiModels({ client: api, body: {} })).then(() =>
+        expectOk(
+          postApiModelsByModelIdOperations({
+            client: api,
+            path: { modelId: 'a-new-one' },
+            body: { operation: { type: 'compound', operations: [] } },
+          }),
+        ),
+      );
+      const asked = answers(signOut, ended);
+      await choose(signOut.entry);
+      first.open();
+      await settled();
+      expect(asked.tries).toBe(2);
+      expect(shown().signIn).toBe(false);
+      second.open();
+      await made;
+      await settled();
+      expect(asked.tries).toBe(3);
+      expect(shown()).toEqual(SIGN_IN);
+    });
+
+    it('after a change that takes long, or fails, and says that it waits for it, not that the user is signed in', async () => {
+      await signedIn();
+      const answer = gateOf();
+      server.use(
+        http.post('*/api/models', async () => {
+          await answer.passed;
+          return HttpResponse.error();
         }),
-      ),
-    );
-    const asked = answers(signOut, ended);
-    await choose(signOut.entry);
-    first.open();
-    await settled();
-    expect(asked.tries).toBe(2);
-    expect(shown().signIn).toBe(false);
-    second.open();
-    await made;
-    await settled();
-    expect(asked.tries).toBe(3);
-    expect(shown()).toEqual(SIGN_IN);
-  });
+      );
+      const made = expectData(postApiModels({ client: api, body: {} })).catch(() => 'failed');
+      const asked = answers(signOut, unavailable, ended);
+      await choose(signOut.entry);
+      // The app-api has not answered the first try, whatever is under way.
+      expect(shown()).toEqual(STILL_SIGNED_IN);
+      await fifteenSeconds();
+      // It answered the second, and no limit ends the wait for the change.
+      for (let round = 0; round < 2; round += 1) {
+        expect(shown()).toEqual({ screens: false, signIn: false, stillSignedIn: false });
+        screen.getByText(/A change of yours is still being stored/);
+        await fifteenSeconds();
+      }
+      expect(asked.tries).toBe(2);
+      answer.open();
+      expect(await made).toBe('failed');
+      await settled();
+      expect(asked.tries).toBe(3);
+      expect(shown()).toEqual(SIGN_IN);
+    });
 
-  it('also when such a call fails, or gets no answer for a while, which the page tells', async () => {
-    await signedIn();
-    const answer = gateOf();
-    server.use(
-      http.post('*/api/models', async () => {
-        await answer.passed;
-        return HttpResponse.error();
-      }),
-    );
-    const made = expectData(postApiModels({ client: api, body: {} })).catch(() => 'failed');
-    const asked = answers(signOut, ended);
-    await choose(signOut.entry);
-    await fifteenSeconds();
-    expect(shown()).toEqual(STILL_SIGNED_IN);
-    screen.getByText('The error: The App API did not answer in time.');
-    await fifteenSeconds();
-    expect(asked.tries).toBe(2);
-    expect(shown()).toEqual(STILL_SIGNED_IN);
-    answer.open();
-    expect(await made).toBe('failed');
-    await settled();
-    expect(asked.tries).toBe(3);
-    expect(shown()).toEqual(SIGN_IN);
-  });
+    it('says that the user is still signed in when the end that is asked for after the change is not answered', async () => {
+      await signedIn();
+      const answer = held('post', '*/api/models');
+      const made = expectData(postApiModels({ client: api, body: {} }));
+      const asked = answers(signOut, ended, unavailable, ended);
+      await choose(signOut.entry);
+      answer.open();
+      await made;
+      await settled();
+      expect(asked.tries).toBe(2);
+      expect(shown()).toEqual(STILL_SIGNED_IN);
+      await fifteenSeconds();
+      expect(shown()).toEqual(SIGN_IN);
+    });
 
-  it('at once when only a read is under way', async () => {
-    await signedIn();
-    const answer = held('get', '*/api/models');
-    const read = expectData(getApiModels({ client: api }));
-    const asked = answers(signOut, ended);
-    await choose(signOut.entry);
-    expect(shown()).toEqual(SIGN_IN);
-    expect(asked.tries).toBe(1);
-    answer.open();
-    await read;
-  });
+    it('and waits for no read', async () => {
+      await signedIn();
+      const answer = held('get', '*/api/models');
+      const read = expectData(getApiModels({ client: api }));
+      const asked = answers(signOut, ended);
+      await choose(signOut.entry);
+      expect(shown()).toEqual(SIGN_IN);
+      expect(asked.tries).toBe(1);
+      answer.open();
+      await read;
+    });
 
-  it('by its own answer alone, and not by that of another call that finds no session', async () => {
-    const { client } = await signedIn();
-    const asked = answers(signOut, unavailable, ended);
-    await choose(signOut.entry);
-    await act(() =>
-      client
-        .query({
-          queryKey: ['a read that goes on'],
-          queryFn: () => Promise.reject(new AppApiError(401, 'Sign in first', 'Unauthenticated')),
-        })
-        .catch(() => undefined),
-    );
-    await settled();
-    expect(shown()).toEqual(STILL_SIGNED_IN);
-    await fifteenSeconds();
-    expect(asked.tries).toBe(2);
-    expect(shown()).toEqual(SIGN_IN);
-    expect(screen.queryByText('Your session has ended. Sign in again to continue.')).toBeNull();
-  });
-});
+    it('and ends by its own answer alone, not by that of another call that finds no session', async () => {
+      const { client } = await signedIn();
+      const asked = answers(signOut, unavailable, ended);
+      await choose(signOut.entry);
+      await act(() =>
+        client
+          .query({
+            queryKey: ['a read that goes on'],
+            queryFn: () => Promise.reject(new AppApiError(401, 'Sign in first', 'Unauthenticated')),
+          })
+          .catch(() => undefined),
+      );
+      await settled();
+      expect(shown()).toEqual(STILL_SIGNED_IN);
+      await fifteenSeconds();
+      expect(asked.tries).toBe(2);
+      expect(shown()).toEqual(SIGN_IN);
+      expect(screen.queryByText('Your session has ended. Sign in again to continue.')).toBeNull();
+    });
+  },
+);
 
 describe('a read of the session that was under way (#580)', () => {
   /** A read of the session that began, and whose answer comes when the test says so. */

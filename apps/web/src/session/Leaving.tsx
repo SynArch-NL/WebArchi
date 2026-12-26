@@ -26,16 +26,26 @@ interface Tries {
   readonly started: number;
   /** Whether the last one is under way. */
   readonly asking: boolean;
+  /** Whether the app-api answered it, and it waits for the changes of the page that are under way. */
+  readonly answered?: boolean;
   /** Why the last try that ended failed; none while the first is under way. */
   readonly message?: string;
 }
 
-const oneMore = (tries: Tries): Tries => ({ ...tries, started: tries.started + 1, asking: true });
+const oneMore = (tries: Tries): Tries => ({
+  ...tries,
+  started: tries.started + 1,
+  asking: true,
+  answered: false,
+});
 
 export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const [{ started, asking, message }, setTries] = useState<Tries>({ started: 1, asking: true });
+  const [{ started, asking, answered = false, message }, setTries] = useState<Tries>({
+    started: 1,
+    asking: true,
+  });
   /** Whether the user, who chose everywhere, asks for the sign-out of this browser alone by now. */
   const [alone, setAlone] = useState(false);
   const all = everywhere && !alone;
@@ -47,7 +57,12 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
     const limit = setTimeout(() => {
       call.abort(new Error(t('session.leaving.noAnswer')));
     }, ASK_AGAIN_MS);
-    void askForTheEnd(all, call.signal)
+    void askForTheEnd(all, call.signal, () => {
+      clearTimeout(limit);
+      if (!gone) {
+        setTries((tries) => ({ ...tries, answered: true }));
+      }
+    })
       .then(
         () => {
           if (!gone) {
@@ -56,7 +71,12 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
         },
         (error: unknown) => {
           if (!gone) {
-            setTries((tries) => ({ ...tries, asking: false, message: messageOf(error) }));
+            setTries((tries) => ({
+              ...tries,
+              asking: false,
+              answered: false,
+              message: messageOf(error),
+            }));
             next = setTimeout(() => {
               setTries(oneMore);
             }, ASK_AGAIN_MS);
@@ -76,7 +96,7 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
 
   return (
     <main className={styles.centered}>
-      {message === undefined ? null : (
+      {message === undefined || answered ? null : (
         <>
           <div role="alert">
             <h1>{t('session.leaving.heading')}</h1>
@@ -84,30 +104,34 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
             <p>{t('session.leaving.shared')}</p>
             <p>{t('session.leaving.error', { message })}</p>
           </div>
-          <button
-            type="button"
-            className={styles.secondary}
-            onClick={() => {
-              setTries(oneMore);
-            }}
-          >
-            {t('session.retry')}
-          </button>
-          {all ? (
+          <div className={styles.errorActions}>
             <button
               type="button"
               className={styles.secondary}
               onClick={() => {
-                setAlone(true);
                 setTries(oneMore);
               }}
             >
-              {t('session.leaving.alone')}
+              {t('session.retry')}
             </button>
-          ) : null}
+            {all ? (
+              <button
+                type="button"
+                className={styles.secondary}
+                onClick={() => {
+                  setAlone(true);
+                  setTries(oneMore);
+                }}
+              >
+                {t('session.leaving.alone')}
+              </button>
+            ) : null}
+          </div>
         </>
       )}
-      <p role="status">{asking ? t('session.leaving.asking') : null}</p>
+      <p role="status">
+        {answered ? t('session.leaving.changes') : asking ? t('session.leaving.asking') : null}
+      </p>
     </main>
   );
 }

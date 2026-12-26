@@ -927,6 +927,12 @@ export function EditingProvider({
     return life.end;
   }, [life]);
 
+  /**
+   * The last change whose consequences are read or asked for: the one of the model as read, or that of
+   * a `hello` that had everything read again, so that the model's answer after it does not once more.
+   */
+  const known = useRef<ModelDetails['lastChange'] | null>(undefined);
+
   // The changes that other tabs make (ADR-0019), while the model is open.
   useEffect(
     () =>
@@ -939,6 +945,7 @@ export function EditingProvider({
             if (!sameChange(read.lastChange, data.lastChange)) {
               objects.added(); // it is not known which changes were missed
               remote(EVERYTHING_READ);
+              known.current = data.lastChange;
             } else if (again) {
               remote(ACCESS_READ);
             }
@@ -983,8 +990,6 @@ export function EditingProvider({
     ...modelQuery(modelId),
     select: (read) => read.lastChange ?? null,
   });
-  /** The last change that was known before this answer. */
-  const known = useRef(lastChange);
   useAnsweredAgain(isRefetchError, () => {
     if (!sameChange(known.current, lastChange)) {
       objects.added(); // it is not known which changes were missed

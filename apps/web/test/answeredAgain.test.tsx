@@ -361,6 +361,19 @@ describe('what somebody else changed while the app-api did not answer (#580)', (
     expect(failures()).toEqual([]);
   });
 
+  it('is read once when the event stream opens before the model is answered', async () => {
+    const { pass } = await missed();
+    // The next try of the stream, whose wait is not this test's subject.
+    act(() => {
+      FakeEventSource.opened.at(-1)?.emit('hello', { stream: 'S2', lastChange: LATER });
+    });
+    await settled();
+    await pass(READ_AGAIN_MS);
+    expect(figure(THEIRS)).not.toBeNull();
+    expect(reads.filter((path) => path === VIEW_PATH)).toEqual([VIEW_PATH]);
+    expect(failures()).toEqual([]);
+  });
+
   it('is nothing when the last change is the one from before', async () => {
     const { client } = await classicView();
     lastChanged();

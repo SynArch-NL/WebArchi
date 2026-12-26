@@ -7,7 +7,7 @@
   text-align: center;
 }
 
-/* The ways on from a screen that failed (ErrorBoundary.tsx). */
+/* The ways on from a screen that failed (ErrorBoundary.tsx), or that waits (Leaving.tsx). */
 .errorActions {
   display: flex;
   flex-wrap: wrap;

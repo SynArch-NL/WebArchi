@@ -4,7 +4,7 @@ Refs #580, pull request #589. It builds on `commit-summary-580-review-fixes.md`.
 
 ## Scope
 
-The findings of the agent's second review of pull request #589, at `7823d9bb`: five findings after the refutation (one P2, four P3), and no candidate refuted. All five are fixed. The sign-out has one rule more: it holds, also when a call that was under way answers after it.
+The findings of the agent's second review of pull request #589, at `7823d9bb`: five findings after the refutation (one P2, four P3), and no candidate refuted. All five are fixed. The sign-out has one rule more: it comes after the changes of the page that are under way.
 
 ## Findings and what changed
 
@@ -16,7 +16,7 @@ The findings of the agent's second review of pull request #589, at `7823d9bb`: f
 
 ## The sign-out
 
-- While a call of the page that changes something has no answer yet, a sign-out waits for it, within the fifteen seconds of the try, and asks for the end once more after it (`askForTheEnd` in `apps/web/src/session/session.ts`).
+- While a call of the page that changes something has no answer yet, a sign-out waits for it and asks for the end once more after it (`askForTheEnd` in `apps/web/src/session/session.ts`).
 - `apps/web/src/api/changesUnderWay.ts` knows these calls: every call of the app-api's client but a `GET` (the new option `onCall` of `createAppApi`), the import of a model, and the calls of the templates.
 - While the user signs out, another call that finds no session does not end the wait.
 

@@ -1369,6 +1369,8 @@ export const en = {
     // In place of the screens from a sign-out until the app-api has answered it (#580).
     leaving: {
       asking: 'Signing you out…',
+      changes:
+        'Signing you out… A change of yours is still being stored. The sign-in screen shows after it.',
       heading: 'You are still signed in',
       here: 'The App API has not confirmed the sign-out yet. WebArchi keeps asking while this page is open. Until the sign-in screen shows, this browser stays signed in, also after a reload.',
       everywhere:

@@ -264,18 +264,24 @@ export function signOutEverywhere(client: QueryClient): void {
 
 /**
  * Asks the app-api to end the session, here or everywhere, and throws unless it answered so before
- * `signal` ends the wait. A sign-out holds, also when a call that was under way answers after it:
- * while a call of this page that changes something has no answer yet, the end is asked for once more
- * after it.
+ * `signal` ends the call. A sign-out comes after the changes of this page that are under way: while
+ * a call that changes something has no answer yet, the end is asked for once more after it. That
+ * wait has no limit of its own, as the browser and the proxy end such a call; `onAnswered` tells that
+ * the app-api has answered and that the page waits for them.
  */
-export async function askForTheEnd(everywhere: boolean, signal: AbortSignal): Promise<void> {
+export async function askForTheEnd(
+  everywhere: boolean,
+  signal: AbortSignal,
+  onAnswered: () => void,
+): Promise<void> {
   await askOnce(everywhere, signal);
   for (let changes = changesOver(); changes !== undefined; changes = changesOver()) {
+    onAnswered();
     const stopped = new Promise((resolve) => {
       signal.addEventListener('abort', resolve, { once: true });
     });
     await Promise.race([changes, stopped]);
-    // Once the wait has ended, this throws without a call.
+    // Once the page has gone on without this try, this throws without a call.
     await askOnce(everywhere, signal);
   }
 }
