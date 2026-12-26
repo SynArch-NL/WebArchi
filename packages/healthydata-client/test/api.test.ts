@@ -93,7 +93,7 @@ describe('send over the typed API', () => {
     ]);
     // It takes some milliseconds. The limit is far above that, for a busy machine.
     const started = performance.now();
-    createHealthyDataApi({ baseUrl: `http://healthydata.test/${'/'.repeat(80_000)}a` });
+    createHealthyDataApi({ baseUrl: `http://healthydata.test/${'/'.repeat(160_000)}a` });
     expect(performance.now() - started).toBeLessThan(2_500);
   });
 

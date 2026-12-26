@@ -992,14 +992,14 @@ Thanks to the daily run, a breaking Trilibre change is noticed even without a We
 
 GitHub's code scan (CodeQL) reads the code of every pull request, a draft included, and of `main` after every merge. It is a setting of the repository, not a job of the workflow. On a pull request its check is `CodeQL`, with a comment at each line that it names; the list of all alerts is for those who may write to the repository, and the check and its comments are public.
 
-**A red code scan on a pull request** says that a line which the pull request changes has an alert of a high severity. It says neither that the alert is new nor that it is a defect: an alert that `main` has as well comes back, under another number, when its line moves (#569). The scan is not the required check, so it does not hold a merge, and the author judges every alert before the pull request is put forward for merging, as a review finding:
+**A red code scan on a pull request** says that a line which the pull request changes has an alert of a high severity. It says neither that the alert is new nor that it is a defect: an alert that `main` has as well comes back, under another number, when its line is changed, if only in its indentation (#569). The scan is not the required check, so it does not hold a merge, and the author judges every alert before the pull request is put forward for merging, as a review finding:
 
 - **From the code, not from the label:** who controls the value, what it takes, what it costs, and what bounds it already. The scan does not know the app-api's own limiters, for one.
 - **It is fixed** when it is a defect, with a test and a look at the comparable places, or when the code is as simple without it, such as a pattern that takes one pass. Code is not contorted for the scan, and no comment switches a rule off.
 - **It is dismissed** otherwise. The owner does that in the list, or tells the agent to, with one of GitHub's reasons ("false positive", "won't fix", "used in tests") and a neutral sentence on why. The comment on the pull request gets the same answer and is resolved.
-- **A weakness in the code of `main`** goes to the owner first, who decides how it is handled. This repository is public: nothing describes the weakness in a comment, an issue, a commit, a test's name, or a document, and the comment of the scan is answered only with that the alert is being judged.
+- **A weakness in the code of `main`** goes to the owner first, who decides how it is handled: a coding agent says it in the conversation, and anyone else uses "Report a vulnerability" on the security page of the repository, which is private. This repository is public: nothing describes the weakness in a comment, an issue, a commit, a test's name, or a document, and the comment of the scan is answered only with that the alert is being judged.
 
-The alerts that `main` has are gone through in the same way at the start of every iteration or batch of issues, as a new version of the scan's rules finds alerts in code that no pull request changed. So no alert stays open without a fix under way or a reason.
+Whoever starts an iteration or a batch of issues first goes through the alerts that `main` has, in the same way ([development plan, §8](development-plan.md#8-way-of-working-per-iteration)), as a new version of the scan's rules finds alerts in code that no pull request changed. So no alert stays open without a fix under way or a reason.
 
 ### Types of the scripts and the suites
 

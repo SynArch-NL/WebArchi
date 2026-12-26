@@ -70,7 +70,7 @@ describe('the app-api client', () => {
     ]);
     // It takes some milliseconds. The limit is far above that, for a busy machine.
     const started = performance.now();
-    createAppApi({ baseUrl: `http://app-api.test/${'/'.repeat(80_000)}a` });
+    createAppApi({ baseUrl: `http://app-api.test/${'/'.repeat(160_000)}a` });
     expect(performance.now() - started).toBeLessThan(2_500);
   });
 

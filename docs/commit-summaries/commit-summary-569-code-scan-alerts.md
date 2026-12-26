@@ -13,7 +13,7 @@ The code scan had 26 open alerts on `main` that nobody had judged; seven went wi
 - `packages/core/test/label-expressions.test.ts`: `replaceAll` for a text with one `$`.
 - `docs/testing.md`, "The code scan" under "CI": what the scan reads, what a red one means, and what to do with an alert. A row in the second table of `docs/adr/README.md` records the rule.
 
-Comparable places: `scripts/lib/production.mjs` trims the slashes of the repository's own paths by such patterns; the scan has no alert there, and they stay.
+Comparable places: `scripts/lib/healthydata-access.mjs` takes the slashes off the smoke stack's address in the same way now. `scripts/lib/production.mjs` trims the slashes of the repository's own paths by such patterns; the scan has no alert there, and they stay.
 
 ## Archi
 
