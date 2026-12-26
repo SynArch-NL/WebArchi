@@ -221,7 +221,8 @@ function expectStorageFailure(
   for (const text of FAILURES[name].says) {
     expect(line?.err?.message).toContain(text);
   }
-  expect(line?.err?.stack).toContain('Error');
+  // The client's own error is behind it: its stack names the call, and the read that made it.
+  expect(line?.err?.stack).toContain('caused by: HealthyDataError');
 }
 
 /**
@@ -443,10 +444,53 @@ describe('a failure of the storage behind the routes of a model, its owner signe
     }
   });
 
+  it('leaves in the log which read of a route or of a single operation failed', async () => {
+    // The same search of Trilibre fails behind each: only the stack tells them apart, that of the
+    // client's error, as the error of the domain is made around the whole read or edit (#315).
+    const operation = (payload: Record<string, unknown>): InjectOptions => ({
+      method: 'POST',
+      url: '/api/models/m1/operations',
+      payload: { operation: payload },
+    });
+    const target = { kind: 'concept', id: client };
+    const requests = [
+      { method: 'GET', url: '/api/models/m1/tree' },
+      { method: 'GET', url: '/api/models/m1/export' },
+      operation({ type: 'setPurpose', purpose: 'x', expected: version }),
+      operation({ type: 'delete', targets: [{ target, expected: version }] }),
+    ] as const;
+    const behind: string[] = [];
+    for (const request of requests) {
+      const { response, of } = await failed(
+        app,
+        'an answer 500 with a message',
+        request,
+        (call) => new URL(call.url).pathname === '/triples/subjects/search',
+      );
+      expect(response.statusCode, response.body).toBe(503);
+      const line = of.find((each) => each.msg === 'request failed');
+      behind.push(line?.err?.stack?.split('caused by: HealthyDataError')[1] ?? '');
+    }
+
+    for (const stack of behind) {
+      expect(stack).toContain('apps/app-api/src/models/');
+    }
+    expect(new Set(behind).size).toBe(requests.length);
+  });
+
   it('answers the same refusals of an import, a new model, and a template, with their cause in the log', async () => {
     // The errors of the import and of the templates wrap the store's, and pass its cause on:
-    // without it the line of a 507 or a 503 would hold the store's fixed message alone.
+    // without it the line of a 507 or a 503 would hold the store's fixed message alone. Of a refused
+    // validation the answer holds the violations, as that of an edit does.
+    const violation = { message: 'Less than 1 values', focusNode: 'https://synarch.nl/id/x' };
     const refusals = [
+      [
+        json(
+          { statusCode: 400, message: 'SHACL said no in /srv/shapes', errors: [violation] },
+          400,
+        ),
+        'ValidationFailed',
+      ],
       [
         json({ statusCode: 409, message: 'Triple 42 of /srv/conflict has changed' }, 409),
         'ConflictingChange',
@@ -494,10 +538,11 @@ describe('a failure of the storage behind the routes of a model, its owner signe
         const { response, of } = answered;
 
         expect(response.statusCode, `${what}: ${response.body}`).toBeGreaterThanOrEqual(400);
-        expect(response.json(), what).toMatchObject({
-          code,
-          message: STORE_REFUSAL_MESSAGES[code],
-        });
+        const body = response.json<{ violations?: unknown[] }>();
+        expect(body, what).toMatchObject({ code, message: STORE_REFUSAL_MESSAGES[code] });
+        expect(body.violations, what).toEqual(
+          code === 'ValidationFailed' ? [violation] : undefined,
+        );
         expect(response.body).not.toContain('/srv/');
         expect(response.body).not.toContain('Trilibre');
         const lines = of.filter((line) => line.msg === 'request failed');

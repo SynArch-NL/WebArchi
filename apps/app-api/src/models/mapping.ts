@@ -1,6 +1,6 @@
 /**
- * Lookups in the RDF mapping that the editor and the deletion share: the class of a stored resource,
- * the predicate of a feature, and the chunks in which a large set of objects is searched.
+ * Lookups in the RDF mapping that the reader, the editor, and the deletion share: the class of a
+ * stored resource and the predicate of a feature.
  */
 
 import { RDF_CLASSES, RDF_FEATURES, isSubtypeOf, type RdfClassMapping } from '@webarchi/core';
@@ -38,13 +38,5 @@ export function predicateOf(feature: string): string {
   return mapping.predicate;
 }
 
-/** A search covers at most this many objects; larger sets are searched in parallel chunks. */
-export const CHUNK = 200;
-
-export function chunked<T>(items: readonly T[]): T[][] {
-  const chunks: T[][] = [];
-  for (let start = 0; start < items.length; start += CHUNK) {
-    chunks.push(items.slice(start, start + CHUNK));
-  }
-  return chunks;
-}
+/** The predicate of the Archi ID, by which a resource of a model is found. */
+export const ARCHI_ID = predicateOf('Identifier.id');

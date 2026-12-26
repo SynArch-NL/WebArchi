@@ -61,7 +61,7 @@ import type { RestoreProofs } from './restore-proof.ts';
 import { csvRulesOf, UploadRefusal, type UploadRefusalCode } from './uploads.ts';
 import { storedRdf } from './versions.ts';
 
-/** What the two operations need of the editor: its reads, its errors, and the last change. */
+/** What the two operations need of the editor: its client, its errors, and the last change. */
 export interface ModelReplacementDeps {
   readonly client: HealthyDataClient;
   readonly baseIri: string;
@@ -76,7 +76,7 @@ export interface ModelReplacementDeps {
    * files give (issue #446). It sizes the limits of the work of a `replaceModel` in the reading
    * process too, and refuses its content above it unless the content restores one that the model
    * held (issue #488). Without it, nothing here checks a capacity, and the limits are those of the
-   * default budget.
+   * default budget. It throws the editor's error of a failed read.
    */
   readonly capacity?: (() => Promise<number>) | undefined;
   /**
@@ -86,7 +86,6 @@ export interface ModelReplacementDeps {
   readonly proofs: RestoreProofs;
   /** The actor of the request that runs, asked when the change is built (ADR-0016). */
   readonly actor: () => string;
-  read<T>(task: () => Promise<T>): Promise<T>;
   /** Whether the model's own triples are those of a stored model. */
   isModel(own: readonly StoredTriple[]): boolean;
   lastChange(
@@ -142,8 +141,8 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     readonly current: StoredModel;
   }> {
     const [modelOwn, graphs] = await Promise.all([
-      deps.read(() => client.triplesOfSubject(model)),
-      deps.read(() => client.subjectGraphsWith(RDF_TERMS.model, model)),
+      client.triplesOfSubject(model),
+      client.subjectGraphsWith(RDF_TERMS.model, model),
     ]);
     if (!deps.isModel(modelOwn)) {
       throw deps.error('ModelNotFound', `No model ${modelId} is stored`);
@@ -251,7 +250,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     // The file is read in the reading process (issue #358), at every attempt of the change as
     // before: an attempt after a collision builds the import again from the start.
     const { capacity } = deps;
-    const tripleBudget = capacity === undefined ? undefined : await deps.read(capacity);
+    const tripleBudget = capacity === undefined ? undefined : await capacity();
     let source;
     try {
       source = await readSourceFile(
@@ -339,7 +338,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     // the change as for an import of a file; the merge into the target stays here, as for the
     // import of a model file.
     const { capacity } = deps;
-    const tripleBudget = capacity === undefined ? undefined : await deps.read(capacity);
+    const tripleBudget = capacity === undefined ? undefined : await capacity();
     let source;
     try {
       source = await readCsvFiles(
@@ -388,7 +387,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     // inverse of an import does, so that its undo and redo stay possible (issue #488, ADR-0010).
     const { capacity } = deps;
     const restores = deps.proofs.verify(model, operation.restores);
-    const tripleBudget = capacity === undefined ? undefined : await deps.read(capacity);
+    const tripleBudget = capacity === undefined ? undefined : await capacity();
     let replaced;
     try {
       replaced = await replaceModelContent(

@@ -17,13 +17,13 @@ import { RDF_TERMS } from '@webarchi/core';
 import { refOf } from '@webarchi/model-rdf';
 
 import type { StoredTriple, SubjectGraph, TripleChange } from '../healthydata/client.ts';
-import { chunked } from './mapping.ts';
+import { valueOf } from '../healthydata/stored-triples.ts';
 
 /** The reads of the check, of the model as it was before the edit. */
 export interface NestingReads {
   /** The stored triples of a resource. */
   readonly own: (subject: string) => Promise<readonly StoredTriple[]>;
-  /** The stored resources in one of the given containers. */
+  /** The stored resources in one of the given containers, however many those are. */
   readonly within: (containers: readonly string[]) => Promise<readonly SubjectGraph[]>;
 }
 
@@ -97,7 +97,7 @@ class ChangeDepths {
       own = this.#reads.own(subject);
       this.#owns.set(subject, own);
     }
-    return (await own).find((triple) => triple.predicate === RDF_TERMS.container)?.object;
+    return valueOf(await own, RDF_TERMS.container);
   }
 
   /**
@@ -227,18 +227,16 @@ class ChangeDepths {
 
   /**
    * The first of what each of some objects contains after the change, a level deeper each: what
-   * it held and holds still, and what the change puts in it. Read for all of them together, one
-   * search per level (in chunks at once), down to the last level, or to as many levels as an
-   * object can lie below the model.
+   * it held and holds still, and what the change puts in it. Read for all of them together, a
+   * level at a time, down to the last level, or to as many levels as an object can lie below the
+   * model.
    */
   async levelsWithin(subjects: readonly string[]): Promise<Map<string, string[]>> {
     const firsts = new Map(subjects.map((subject) => [subject, [] as string[]]));
     // Each object of a level, with the object of `subjects` that it lies within.
     let level = new Map(subjects.map((subject) => [subject, subject]));
     for (let below = 1; level.size > 0 && below <= MAX_OBJECT_DEPTH; below++) {
-      const graphs = (
-        await Promise.all(chunked([...level.keys()]).map((chunk) => this.#reads.within(chunk)))
-      ).flat();
+      const graphs = await this.#reads.within([...level.keys()]);
       const next = new Map<string, string>();
       const add = (child: string, container: string | undefined) => {
         const root = container === undefined ? undefined : level.get(container);
@@ -252,10 +250,7 @@ class ChangeDepths {
       };
       for (const graph of graphs) {
         if (refOf(this.#model, graph.subject) !== undefined && !this.placed.has(graph.subject)) {
-          add(
-            graph.subject,
-            graph.triples.find((triple) => triple.predicate === RDF_TERMS.container)?.object,
-          );
+          add(graph.subject, valueOf(graph.triples, RDF_TERMS.container));
         }
       }
       for (const item of level.keys()) {

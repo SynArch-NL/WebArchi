@@ -44,7 +44,7 @@
   },
   "apps/app-api/src/models/operations.ts": {
     "max-lines-per-function": {
-      "count": 11
+      "count": 10
     },
     "webarchi/no-unknown-cast": {
       "count": 35

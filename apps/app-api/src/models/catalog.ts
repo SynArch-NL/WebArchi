@@ -17,7 +17,6 @@ import {
 } from '@webarchi/exchange';
 import {
   ARCHI_ID_PROBLEM_TEXT,
-  RDF_FEATURES,
   RDF_TERMS,
   VALIDATION_CHECKS,
   archiIdProblem,
@@ -36,6 +35,7 @@ import {
   PROVENANCE,
   classMapping,
   XSD_STRING,
+  iri,
   isModelId,
   isTemplate,
   literal,
@@ -50,15 +50,14 @@ import {
   type StoredModel,
 } from '@webarchi/model-rdf';
 
-import {
-  HealthyDataError,
-  type HealthyDataClient,
-  type StoredTriple,
-} from '../healthydata/client.ts';
+import type { HealthyDataClient, StoredTriple } from '../healthydata/client.ts';
+import { valueOf } from '../healthydata/stored-triples.ts';
 import { METAMODEL_UNAVAILABLE_MESSAGE } from '../errors.ts';
 import { lastChangeFrom } from './last-change.ts';
-import { ModelStoreError, type ModelStore } from './model-store.ts';
+import { ARCHI_ID } from './mapping.ts';
+import type { ModelStore } from './model-store.ts';
 import type { InvalidIdObject, LastChange } from './read-contract.ts';
+import { ofStorageFailure } from './storage-failure.ts';
 import { objectVersions } from './versions.ts';
 
 const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
@@ -177,13 +176,14 @@ const LAST_CHANGE: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The provenance, the last change, and the mark of a template of a model as triples of their raw
- * stored values.
+ * The provenance, the last change, and the mark of a template of a model, its class included, as
+ * triples of their raw stored values.
  */
 export function storedExtra(predicate: string, raw: string): RdfObject | undefined {
   return (
     provenanceObject(predicate, raw) ??
     templateObject(predicate, raw) ??
+    (predicate === RDF_TERMS.type && raw === RDF_TERMS.templateClass ? iri(raw) : undefined) ??
     (LAST_CHANGE.has(predicate) ? literal(raw, XSD_STRING) : undefined)
   );
 }
@@ -196,14 +196,6 @@ function lastChangeOf(iri: string, triples: readonly RdfTriple[]): { lastChange?
         .value,
   );
 }
-
-const ARCHI_ID = (() => {
-  const mapping = RDF_FEATURES['Identifier.id'];
-  if (mapping?.kind !== 'literal') {
-    throw new Error('The RDF mapping stores no Archi ID');
-  }
-  return mapping.predicate;
-})();
 
 /** The fields of an object that name it: its own name, or the concept whose name it shows. */
 interface Named {
@@ -285,21 +277,22 @@ function invalidIdsSentence(model: ArchimateModel): string {
 /** The most IDs that the message of a refused export names. */
 const SHOWN_INVALID_IDS = 5;
 
-function unavailable(error: unknown): ModelCatalogError {
-  const message = error instanceof Error ? error.message : String(error);
-  return new ModelCatalogError('StorageUnavailable', message);
+/** A failure of the storage as the catalog answers it; any other error as it is. */
+function storageFailure(error: unknown): unknown {
+  return ofStorageFailure(
+    error,
+    ({ message, cause }) => new ModelCatalogError('StorageUnavailable', message, [], { cause }),
+  );
 }
 
 /** The summary of a model from the triples of its model resource. */
 export function summaryOf(id: string, iri: string, triples: readonly StoredTriple[]): ModelSummary {
-  const value = (predicate: string) =>
-    triples.find((triple) => triple.predicate === predicate)?.object;
   return {
     id,
     iri,
-    name: value(RDFS_LABEL) ?? '',
-    source: value(PROVENANCE.source),
-    importedAt: value(PROVENANCE.generatedAt),
+    name: valueOf(triples, RDFS_LABEL) ?? '',
+    source: valueOf(triples, PROVENANCE.source),
+    importedAt: valueOf(triples, PROVENANCE.generatedAt),
   };
 }
 
@@ -316,10 +309,7 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
     try {
       triples = await options.store.read(iri, storedExtra);
     } catch (error: unknown) {
-      if (error instanceof ModelStoreError) {
-        throw unavailable(error);
-      }
-      throw error;
+      throw storageFailure(error);
     }
     if (!triples.some((triple) => triple.subject === iri && triple.predicate === ARCHI_ID)) {
       throw new ModelCatalogError('ModelNotFound', `No model ${id} is stored`);
@@ -358,10 +348,7 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
       try {
         graphs = await options.client.subjectGraphsOfType(RDF_TERMS.modelClass);
       } catch (error: unknown) {
-        if (error instanceof HealthyDataError) {
-          throw unavailable(error);
-        }
-        throw error;
+        throw storageFailure(error);
       }
       const summaries: ModelSummary[] = [];
       for (const graph of graphs) {

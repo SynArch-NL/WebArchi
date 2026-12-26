@@ -20,7 +20,6 @@
 import {
   ARCHI_ID_PROBLEM_TEXT,
   MAX_ARCHI_ID_LENGTH,
-  RDF_FEATURES,
   RDF_TERMS,
   archiIdProblem,
   shownArchiId,
@@ -28,6 +27,7 @@ import {
 import { idChangeOf, tripleChange, type RdfTriple } from '@webarchi/model-rdf';
 
 import type { HealthyDataClient, StoredTriple, TripleChange } from '../healthydata/client.ts';
+import { ARCHI_ID } from './mapping.ts';
 import { changedObjects } from './model-replacement.ts';
 import { toTripleInput } from './model-store.ts';
 import type {
@@ -40,15 +40,6 @@ import type { LastChange } from './read-contract.ts';
 import { objectVersion, storedRdf } from './versions.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
 
-/** The predicate of the Archi ID. */
-const ARCHI_ID = (() => {
-  const mapping = RDF_FEATURES['Identifier.id'];
-  if (mapping?.kind !== 'literal') {
-    throw new Error('The RDF mapping stores no Archi ID');
-  }
-  return mapping.predicate;
-})();
-
 export type IdChangeErrorCode =
   | 'ModelNotFound'
   | 'ObjectNotFound'
@@ -58,12 +49,11 @@ export type IdChangeErrorCode =
   | 'InvalidText'
   | 'ConflictingChange';
 
-/** What the operation needs of the editor: its reads, the last change, and its errors. */
+/** What the operation needs of the editor: its client, the last change, and its errors. */
 export interface IdChangeDeps {
   readonly client: HealthyDataClient;
   /** The actor of the request that runs, asked when the change is built (ADR-0016). */
   readonly actor: () => string;
-  read<T>(task: () => Promise<T>): Promise<T>;
   /** Whether the model's own triples are those of a stored model. */
   isModel(own: readonly StoredTriple[]): boolean;
   lastChange(
@@ -135,8 +125,8 @@ export function idChanges(deps: IdChangeDeps) {
     assertAsked(operation);
     const { target, id: to } = operation;
     const [modelOwn, graphs] = await Promise.all([
-      deps.read(() => deps.client.triplesOfSubject(model)),
-      deps.read(() => deps.client.subjectGraphsWith(RDF_TERMS.model, model)),
+      deps.client.triplesOfSubject(model),
+      deps.client.subjectGraphsWith(RDF_TERMS.model, model),
     ]);
     if (!deps.isModel(modelOwn)) {
       throw deps.error('ModelNotFound', `No model ${modelId} is stored`);
