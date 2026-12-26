@@ -511,6 +511,24 @@ describe('the moves of a pinch (#267)', () => {
     expect(host.style.overflow).toBe('');
   });
 
+  it('set the shown view before the host moves it to a point, or to an object', () => {
+    const { diagram, stage } = pinchStarted();
+    spread(diagram, 100);
+    // At the scale that the pinch shows, not the one from before it: 2.
+    diagram.panTo({ x: 500, y: 300 });
+    expect(diagram.viewport()).toEqual({ x: 200 - 500 * 2, y: 150 - 300 * 2, k: 2 });
+    expect(stage.style.transform).toBe('');
+    diagram.destroy();
+    mounted = undefined;
+
+    const second = pinchStarted();
+    spread(second.diagram, 100);
+    // The actor fills the view from before the pinch, and lies outside the one that it shows.
+    second.diagram.reveal('a');
+    expect(second.diagram.viewport()).toEqual({ x: 200 - 150 * 2, y: 150 - 100 * 2, k: 2 });
+    expect(second.stage.style.transform).toBe('');
+  });
+
   it('end by cancel() and setMode() with the view shown set, and the host as it was', () => {
     const first = pinchStarted('auto');
     spread(first.diagram, 100);
@@ -619,6 +637,16 @@ describe('the pointer moves of a drag (E1)', () => {
     fire(diagram, 'pointerup', 560, 60);
     // Both stay selected; the press made r2 the primary one.
     expect(diagram.selection()).toEqual({ ids: ['r2', 's'], primary: 'r2' });
+  });
+
+  it("takes a finger's move of the view that came back before its frame as no tap", () => {
+    const { diagram } = mount({}, { touch: { panOnDrag: true } });
+    diagram.select(['s']);
+    fire(diagram, 'pointerdown', 560, 60, 'touch');
+    fire(diagram, 'pointermove', 600, 60, 'touch');
+    fire(diagram, 'pointermove', 560, 60, 'touch');
+    fire(diagram, 'pointerup', 560, 60, 'touch');
+    expect(diagram.selection().ids).toEqual(['s']);
   });
 
   it('weighs the passed moves by the grid: one that moves the objects is no click', () => {
@@ -747,14 +775,15 @@ describe('the pointer moves of a drag (E1)', () => {
   });
 
   it('drops the waiting moves when it is destroyed', () => {
-    const { diagram, changes } = mount();
-    diagram.select(['r2']);
-    fire(diagram, 'pointerdown', 560, 60);
-    fire(diagram, 'pointermove', 600, 100);
+    const viewports: Viewport[] = [];
+    const { diagram } = mount({}, { touch: { panOnDrag: true }, viewports });
+    // A finger's move of the view, which the host would hear of in its frame.
+    fire(diagram, 'pointerdown', 700, 500, 'touch');
+    fire(diagram, 'pointermove', 600, 400, 'touch');
     diagram.destroy();
     mounted = undefined;
     frame();
-    expect(changes).toHaveLength(0);
+    expect(viewports).toHaveLength(0);
   });
 });
 
@@ -824,6 +853,26 @@ describe('the handles of the selection (E5)', () => {
     expect(after[0]?.getAttribute('y')).toBe('60');
     expect(after[1]?.getAttribute('x')).toBe('527');
     fire(diagram, 'pointerup', 590, 80);
+  });
+
+  it('moves the connect handle with its component, without making it again', () => {
+    const { diagram, selection } = mount(
+      {},
+      {
+        touch: { onConnectHandle: () => undefined },
+        connectRules: { canStart: () => true, canConnect: () => false },
+      },
+    );
+    diagram.select(['r2']);
+    const handle = () => selection?.querySelector('[data-connect-handle]');
+    const before = handle();
+    // 20 pixels beside and above the top right corner of r2, which is at (620, 40).
+    expect(before?.getAttribute('transform')).toBe('translate(640 20)');
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 590, 80);
+    frame();
+    expect(handle()).toBe(before);
+    expect(before?.getAttribute('transform')).toBe('translate(670 40)');
   });
 
   it('draws them again when the object changes more than its place', () => {

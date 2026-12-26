@@ -118,7 +118,10 @@ export function healthyDataEndpoint(stackName = 'test', env = process.env, cache
     return { url: DEFAULT_URLS.preview, caFile: caDefault };
   }
   return {
-    url: (env.WEBARCHI_SMOKE_HEALTHYDATA_URL?.trim() || DEFAULT_URLS.test).replace(/\/+$/, ''),
+    url: (env.WEBARCHI_SMOKE_HEALTHYDATA_URL?.trim() || DEFAULT_URLS.test).replace(
+      /(?<!\/)\/+$/,
+      '',
+    ),
     caFile: env.WEBARCHI_SMOKE_CA_FILE?.trim() || caDefault,
   };
 }

@@ -1,6 +1,6 @@
 // The properties panel: Archi's title and tabs, the analysis, and showing an item in the tree.
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../test.ts';
 
 import { openWorkbench, propertiesTab, selectClient, treeRow } from '../support.ts';
 

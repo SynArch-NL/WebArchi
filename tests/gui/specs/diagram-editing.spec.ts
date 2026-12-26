@@ -1,7 +1,7 @@
 // Editing in a view (iteration 11): moving, resizing, nesting, creating, and dropping, on a copy of Archisurance that each test
 // imports and deletes again, never on the demo model.
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test.ts';
 
 import {
   boxOf,

@@ -1,9 +1,10 @@
 #!/bin/sh
 # Entrypoint of the web (nginx; apps/web/Dockerfile): writes nginx's settings from the environment
-# (infra/docker/web-config.sh: the hosts that get Strict-Transport-Security, and the proxies whose
-# X-Forwarded-For names the client), waits for the certificate files of the web's sidecar, starts a
-# watcher that reloads nginx when the certificate changes, and starts nginx through the image's own
-# entrypoint, with its standard error through a filter that cuts the queries from its error log.
+# (infra/docker/web-config.sh: the hosts that get Strict-Transport-Security, the proxies whose
+# X-Forwarded-For names the client, the sites that may show the web in a frame, and the rate of the
+# session routes), waits for the certificate files of the web's sidecar, starts a watcher that
+# reloads nginx when the certificate changes, and starts nginx through the image's own entrypoint,
+# with its standard error through a filter that cuts the queries from its error log.
 #
 # The sidecar renews the certificate in the shared volume and signals nothing: BusyBox's pkill, which
 # HealthyData's sidecar script uses for PostgreSQL, matches a process's argv[0], and nginx rewrites
@@ -12,7 +13,8 @@
 # SIGHUP to the master through its PID file) once tls.crt has changed; a renewal is in place within
 # WEBARCHI_WEB_RELOAD_INTERVAL seconds of it, well within the hours a certificate has left.
 #
-#   WEBARCHI_WEB_HSTS_HOST, WEBARCHI_WEB_HSTS_MAX_AGE, WEBARCHI_WEB_TRUSTED_PROXY
+#   WEBARCHI_WEB_HSTS_HOST, WEBARCHI_WEB_HSTS_MAX_AGE, WEBARCHI_WEB_TRUSTED_PROXY,
+#   WEBARCHI_WEB_FRAME_ANCESTORS, WEBARCHI_WEB_SESSION_RATE
 #                                   read by web-config.sh, which describes them
 #   WEBARCHI_WEB_RELOAD_INTERVAL    seconds between checks of tls.crt; default 30
 set -eu

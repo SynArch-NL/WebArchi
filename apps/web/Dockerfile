@@ -25,8 +25,8 @@ COPY apps/web apps/web
 RUN pnpm --filter @webarchi/web build
 
 # nginx serves over TLS with the certificate its sidecar writes into /certs (the stack's CA in the
-# smoke stack, ACME in the preview). The entrypoint (infra/docker/web-entrypoint.sh) writes the HSTS
-# map and the trusted proxies (web-config.sh), waits for the files, reloads nginx itself when the
+# smoke stack, ACME in the preview). The entrypoint (infra/docker/web-entrypoint.sh) writes nginx's
+# settings from the environment (web-config.sh), waits for the files, reloads nginx itself when the
 # certificate changes, and passes nginx's error log through a filter that cuts the queries from it
 # (web-error-log.sh); the container runs with init: true so that the watcher's processes are reaped
 # (infra/docker/README.md, "The web").

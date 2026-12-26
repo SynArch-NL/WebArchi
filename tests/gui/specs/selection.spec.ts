@@ -2,7 +2,7 @@
 // and Shift as in Archi's tree, the properties of several objects, and Open View and Properties
 // from the menu and their keys. Only reads the demo model.
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../test.ts';
 
 import { openFolders, openWorkbench, treeRow } from '../support.ts';
 

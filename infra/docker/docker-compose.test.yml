@@ -656,6 +656,11 @@ services:
       # connections come from net-web's gateway, with one that nginx ignores (infra/docker/README.md,
       # "The web"; the preview trusts its gateway, behind Caddy on the host).
       WEBARCHI_WEB_TRUSTED_PROXY: 127.0.0.1
+      # One site of the web's own domain may show it in a frame: the origin that the GUI suite's test
+      # of the frame answers itself, at which nothing listens (infra/docker/web-config.sh; the other
+      # stacks take the installation's setting, none by default).
+      WEBARCHI_WEB_FRAME_ANCESTORS: https://localhost:9443
+      WEBARCHI_WEB_SESSION_RATE: ${WEBARCHI_WEB_SESSION_RATE:-}
     volumes:
       - web_certs:/certs:ro
     networks:

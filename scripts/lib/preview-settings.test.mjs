@@ -1,5 +1,6 @@
 // The preview's own settings outside Git (scripts/lib/preview-settings.mjs): the DNS name and the
-// proxies in front of its web, from .cache/preview-settings or the environment, with no default.
+// proxies in front of its web, from .cache/preview-settings or the environment, with no default; and
+// the two of its web's edge, which web-edge-settings.test.mjs tests by their values.
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,6 +14,9 @@ import {
   previewSettings,
   previewSettingsFile,
 } from './preview-settings.mjs';
+
+/** The settings of the web's edge when none is given: no site frames it, and its own rate. */
+const NO_EDGE = { frameAncestors: '', sessionRate: '' };
 
 describe("the preview's own settings", () => {
   /** @type {string} */
@@ -33,6 +37,7 @@ describe("the preview's own settings", () => {
     expect(settings()).toEqual({
       webName: 'preview.example.org',
       trustedProxy: '192.0.2.1, 10.0.0.0/8',
+      ...NO_EDGE,
     });
   });
 
@@ -43,12 +48,16 @@ describe("the preview's own settings", () => {
         WEBARCHI_PREVIEW_WEB_NAME: 'other.example.org',
         WEBARCHI_WEB_TRUSTED_PROXY: '192.0.2.9',
       }),
-    ).toEqual({ webName: 'other.example.org', trustedProxy: '192.0.2.9' });
+    ).toEqual({ webName: 'other.example.org', trustedProxy: '192.0.2.9', ...NO_EDGE });
   });
 
   it('have no default name: refused to start without one, an invalid name for stop and down', () => {
     expect(() => settings()).toThrow(/DNS name is missing[\s\S]*WEB_NAME=/);
-    expect(settings({}, false)).toEqual({ webName: NO_PREVIEW_WEB_NAME, trustedProxy: '' });
+    expect(settings({}, false)).toEqual({
+      webName: NO_PREVIEW_WEB_NAME,
+      trustedProxy: '',
+      ...NO_EDGE,
+    });
     expect(NO_PREVIEW_WEB_NAME).toMatch(/\.invalid$/);
   });
 
@@ -81,6 +90,11 @@ describe("the preview's own settings", () => {
       settings({ WEBARCHI_WEB_TRUSTED_PROXY: ' 192.0.2.1, 10.0.0.0/8, fd00:1234::/32 ' })
         .trustedProxy,
     ).toBe('192.0.2.1, 10.0.0.0/8, fd00:1234::/32');
+    // Handed on without the white space around an entry, also what the web's shell does not know as
+    // such, a no-break space (#303).
+    expect(
+      settings({ WEBARCHI_WEB_TRUSTED_PROXY: '192.0.2.1,\u00a010.0.0.0/8,' }).trustedProxy,
+    ).toBe('192.0.2.1, 10.0.0.0/8');
   });
 
   it("let a set variable turn the file's proxies off, empty included", () => {
@@ -89,9 +103,36 @@ describe("the preview's own settings", () => {
     expect(settings({}).trustedProxy).toBe('192.0.2.1');
   });
 
+  it('name the sites that may frame the web and the rate of its session routes, from the file or the environment (#303)', () => {
+    write(
+      'WEB_NAME=preview.example.org\nWEB_FRAME_ANCESTORS=https://portal.example.org\nWEB_SESSION_RATE=50\n',
+    );
+    expect(settings()).toMatchObject({
+      frameAncestors: 'https://portal.example.org',
+      sessionRate: '50',
+    });
+    // A set variable wins, empty included, as the proxies' does.
+    expect(
+      settings({
+        WEBARCHI_WEB_FRAME_ANCESTORS: '',
+        WEBARCHI_WEB_SESSION_RATE: '5',
+      }),
+    ).toMatchObject({ frameAncestors: '', sessionRate: '5' });
+    expect(() => settings({ WEBARCHI_WEB_FRAME_ANCESTORS: '*' })).toThrow(
+      'The WEB_FRAME_ANCESTORS of the preview holds an entry that is no origin',
+    );
+    expect(() => settings({ WEBARCHI_WEB_SESSION_RATE: '0' })).toThrow(
+      'The WEB_SESSION_RATE of the preview is no whole number',
+    );
+  });
+
   it('stay out of the way of stop and down when the file is broken', () => {
     write('WEB_NAME=Preview.Example.org\n');
     expect(() => settings()).toThrow(/no DNS name/);
-    expect(settings({}, false)).toEqual({ webName: NO_PREVIEW_WEB_NAME, trustedProxy: '' });
+    expect(settings({}, false)).toEqual({
+      webName: NO_PREVIEW_WEB_NAME,
+      trustedProxy: '',
+      ...NO_EDGE,
+    });
   });
 });

@@ -2,7 +2,7 @@
 // that each test imports and deletes again, never on the demo model. Replace All is one edit, which
 // one Undo takes back. After every flow the export passes Archi's checker.
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
 import {
   deleteModel,

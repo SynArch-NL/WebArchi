@@ -28984,7 +28984,7 @@
                       "properties": {
                         "number": { "maximum": 50, "minimum": 1, "type": "integer" },
                         "png": {
-                          "description": "The PNG file in base64.",
+                          "description": "The PNG file in base64 with its padding: a length that is no multiple of four is refused (400 InvalidThumbnail).",
                           "maxLength": 11184812,
                           "pattern": "^[A-Za-z0-9+/]*={0,2}$",
                           "type": "string"

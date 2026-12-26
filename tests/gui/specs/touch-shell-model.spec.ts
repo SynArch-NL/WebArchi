@@ -13,7 +13,7 @@
 //   view generated for it, which a cancel leaves out and an OK opens (#194).
 // After every flow the export passes Archi's checker.
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
 import {
   boxOf,

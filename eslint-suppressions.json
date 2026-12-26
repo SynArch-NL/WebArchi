@@ -44,7 +44,7 @@
   },
   "apps/app-api/src/models/operations.ts": {
     "max-lines-per-function": {
-      "count": 11
+      "count": 10
     },
     "webarchi/no-unknown-cast": {
       "count": 35
@@ -384,7 +384,7 @@
   },
   "apps/web/src/views/viewScene.ts": {
     "webarchi/no-unknown-cast": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/web/src/views/viewSelection.ts": {
@@ -536,7 +536,7 @@
   },
   "packages/diagram/src/dom.ts": {
     "max-lines-per-function": {
-      "count": 5
+      "count": 2
     }
   },
   "packages/editing/src/copy-paste.ts": {

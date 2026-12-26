@@ -7,7 +7,7 @@
 // repairs it, undoably (issue #459); a view with the ID `..` opens, says why it cannot be read,
 // and is read after its repair (issue #489).
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test.ts';
 
 import {
   MUTATION_HEADERS,

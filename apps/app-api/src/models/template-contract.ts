@@ -79,7 +79,9 @@ export const SaveAsTemplateRequest = Type.Object({
         png: Type.String({
           maxLength: MAX_THUMBNAIL_BASE64,
           pattern: '^[A-Za-z0-9+/]*={0,2}$',
-          description: 'The PNG file in base64.',
+          description:
+            'The PNG file in base64 with its padding: a length that is no multiple of four is ' +
+            'refused (400 InvalidThumbnail).',
         }),
       }),
       {

@@ -1,6 +1,6 @@
 // The search of the model tree: text, filter options, regular expressions, and closing it.
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../test.ts';
 
 import { openWorkbench, treeRow } from '../support.ts';
 

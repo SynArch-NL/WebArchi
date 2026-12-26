@@ -12,7 +12,7 @@
 // the parallel flows (`touch-phone-alone` in `playwright.config.ts`), as its import of 5,002 views
 // and their reads would load the stack under them.
 
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test, type Locator } from '../test.ts';
 
 import { MUTATION_HEADERS } from '../auth.ts';
 import { deleteModel } from '../support.ts';

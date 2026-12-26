@@ -1471,7 +1471,7 @@ Every iteration ends with the full relevant smoke suite on a clean smoke stack, 
 
 ## 8. Way of working per iteration
 
-1. A branch per issue from `main`; the detailed design is in the first workset of the iteration, and its refinement is recorded as the issues of its milestone.
+1. A branch per issue from `main`; the detailed design is in the first workset of the iteration, and its refinement is recorded as the issues of its milestone. Whoever starts an iteration, or a batch of issues, first goes through the open alerts of the code scan ([testing.md, "The code scan"](testing.md#the-code-scan)).
 2. Per feature: read the Archi sources, record the behaviour and edge cases, confirm the strategy (generate, port, rebuild, improve), and put the reason for any deviation in the commit summary.
 3. When porting: first translate Archi's test cases, then the implementation. The source files are named in a header comment and in `THIRD_PARTY_NOTICES.md`.
 4. GUI according to the slice protocol, with the Archi reference behaviour in the screen intent.

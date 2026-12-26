@@ -532,12 +532,22 @@ export const viewQuery = (modelId: string, viewId: string) =>
     },
   });
 
+/** The hard limit of a read of the app-api (`docs/development-agreements.md`). */
+export const READ_LIMIT_MS = 10_000;
+
 /**
  * The view as it is now, past the cache: a read of it that is already under way may have begun
- * before something else that a replace reads first, such as the versions it expects.
+ * before something else that a replace reads first, such as the versions it expects. `signal` ends
+ * the read, which then fails.
  */
-export function readView(modelId: string, viewId: string) {
-  return expectData(getApiModelsByModelIdViewsByViewId({ client: api, path: { modelId, viewId } }));
+export function readView(modelId: string, viewId: string, signal?: AbortSignal) {
+  return expectData(
+    getApiModelsByModelIdViewsByViewId({
+      client: api,
+      path: { modelId, viewId },
+      ...(signal === undefined ? {} : { signal }),
+    }),
+  );
 }
 
 /** Where the browser finds an image of a model. */
@@ -546,7 +556,7 @@ export function imageUrl(modelId: string, path: string): string {
 }
 
 /** How long an image may take to load before the view is drawn without it: a read's hard limit. */
-export const IMAGE_LOAD_LIMIT_MS = 10_000;
+export const IMAGE_LOAD_LIMIT_MS = READ_LIMIT_MS;
 
 /**
  * An image loaded for its natural size, or nothing when it does not load in time: Archi draws no

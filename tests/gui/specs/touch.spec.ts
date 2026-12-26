@@ -2,7 +2,7 @@
 // view around their centre, through Chromium's touch input, which the browser turns into the
 // pointer events that the engine reads.
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test.ts';
 
 import { boxOf, figure, openWorkbench, treeRow, viewCanvas, viewRoot } from '../support.ts';
 

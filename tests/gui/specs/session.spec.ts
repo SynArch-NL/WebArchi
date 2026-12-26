@@ -5,7 +5,7 @@
 // tests start without the storage state of the others; the codes are read from the smoke stack's
 // Mailpit.
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../test.ts';
 
 import {
   ADMIN_STORAGE_STATE,

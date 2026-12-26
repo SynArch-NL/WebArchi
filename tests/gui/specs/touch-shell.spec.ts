@@ -6,7 +6,7 @@
 // (#267, #271, #276); and, on the PC, the switch
 // between the shells that keeps the view, its selection, and the command stack of the open model.
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test.ts';
 
 import { MUTATION_HEADERS } from '../auth.ts';
 import { generatedModel, VIEW_OF_500 } from '../measure/view-of-500.ts';

@@ -73,6 +73,12 @@ export interface ReadModelRouteDependencies {
 /** The answer of a conditional read whose token the request named (performance plan F9). */
 const NOT_MODIFIED = { 304: ReadNotModified } as const;
 
+/**
+ * The policy of an image that a model holds. An SVG image is the model's content, not the app's:
+ * opened on its own it runs nothing.
+ */
+const MODEL_IMAGE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+
 /** The HTTP status per reason of a read. */
 export const READ_ERROR_STATUS: Readonly<Record<ModelReadErrorCode, 400 | 404 | 422 | 500 | 503>> =
   {
@@ -537,22 +543,21 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         return reply;
       }
       const etag = `"${createHash('sha256').update(image.bytes).digest('base64url')}"`;
-      reply.header('etag', etag).header('cache-control', 'private, no-cache');
+      // On the 304 as on the 200: a browser puts the headers of a 304 in the place of those that it
+      // stored with the image (RFC 9111, 4.3.4), and the web's nginx gives an answer that names no
+      // policy the one of a page (ADR-0016, #303).
+      reply
+        .header('etag', etag)
+        .header('cache-control', 'private, no-cache')
+        .header('content-security-policy', MODEL_IMAGE_POLICY)
+        .header('x-content-type-options', 'nosniff');
       if (namesToken(request.headers['if-none-match'], etag)) {
         return reply.code(304).send(undefined);
       }
-      return (
-        reply
-          .code(200)
-          .header('content-type', imageContentType(image.path, image.bytes))
-          // An SVG image is the model's content, not the app's: opened on its own it runs nothing.
-          .header(
-            'content-security-policy',
-            "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-          )
-          .header('x-content-type-options', 'nosniff')
-          .send(Buffer.from(image.bytes.buffer, image.bytes.byteOffset, image.bytes.byteLength))
-      );
+      return reply
+        .code(200)
+        .header('content-type', imageContentType(image.path, image.bytes))
+        .send(Buffer.from(image.bytes.buffer, image.bytes.byteOffset, image.bytes.byteLength));
     },
   );
 

@@ -8,7 +8,7 @@
 //   user's `⋯`.
 // The users and the copy are made and deleted by the tests.
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
 import { ADMIN_STORAGE_STATE, MUTATION_HEADERS, WEB_URL } from '../auth.ts';
 import { GUI_MAIL_DOMAIN, codeFor } from '../mailpit.ts';

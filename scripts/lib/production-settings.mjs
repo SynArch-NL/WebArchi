@@ -7,6 +7,9 @@
 //   WEB_NAME   the public name that the reverse proxy on the host serves over HTTPS on 443; the
 //              web's Strict-Transport-Security header and the mail's links take it; required to
 //              start the stack
+//   WEB_FRAME_ANCESTORS, WEB_SESSION_RATE
+//              the sites that may show the stack's web in a frame, and the calls of its session
+//              routes per client (scripts/lib/web-edge-settings.mjs)
 //
 // The proxies in front of the web are no setting: the web publishes on the host's loopback
 // interface only, so every connection comes from a process on the host, through net-web's gateway,
@@ -20,8 +23,13 @@ import { join } from 'node:path';
 import { hostedStack } from './hosted-stacks.mjs';
 import { isDnsName } from './preview-settings.mjs';
 import { refuseRepeatedKey } from './secret-file.mjs';
+import {
+  NO_WEB_EDGE_SETTINGS,
+  WEB_EDGE_SETTINGS_KEYS,
+  webEdgeSettings,
+} from './web-edge-settings.mjs';
 
-export const PRODUCTION_SETTINGS_KEYS = Object.freeze(['WEB_NAME']);
+export const PRODUCTION_SETTINGS_KEYS = Object.freeze(['WEB_NAME', ...WEB_EDGE_SETTINGS_KEYS]);
 
 /**
  * The name of an action that does not start the stack (stop) and has no name (RFC 6761):
@@ -77,7 +85,7 @@ export function parseProductionSettings(text, stackName = 'production') {
  * refuses without its public name; otherwise a missing or unreadable file gives `<stack>.invalid`,
  * so that `stop` still runs.
  * @param {{ cacheDir: string, required: boolean, stackName?: 'production' | 'demo' }} options
- * @returns {{ webName: string }}
+ * @returns {{ webName: string, frameAncestors: string, sessionRate: string }}
  */
 export function productionSettings({ cacheDir, required, stackName = 'production' }) {
   const { label, section } = hostedStack(stackName);
@@ -86,6 +94,7 @@ export function productionSettings({ cacheDir, required, stackName = 'production
     const values = existsSync(file)
       ? parseProductionSettings(readFileSync(file, 'utf8'), stackName)
       : {};
+    const edge = webEdgeSettings(values, label);
     const webName = values.WEB_NAME ?? '';
     if (webName === '') {
       if (required) {
@@ -94,12 +103,12 @@ export function productionSettings({ cacheDir, required, stackName = 'production
             `public name> (docs/testing.md, "${section}"). Nothing has been changed.`,
         );
       }
-      return { webName: noWebName(stackName) };
+      return { webName: noWebName(stackName), ...edge };
     }
     if (!isDnsName(webName)) {
       throw new Error(`The WEB_NAME of ${label} is no DNS name: ${webName}`);
     }
-    return { webName };
+    return { webName, ...edge };
   } catch (error) {
     if (required) {
       throw error;
@@ -108,6 +117,6 @@ export function productionSettings({ cacheDir, required, stackName = 'production
       `${file} could not be read (${error instanceof Error ? error.message : String(error)}); ` +
         `the settings of ${label} stay empty for this action`,
     );
-    return { webName: noWebName(stackName) };
+    return { webName: noWebName(stackName), ...NO_WEB_EDGE_SETTINGS };
   }
 }

@@ -17,6 +17,7 @@ import {
   isOwnedBy,
   ownersOf,
   storedObject,
+  type RdfObject,
   type RdfTriple,
   type StoredRdfTriple,
 } from '@webarchi/model-rdf';
@@ -30,20 +31,46 @@ const MAPPED_CLASSES: ReadonlySet<string> = new Set([
   RDF_TERMS.imageClass,
 ]);
 
+/** The object of a stored triple outside the mapping that its caller reads too, by its raw value. */
+export type ExtraObject = (predicate: string, raw: string) => RdfObject | undefined;
+
 /**
- * The stored triples of the mapping, with their IDs; other predicates are left out, and so are
- * classes outside the mapping, such as `mdl:Template` of a template (ADR-0007): an edit that
- * writes an object anew, the model included, keeps them as it keeps the provenance.
+ * A stored triple as RDF, or `undefined` for one outside the mapping that `extra` does not read:
+ * one of another predicate, or a class outside the mapping, such as `mdl:Template` of a template
+ * (ADR-0007). An edit that writes an object anew, the model included, keeps those as it keeps the
+ * provenance.
  */
+function rdfTriple(
+  { subject, predicate, object }: StoredTriple,
+  extra?: ExtraObject,
+): RdfTriple | undefined {
+  const mapped =
+    predicate === RDF_TERMS.type && !MAPPED_CLASSES.has(object)
+      ? undefined
+      : storedObject(predicate, object);
+  const term = mapped ?? extra?.(predicate, object);
+  return term === undefined ? undefined : { subject, predicate, object: term };
+}
+
+/** The stored triples of the mapping as RDF, and those that `extra` reads. */
+export function rdfOf(triples: Iterable<StoredTriple>, extra?: ExtraObject): RdfTriple[] {
+  const result: RdfTriple[] = [];
+  for (const stored of triples) {
+    const triple = rdfTriple(stored, extra);
+    if (triple !== undefined) {
+      result.push(triple);
+    }
+  }
+  return result;
+}
+
+/** The stored triples of the mapping as RDF, with the IDs by which a change deletes them. */
 export function storedRdf(triples: Iterable<StoredTriple>): StoredRdfTriple[] {
   const result: StoredRdfTriple[] = [];
-  for (const { id, subject, predicate, object } of triples) {
-    if (predicate === RDF_TERMS.type && !MAPPED_CLASSES.has(object)) {
-      continue;
-    }
-    const term = storedObject(predicate, object);
-    if (term !== undefined) {
-      result.push({ id, triple: { subject, predicate, object: term } });
+  for (const stored of triples) {
+    const triple = rdfTriple(stored);
+    if (triple !== undefined) {
+      result.push({ id: stored.id, triple });
     }
   }
   return result;
@@ -69,6 +96,11 @@ function versionKey(triple: RdfTriple): string {
 function versionOfKeys(keys: string[]): string {
   keys.sort();
   return createHash('sha256').update(keys.join('\n')).digest('hex').slice(0, 32);
+}
+
+/** The version of the whole content of a model: a hash of all triples of its mapping. */
+export function contentVersion(triples: Iterable<RdfTriple>): string {
+  return versionOfKeys(Array.from(triples, versionKey));
 }
 
 /** The version of the object `owner` from triples that hold at least all of its own. */
@@ -114,16 +146,10 @@ export function storedVersions(
   owners: Iterable<string>,
   triples: Iterable<StoredTriple>,
 ): Map<string, string> {
-  return objectVersions(
-    owners,
-    storedRdf(triples).map(({ triple }) => triple),
-  );
+  return objectVersions(owners, rdfOf(triples));
 }
 
 /** The version of an object from stored triples, as a read model answers it. */
 export function storedVersion(owner: string, triples: Iterable<StoredTriple>): string {
-  return objectVersion(
-    owner,
-    storedRdf(triples).map(({ triple }) => triple),
-  );
+  return objectVersion(owner, rdfOf(triples));
 }
