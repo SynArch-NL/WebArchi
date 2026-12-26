@@ -25,6 +25,7 @@
 
 import {
   notifyManager,
+  useQuery,
   useQueryClient,
   type QueryClient,
   type QueryFilters,
@@ -70,6 +71,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAnsweredAgain } from '../api/answeredAgain.ts';
 import { followModel, sameChange } from '../api/modelEvents.ts';
 import {
   modelQuery,
@@ -973,6 +975,25 @@ export function EditingProvider({
       }),
     [modelId, client, remote, reread, takeLastChange, objects],
   );
+
+  // When a later read of the model is answered after a failure (#580), its last change is compared
+  // with the one from before, as at the stream's `hello`: the stream was often away meanwhile, and a
+  // `hello` after this answer finds the last change that it brought.
+  const { data: lastChange, isRefetchError } = useQuery({
+    ...modelQuery(modelId),
+    select: (read) => read.lastChange ?? null,
+  });
+  /** The last change that was known before this answer. */
+  const known = useRef(lastChange);
+  useAnsweredAgain(isRefetchError, () => {
+    if (!sameChange(known.current, lastChange)) {
+      objects.added(); // it is not known which changes were missed
+      remote(EVERYTHING_READ);
+    }
+  });
+  useEffect(() => {
+    known.current = lastChange;
+  }, [lastChange]);
 
   // After the end (#415), as an edit refused late, nobody sees a notice and none is set.
   const notify = useCallback(

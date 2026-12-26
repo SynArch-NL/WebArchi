@@ -3,17 +3,28 @@
 // A page through a moment in which the app-api does not answer (#580): which reads are made again by
 // themselves, when, and how often (api/answeredAgain.ts); and what of the open model stays on the
 // screen meanwhile: the rows of the model tree with the selection and a name being typed, and what
-// was typed in the model's own fields. The clock of the repeated reads is the test's, and the event
-// stream a fake one, which the app-api refuses in such a moment.
+// was typed in the model's own fields. What somebody else changed meanwhile is read with the answer.
+// The clock of the repeated reads is the test's, and the event stream a fake one, which the app-api
+// refuses in such a moment.
 
-import { focusManager, type QueryKey } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { focusManager, QueryClientProvider, type QueryKey } from '@tanstack/react-query';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { delay, http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { READ_AGAIN_MS } from '../src/api/answeredAgain.ts';
-import { queryKeys } from '../src/api/queries.ts';
+import { conceptQuery, modelQuery, queryKeys, readQuery, viewQuery } from '../src/api/queries.ts';
 import { App } from '../src/App.tsx';
+import { useOwners } from '../src/model/owners.ts';
+import type { SelectedObject } from '../src/model/selected.ts';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
@@ -21,9 +32,11 @@ import * as fixtures from './fixtures/archisurance.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { refused } from './mocks/handlers.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { SERVICES, storedView } from './storedView.ts';
 
 const MODEL = fixtures.MODEL_ID;
 const LAYERED = '4056';
+const CONCEPT = Object.keys(fixtures.concepts)[0] ?? '';
 const SESSION = '/api/session';
 const MODEL_PATH = `/api/models/${MODEL}`;
 const VIEW_PATH = `${MODEL_PATH}/views/${LAYERED}`;
@@ -195,6 +208,20 @@ describe('the session read again by itself (#580)', () => {
   });
 });
 
+describe('the open model read again by itself (#580)', () => {
+  it('is not while its first read has failed, which the page says', async () => {
+    server.use(http.get('*/api/models/:modelId', unavailable));
+    window.location.hash = `#/models/${MODEL}`;
+    const pass = holdClock();
+    gate();
+    await screen.findByText('The model could not be opened: The app-api is starting');
+    await settled();
+    forget();
+    await pass(3 * READ_AGAIN_MS);
+    expect(reads).toEqual([]);
+  });
+});
+
 describe('the reads that failed, once the app-api answers again (#580)', () => {
   it('are none after an answer that follows no failure', async () => {
     const { client } = await classicView();
@@ -219,6 +246,8 @@ describe('the reads that failed, once the app-api answers again (#580)', () => {
       const { client } = await classicView();
       stopAnswering();
       await readAlone(client, ['models', MODEL, 'views', LAYERED]);
+      // One that no screen shows, as of a view whose tab is closed.
+      await expect(readQuery(client, viewQuery(MODEL, 'a-closed-view'))).rejects.toThrow();
       await readAlone(client, queryKey);
       expect(failures()).not.toEqual([]);
       answerAgain();
@@ -284,7 +313,163 @@ describe('the reads that failed, once the app-api answers again (#580)', () => {
   );
 });
 
+describe('what somebody else changed while the app-api did not answer (#580)', () => {
+  const THEIRS = 'their-note';
+  const LATER = {
+    by: 'https://synarch.nl/id/user/someone-else',
+    at: '2026-12-26T10:00:00.000Z',
+    operation: 'addComponents',
+  };
+  const figure = (id: string) =>
+    document.querySelector(`[data-view="${LAYERED}"] svg [data-id="${id}"]`);
+
+  /** The model answers with a last change. */
+  const lastChanged = () => {
+    server.use(
+      http.get('*/api/models/:modelId', () =>
+        HttpResponse.json({ ...fixtures.model, lastChange: LATER }),
+      ),
+    );
+  };
+
+  /**
+   * The view open in the workbench through such a moment, in which somebody else put a note in one of
+   * its groups. The model answers again, and the stream is not open yet; `pass` is the wait for that.
+   */
+  const missed = async () => {
+    await classicView();
+    const pass = holdClock();
+    stopAnswering();
+    await refuseStream();
+    expect(failures()).not.toEqual([]);
+    answerAgain();
+    const stored = storedView();
+    stored.byAnother.addNote(THEIRS, SERVICES);
+    lastChanged();
+    forget();
+    return { stored, pass };
+  };
+
+  it('is read and drawn once the model is answered, before the event stream is open again', async () => {
+    const { pass } = await missed();
+    const streams = FakeEventSource.opened.length;
+    expect(figure(THEIRS)).toBeNull();
+    await pass(READ_AGAIN_MS);
+    expect(reads).toContain(VIEW_PATH);
+    expect(figure(THEIRS)).not.toBeNull();
+    expect(FakeEventSource.opened).toHaveLength(streams);
+    expect(failures()).toEqual([]);
+  });
+
+  it('is nothing when the last change is the one from before', async () => {
+    const { client } = await classicView();
+    lastChanged();
+    await readAlone(client, queryKeys.model(MODEL));
+    stopAnswering();
+    await readAlone(client, queryKeys.model(MODEL));
+    answerAgain();
+    lastChanged();
+    forget();
+    await readAlone(client, queryKeys.model(MODEL));
+    expect(reads).toEqual([MODEL_PATH]);
+  });
+
+  it('counts for Delete from View (keep children) before the view has read it', async () => {
+    const { stored } = await missed();
+    const read = stored.holdRead();
+    act(() => {
+      vi.advanceTimersByTime(READ_AGAIN_MS);
+    });
+    vi.useRealTimers();
+    await waitFor(() => {
+      expect(read.begun()).toBe(true);
+    });
+    expect(figure(THEIRS)).toBeNull();
+    const canvas = document.querySelector(`[data-view="${LAYERED}"] svg`) ?? document.body;
+    const place = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(
+      figure(SERVICES)?.getAttribute('transform') ?? '',
+    );
+    const at = { clientX: Number(place?.[1]) + 12, clientY: Number(place?.[2]) + 12 };
+    for (const type of ['pointerdown', 'pointerup']) {
+      canvas.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at }),
+      );
+    }
+    fireEvent.contextMenu(canvas, at);
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'View menu' })).getByRole('menuitem', {
+        name: /^Delete from View \(keep/,
+      }),
+    );
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200]);
+    });
+    expect(stored.childrenOf(LAYERED)).toContain(THEIRS);
+    read.open();
+    await settled();
+  });
+});
+
 describe('the model tree while the app-api does not answer (#580)', () => {
+  const VIEWS = fixtures.tree.items.find((item) => item.folderType === 'diagrams')?.id ?? '';
+
+  it('is read once at each refusal of the event stream', async () => {
+    await classicView();
+    holdClock();
+    stopAnswering();
+    for (let refusal = 0; refusal < 2; refusal += 1) {
+      forget();
+      await refuseStream();
+      expect([...reads].sort()).toEqual([
+        MODEL_PATH,
+        `${MODEL_PATH}/tree`,
+        `${MODEL_PATH}/tree/${VIEWS}`,
+      ]);
+    }
+    expect(row('Views').textContent).toContain('could not be read: The app-api is starting');
+  });
+
+  it('reads a folder that failed alone once more', async () => {
+    await classicView();
+    holdClock();
+    let tries = 0;
+    server.use(
+      http.get('*/api/models/:modelId/tree/:folderId', () => {
+        tries += 1;
+        return tries === 1 ? unavailable() : undefined;
+      }),
+    );
+    await refuseStream();
+    expect(tries).toBe(2);
+    expect(failures()).toEqual([]);
+    expect(titles()).toContain('Layered View');
+  });
+
+  it('shows no rows from before a change in a folder that was closed then', async () => {
+    await classicView();
+    const toggle = async () => {
+      fireEvent.doubleClick(row('Views'));
+      await settled();
+    };
+    await toggle();
+    expect(titles()).not.toContain('Layered View');
+    act(() => {
+      FakeEventSource.opened.at(-1)?.emit('change', {
+        lastChange: {
+          by: 'https://synarch.nl/id/user/someone-else',
+          at: '2026-12-26T10:00:00.000Z',
+          operation: 'delete',
+        },
+        operations: ['delete'],
+      });
+    });
+    await settled();
+    stopAnswering();
+    await toggle();
+    expect(row('Views').textContent).toContain('could not be read: The app-api is starting');
+    expect(titles()).not.toContain('Layered View');
+  });
+
   it('keeps its rows, the selection, and a name being typed, and loses the notes once the model is answered', async () => {
     await classicView();
     const before = titles();
@@ -306,6 +491,13 @@ describe('the model tree while the app-api does not answer (#580)', () => {
     }
 
     answerAgain();
+    // The folders take a while to answer, during which the rows stay too.
+    server.use(
+      http.get('*/api/models/:modelId/tree/:folderId', async () => {
+        await delay(150);
+        return undefined;
+      }),
+    );
     await pass(READ_AGAIN_MS);
     expect(failures()).toEqual([]);
     expect(titles()).toEqual(before);
@@ -429,5 +621,25 @@ describe("the model's own fields while the model cannot be read (#580)", () => {
     expect(screen.queryByText(/^The properties could not be read/)).toBeNull();
     expect(key.isConnected).toBe(true);
     expect(key.checked).toBe(true);
+  });
+});
+
+describe('the user properties of the selection when their later read fails (#580)', () => {
+  it.each([
+    { kind: 'model', id: MODEL, queryKey: modelQuery(MODEL).queryKey, does: 'stay' },
+    { kind: 'element', id: CONCEPT, queryKey: conceptQuery(MODEL, CONCEPT).queryKey, does: 'fail' },
+  ] as const)('$does for a $kind, as the shell tells of the model alone', async (each) => {
+    const { client } = renderWithProviders(<p />);
+    const selection: SelectedObject[] = [{ kind: each.kind, id: each.id, type: '', label: '' }];
+    const { result } = renderHook(() => useOwners({ modelId: MODEL, selection }), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await settled();
+    expect(result.current.status).toBe('success');
+    stopAnswering();
+    await readAlone(client, each.queryKey);
+    expect(result.current.status).toBe(each.does === 'stay' ? 'success' : 'error');
   });
 });

@@ -2,9 +2,14 @@
 // (#580). Two reads tell: the session's (session/SessionGate.tsx) and the open model's
 // (model/OpenModel.tsx). While a later read of one of them fails, it is read again every
 // `READ_AGAIN_MS`; when it is answered, every read that the screens show as failed is made again,
-// once. No other read repeats itself, so that an app-api that starts gets two small calls from
-// each page, and then what failed. The model tree, which reads outside a component, does its own
-// part (workbench/tree/ModelTree.tsx).
+// once. The model tree, which reads outside a component, does its own part
+// (workbench/tree/ModelTree.tsx); and when the model comes with another last change than before,
+// everything of it is read again (editing/EditingContext.tsx).
+//
+// Besides these two reads only the event stream is tried again, 5 to 60 s apart (modelEvents.ts).
+// Each try that is refused has the model read, and the open folders of the model tree that were read
+// more than a minute ago, each once. So an app-api that starts gets a few calls from each page, and
+// then what failed.
 
 import type { QueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';

@@ -33,6 +33,7 @@ import {
 } from '@webarchi/app-api-client';
 
 import { READ_AGAIN_MS } from '../api/answeredAgain.ts';
+import { changesOver } from '../api/changesUnderWay.ts';
 import { api } from '../api/queries.ts';
 import { keepContentOf, onSessionElsewhere } from '../browserStorage.ts';
 
@@ -262,12 +263,29 @@ export function signOutEverywhere(client: QueryClient): void {
 }
 
 /**
- * Asks the app-api once to end the session, here or everywhere, and throws unless it answered that
- * the session ended: `204`, or its own `401`, as the session had ended already, also by an earlier
- * try whose answer did not come. Anything else, as the page that a proxy answers in its place,
- * whatever its status, says nothing about the session.
+ * Asks the app-api to end the session, here or everywhere, and throws unless it answered so before
+ * `signal` ends the wait. A sign-out holds, also when a call that was under way answers after it:
+ * while a call of this page that changes something has no answer yet, the end is asked for once more
+ * after it.
  */
 export async function askForTheEnd(everywhere: boolean, signal: AbortSignal): Promise<void> {
+  await askOnce(everywhere, signal);
+  for (let changes = changesOver(); changes !== undefined; changes = changesOver()) {
+    const stopped = new Promise((resolve) => {
+      signal.addEventListener('abort', resolve, { once: true });
+    });
+    await Promise.race([changes, stopped]);
+    // Once the wait has ended, this throws without a call.
+    await askOnce(everywhere, signal);
+  }
+}
+
+/**
+ * Asks once, and throws unless the app-api answered that the session ended: `204`, or its own `401`,
+ * as the session had ended already, also by an earlier try whose answer did not come. Anything else,
+ * as the page that a proxy answers in its place, whatever its status, says nothing about the session.
+ */
+async function askOnce(everywhere: boolean, signal: AbortSignal): Promise<void> {
   const { error, response } = answered(
     await (everywhere
       ? postApiSessionEndAll({ client: api, signal })
@@ -313,7 +331,9 @@ export async function changePassword(
  */
 export function attachSessionGuard(client: QueryClient): () => void {
   const onError = (error: unknown) => {
-    if (endsSession(error)) {
+    // While the user signs out, the answer to that decides (`askForTheEnd`), and no other call's.
+    const leaving = client.getQueryData<SessionState>(SESSION_KEY)?.kind === 'leaving';
+    if (endsSession(error) && !leaving) {
       endSession(client, true);
     }
   };

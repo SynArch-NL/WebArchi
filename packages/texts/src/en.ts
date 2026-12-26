@@ -1372,7 +1372,8 @@ export const en = {
       heading: 'You are still signed in',
       here: 'The App API has not confirmed the sign-out yet. WebArchi keeps asking while this page is open. Until the sign-in screen shows, this browser stays signed in, also after a reload.',
       everywhere:
-        'The App API has not confirmed the sign-out everywhere yet. WebArchi keeps asking while this page is open. Until the sign-in screen shows, this browser stays signed in, also after a reload, and so do your other browsers. To sign out of this browser alone, reload the page and choose Sign Out.',
+        'The App API has not confirmed the sign-out everywhere yet. WebArchi keeps asking while this page is open. Until the sign-in screen shows, this browser stays signed in, also after a reload, and so do your other browsers.',
+      alone: 'Sign out of this browser alone',
       shared:
         'On a computer that others use, wait for the sign-in screen, or delete the cookies of this site in the browser.',
       error: 'The error: {{message}}',

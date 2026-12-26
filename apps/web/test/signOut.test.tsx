@@ -4,18 +4,29 @@
 // it"): the screens go at once, and the sign-in screen shows once the app-api has answered. Until
 // then the page says that the user is still signed in, reads no session, and asks again, every
 // fifteen seconds and by a button. What the browser keeps of the user goes with the answer too, and
-// the other tabs hear of the sign-out then.
+// the other tabs hear of the sign-out then. A call that was under way does not undo it.
 
 import { focusManager, onlineManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import {
+  AppApiError,
+  expectData,
+  expectOk,
+  getApiModels,
+  postApiModels,
+  postApiModelsByModelIdOperations,
+} from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { api, importArchimateFile } from '../src/api/queries.ts';
 import { App } from '../src/App.tsx';
 import { ASK_AGAIN_MS } from '../src/session/Leaving.tsx';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
+import { addTemplateFile } from '../src/templates/templatesApi.ts';
 import { ADMIN_PASSWORD, session } from './fixtures/session.ts';
+import { gate as gateOf } from './gate.ts';
 import { refused } from './mocks/handlers.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
@@ -399,6 +410,163 @@ describe('a sign-out that the app-api has not answered (#580)', () => {
     expect(shown()).toEqual(SCREENS);
     expect(tries).toBe(1);
     expect(window.localStorage.getItem(USER_KEY)).toBe(OTHER.user.id);
+  });
+});
+
+describe('Sign Out Everywhere that the app-api has not answered (#580)', () => {
+  const [HERE, EVERYWHERE] = SIGN_OUTS;
+  const ALONE = 'Sign out of this browser alone';
+
+  it('makes way for a sign-out of this browser alone by a button, and asks for that one from then on', async () => {
+    await signedIn();
+    const everywhere = answers(EVERYWHERE, unavailable);
+    const here = answers(HERE, () => new Promise<never>(() => undefined), ended);
+    await choose(EVERYWHERE.entry);
+    fireEvent.click(screen.getByRole('button', { name: ALONE }));
+    await settled();
+    expect([everywhere.tries, here.tries]).toEqual([1, 1]);
+    expect(shown()).toEqual(STILL_SIGNED_IN);
+    expect(screen.getByRole('status').textContent).toBe('Signing you out…');
+    expect(screen.getByRole('alert').textContent).not.toContain('so do your other browsers');
+    expect(screen.queryByRole('button', { name: ALONE })).toBeNull();
+    await fifteenSeconds();
+    expect(shown()).toEqual(STILL_SIGNED_IN);
+    await fifteenSeconds();
+    expect([everywhere.tries, here.tries]).toEqual([1, 2]);
+    expect(shown()).toEqual(SIGN_IN);
+  });
+
+  it('is what the button is for: Sign Out has none', async () => {
+    await signedIn();
+    answers(HERE, unavailable);
+    await choose(HERE.entry);
+    expect(screen.queryByRole('button', { name: ALONE })).toBeNull();
+  });
+});
+
+describe.each(SIGN_OUTS)('$entry holds (#580)', (signOut) => {
+  /** Holds the answer to the next call of a route of the app-api. */
+  const held = (method: 'get' | 'post', path: string) => {
+    const answer = gateOf();
+    server.use(
+      http[method](path, async () => {
+        await answer.passed;
+        return HttpResponse.json({ id: 'a-new-one', items: [] });
+      }),
+    );
+    return answer;
+  };
+  const file = () => new File(['<archimate:model/>'], 'a.archimate');
+
+  it.each([
+    {
+      call: 'an edit',
+      path: '*/api/models',
+      make: () => expectData(postApiModels({ client: api, body: {} })),
+    },
+    { call: 'an import', path: '*/api/models/import', make: () => importArchimateFile(file()) },
+    { call: 'a new template', path: '*/api/templates/import', make: () => addTemplateFile(file()) },
+  ])(
+    'also when $call that was under way answers after it: the end is asked for once more then',
+    async ({ path, make }) => {
+      await signedIn();
+      const answer = held('post', path);
+      const made = make();
+      const asked = answers(signOut, ended, noSession);
+      await choose(signOut.entry);
+      expect(asked.tries).toBe(1);
+      expect(shown()).toEqual({ screens: false, signIn: false, stillSignedIn: false });
+      expect(window.localStorage.getItem(USER_KEY)).toBe(session.user.id);
+      answer.open();
+      await made;
+      await settled();
+      expect(asked.tries).toBe(2);
+      expect(shown()).toEqual(SIGN_IN);
+      expect(window.localStorage.getItem(USER_KEY)).toBeNull();
+    },
+  );
+
+  it('also when edits wait for one another: the end is asked for until none is under way', async () => {
+    await signedIn();
+    const first = held('post', '*/api/models');
+    const second = held('post', '*/api/models/:modelId/operations');
+    const made = expectData(postApiModels({ client: api, body: {} })).then(() =>
+      expectOk(
+        postApiModelsByModelIdOperations({
+          client: api,
+          path: { modelId: 'a-new-one' },
+          body: { operation: { type: 'compound', operations: [] } },
+        }),
+      ),
+    );
+    const asked = answers(signOut, ended);
+    await choose(signOut.entry);
+    first.open();
+    await settled();
+    expect(asked.tries).toBe(2);
+    expect(shown().signIn).toBe(false);
+    second.open();
+    await made;
+    await settled();
+    expect(asked.tries).toBe(3);
+    expect(shown()).toEqual(SIGN_IN);
+  });
+
+  it('also when such a call fails, or gets no answer for a while, which the page tells', async () => {
+    await signedIn();
+    const answer = gateOf();
+    server.use(
+      http.post('*/api/models', async () => {
+        await answer.passed;
+        return HttpResponse.error();
+      }),
+    );
+    const made = expectData(postApiModels({ client: api, body: {} })).catch(() => 'failed');
+    const asked = answers(signOut, ended);
+    await choose(signOut.entry);
+    await fifteenSeconds();
+    expect(shown()).toEqual(STILL_SIGNED_IN);
+    screen.getByText('The error: The App API did not answer in time.');
+    await fifteenSeconds();
+    expect(asked.tries).toBe(2);
+    expect(shown()).toEqual(STILL_SIGNED_IN);
+    answer.open();
+    expect(await made).toBe('failed');
+    await settled();
+    expect(asked.tries).toBe(3);
+    expect(shown()).toEqual(SIGN_IN);
+  });
+
+  it('at once when only a read is under way', async () => {
+    await signedIn();
+    const answer = held('get', '*/api/models');
+    const read = expectData(getApiModels({ client: api }));
+    const asked = answers(signOut, ended);
+    await choose(signOut.entry);
+    expect(shown()).toEqual(SIGN_IN);
+    expect(asked.tries).toBe(1);
+    answer.open();
+    await read;
+  });
+
+  it('by its own answer alone, and not by that of another call that finds no session', async () => {
+    const { client } = await signedIn();
+    const asked = answers(signOut, unavailable, ended);
+    await choose(signOut.entry);
+    await act(() =>
+      client
+        .query({
+          queryKey: ['a read that goes on'],
+          queryFn: () => Promise.reject(new AppApiError(401, 'Sign in first', 'Unauthenticated')),
+        })
+        .catch(() => undefined),
+    );
+    await settled();
+    expect(shown()).toEqual(STILL_SIGNED_IN);
+    await fifteenSeconds();
+    expect(asked.tries).toBe(2);
+    expect(shown()).toEqual(SIGN_IN);
+    expect(screen.queryByText('Your session has ended. Sign in again to continue.')).toBeNull();
   });
 });
 

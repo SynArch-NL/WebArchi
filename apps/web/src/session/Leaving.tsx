@@ -1,8 +1,9 @@
 // The sign-out, here or everywhere, until the app-api has answered it (ADR-0016, "A sign-out holds
 // once the app-api has answered it"; #580), in place of the screens of both shells. The session
 // holds until then, so the page says that the user is still signed in, what that means on a
-// computer that others use, and asks again by itself and by a button. The sign-in screen comes with
-// the answer. Archi has no counterpart.
+// computer that others use, and asks again by itself and by a button. Who chose everywhere can ask
+// for the sign-out of this browser alone in its place. The sign-in screen comes with the answer.
+// Archi has no counterpart.
 //
 // The tries are this component's and go with it: a sign-out or a sign-in in another tab puts the
 // page to the session that the browser has by then (`attachSessionGuard`), and no try that is under
@@ -35,6 +36,9 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [{ started, asking, message }, setTries] = useState<Tries>({ started: 1, asking: true });
+  /** Whether the user, who chose everywhere, asks for the sign-out of this browser alone by now. */
+  const [alone, setAlone] = useState(false);
+  const all = everywhere && !alone;
 
   useEffect(() => {
     let gone = false;
@@ -43,7 +47,7 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
     const limit = setTimeout(() => {
       call.abort(new Error(t('session.leaving.noAnswer')));
     }, ASK_AGAIN_MS);
-    void askForTheEnd(everywhere, call.signal)
+    void askForTheEnd(all, call.signal)
       .then(
         () => {
           if (!gone) {
@@ -68,7 +72,7 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
       clearTimeout(next);
       call.abort();
     };
-  }, [client, everywhere, t, started]);
+  }, [client, all, t, started]);
 
   return (
     <main className={styles.centered}>
@@ -76,7 +80,7 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
         <>
           <div role="alert">
             <h1>{t('session.leaving.heading')}</h1>
-            <p>{t(everywhere ? 'session.leaving.everywhere' : 'session.leaving.here')}</p>
+            <p>{t(all ? 'session.leaving.everywhere' : 'session.leaving.here')}</p>
             <p>{t('session.leaving.shared')}</p>
             <p>{t('session.leaving.error', { message })}</p>
           </div>
@@ -89,6 +93,18 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
           >
             {t('session.retry')}
           </button>
+          {all ? (
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => {
+                setAlone(true);
+                setTries(oneMore);
+              }}
+            >
+              {t('session.leaving.alone')}
+            </button>
+          ) : null}
         </>
       )}
       <p role="status">{asking ? t('session.leaving.asking') : null}</p>

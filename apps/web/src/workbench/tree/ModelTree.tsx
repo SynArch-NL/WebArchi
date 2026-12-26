@@ -40,6 +40,7 @@ import {
   FRESH_FOR_MS,
   messageOf,
   modelQuery,
+  queryKeys,
   readQuery,
   treeQuery,
   useModel,
@@ -98,6 +99,8 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
   const wasExpanded = useRef<readonly string[]>(expandedItems);
   /** The rows of the last answer about the root and each folder, which stay when a read fails. */
   const answers = useRef(new Map<string, Row[]>());
+  /** What just failed, for `children` to take as it is, in place of a second read. */
+  const justFailed = useRef<ReadonlyMap<string, unknown>>(new Map());
 
   const model = async () => modelItem(await readQuery(client, modelQuery(modelId)));
 
@@ -129,18 +132,26 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     return items.map((item) => ({ id: item.id, data: item }));
   };
 
+  /** Notes a read that failed; answers the rows that stay. */
+  const rowsAfter = (itemId: string, error: unknown): Row[] => {
+    setFailed((current) => ({ ...current, [itemId]: messageOf(error) }));
+    if (error instanceof AppApiError && error.status === 404) {
+      answers.current.delete(itemId);
+    }
+    return answers.current.get(itemId) ?? [];
+  };
+
   const children = async (itemId: string): Promise<Row[]> => {
+    if (justFailed.current.has(itemId)) {
+      return rowsAfter(itemId, justFailed.current.get(itemId));
+    }
     try {
       const rows = await rowsOf(itemId);
       answers.current.set(itemId, rows);
       setFailed((current) => (current[itemId] === undefined ? current : omit(current, itemId)));
       return rows;
     } catch (error) {
-      setFailed((current) => ({ ...current, [itemId]: messageOf(error) }));
-      if (error instanceof AppApiError && error.status === 404) {
-        answers.current.delete(itemId);
-      }
-      return answers.current.get(itemId) ?? [];
+      return rowsAfter(itemId, error);
     }
   };
 
@@ -254,14 +265,24 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     }
     // Every open folder is read first, and the tree takes all the answers at once: a concept that
     // moved from one open folder to another never shows in both while one answer is still due.
-    // A read that fails here fails again in the tree's own read, which shows the failure.
+    const failures = new Map<string, unknown>();
     const fresh = Promise.all(
-      reread.map((id) => (id === ROOT_ITEM ? model() : readFolder(id)).catch(() => undefined)),
+      reread.map((id) =>
+        (id === ROOT_ITEM ? model() : readFolder(id)).catch((error: unknown) => {
+          failures.set(id, error);
+        }),
+      ),
     );
     // A selected item that its open folder no longer holds, and that no other folder read holds,
     // has left the model; one that moved to another open folder stays selected.
     void fresh.then(async () => {
-      await Promise.all(reread.map((id) => tree.getItemInstance(id).invalidateChildrenIds(true)));
+      // While the model cannot be read either, its answer has what failed read again
+      // (`useAnsweredAgain`), and no second read is made here. A folder that failed alone gets one.
+      const waits = client.getQueryState(queryKeys.model(modelId))?.status === 'error';
+      justFailed.current = waits ? failures : new Map();
+      const taken = reread.map((id) => tree.getItemInstance(id).invalidateChildrenIds(true));
+      justFailed.current = new Map();
+      await Promise.all(taken);
       const present = new Set(Object.values(loaded).flat());
       const removed = new Set(
         [...parents].flatMap(([id, parent]) =>
