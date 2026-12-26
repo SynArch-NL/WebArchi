@@ -281,7 +281,7 @@ describe('Manage Templates', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Beta' }));
     fireEvent.click(downloadButton());
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'Error downloading template: No template t2 is stored',
+      'Error downloading Beta: No template t2 is stored',
     );
     expect(saved).toEqual([]);
     expect(screen.queryByRole('status')).toBeNull();
@@ -295,7 +295,7 @@ describe('Manage Templates', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('shows that a download runs, and takes no other click until it has ended', async () => {
+  it('names the template that is being downloaded, takes no second download meanwhile, and goes on', async () => {
     withTemplates();
     const asked: string[] = [];
     let answer: () => void = () => undefined;
@@ -315,13 +315,14 @@ describe('Manage Templates', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Beta' }));
     expect(screen.queryByRole('status')).toBeNull();
     fireEvent.click(downloadButton());
-    expect(screen.getByRole('status').textContent).toBe('Downloading…');
-    for (const name of ['Download', 'Add Template...', 'Remove', 'OK', 'Cancel']) {
-      const button = screen.getByRole<HTMLButtonElement>('button', { name });
-      expect(button.disabled, name).toBe(true);
-      fireEvent.click(button);
+    // Another template is chosen meanwhile: the status still names the one that is downloaded.
+    fireEvent.click(screen.getByRole('option', { name: 'Alpha' }));
+    expect(screen.getByRole('status').textContent).toBe('Downloading Beta…');
+    expect(downloadButton().disabled).toBe(true);
+    fireEvent.click(downloadButton());
+    for (const name of ['Add Template...', 'OK', 'Cancel']) {
+      expect(screen.getByRole<HTMLButtonElement>('button', { name }).disabled, name).toBe(false);
     }
-    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
     answer();
     await waitFor(() => {
       expect(saved).toEqual(['Beta.architemplate']);
@@ -332,6 +333,48 @@ describe('Manage Templates', () => {
     expect(downloadButton().disabled).toBe(false);
     expect(asked).toEqual(['t2']);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('closes on Escape while a download runs, and the file is saved all the same', async () => {
+    withTemplates();
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get('*/api/templates/:templateId/export', async () => {
+        await held;
+        return HttpResponse.arrayBuffer(TEMPLATE_FILE);
+      }),
+    );
+    const saved = savedFiles();
+    const onClose = vi.fn();
+    renderWithProviders(<TemplateManagerDialog onClose={onClose} />);
+    fireEvent.click(await screen.findByRole('option', { name: 'Beta' }));
+    fireEvent.click(downloadButton());
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+    answer();
+    await waitFor(() => {
+      expect(saved).toEqual(['Beta.architemplate']);
+    });
+  });
+
+  it('names the downloaded file after the stored name, not after one that is typed and not saved', async () => {
+    withTemplates();
+    server.use(
+      http.get('*/api/templates/:templateId/export', () => HttpResponse.arrayBuffer(TEMPLATE_FILE)),
+    );
+    const saved = savedFiles();
+    renderWithProviders(<TemplateManagerDialog onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('option', { name: 'Alpha' }));
+    fireEvent.change(screen.getByLabelText('Name:'), { target: { value: 'Never saved' } });
+    fireEvent.click(downloadButton());
+    await waitFor(() => {
+      expect(saved).toEqual(['Alpha.architemplate']);
+    });
   });
 
   it("names the downloaded file without the characters that a file system refuses, as the app-api's own", async () => {

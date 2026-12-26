@@ -1,12 +1,12 @@
 # Commit summary: the review fixes of the templates for every user (#560)
 
-Refs #560. The review of pull request #588 (head `305afddf`; correctness, security and tests, and documents) left six findings after the refutation, all P3, with no candidate refuted. All six are fixed.
+Refs #560. The review of pull request #588 (head `305afddf`; correctness, security and tests, and documents) posted six findings, all P3. All six are fixed. The [second review](commit-summary-560-review-fixes-2.md) changed how the dialog behaves while a download runs.
 
 ## Findings
 
 - **A download that fails.** The template manager named it "Error saving template", without the app-api's reason, kept the message after a later download that succeeded, and took more clicks while a download ran.
-  - A refused download now reads "Error downloading template: " and the reason that the app-api gives, as the other calls of the web name a refusal. The last failure goes when the next download starts.
-  - While a download runs, the dialog says "Downloading…" and its buttons and Escape wait for it, as they do while it adds a file or applies its changes.
+  - A refused download now reads "Error downloading" with the name of the template, and the reason that the app-api gives, as the other calls of the web name a refusal. The last failure goes when the next download starts.
+  - While a download runs, the dialog says so and takes no second one.
   - The alert of the dialog holds the words of what failed, instead of putting "Error saving template: " before every failure. So a file that does not open reads "Error opening file: …" alone.
 - **The name of the downloaded file** goes through `safeFileName`, as the app-api's own name and the other exports of the web do.
 - **No test covered a refused download.** `apps/web/test/templates.test.tsx` does now: the reason, nothing saved, and the message gone with the next download; a download that runs; and the file name.

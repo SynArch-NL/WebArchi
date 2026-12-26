@@ -55,9 +55,8 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
   const stored = useRef(new Map<string, { name: string; description: string }>());
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  /** What the dialog does runs to its end before the next: its buttons wait for it. */
-  const busy = saving || downloading;
+  /** The name of the template that is being downloaded; the dialog goes on meanwhile. */
+  const [downloading, setDownloading] = useState<string | undefined>(undefined);
   /** The last failure, in the words of what failed. */
   const [failure, setFailure] = useState<string | undefined>(undefined);
 
@@ -167,14 +166,16 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
   };
 
   const save = async (template: Row) => {
-    setDownloading(true);
+    // The file holds the template as stored, so it has the stored name, not one typed here.
+    const name = storedOf(template.key)?.name ?? template.name;
+    setDownloading(name);
     setFailure(undefined);
     try {
-      await downloadTemplate(template.key, template.name);
+      await downloadTemplate(template.key, name);
     } catch (error: unknown) {
-      setFailure(t('templates.manager.downloadFailed', { message: messageOf(error) }));
+      setFailure(t('templates.manager.downloadFailed', { name, message: messageOf(error) }));
     } finally {
-      setDownloading(false);
+      setDownloading(undefined);
     }
   };
 
@@ -185,7 +186,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
-        if (!busy) {
+        if (!saving) {
           void cancel();
         }
       }}
@@ -230,7 +231,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             <button
               type="button"
               className={styles.button}
-              disabled={busy}
+              disabled={saving}
               onClick={() => fileInput.current?.click()}
             >
               {t('templates.manager.add')}
@@ -238,7 +239,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             <button
               type="button"
               className={styles.button}
-              disabled={selected === undefined || !selected.owner || busy}
+              disabled={selected === undefined || !selected.owner || saving}
               onClick={() => {
                 if (selected !== undefined) {
                   setRows(list.filter((row) => row.key !== selected.key));
@@ -314,13 +315,15 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             <button
               type="button"
               className={styles.button}
-              disabled={busy}
+              disabled={saving || downloading !== undefined}
               onClick={() => void save(selected)}
             >
               {t('templates.manager.download')}
             </button>
           )}
-          {downloading ? <p role="status">{t('templates.manager.downloading')}</p> : null}
+          {downloading === undefined ? null : (
+            <p role="status">{t('templates.manager.downloading', { name: downloading })}</p>
+          )}
         </div>
       </div>
       {failure === undefined ? null : (
@@ -332,7 +335,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
         <button
           type="button"
           className={styles.button}
-          disabled={busy}
+          disabled={saving}
           onClick={() => void apply()}
         >
           {t('templates.manager.ok')}
@@ -340,7 +343,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
         <button
           type="button"
           className={styles.button}
-          disabled={busy}
+          disabled={saving}
           onClick={() => void cancel()}
         >
           {t('templates.manager.cancel')}

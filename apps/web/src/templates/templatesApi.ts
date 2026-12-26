@@ -111,8 +111,8 @@ export async function updateTemplate(
 }
 
 /**
- * Asks the app-api for the .architemplate file of a template and saves it, under a file name that
- * follows the name of the template as the app-api's own does.
+ * Asks the app-api for the .architemplate file of a template and saves it under the name given, made
+ * a file name as the app-api makes its own (`safeFileName`).
  */
 export async function downloadTemplate(templateId: string, name: string): Promise<void> {
   const response = await answerOf(templateExportUrl(templateId), {
