@@ -31,7 +31,8 @@ import {
 import type { HealthyDataViolation } from '../healthydata/client.ts';
 import { requestActor } from './actor.ts';
 import { capacityOf, readModelFile, type ReadingLimits } from './file-reading.ts';
-import { ModelStoreError, type ModelStore, type ModelStoreErrorCode } from './model-store.ts';
+import type { ModelStore, ModelStoreErrorCode } from './model-store.ts';
+import { ofStorageFailure } from './storage-failure.ts';
 import {
   UploadRefusal,
   type ImportFormat,
@@ -175,14 +176,13 @@ function toIssue(issue: ModelCheckIssue): ImportIssue {
   };
 }
 
-/** A failure of the store, as the import answers it. */
-function storeFailure(error: unknown): unknown {
-  return error instanceof ModelStoreError
-    ? new ModelImportError(error.code, error.message, {
-        violations: error.violations,
-        cause: error.cause,
-      })
-    : error;
+/** A failure of the storage as the import answers it; any other error as it is. */
+function storageFailure(error: unknown): unknown {
+  return ofStorageFailure(
+    error,
+    ({ code, message, violations, cause }) =>
+      new ModelImportError(code, message, { violations, cause }),
+  );
 }
 
 function countModel(model: ArchimateModel): Omit<ImportCounts, 'images' | 'triples'> {
@@ -262,7 +262,7 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
     try {
       await options.store.write([...triples, ...extra]);
     } catch (error: unknown) {
-      throw storeFailure(error);
+      throw storageFailure(error);
     }
     return { id, iri: subject, importedAt, triples: triples.length };
   }
@@ -336,7 +336,7 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
       try {
         capacity = await capacityOf(options.store);
       } catch (error: unknown) {
-        throw storeFailure(error);
+        throw storageFailure(error);
       }
       let upload;
       try {

@@ -20,7 +20,6 @@ import {
   ELEMENT_CATEGORIES,
   ELEMENT_TYPES,
   RDF_CLASSES,
-  RDF_FEATURES,
   RDF_TERMS,
   RELATIONSHIP_TYPES,
   appearanceDefaultsOf,
@@ -64,28 +63,28 @@ import {
   metadataIri,
   modelIri,
   resourceIri,
-  storedObject,
   svgBytes,
   triplesToObjects,
-  type RdfTriple,
 } from '@webarchi/model-rdf';
 import { RE2JS } from 're2js';
 
-import {
-  HealthyDataError,
-  type HealthyDataClient,
-  type SearchObject,
-  type StoredTriple,
-  type SubjectGraph,
-  type SubjectPattern,
+import type {
+  HealthyDataClient,
+  StoredTriple,
+  SubjectGraph,
+  SubjectPattern,
 } from '../healthydata/client.ts';
-import { Permits } from '../healthydata/permits.ts';
+import { withinPermits, withPermits } from '../healthydata/permits.ts';
+import { valueOf } from '../healthydata/stored-triples.ts';
 import { summaryOf } from './catalog.ts';
-import { CLASS_BY_IRI, IMAGE_USER_CLASSES, OWNED_CLASSES } from './mapping.ts';
+import { ARCHI_ID, CLASS_BY_IRI, IMAGE_USER_CLASSES, predicateOf } from './mapping.ts';
 import { markdownText } from './markdown-text.ts';
+import { inModel, iriObject, modelQueries, ofClasses, textObject } from './model-queries.ts';
+import { readOneState, stateOf } from './one-state.ts';
 import { lastChangeFrom } from './last-change.ts';
 import type { CopySnapshot } from './operations-contract.ts';
-import { storedVersion } from './versions.ts';
+import { ofStorageFailure } from './storage-failure.ts';
+import { rdfOf, storedVersion } from './versions.ts';
 import type {
   ArmSettings as ArmSettingsResponse,
   ConceptDetails,
@@ -118,6 +117,8 @@ import type {
   VersionsResponse,
 } from './read-contract.ts';
 import { DEFAULT_SEARCH_LIMIT } from './read-contract.ts';
+
+export { READ_ATTEMPTS, READ_CHECK_CALLS } from './one-state.ts';
 
 export type ModelReadErrorCode =
   | 'ModelNotFound'
@@ -295,13 +296,6 @@ const TREE_RENDER_LENGTH = 4_096;
 
 /** Above this many subfolders, a folder's contents do not say whether each subfolder has any. */
 const MAX_CONTENT_PROBES = 100;
-/**
- * A large set of objects is searched in chunks of this many, in parallel: HealthyData pages each
- * search one page at a time, so one search over thousands of objects is a long chain of calls.
- */
-const CHUNK = 200;
-/** The permits of the read that is running; every read gets its own (`guarded`). */
-const readPermits = new AsyncLocalStorage<Permits>();
 
 /** The question of a conditional read that runs (performance plan F9): asked once, of its model. */
 const conditionalRead = new AsyncLocalStorage<{
@@ -316,20 +310,6 @@ export class ReadUnchanged extends Error {
     super('The caller holds the answer of the read already');
     this.name = 'ReadUnchanged';
   }
-}
-
-/** Runs one HealthyData call within the permits of the running read. */
-function limited<T>(task: () => Promise<T>): Promise<T> {
-  const permits = readPermits.getStore();
-  return permits === undefined ? task() : permits.run(task);
-}
-
-function chunks<T>(items: readonly T[]): T[][] {
-  const result: T[][] = [];
-  for (let start = 0; start < items.length; start += CHUNK) {
-    result.push(items.slice(start, start + CHUNK));
-  }
-  return result;
 }
 
 /**
@@ -367,16 +347,7 @@ function reachesOf(texts: readonly string[]) {
   };
 }
 
-function predicateOf(feature: string): string {
-  const mapping = RDF_FEATURES[feature];
-  if (mapping?.kind === 'literal' || mapping?.kind === 'reference' || mapping?.kind === 'value') {
-    return mapping.predicate;
-  }
-  throw new Error(`The RDF mapping stores no predicate for ${feature}`);
-}
-
 const PREDICATES = {
-  archiId: predicateOf('Identifier.id'),
   source: predicateOf('ArchimateRelationship.source'),
   target: predicateOf('ArchimateRelationship.target'),
   element: predicateOf('DiagramModelArchimateObject.archimateElement'),
@@ -397,13 +368,6 @@ function classIri(className: string): string {
   }
   return mapping.iri;
 }
-
-const iriObject = (value: string): SearchObject => ({ termType: 'iri', value });
-const idObject = (value: string): SearchObject => ({
-  termType: 'literal',
-  value,
-  datatype: 'xsd:string',
-});
 
 /** The fields of a decoded object, without its class-specific type. */
 function fields(object: ModelObject): Readonly<Record<string, unknown>> {
@@ -481,27 +445,10 @@ function kindOf(className: string): NodeKind {
 
 /** The last change of a model from the triples of the model resource, when it has one. */
 function lastChangeOf(own: readonly StoredTriple[]): { lastChange?: LastChange } {
-  return lastChangeFrom(
-    (predicate) => own.find((triple) => triple.predicate === predicate)?.object,
-  );
-}
-
-function toRdf(triples: Iterable<StoredTriple>): RdfTriple[] {
-  const result: RdfTriple[] = [];
-  for (const { subject, predicate, object } of triples) {
-    const term = storedObject(predicate, object);
-    if (term !== undefined) {
-      result.push({ subject, predicate, object: term });
-    }
-  }
-  return result;
+  return lastChangeFrom((predicate) => valueOf(own, predicate));
 }
 
 const triplesOf = (graphs: readonly SubjectGraph[]) => graphs.flatMap((graph) => graph.triples);
-
-function valueOf(graph: SubjectGraph, predicate: string): string | undefined {
-  return graph.triples.find((triple) => triple.predicate === predicate)?.object;
-}
 
 function hasType(graph: SubjectGraph, className: string): boolean {
   const iri = classIri(className);
@@ -511,7 +458,7 @@ function hasType(graph: SubjectGraph, className: string): boolean {
 }
 
 function positionOf(graph: SubjectGraph): number {
-  const position = Number(valueOf(graph, RDF_TERMS.position));
+  const position = Number(valueOf(graph.triples, RDF_TERMS.position));
   return Number.isInteger(position) ? position : 0;
 }
 
@@ -529,29 +476,25 @@ function missingEnd(id: string): ModelReadError {
  */
 async function guarded<T>(run: () => Promise<T>): Promise<T> {
   try {
-    return await readPermits.run(new Permits(), run);
+    return await withPermits(run);
   } catch (error: unknown) {
-    if (error instanceof HealthyDataError) {
-      throw new ModelReadError('StorageUnavailable', error.message);
-    }
     if (error instanceof ModelRdfError) {
       throw new ModelReadError(
         'StoredModelInvalid',
         `The stored model cannot be read: ${error.message}`,
       );
     }
-    throw error;
+    throw ofStorageFailure(
+      error,
+      ({ message }) => new ModelReadError('StorageUnavailable', message),
+    );
   }
 }
 
-/** A read of a model that a write interrupted is repeated once (ADR-0014). */
-export const READ_ATTEMPTS = 2;
-
-/** The calls of the check of a read: the model's own triples before and after it. */
-export const READ_CHECK_CALLS = 2;
-
 export function createModelReader(options: ModelReaderOptions): ModelReader {
-  const { client } = options;
+  const client = withinPermits(options.client);
+  const { contentsOf, ownedBy, resourcesAt, resourcesById, searchByObjects, subtreeOf } =
+    modelQueries(client);
 
   function modelIriOf(modelId: string): string {
     if (!isModelId(modelId)) {
@@ -573,86 +516,33 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     }
   }
 
-  const search = (patterns: readonly SubjectPattern[]) =>
-    limited(() => client.subjectGraphsMatching(patterns));
-  const subjectTriples = (subject: string) => limited(() => client.triplesOfSubject(subject));
-
-  /** The IDs of a model's own triples, which every write of the model changes (ADR-0011). */
-  async function fingerprintOf(model: string): Promise<string> {
-    return (await subjectTriples(model))
-      .map((triple) => triple.id)
-      .sort()
-      .join(' ');
-  }
+  const search = (patterns: readonly SubjectPattern[]) => client.subjectGraphsMatching(patterns);
+  const subjectTriples = (subject: string) => client.triplesOfSubject(subject);
 
   /**
-   * Runs a read of several calls between two reads of the model's own triples, and once more when
-   * they differ (ADR-0011, ADR-0014). Every edit replaces the model's last change, the semantic
-   * installation replaces a demo model, and a delete removes a model: equal triples, by their
-   * IDs, before and after mean that no write came in between, so the read saw one state. A
-   * conditional read asks its question here, of its first read of the model (F9, #77).
+   * Runs a read of several calls so that it saw one state of the model (`one-state.ts`), and once
+   * more when a write came in between. A conditional read asks its question here, of its first
+   * read of the model (F9, #77).
    */
   async function consistent<T>(modelId: string, run: () => Promise<T>): Promise<T> {
     const model = modelIriOf(modelId);
-    const fingerprint = () => fingerprintOf(model);
-    let before = await fingerprint();
+    const readOwn = () => subjectTriples(model);
+    const before = await readOwn();
     const store = conditionalRead.getStore();
     const conditional = store?.model === model && !store.asked ? store : undefined;
     if (conditional !== undefined) {
       conditional.asked = true;
-      if (conditional.question.unchanged(before)) {
+      if (conditional.question.unchanged(stateOf(before))) {
         throw new ReadUnchanged();
       }
     }
-    for (let attempt = 1; ; attempt++) {
-      // A write may make an intermediate reconstruction fail (for example, it removes a
-      // relationship endpoint between two calls). Check the fingerprint even on that failure.
-      const result = await run().then(
-        (value) => ({ ok: true as const, value }),
-        (error: unknown) => ({ ok: false as const, error }),
-      );
-      const after = await fingerprint();
-      if (after === before || attempt === READ_ATTEMPTS) {
-        if (!result.ok) {
-          throw result.error;
-        }
-        // The state the answer is of, for its ETag: none when the reads did not settle on one.
-        conditional?.question.settled(after === before ? after : undefined);
-        return result.value;
-      }
-      before = after;
-    }
-  }
-  const treeClassPattern: SubjectPattern = {
-    predicate: RDF_TERMS.type,
-    objects: TREE_CLASSES.map((name) => iriObject(classIri(name))),
-  };
-  /**
-   * The graphs of the subjects that match `fixed` and have one of `objects` for `predicate`:
-   * one search per chunk of objects, in parallel. No objects make no call.
-   */
-  async function searchByObjects(
-    fixed: readonly SubjectPattern[],
-    predicate: string,
-    objects: readonly SearchObject[],
-  ): Promise<SubjectGraph[]> {
-    const found = await Promise.all(
-      chunks(objects).map((chunk) => search([...fixed, { predicate, objects: chunk }])),
-    );
-    return found.flat();
+    const { value, own, settled } = await readOneState(before, readOwn, run);
+    // The state the answer is of, for its ETag: none when the reads did not settle on one.
+    conditional?.question.settled(settled ? stateOf(own) : undefined);
+    return value;
   }
 
-  const contentsOf = (containers: readonly string[]) =>
-    searchByObjects([], RDF_TERMS.container, containers.map(iriObject));
-
-  /** The graphs of the resources of a model with the given Archi IDs. */
-  function resourcesById(model: string, archiIds: Iterable<string>): Promise<SubjectGraph[]> {
-    return searchByObjects(
-      [{ predicate: RDF_TERMS.model, objects: [iriObject(model)] }],
-      PREDICATES.archiId,
-      [...new Set(archiIds)].map(idObject),
-    );
-  }
+  const treeClassPattern = ofClasses(TREE_CLASSES.map(classIri));
 
   /** Whether each folder has contents: one search of one result per folder, in parallel. */
   async function contentFlags(folders: readonly string[]): Promise<Map<string, boolean>> {
@@ -661,11 +551,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     }
     const flags = await Promise.all(
       folders.map(async (folder) => {
-        const first = await limited(() =>
-          client.subjectGraphsMatching(
-            [{ predicate: RDF_TERMS.container, objects: [iriObject(folder)] }, treeClassPattern],
-            { firstPage: 1 },
-          ),
+        const first = await client.subjectGraphsMatching(
+          [{ predicate: RDF_TERMS.container, objects: [iriObject(folder)] }, treeClassPattern],
+          { firstPage: 1 },
         );
         return [folder, first.length > 0] as const;
       }),
@@ -680,7 +568,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
   ) {
     const folderOf = (iri: string): string | undefined => {
       const graph = graphBySubject.get(iri);
-      const container = graph === undefined ? undefined : valueOf(graph, RDF_TERMS.container);
+      const container =
+        graph === undefined ? undefined : valueOf(graph.triples, RDF_TERMS.container);
       return container !== undefined && objects.get(container)?.eClass === 'Folder'
         ? container
         : undefined;
@@ -773,7 +662,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
   /** The objects of resources without what they contain, by IRI. */
   function shallow(model: string, graphs: readonly SubjectGraph[]): Map<string, ModelObject> {
     return triplesToObjects(
-      toRdf(triplesOf(graphs)),
+      rdfOf(triplesOf(graphs)),
       model,
       graphs.map((graph) => graph.subject),
       { withContents: false },
@@ -942,13 +831,13 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     ]);
     const used = new Set<string>();
     for (const graph of elementUses) {
-      const target = valueOf(graph, PREDICATES.element);
+      const target = valueOf(graph.triples, PREDICATES.element);
       if (target !== undefined) {
         used.add(target);
       }
     }
     for (const graph of relationshipUses) {
-      const target = valueOf(graph, PREDICATES.relationship);
+      const target = valueOf(graph.triples, PREDICATES.relationship);
       if (target !== undefined) {
         used.add(target);
       }
@@ -960,18 +849,14 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
   async function profilesOf(model: string): Promise<Map<string, ModelObject>> {
     const graphs = await search([
       { predicate: RDF_TERMS.container, objects: [iriObject(model)] },
-      { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Profile'))] },
+      ofClasses([classIri('Profile')]),
     ]);
     return shallow(model, graphs);
   }
 
   /** The properties of the given resources, in one search per chunk. */
   const propertiesOf = (containers: readonly string[]) =>
-    searchByObjects(
-      [{ predicate: RDF_TERMS.type, objects: [iriObject(classIri('Property'))] }],
-      RDF_TERMS.container,
-      containers.map(iriObject),
-    );
+    contentsOf(containers, [classIri('Property')]);
 
   /** Resources decoded with their properties, by IRI. */
   function withProperties(
@@ -980,7 +865,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     properties: readonly SubjectGraph[],
   ): Map<string, ModelObject> {
     return triplesToObjects(
-      toRdf([...triplesOf(graphs), ...triplesOf(properties)]),
+      rdfOf([...triplesOf(graphs), ...triplesOf(properties)]),
       model,
       graphs.map((graph) => graph.subject),
     );
@@ -993,13 +878,13 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
   function expressionsAmong(features: readonly SubjectGraph[]): Map<string, string> {
     const expressions = new Map<string, string>();
     for (const graph of [...features].sort((a, b) => positionOf(a) - positionOf(b))) {
-      const owner = valueOf(graph, RDF_TERMS.container);
+      const owner = valueOf(graph.triples, RDF_TERMS.container);
       if (
         owner !== undefined &&
         !expressions.has(owner) &&
-        valueOf(graph, PREDICATES.featureName) === LABEL_EXPRESSION
+        valueOf(graph.triples, PREDICATES.featureName) === LABEL_EXPRESSION
       ) {
-        expressions.set(owner, valueOf(graph, PREDICATES.featureValue) ?? '');
+        expressions.set(owner, valueOf(graph.triples, PREDICATES.featureValue) ?? '');
       }
     }
     return expressions;
@@ -1007,11 +892,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
 
   /** The features of the given resources, in one search per chunk. */
   const featuresOf = (containers: readonly string[]) =>
-    searchByObjects(
-      [{ predicate: RDF_TERMS.type, objects: [iriObject(classIri('Feature'))] }],
-      RDF_TERMS.container,
-      containers.map(iriObject),
-    );
+    contentsOf(containers, [classIri('Feature')]);
 
   /**
    * The label expression of the nearest folder at or above each given folder
@@ -1032,20 +913,14 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     let level = [...new Set(folders)];
     while (level.length > 0) {
       level.forEach((folder) => seen.add(folder));
-      const [graphs, features] = await Promise.all([
-        resourcesById(
-          model,
-          level.flatMap((folder) => archiIdOf(model, folder) ?? []),
-        ),
-        featuresOf(level),
-      ]);
+      const [graphs, features] = await Promise.all([resourcesAt(model, level), featuresOf(level)]);
       for (const [folder, expression] of expressionsAmong(features)) {
         expressions.set(folder, expression);
       }
       const next = new Set<string>();
       for (const graph of graphs) {
         read.set(graph.subject, graph);
-        const parent = valueOf(graph, RDF_TERMS.container);
+        const parent = valueOf(graph.triples, RDF_TERMS.container);
         parents.set(graph.subject, parent);
         if (
           parent !== undefined &&
@@ -1085,7 +960,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
   ): Map<string, ModelObject> {
     const byOwner = new Map<string, SubjectGraph[]>();
     for (const graph of propertyGraphs) {
-      const owner = valueOf(graph, RDF_TERMS.container);
+      const owner = valueOf(graph.triples, RDF_TERMS.container);
       if (owner !== undefined) {
         const list = byOwner.get(owner);
         if (list === undefined) {
@@ -1108,8 +983,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
                   .sort((a, b) => positionOf(a) - positionOf(b))
                   .map((graph) => ({
                     eClass: 'Property',
-                    key: valueOf(graph, PREDICATES.key) ?? '',
-                    value: valueOf(graph, PREDICATES.value) ?? '',
+                    key: valueOf(graph.triples, PREDICATES.key) ?? '',
+                    value: valueOf(graph.triples, PREDICATES.value) ?? '',
                   })),
               } as ModelObject),
         ];
@@ -1266,7 +1141,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       kindOf(referencedObjects.get(graph.subject)?.eClass ?? '') === 'view';
     const conceptGraphs = referenceGraphs.filter((graph) => !isView(graph));
     const viewGraphs = referenceGraphs.filter(isView);
-    const containerOf = (graph: SubjectGraph) => valueOf(graph, RDF_TERMS.container);
+    const containerOf = (graph: SubjectGraph) => valueOf(graph.triples, RDF_TERMS.container);
 
     // What the expressions reach, and what property values that they show reach in turn.
     const first = reachesOf(expressions);
@@ -1280,9 +1155,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     const needs = reachesOf([...expressions, ...propertyValues]);
 
     // The model, the folders, and the relationships with their other ends, in parallel.
-    const viewFolder = viewTriples.find(
-      (triple) => triple.predicate === RDF_TERMS.container,
-    )?.object;
+    const viewFolder = valueOf(viewTriples, RDF_TERMS.container);
     const folderIris = needs.folders
       ? [
           ...new Set(
@@ -1296,12 +1169,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     const [modelTriples, modelProperties, folderGraphs, relationGraphs] = await Promise.all([
       needs.model ? subjectTriples(model) : Promise.resolve([]),
       needs.model && needs.properties ? propertiesOf([model]) : Promise.resolve([]),
-      folderIris.length > 0
-        ? resourcesById(
-            model,
-            folderIris.flatMap((iri) => archiIdOf(model, iri) ?? []),
-          )
-        : Promise.resolve([]),
+      resourcesAt(model, folderIris),
       needs.relations
         ? Promise.all([
             searchByObjects([], PREDICATES.source, conceptIris.map(iriObject)),
@@ -1330,7 +1198,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     const modelObject =
       modelTriples.length > 0
         ? triplesToObjects(
-            toRdf([...modelTriples, ...triplesOf(modelProperties)]),
+            rdfOf([...modelTriples, ...triplesOf(modelProperties)]),
             model,
             [model],
             { withContents: true },
@@ -1408,20 +1276,17 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       await assertModel(model, modelId);
       throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
     }
-    // Down through the contained resources, one search per level. Resources without an Archi
-    // ID (bendpoints, properties, features) contain nothing, so they end the descent. What a
-    // level references (concepts and views) is read beside the next level's search (performance
-    // plan F5, #248), each once.
-    const graphs = [...first];
+    // Down through the contained resources (`subtreeOf`). What a level references (concepts and
+    // views) is read beside the next level's search (performance plan F5, #248), each once.
     const referenced = new Set<string>();
     const referenceReads: Promise<SubjectGraph[]>[] = [];
     const readReferences = (level: readonly SubjectGraph[]) => {
       const found: string[] = [];
       for (const graph of level) {
         const targets = [
-          valueOf(graph, PREDICATES.element),
-          valueOf(graph, PREDICATES.relationship),
-          valueOf(graph, predicateOf('DiagramModelReference.referencedModel')),
+          valueOf(graph.triples, PREDICATES.element),
+          valueOf(graph.triples, PREDICATES.relationship),
+          valueOf(graph.triples, predicateOf('DiagramModelReference.referencedModel')),
         ];
         for (const target of targets) {
           const id = target === undefined ? undefined : archiIdOf(model, target);
@@ -1438,22 +1303,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         referenceReads.push(reading);
       }
     };
-    let level = first;
-    for (;;) {
-      const containers = level
-        .map((graph) => graph.subject)
-        .filter((subject) => archiIdOf(model, subject) !== undefined);
-      // The next level's search first, so that the references do not hold the read's permits
-      // before it.
-      const next = containers.length === 0 ? undefined : contentsOf(containers);
-      readReferences(level);
-      if (next === undefined) {
-        break;
-      }
-      level = await next;
-      graphs.push(...level);
-    }
-    const object = triplesToObjects(toRdf([...own, ...triplesOf(graphs)]), model, [view]).get(view);
+    const graphs = await subtreeOf(model, first, readReferences);
+    const object = triplesToObjects(rdfOf([...own, ...triplesOf(graphs)]), model, [view]).get(view);
     if (object === undefined) {
       throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
     }
@@ -1487,7 +1338,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           }
           // Everything but the folders: their contents are the tree's.
           const parts = contents.filter((graph) => !hasType(graph, 'Folder'));
-          const object = triplesToObjects(toRdf([...own, ...triplesOf(parts)]), model, [model]).get(
+          const object = triplesToObjects(rdfOf([...own, ...triplesOf(parts)]), model, [model]).get(
             model,
           );
           const values = object === undefined ? {} : fields(object);
@@ -1529,7 +1380,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           const model = modelIriOf(modelId);
           const graphs = await search([
             { predicate: RDF_TERMS.container, objects: [iriObject(model)] },
-            { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Folder'))] },
+            ofClasses([classIri('Folder')]),
           ]);
           if (graphs.length === 0) {
             await assertModel(model, modelId);
@@ -1577,8 +1428,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           const properties = contained
             .filter(isProperty)
             .map((graph) => ({
-              key: valueOf(graph, PREDICATES.key) ?? '',
-              value: valueOf(graph, PREDICATES.value) ?? '',
+              key: valueOf(graph.triples, PREDICATES.key) ?? '',
+              value: valueOf(graph.triples, PREDICATES.value) ?? '',
               position: positionOf(graph),
             }))
             .sort((a, b) => a.position - b.position)
@@ -1610,7 +1461,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             .map((graph) => graph.subject);
           // The label expression of this folder, or of the nearest folder above it, renders the
           // concepts and views in it; the folders above are read beside the rest.
-          const parent = valueOf({ subject: folder, triples: own }, RDF_TERMS.container);
+          const parent = valueOf(own, RDF_TERMS.container);
           const ownExpression = expressionsAmong(contained.filter(isFeature)).get(folder);
           const [used, references, contents, ancestors] = await Promise.all([
             usedInViews(concepts),
@@ -1697,7 +1548,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
               `No concept ${conceptId} in model ${modelId}`,
             );
           }
-          const object = triplesToObjects(toRdf([...own, ...triplesOf(contents)]), model, [
+          const object = triplesToObjects(rdfOf([...own, ...triplesOf(contents)]), model, [
             concept,
           ]).get(concept);
           if (object === undefined) {
@@ -1717,7 +1568,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             ),
           );
           const byId = new Map([...referenced.values()].map((item) => [text(item, 'id'), item]));
-          const container = own.find((triple) => triple.predicate === RDF_TERMS.container)?.object;
+          const container = valueOf(own, RDF_TERMS.container);
           const values = fields(object);
           const kind = kindOf(object.eClass);
           const ref = (id: string) => {
@@ -1850,7 +1701,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             const containers = new Set<string>();
             for (const graph of pending) {
               visited.add(graph.subject);
-              const container = valueOf(graph, RDF_TERMS.container);
+              const container = valueOf(graph.triples, RDF_TERMS.container);
               if (container === undefined) {
                 continue;
               }
@@ -1860,23 +1711,15 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
                 containers.add(container);
               }
             }
-            const next = [...containers].flatMap((iri) => {
-              const id = archiIdOf(model, iri);
-              return id === undefined ? [] : [id];
-            });
-            pending = next.length === 0 ? [] : await resourcesById(model, next);
+            pending = await resourcesAt(model, containers);
           }
-          const viewIds = [...views].flatMap((iri) => {
-            const id = archiIdOf(model, iri);
-            return id === undefined ? [] : [id];
-          });
-          const viewGraphs = await resourcesById(model, viewIds);
+          const viewGraphs = await resourcesAt(model, views);
           const objects = shallow(model, viewGraphs);
           // A view below a folder with a label expression shows its rendered text, as Archi's
           // table of the views that use a concept does (`UsedInViewsSection`).
           const folderOfView = new Map(
             viewGraphs.flatMap((graph) => {
-              const folder = valueOf(graph, RDF_TERMS.container);
+              const folder = valueOf(graph.triples, RDF_TERMS.container);
               return folder !== undefined && isIriOfKind(model, folder, 'folder')
                 ? [[graph.subject, folder] as const]
                 : [];
@@ -2044,18 +1887,15 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       guarded(() =>
         consistent(modelId, async () => {
           const model = modelIriOf(modelId);
-          const graphs = await search([
-            { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
-            { predicate: RDF_TERMS.type, objects: [iriObject(RDF_TERMS.imageClass)] },
-          ]);
+          const graphs = await search([inModel(model), ofClasses([RDF_TERMS.imageClass])]);
           if (graphs.length === 0) {
             await assertModel(model, modelId);
           }
           // Archi's image gallery (ImageManagerDialog) shows the smallest first.
           const found = graphs.flatMap((graph) => {
-            const path = valueOf(graph, RDF_TERMS.imagePath);
-            const data = valueOf(graph, RDF_TERMS.imageData);
-            const source = valueOf(graph, RDF_TERMS.imageSvg);
+            const path = valueOf(graph.triples, RDF_TERMS.imagePath);
+            const data = valueOf(graph.triples, RDF_TERMS.imageData);
+            const source = valueOf(graph.triples, RDF_TERMS.imageSvg);
             const bytes =
               data !== undefined
                 ? data.length / 2
@@ -2067,14 +1907,11 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           // The objects that show an image: diagram objects and specializations with its path
           // (ArchiveManager.getImagePaths), the images themselves aside.
           const users = await searchByObjects(
-            [
-              { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
-              { predicate: RDF_TERMS.type, objects: IMAGE_USER_CLASSES.map(iriObject) },
-            ],
+            [inModel(model), ofClasses(IMAGE_USER_CLASSES)],
             RDF_TERMS.imagePath,
-            found.map(({ path }) => idObject(path)),
+            found.map(({ path }) => textObject(path)),
           );
-          const used = new Set(users.map((graph) => valueOf(graph, RDF_TERMS.imagePath)));
+          const used = new Set(users.map((graph) => valueOf(graph.triples, RDF_TERMS.imagePath)));
           const items = found.map((item) => ({ ...item, used: used.has(item.path) }));
           items.sort(
             (a, b) => a.bytes - b.bytes || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
@@ -2087,10 +1924,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       guarded(() =>
         consistent(modelId, async () => {
           const model = modelIriOf(modelId);
-          const graphs = await search([
-            { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
-            { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Profile'))] },
-          ]);
+          const graphs = await search([inModel(model), ofClasses([classIri('Profile')])]);
           if (graphs.length === 0) {
             await assertModel(model, modelId);
             return { items: [] };
@@ -2099,16 +1933,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           // What the specializations own (their features), and the concepts that have them
           // (ArchimateModelUtils.findProfilesUsage).
           const [owned, users] = await Promise.all([
-            searchByObjects(
-              [{ predicate: RDF_TERMS.type, objects: OWNED_CLASSES.map(iriObject) }],
-              RDF_TERMS.container,
-              subjects.map(iriObject),
-            ),
-            searchByObjects(
-              [{ predicate: RDF_TERMS.model, objects: [iriObject(model)] }],
-              PREDICATES.profile,
-              subjects.map(iriObject),
-            ),
+            ownedBy(subjects),
+            searchByObjects([inModel(model)], PREDICATES.profile, subjects.map(iriObject)),
           ]);
           const usage = new Map<string, number>();
           for (const triple of triplesOf(users)) {
@@ -2119,7 +1945,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           const ownedTriples = triplesOf(owned);
           const objects = shallow(model, graphs);
           const positionOf = (graph: SubjectGraph) =>
-            Number(valueOf(graph, RDF_TERMS.position) ?? Number.MAX_SAFE_INTEGER);
+            Number(valueOf(graph.triples, RDF_TERMS.position) ?? Number.MAX_SAFE_INTEGER);
           const items = [...graphs]
             .sort((a, b) => positionOf(a) - positionOf(b))
             .flatMap((graph) => {
@@ -2153,13 +1979,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           const model = modelIriOf(modelId);
           const groups = treeGroups(filter.types, filter.views);
           const byType = (classes: readonly string[]) =>
-            search([
-              { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
-              {
-                predicate: RDF_TERMS.type,
-                objects: classes.map((name) => iriObject(classIri(name))),
-              },
-            ]);
+            search([inModel(model), ofClasses(classes.map(classIri))]);
           const [groupGraphs, profiles, propertyGraphs] = await Promise.all([
             Promise.all(groups.map(byType)),
             profilesOf(model),
@@ -2177,14 +1997,14 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             { key: string; value: string; position: number }[]
           >();
           for (const graph of propertyGraphs) {
-            const owner = valueOf(graph, RDF_TERMS.container);
+            const owner = valueOf(graph.triples, RDF_TERMS.container);
             if (owner === undefined || !objects.has(owner)) {
               continue;
             }
             const list = propertiesOf.get(owner) ?? [];
             list.push({
-              key: valueOf(graph, PREDICATES.key) ?? '',
-              value: valueOf(graph, PREDICATES.value) ?? '',
+              key: valueOf(graph.triples, PREDICATES.key) ?? '',
+              value: valueOf(graph.triples, PREDICATES.value) ?? '',
               position: positionOf(graph),
             });
             propertiesOf.set(owner, list);
@@ -2315,13 +2135,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             subjectTriples(model),
             Promise.all(
               treeGroups().map((classes) =>
-                search([
-                  { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
-                  {
-                    predicate: RDF_TERMS.type,
-                    objects: classes.map((name) => iriObject(classIri(name))),
-                  },
-                ]),
+                search([inModel(model), ofClasses(classes.map(classIri))]),
               ),
             ),
             profilesOf(model),
@@ -2452,12 +2266,10 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           }
           // Up through the folders above it, one read per level, to the model.
           const path: string[] = [];
-          let container = valueOf(graph, RDF_TERMS.container);
+          let container = valueOf(graph.triples, RDF_TERMS.container);
           while (container !== undefined && container !== model && !path.includes(container)) {
             path.unshift(container);
-            container = (await subjectTriples(container)).find(
-              (triple) => triple.predicate === RDF_TERMS.container,
-            )?.object;
+            container = valueOf(await subjectTriples(container), RDF_TERMS.container);
           }
           return {
             id: objectId,
@@ -2479,8 +2291,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           throw new ModelReadError('ImageNotFound', `No image ${path} in model ${modelId}`);
         }
         // Stored as its bytes in hexadecimal, or as its SVG source (to-triples.ts of model-rdf).
-        const data = triples.find((triple) => triple.predicate === RDF_TERMS.imageData)?.object;
-        const source = triples.find((triple) => triple.predicate === RDF_TERMS.imageSvg)?.object;
+        const data = valueOf(triples, RDF_TERMS.imageData);
+        const source = valueOf(triples, RDF_TERMS.imageSvg);
         const bytes =
           data !== undefined ? fromHex(data) : source !== undefined ? svgBytes(source) : undefined;
         if (bytes === undefined) {
@@ -2496,10 +2308,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       guarded(() =>
         consistent(modelId, async () => {
           const model = modelIriOf(modelId);
-          const graphs = await search([
-            { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
-            { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Property'))] },
-          ]);
+          const graphs = await search([inModel(model), ofClasses([classIri('Property')])]);
           if (graphs.length === 0) {
             await assertModel(model, modelId);
           }
@@ -2507,7 +2316,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           // sorted ignoring case.
           const keys = new Set<string>();
           for (const graph of graphs) {
-            const key = valueOf(graph, PREDICATES.key);
+            const key = valueOf(graph.triples, PREDICATES.key);
             if (key !== undefined && javaTrim(key) !== '') {
               keys.add(key);
             }
@@ -2520,10 +2329,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       guarded(() =>
         consistent(modelId, async () => {
           const model = modelIriOf(modelId);
-          const graphs = await search([
-            { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
-            { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Property'))] },
-          ]);
+          const graphs = await search([inModel(model), ofClasses([classIri('Property')])]);
           if (graphs.length === 0) {
             await assertModel(model, modelId);
           }
@@ -2532,8 +2338,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           const metadata = metadataIri(model);
           const counts = new Map<string, number>();
           for (const graph of graphs) {
-            if (valueOf(graph, RDF_TERMS.container) !== metadata) {
-              const key = valueOf(graph, PREDICATES.key) ?? '';
+            if (valueOf(graph.triples, RDF_TERMS.container) !== metadata) {
+              const key = valueOf(graph.triples, PREDICATES.key) ?? '';
               counts.set(key, (counts.get(key) ?? 0) + 1);
             }
           }
@@ -2552,9 +2358,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           // A key is stored as a literal, which a search finds exactly; an empty key is not
           // stored, so its properties are those without one.
           const graphs = await search([
-            { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
-            { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Property'))] },
-            ...(key === '' ? [] : [{ predicate: PREDICATES.key, objects: [idObject(key)] }]),
+            inModel(model),
+            ofClasses([classIri('Property')]),
+            ...(key === '' ? [] : [{ predicate: PREDICATES.key, objects: [textObject(key)] }]),
           ]);
           if (graphs.length === 0) {
             await assertModel(model, modelId);
@@ -2566,8 +2372,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             if (values.size >= MAX_SUGGESTIONS) {
               break;
             }
-            const value = valueOf(graph, PREDICATES.value);
-            if ((valueOf(graph, PREDICATES.key) ?? '') === key && value !== undefined) {
+            const value = valueOf(graph.triples, PREDICATES.value);
+            if ((valueOf(graph.triples, PREDICATES.key) ?? '') === key && value !== undefined) {
               if (javaTrim(value) !== '') {
                 values.add(value);
               }
@@ -2595,7 +2401,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           const concepts = new Map(
             [
               ...triplesToObjects(
-                toRdf([...triplesOf(conceptGraphs), ...triplesOf(contained)]),
+                rdfOf([...triplesOf(conceptGraphs), ...triplesOf(contained)]),
                 model,
                 subjects,
               ).values(),
@@ -2633,7 +2439,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             { readonly kind: VersionKind; readonly graph: SubjectGraph }
           >();
           for (const graph of await resourcesById(model, ids)) {
-            const id = valueOf(graph, PREDICATES.archiId);
+            const id = valueOf(graph.triples, ARCHI_ID);
             const kind = versionKindOf(graph);
             if (id !== undefined && kind !== undefined) {
               kinds.set(id, { kind, graph });
@@ -2644,12 +2450,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           }
           // The resources that the objects own without an Archi ID: properties and features.
           const subjects = [...kinds.values()].map(({ graph }) => graph.subject);
-          const owned = await searchByObjects(
-            [{ predicate: RDF_TERMS.type, objects: OWNED_CLASSES.map(iriObject) }],
-            RDF_TERMS.container,
-            subjects.map(iriObject),
-          );
-          const ownedTriples = triplesOf(owned);
+          const ownedTriples = triplesOf(await ownedBy(subjects));
           // The names from the same triples as the versions.
           const objects = shallow(
             model,

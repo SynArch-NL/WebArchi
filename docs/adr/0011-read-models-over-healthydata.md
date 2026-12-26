@@ -105,6 +105,16 @@ Since the performance plan's F9 (#77), those reads are conditional, except the v
 
 A request that names that `ETag` in `If-None-Match` (compared weakly, as nginx makes the `ETag` of an answer it compresses weak) is answered `304` after one call: the check of consistency's first read of the model's own triples. An answer in full therefore costs no call more. When a write came in between and the read was repeated, the `ETag` is of the state that the repeated read settled on, and none is answered when it settled on none. `If-None-Match: *` names any answer there is: the read goes on, and answers `304` once it has found one, or its error when there is none. An error answers no `ETag`. A changed grant or level changes the `access`, and so the `ETag` (ADR-0016). A release or a restart of the app-api changes it too, so an answer in another form is never taken for an unchanged one. The browser asks again with the `ETag` by itself, after the freshness of a read and on a return to the window.
 
+### The queries are one module, for the reads and the edits
+
+Since issue #315 (2026-12-26) the read models, the editor, and the deletion ask Trilibre through one module of queries over a client, `apps/app-api/src/models/model-queries.ts`: the subjects that have one of a set of objects, the resources with a set of Archi IDs, what a set of containers holds, and everything within a resource, level by level. Before it each had its own, which differed: the editor searched some sets in one search however large they were, which Trilibre refuses above its limit on the objects of a search.
+
+- **A set is searched in chunks by every query,** 200 objects each and at once, and a subject that several chunks find is answered once, as one search answers it.
+- **The permits are the client's, not the queries'** (`withinPermits`, `apps/app-api/src/healthydata/permits.ts`): the client that calls Trilibre takes one for each call, and everything else is built over it. A compound reads through an overlay of that client, and one read of the overlay can take several calls; permits around the queries as well would let a query hold one while its calls wait for another, and twelve such queries would wait for good. A call that still waits when its read or edit has answered is not started.
+- **The check that a read saw one state** (above) is one function for the read models and for the read of a whole model (`apps/app-api/src/models/one-state.ts`). So the read of a whole model is repeated too when a write came in between and the read failed, which only the read models did.
+
+No bound of the route table changes by it.
+
 ### Labels and order of the model tree, as Archi has them
 
 This follows Archi's `TreeModelViewer` and `ArchiLabelProvider`. The app-api returns the nodes ordered and labelled, so that every client shows the same tree.

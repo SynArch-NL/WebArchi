@@ -182,6 +182,23 @@ describe('Save As Template', () => {
       'ModelNotFound',
     ]);
   });
+
+  it('refuses a thumbnail whose base64 lacks its padding, as an image of an operation is refused', async () => {
+    const padded = PNG.toString('base64');
+    expect(padded).toMatch(/=$/);
+
+    const refused = await saveAsTemplate({
+      modelId: 'm1',
+      name: 'T',
+      thumbnails: [{ number: 2, png: padded.replace(/=+$/, '') }],
+    });
+
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json<{ code: string; message: string }>()).toMatchObject({
+      code: 'InvalidThumbnail',
+      message: 'The thumbnail 2 is not base64',
+    });
+  });
 });
 
 describe('template files', () => {

@@ -44,6 +44,7 @@
 
 const OPERATIONS = 'apps/app-api/src/models/operations.ts';
 const READER = 'apps/app-api/src/models/reader.ts';
+const MODEL_QUERIES = 'apps/app-api/src/models/model-queries.ts';
 const FROM_TRIPLES = 'packages/model-rdf/src/from-triples.ts';
 /** The tests of the order of what HealthyData reads (#324). */
 const READ_ORDER_TESTS = 'apps/app-api/test/read-order.test.ts';
@@ -206,7 +207,7 @@ export const MUTANTS = [
     id: 'position-paste-profile-count',
     rule: 'A specialization that a paste brings takes the place after the highest one of the model',
     file: OPERATIONS,
-    find: '          Math.max(\n            -1,\n            ...profiles.map((graph) => Number(valueIn(graph.triples, RDF_TERMS.position) ?? -1)),\n          ) + 1;',
+    find: '          Math.max(\n            -1,\n            ...profiles.map((graph) => Number(valueOf(graph.triples, RDF_TERMS.position) ?? -1)),\n          ) + 1;',
     replace: '          profiles.length;',
     tests: ['apps/app-api/test/positions-after-gap.test.ts'],
     packages: APP_API_TESTS,
@@ -628,6 +629,44 @@ export const MUTANTS = [
     find: 'byObjects(PREDICATES.target, concepts),',
     replace: 'byObjects(PREDICATES.target, elements),',
     tests: ['apps/app-api/test/operations-shacl.test.ts'],
+    packages: APP_API_TESTS,
+  },
+
+  // The queries that the reader, the editor, and the deletion share, and what goes with them (#315).
+  {
+    id: 'queries-one-search',
+    rule: 'A large set of objects is searched a chunk at a time, not in one search',
+    file: MODEL_QUERIES,
+    find: 'chunks.push(items.slice(start, start + CHUNK));',
+    replace: 'chunks.push(items.slice(start)); break;',
+    tests: ['apps/app-api/test/model-queries.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'queries-subject-twice',
+    rule: 'A subject that the chunks of several of its objects find is answered once',
+    file: MODEL_QUERIES,
+    find: '[...new Map(found.flat().map((graph) => [graph.subject, graph])).values()]',
+    replace: 'found.flat()',
+    tests: ['apps/app-api/test/model-queries.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'one-state-failure-stands',
+    rule: 'A read that failed after a write came in between is repeated, as one that answered is',
+    file: 'apps/app-api/src/models/one-state.ts',
+    find: 'if (after === state || attempt === READ_ATTEMPTS) {',
+    replace: 'if (!result.ok || after === state || attempt === READ_ATTEMPTS) {',
+    tests: ['apps/app-api/test/one-state.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'storage-failure-takes-defects',
+    rule: 'Only a failure of the storage is answered as one: a defect of the app-api stays a defect',
+    file: 'apps/app-api/src/models/storage-failure.ts',
+    find: 'if (error instanceof HealthyDataError) {',
+    replace: 'if (error instanceof Error) {',
+    tests: ['apps/app-api/test/storage-failure.test.ts'],
     packages: APP_API_TESTS,
   },
 ];

@@ -26,6 +26,7 @@ import {
 } from '@webarchi/notation';
 
 import { Permits } from '../healthydata/permits.ts';
+import { base64Text } from './base64.ts';
 import { imageContentType } from './image-types.ts';
 import { ModelReadError, type ModelReader } from './reader.ts';
 
@@ -97,7 +98,7 @@ async function sceneImage(
   }
   const type = imageContentType(path, bytes, format);
   return {
-    href: `data:${type};base64,${Buffer.from(bytes).toString('base64')}`,
+    href: `data:${type};base64,${base64Text(bytes)}`,
     ...size,
     bytes: bytes.length,
   };

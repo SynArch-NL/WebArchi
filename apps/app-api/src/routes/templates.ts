@@ -6,6 +6,7 @@ import type { GrantStore } from '../access/grants.ts';
 import { modelAccessOf, sessionOf } from '../access/route-guards.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { sendDomainError } from '../errors.ts';
+import { base64Bytes } from '../models/base64.ts';
 import {
   SaveAsTemplateRequest,
   TemplateErrorResponse,
@@ -83,8 +84,13 @@ const ERRORS = {
   507: TemplateErrorResponse,
 };
 
-function base64Bytes(text: string): Uint8Array {
-  return new Uint8Array(Buffer.from(text, 'base64'));
+/** The bytes of a thumbnail of a request; one that is not base64 is refused as one that is no PNG. */
+function thumbnailBytes({ number, png }: { readonly number: number; readonly png: string }) {
+  const bytes = base64Bytes(png);
+  if (bytes === undefined) {
+    throw new TemplateError('InvalidThumbnail', `The thumbnail ${String(number)} is not base64`);
+  }
+  return { number, bytes };
 }
 
 /** Answers a refused or failed template request; rethrows what is no error of the templates. */
@@ -250,10 +256,7 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
           modelId: request.body.modelId,
           name: request.body.name,
           description: request.body.description ?? '',
-          thumbnails: (request.body.thumbnails ?? []).map(({ number, png }) => ({
-            number,
-            bytes: base64Bytes(png),
-          })),
+          thumbnails: (request.body.thumbnails ?? []).map(thumbnailBytes),
         });
       } catch (error: unknown) {
         return failure(request, reply, error);

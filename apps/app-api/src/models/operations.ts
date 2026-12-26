@@ -19,8 +19,6 @@
  * Moves: `MoveFolderCommand` and `MoveObjectCommand` (undo at the previous parent and place).
  */
 
-import { AsyncLocalStorage } from 'node:async_hooks';
-
 import { MAX_XML_DEPTH, objectTooDeepMessage } from '@webarchi/archimate-io';
 import {
   RDF_CLASSES,
@@ -127,7 +125,8 @@ import type {
   SubjectGraph,
   TripleChange,
 } from '../healthydata/client.ts';
-import { Permits } from '../healthydata/permits.ts';
+import { withinPermits, withPermits } from '../healthydata/permits.ts';
+import { valueOf } from '../healthydata/stored-triples.ts';
 import { requestActor } from './actor.ts';
 import { base64Bytes, base64Text } from './base64.ts';
 import { changeOrigin, operationTypes, type ModelChanges } from './changes.ts';
@@ -139,12 +138,7 @@ import {
   restorableOf,
   type DeleteImpact,
 } from './deletion.ts';
-import {
-  ModelStoreError,
-  toTripleInput,
-  type ModelStore,
-  type ModelStoreErrorCode,
-} from './model-store.ts';
+import { toTripleInput, type ModelStore, type ModelStoreErrorCode } from './model-store.ts';
 import type {
   AddComponentsOperation,
   AddImageOperation,
@@ -202,20 +196,23 @@ import {
   layeredLayout,
   type LayoutLimits,
 } from './layout.ts';
-import {
-  CLASS_BY_IRI,
-  IMAGE_USER_CLASSES,
-  OWNED_CLASSES,
-  chunked,
-  predicateOf,
-} from './mapping.ts';
+import { ARCHI_ID, CLASS_BY_IRI, IMAGE_USER_CLASSES, predicateOf } from './mapping.ts';
 import { unknownClassAt } from './model-classes.ts';
 import { idChanges } from './change-id.ts';
 import { modelReplacement, type ImportProblem } from './model-import.ts';
+import { inModel, iriObject, modelQueries, ofClasses, textObject } from './model-queries.ts';
 import { objectLeftTooDeep } from './nesting.ts';
 import { overlayClient } from './overlay.ts';
 import { restoreProofs, type RestoreKeys } from './restore-proof.ts';
-import { belongsTo, objectVersion, objectVersions, storedRdf, storedVersions } from './versions.ts';
+import { ofStorageFailure } from './storage-failure.ts';
+import {
+  belongsTo,
+  objectVersion,
+  objectVersions,
+  rdfOf,
+  storedRdf,
+  storedVersions,
+} from './versions.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
 
 export type OperationErrorCode =
@@ -339,45 +336,6 @@ export class OperationError extends Error {
  */
 function metamodelUnavailable(cause: unknown): OperationError {
   return new OperationError('MetamodelUnavailable', METAMODEL_UNAVAILABLE_MESSAGE, { cause });
-}
-
-/** The HealthyData reads of the edit that runs: the permits they share, and whether it ended. */
-interface EditCalls {
-  readonly permits: Permits;
-  ended: boolean;
-}
-const editCalls = new AsyncLocalStorage<EditCalls>();
-/** What a read that waited is answered once its edit has ended; nobody waits for it any more. */
-const EDIT_ENDED = new Error('The edit of this read has ended');
-
-/**
- * A HealthyData client whose reads share the permits of the edit that runs (`CALLS_AT_ONCE`,
- * issue #294). An operation over many objects asks for each of them, and starts those reads
- * together; without the permits, as many calls would be open at HealthyData as the operation
- * names objects. A read that still waits when its edit has answered, as after the refusal of one
- * object among thousands, is not started any more. Outside an edit the client is the one given.
- */
-function readsWithinEdit(client: HealthyDataClient): HealthyDataClient {
-  const read = <T>(call: () => Promise<T>): Promise<T> => {
-    const calls = editCalls.getStore();
-    return calls === undefined
-      ? call()
-      : calls.permits.run(() => (calls.ended ? Promise.reject(EDIT_ENDED) : call()));
-  };
-  return {
-    probeHealth: () => client.probeHealth(),
-    capabilities: () => client.capabilities(),
-    triplesWithPredicate: (predicate) => read(() => client.triplesWithPredicate(predicate)),
-    triplesOfSubject: (subject) => read(() => client.triplesOfSubject(subject)),
-    subjectGraphsOfType: (type) => read(() => client.subjectGraphsOfType(type)),
-    subjectGraphsWith: (predicate, objectIri) =>
-      read(() => client.subjectGraphsWith(predicate, objectIri)),
-    subjectGraphsMatching: (patterns, searchOptions) =>
-      read(() => client.subjectGraphsMatching(patterns, searchOptions)),
-    insertAll: (items, insertOptions) => client.insertAll(items, insertOptions),
-    dryRun: (change) => client.dryRun(change),
-    commit: (change, stateHash) => client.commit(change, stateHash),
-  };
 }
 
 /**
@@ -522,14 +480,6 @@ const REFERENCE_TYPES: ReadonlyMap<string, string> = new Map(
   ),
 );
 
-const ARCHI_ID = (() => {
-  const mapping = RDF_FEATURES['Identifier.id'];
-  if (mapping === undefined || !('predicate' in mapping)) {
-    throw new Error('The RDF mapping stores no Archi ID');
-  }
-  return mapping.predicate;
-})();
-
 const LAST_CHANGE = [
   RDF_TERMS.lastChangedBy,
   RDF_TERMS.lastChangedAt,
@@ -547,9 +497,7 @@ function ownedByContainer(
 ): Map<string, SubjectGraph[]> {
   const result = new Map<string, SubjectGraph[]>();
   for (const graph of graphs) {
-    const container = graph.triples.find(
-      (triple) => triple.predicate === RDF_TERMS.container,
-    )?.object;
+    const container = valueOf(graph.triples, RDF_TERMS.container);
     const owner = container === metadataIri(model) ? model : container;
     if (owner !== undefined) {
       const list = result.get(owner);
@@ -565,11 +513,11 @@ function ownedByContainer(
 
 /** The bytes of a stored image, from its hexadecimal or its SVG source (decision K). */
 function imageBytes(triples: readonly StoredTriple[]): Uint8Array | undefined {
-  const data = triples.find((triple) => triple.predicate === RDF_TERMS.imageData)?.object;
+  const data = valueOf(triples, RDF_TERMS.imageData);
   if (data !== undefined) {
     return fromHex(data);
   }
-  const source = triples.find((triple) => triple.predicate === RDF_TERMS.imageSvg)?.object;
+  const source = valueOf(triples, RDF_TERMS.imageSvg);
   return source === undefined ? undefined : svgBytes(source);
 }
 
@@ -1079,6 +1027,23 @@ function refuseTwice(targets: readonly VersionedTarget[], what: string): void {
   }
 }
 
+/**
+ * Runs an edit with a failure of the storage as the editor's error: of a read of its build, which
+ * the client throws, and of its dry run or commit, which the store throws. Any other error stays
+ * as it is.
+ */
+async function withStorageFailures<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error: unknown) {
+    throw ofStorageFailure(
+      error,
+      ({ code, message, violations, cause }) =>
+        new OperationError(code, message, { violations, cause }),
+    );
+  }
+}
+
 /** What an operation reads of its target. */
 interface Snapshot {
   readonly subject: string;
@@ -1120,7 +1085,7 @@ interface Built {
 
 export function createModelEditor(options: ModelEditorOptions): ModelEditor {
   const { store } = options;
-  const healthyData = readsWithinEdit(options.client);
+  const healthyData = withinPermits(options.client);
   const now = options.now ?? (() => new Date());
   const proofs = restoreProofs(options.restoreKeys);
   /** The actor of the request that runs, read at every use, as a client may serve many users. */
@@ -1128,6 +1093,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
 
   /** The builders of the operations over a client: HealthyData, or the overlay of a compound. */
   function builderFor(client: HealthyDataClient) {
+    const queries = modelQueries(client);
+
     function subjectOf(model: string, target: VersionedTarget): string {
       return target.kind === 'model' ? model : resourceIri(model, target.kind, target.id);
     }
@@ -1140,42 +1107,17 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       });
     }
 
-    async function read<T>(task: () => Promise<T>): Promise<T> {
-      try {
-        return await task();
-      } catch (error: unknown) {
-        throw new OperationError(
-          'StorageUnavailable',
-          error instanceof Error ? error.message : String(error),
-        );
-      }
-    }
-
     async function snapshot(
       model: string,
       modelId: string,
       target: VersionedTarget,
     ): Promise<Snapshot> {
       const subject = subjectOf(model, target);
-      const [own, owned, modelTriples] = await read(() =>
-        Promise.all([
-          client.triplesOfSubject(subject),
-          client.subjectGraphsMatching([
-            {
-              predicate: RDF_TERMS.container,
-              objects: [subject, metadataIri(subject)].map((value) => ({
-                termType: 'iri' as const,
-                value,
-              })),
-            },
-            {
-              predicate: RDF_TERMS.type,
-              objects: OWNED_CLASSES.map((value) => ({ termType: 'iri' as const, value })),
-            },
-          ]),
-          target.kind === 'model' ? Promise.resolve(undefined) : client.triplesOfSubject(model),
-        ]),
-      );
+      const [own, owned, modelTriples] = await Promise.all([
+        client.triplesOfSubject(subject),
+        queries.ownedBy([subject, metadataIri(subject)]),
+        target.kind === 'model' ? Promise.resolve(undefined) : client.triplesOfSubject(model),
+      ]);
       const modelOwn = modelTriples ?? own;
       if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
@@ -1683,7 +1625,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
 
     /** The triples of one resource. */
     function ownTriples(subject: string): Promise<readonly StoredTriple[]> {
-      return read(() => client.triplesOfSubject(subject));
+      return client.triplesOfSubject(subject);
     }
 
     /** Refuses an image path that the model holds no image for (ADR-0007). */
@@ -1710,31 +1652,22 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
      * found by its exact literal. Of several, the first path.
      */
     async function pathOfBytes(model: string, bytes: Uint8Array): Promise<string | undefined> {
-      const inModel = {
-        predicate: RDF_TERMS.model,
-        objects: [{ termType: 'iri' as const, value: model }],
-      };
       const source = svgSource('image.svg', bytes);
-      const found = await read(() =>
-        Promise.all([
-          client.subjectGraphsMatching([
-            inModel,
-            {
-              predicate: RDF_TERMS.imageData,
-              objects: [{ termType: 'literal', value: toHex(bytes), datatype: 'xsd:hexBinary' }],
-            },
-          ]),
-          source === undefined
-            ? Promise.resolve([] as SubjectGraph[])
-            : client.subjectGraphsMatching([
-                inModel,
-                {
-                  predicate: RDF_TERMS.imageSvg,
-                  objects: [{ termType: 'literal', value: source, datatype: 'xsd:string' }],
-                },
-              ]),
+      const found = await Promise.all([
+        client.subjectGraphsMatching([
+          inModel(model),
+          {
+            predicate: RDF_TERMS.imageData,
+            objects: [{ termType: 'literal', value: toHex(bytes), datatype: 'xsd:hexBinary' }],
+          },
         ]),
-      );
+        source === undefined
+          ? Promise.resolve([] as SubjectGraph[])
+          : client.subjectGraphsMatching([
+              inModel(model),
+              { predicate: RDF_TERMS.imageSvg, objects: [textObject(source)] },
+            ]),
+      ]);
       const paths = found
         .flat()
         .filter((graph) => isImageResource(graph.triples))
@@ -1776,7 +1709,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         );
       }
       assertXmlText(operation.path, 'image path');
-      const modelOwn = await read(() => client.triplesOfSubject(model));
+      const modelOwn = await client.triplesOfSubject(model);
       if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
@@ -1815,23 +1748,15 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       at: string,
     ): Promise<Built> {
       const subject = imageIri(model, operation.path);
-      const [modelOwn, own, users] = await read(() =>
-        Promise.all([
-          client.triplesOfSubject(model),
-          client.triplesOfSubject(subject),
-          client.subjectGraphsMatching([
-            { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
-            {
-              predicate: RDF_TERMS.imagePath,
-              objects: [{ termType: 'literal', value: operation.path, datatype: 'xsd:string' }],
-            },
-            {
-              predicate: RDF_TERMS.type,
-              objects: IMAGE_USER_CLASSES.map((value) => ({ termType: 'iri' as const, value })),
-            },
-          ]),
+      const [modelOwn, own, users] = await Promise.all([
+        client.triplesOfSubject(model),
+        client.triplesOfSubject(subject),
+        client.subjectGraphsMatching([
+          inModel(model),
+          { predicate: RDF_TERMS.imagePath, objects: [textObject(operation.path)] },
+          ofClasses(IMAGE_USER_CLASSES),
         ]),
-      );
+      ]);
       if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
@@ -1897,27 +1822,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       );
       const [modelOwn, graphs, owned] = await Promise.all([
         unique.includes(model)
-          ? read(() => client.triplesOfSubject(model))
+          ? client.triplesOfSubject(model)
           : Promise.resolve([] as readonly StoredTriple[]),
-        ids.length === 0 ? Promise.resolve(new Map<string, SubjectGraph>()) : byIds(model, ids),
-        read(() =>
-          Promise.all(
-            chunked(containers).map((chunk) =>
-              client.subjectGraphsMatching([
-                {
-                  predicate: RDF_TERMS.container,
-                  objects: chunk.map((value) => ({ termType: 'iri' as const, value })),
-                },
-                {
-                  predicate: RDF_TERMS.type,
-                  objects: OWNED_CLASSES.map((value) => ({ termType: 'iri' as const, value })),
-                },
-              ]),
-            ),
-          ),
-        ),
+        queries.byIds(model, ids),
+        queries.ownedBy(containers),
       ]);
-      const ownedBy = ownedByContainer(model, owned.flat());
+      const ownedBy = ownedByContainer(model, owned);
       const owners = new Map<string, PropertyOwner>();
       for (const subject of unique) {
         const ref = refOf(model, subject);
@@ -1949,8 +1859,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               ),
           )
           .map((graph) => {
-            const value = (predicate: string) =>
-              graph.triples.find((triple) => triple.predicate === predicate)?.object;
+            const value = (predicate: string) => valueOf(graph.triples, predicate);
             return {
               position: Number(value(RDF_TERMS.position) ?? 0),
               item: { key: value(PROPERTY_KEY) ?? '', value: value(PROPERTY_VALUE) ?? '' },
@@ -2038,7 +1947,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         renames: new Map(operation.renames.map((rename) => [rename.key, rename.newKey])),
         deletes: new Set(operation.deletes),
       };
-      const modelOwn = await read(() => client.triplesOfSubject(model));
+      const modelOwn = await client.triplesOfSubject(model);
       if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
@@ -2048,44 +1957,16 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
       // The properties with the keys; an empty key is not stored, so its properties are those
       // without one.
-      const inModel = {
-        predicate: RDF_TERMS.model,
-        objects: [{ termType: 'iri' as const, value: model }],
-      };
-      const isProperty = {
-        predicate: RDF_TERMS.type,
-        objects: [{ termType: 'iri' as const, value: RDF_CLASSES.Property.iri }],
-      };
-      const stated = keys.filter((key) => key !== '');
-      const found = await read(() =>
-        keys.includes('')
-          ? client.subjectGraphsMatching([inModel, isProperty])
-          : Promise.all(
-              chunked(stated).map((chunk) =>
-                client.subjectGraphsMatching([
-                  inModel,
-                  isProperty,
-                  {
-                    predicate: PROPERTY_KEY,
-                    objects: chunk.map((value) => ({
-                      termType: 'literal' as const,
-                      value,
-                      datatype: 'xsd:string',
-                    })),
-                  },
-                ]),
-              ),
-            ).then((pages) => pages.flat()),
-      );
+      const properties = [inModel(model), ofClasses([RDF_CLASSES.Property.iri])];
+      const found = await (keys.includes('')
+        ? client.subjectGraphsMatching(properties)
+        : queries.searchByObjects(properties, PROPERTY_KEY, keys.map(textObject)));
       const metadata = metadataIri(model);
       const containers = [
         ...new Set(
           found.flatMap((graph) => {
-            const key =
-              graph.triples.find((triple) => triple.predicate === PROPERTY_KEY)?.object ?? '';
-            const container = graph.triples.find(
-              (triple) => triple.predicate === RDF_TERMS.container,
-            )?.object;
+            const key = valueOf(graph.triples, PROPERTY_KEY) ?? '';
+            const container = valueOf(graph.triples, RDF_TERMS.container);
             return container === undefined || container === metadata || !keys.includes(key)
               ? []
               : [container];
@@ -2135,7 +2016,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       operation: SetPropertyListsOperation,
       at: string,
     ): Promise<Built> {
-      const modelOwn = await read(() => client.triplesOfSubject(model));
+      const modelOwn = await client.triplesOfSubject(model);
       if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
@@ -2201,21 +2082,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
 
     /** The specializations of a model with their stored triples. */
     async function profilesOfModel(model: string): Promise<SubjectGraph[]> {
-      return read(() =>
-        client.subjectGraphsMatching([
-          { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
-          {
-            predicate: RDF_TERMS.type,
-            objects: [{ termType: 'iri', value: RDF_CLASSES.Profile.iri }],
-          },
-        ]),
-      );
+      return client.subjectGraphsMatching([inModel(model), ofClasses([RDF_CLASSES.Profile.iri])]);
     }
 
     /** What the rules of specializations need of a stored one. */
     function profileOf(graph: SubjectGraph) {
-      const value = (predicate: string) =>
-        graph.triples.find((triple) => triple.predicate === predicate)?.object;
+      const value = (predicate: string) => valueOf(graph.triples, predicate);
       return {
         subject: graph.subject,
         name: value(NAME) ?? '',
@@ -2226,12 +2098,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
 
     /** The concepts of the model that have a specialization, with their own triples. */
     function conceptsWithProfile(model: string, profile: string): Promise<SubjectGraph[]> {
-      return read(() =>
-        client.subjectGraphsMatching([
-          { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
-          { predicate: PROFILE_REFERENCE, objects: [{ termType: 'iri', value: profile }] },
-        ]),
-      );
+      return client.subjectGraphsMatching([
+        inModel(model),
+        { predicate: PROFILE_REFERENCE, objects: [iriObject(profile)] },
+      ]);
     }
 
     /**
@@ -2250,23 +2120,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       readonly versions: TargetVersion[];
     }> {
       const subjects = graphs.map((graph) => graph.subject);
-      const owned = await read(() =>
-        Promise.all(
-          chunked(subjects).map((chunk) =>
-            client.subjectGraphsMatching([
-              {
-                predicate: RDF_TERMS.container,
-                objects: chunk.map((value) => ({ termType: 'iri' as const, value })),
-              },
-              {
-                predicate: RDF_TERMS.type,
-                objects: OWNED_CLASSES.map((value) => ({ termType: 'iri' as const, value })),
-              },
-            ]),
-          ),
-        ),
-      );
-      const ownedBy = ownedByContainer(model, owned.flat());
+      const ownedBy = ownedByContainer(model, await queries.ownedBy(subjects));
       const deleteIds: string[] = [];
       const insert: RdfTriple[] = [];
       const versions: TargetVersion[] = [];
@@ -2294,10 +2148,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         if (object === undefined) {
           throw new OperationError('ObjectNotFound', `The model has no concept ${id}`);
         }
-        const value = (predicate: string) =>
-          graph.triples.find((triple) => triple.predicate === predicate)?.object;
-        const container = value(RDF_TERMS.container);
-        const position = value(RDF_TERMS.position);
+        const container = valueOf(graph.triples, RDF_TERMS.container);
+        const position = valueOf(graph.triples, RDF_TERMS.position);
         const next = objectsToTriples(
           [
             {
@@ -2389,7 +2241,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       operation: CreateProfileOperation,
       at: string,
     ): Promise<Built> {
-      const modelOwn = await read(() => client.triplesOfSubject(model));
+      const modelOwn = await client.triplesOfSubject(model);
       if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
@@ -2411,11 +2263,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
       const conceptIds = (operation.concepts ?? []).map((concept) => concept.id);
       const [taken, profiles, concepts] = await Promise.all([
-        byIds(model, [operation.id]),
+        queries.byIds(model, [operation.id]),
         profilesOfModel(model),
-        conceptIds.length === 0
-          ? Promise.resolve(new Map<string, SubjectGraph>())
-          : byIds(model, conceptIds),
+        queries.byIds(model, conceptIds),
       ]);
       if (taken.size > 0) {
         throw new OperationError('ObjectExists', `The model has an object ${operation.id} already`);
@@ -2577,7 +2427,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       } else {
         changed.imagePath = next.imagePath;
       }
-      const position = stored.own.find((triple) => triple.predicate === RDF_TERMS.position)?.object;
+      const position = valueOf(stored.own, RDF_TERMS.position);
       const triples = objectsToTriples(
         [
           {
@@ -2645,7 +2495,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             value: typeof feature.value === 'string' ? feature.value : '',
           }))
         : [];
-      const position = stored.own.find((triple) => triple.predicate === RDF_TERMS.position)?.object;
+      const position = valueOf(stored.own, RDF_TERMS.position);
       const last = lastChange(model, stored.modelOwn, {
         by: actorNow(),
         at,
@@ -2748,13 +2598,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         operation,
         componentKindOf(object as unknown as Readonly<Record<string, unknown>>, conceptType),
       );
-      const value = (predicate: string) =>
-        read.own.find((triple) => triple.predicate === predicate)?.object;
-      const container = value(RDF_TERMS.container);
-      const position = value(RDF_TERMS.position);
+      const container = valueOf(read.own, RDF_TERMS.container);
+      const position = valueOf(read.own, RDF_TERMS.position);
       // A connection keeps its place among the connections that end at its target, which the part
       // written here (the connection alone) cannot tell.
-      const targetPosition = value(RDF_TERMS.targetPosition);
+      const targetPosition = valueOf(read.own, RDF_TERMS.targetPosition);
       const next = objectsToTriples(
         [
           {
@@ -2803,14 +2651,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         targets.map(({ target }) => target),
         'delete',
       );
-      const [owns, modelOwn] = await read(() =>
-        Promise.all([
-          Promise.all(
-            targets.map(({ target }) => client.triplesOfSubject(subjectOf(model, target))),
-          ),
-          client.triplesOfSubject(model),
-        ]),
-      );
+      const [owns, modelOwn] = await Promise.all([
+        Promise.all(targets.map(({ target }) => client.triplesOfSubject(subjectOf(model, target)))),
+        client.triplesOfSubject(model),
+      ]);
       if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
         throw new OperationError('ModelNotFound', 'No such model is stored');
       }
@@ -2826,7 +2670,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         }
         return { subject: subjectOf(model, target), triples: own };
       });
-      const deletion = await read(() => gatherDeletion(client, model, roots));
+      const deletion = await gatherDeletion(client, model, roots);
       const deleted = [...deletion.values()].flat();
       const conflicts: Conflict[] = [];
       const versions = storedVersions(
@@ -2917,52 +2761,18 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         });
       }
       const storedTargets = [...new Set(connectionTargets.values())];
-      const [modelOwn, existing, containerGraphs, siblings, endingAt] = await read(() =>
-        Promise.all([
-          client.triplesOfSubject(model),
-          Promise.all(
-            chunked([...restored]).map((chunk) =>
-              client.subjectGraphsMatching([
-                { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
-                {
-                  predicate: ARCHI_ID,
-                  objects: chunk.map((value) => ({
-                    termType: 'literal' as const,
-                    value,
-                    datatype: 'xsd:string',
-                  })),
-                },
-              ]),
-            ),
-          ),
-          Promise.all(outside.map(([subject]) => client.triplesOfSubject(subject))),
-          outside.length === 0
-            ? Promise.resolve([])
-            : client.subjectGraphsMatching([
-                {
-                  predicate: RDF_TERMS.container,
-                  objects: outside.map(([subject]) => ({
-                    termType: 'iri' as const,
-                    value: subject,
-                  })),
-                },
-              ]),
-          storedTargets.length === 0
-            ? Promise.resolve([])
-            : client.subjectGraphsMatching([
-                {
-                  predicate: CONNECTION_TARGET,
-                  objects: storedTargets.map((value) => ({ termType: 'iri' as const, value })),
-                },
-              ]),
-        ]),
-      );
+      const [modelOwn, existing, containerGraphs, siblings, endingAt] = await Promise.all([
+        client.triplesOfSubject(model),
+        queries.resourcesById(model, restored),
+        Promise.all(outside.map(([subject]) => client.triplesOfSubject(subject))),
+        queries.contentsOf(outside.map(([subject]) => subject)),
+        queries.searchByObjects([], CONNECTION_TARGET, storedTargets.map(iriObject)),
+      ]);
       if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
-      const stored = existing.flat();
-      if (stored.length > 0) {
-        const found = stored.flatMap((graph) => {
+      if (existing.length > 0) {
+        const found = existing.flatMap((graph) => {
           const ref = refOf(model, graph.subject);
           return ref === undefined ? [] : [ref.id];
         });
@@ -2983,12 +2793,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const taken = new Map<string, Set<number>>();
       const listKey = (container: string, className: string) => `${container} ${listOf(className)}`;
       for (const graph of siblings) {
-        const container = graph.triples.find((triple) => triple.predicate === RDF_TERMS.container);
-        const position = graph.triples.find((triple) => triple.predicate === RDF_TERMS.position);
+        const container = valueOf(graph.triples, RDF_TERMS.container);
+        const position = valueOf(graph.triples, RDF_TERMS.position);
         const className = classOf(graph.triples)?.[0];
         if (container !== undefined && position !== undefined && className !== undefined) {
-          const key = listKey(container.object, className);
-          taken.set(key, (taken.get(key) ?? new Set()).add(Number(position.object)));
+          const key = listKey(container, className);
+          taken.set(key, (taken.get(key) ?? new Set()).add(Number(position)));
         }
       }
       const places = new ListPlaces(taken);
@@ -3003,15 +2813,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const targetPositions = new Map(Object.entries(operation.targetPositions));
       const takenAt = new Map<string, Set<number>>();
       for (const graph of endingAt) {
-        const target = graph.triples.find((triple) => triple.predicate === CONNECTION_TARGET);
-        const position = graph.triples.find(
-          (triple) => triple.predicate === RDF_TERMS.targetPosition,
-        );
+        const target = valueOf(graph.triples, CONNECTION_TARGET);
+        const position = valueOf(graph.triples, RDF_TERMS.targetPosition);
         if (target !== undefined && position !== undefined) {
-          takenAt.set(
-            target.object,
-            (takenAt.get(target.object) ?? new Set()).add(Number(position.object)),
-          );
+          takenAt.set(target, (takenAt.get(target) ?? new Set()).add(Number(position)));
         }
       }
       const placesAt = new ListPlaces(takenAt);
@@ -3087,25 +2892,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const outside = [...new Set(references.map((triple) => triple.object.value))].filter(
         (subject) => !classes.has(subject),
       );
-      for (const chunk of chunked(outside)) {
-        const graphs = await read(() =>
-          client.subjectGraphsMatching([
-            { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
-            {
-              predicate: ARCHI_ID,
-              objects: chunk.map((subject) => ({
-                termType: 'literal' as const,
-                value: refOf(model, subject)?.id ?? '',
-                datatype: 'xsd:string',
-              })),
-            },
-          ]),
-        );
-        for (const graph of graphs) {
-          const found = classOf(graph.triples);
-          if (found !== undefined) {
-            classes.set(graph.subject, found[0]);
-          }
+      for (const graph of await queries.resourcesAt(model, outside)) {
+        const found = classOf(graph.triples);
+        if (found !== undefined) {
+          classes.set(graph.subject, found[0]);
         }
       }
       for (const triple of references) {
@@ -3131,7 +2921,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       model: string,
       folderId: string,
       own: (subject: string) => Promise<readonly StoredTriple[]> = (subject) =>
-        read(() => client.triplesOfSubject(subject)),
+        client.triplesOfSubject(subject),
     ): Promise<{
       readonly subject: string;
       readonly topType: string;
@@ -3151,13 +2941,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           }
           break;
         }
-        const type = triples.find((triple) => triple.predicate === FOLDER_TYPE)?.object;
+        const type = valueOf(triples, FOLDER_TYPE);
         if (type !== undefined) {
           return { subject, topType: FOLDER_TYPES.get(type) ?? '', chain };
         }
-        const container = triples.find(
-          (triple) => triple.predicate === RDF_TERMS.container,
-        )?.object;
+        const container = valueOf(triples, RDF_TERMS.container);
         if (container === undefined) {
           break;
         }
@@ -3183,14 +2971,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
        */
       restore = false,
     ): Promise<string> {
-      const own = await read(() =>
-        client.triplesOfSubject(resourceIri(model, 'profile', profileId)),
-      );
+      const own = await client.triplesOfSubject(resourceIri(model, 'profile', profileId));
       if (classOf(own)?.[0] !== 'Profile') {
         throw new OperationError('ObjectNotFound', `The model has no profile ${profileId}`);
       }
-      const value = (feature: string) =>
-        own.find((triple) => triple.predicate === predicateOf(feature))?.object;
+      const value = (feature: string) => valueOf(own, predicateOf(feature));
       if (!restore && value('Profile.specialization') === 'false') {
         throw new OperationError('NotApplicable', `The profile ${profileId} is no specialization`);
       }
@@ -3225,17 +3010,15 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     /** The Archi ID of a top-level folder of the model, by its folder type. */
     async function topFolderId(model: string, modelId: string, type: string): Promise<string> {
       const value = [...FOLDER_TYPES].find(([, name]) => name === type)?.[0] ?? '';
-      const [found] = await read(() =>
-        client.subjectGraphsMatching([
-          { predicate: RDF_TERMS.container, objects: [{ termType: 'iri', value: model }] },
-          { predicate: FOLDER_TYPE, objects: [{ termType: 'iri', value }] },
-        ]),
-      );
+      const [found] = await client.subjectGraphsMatching([
+        { predicate: RDF_TERMS.container, objects: [iriObject(model)] },
+        { predicate: FOLDER_TYPE, objects: [iriObject(value)] },
+      ]);
       const ref = found === undefined ? undefined : refOf(model, found.subject);
       if (ref?.kind === 'folder') {
         return ref.id;
       }
-      const modelOwn = await read(() => client.triplesOfSubject(model));
+      const modelOwn = await client.triplesOfSubject(model);
       if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
@@ -3256,16 +3039,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       moving?: string,
     ): Promise<void> {
       const ends = [sourceId, targetId].map((id) => resourceIri(model, 'concept', id));
-      const endObjects = ends.map((value) => ({ termType: 'iri' as const, value }));
+      const endObjects = ends.map(iriObject);
       const [sourceOwn, targetOwn, outgoing, incoming, matrix] = await Promise.all([
-        read(() => client.triplesOfSubject(ends[0] ?? '')),
-        read(() => client.triplesOfSubject(ends[1] ?? '')),
-        read(() =>
-          client.subjectGraphsMatching([{ predicate: RELATIONSHIP_SOURCE, objects: endObjects }]),
-        ),
-        read(() =>
-          client.subjectGraphsMatching([{ predicate: RELATIONSHIP_TARGET, objects: endObjects }]),
-        ),
+        client.triplesOfSubject(ends[0] ?? ''),
+        client.triplesOfSubject(ends[1] ?? ''),
+        client.subjectGraphsMatching([{ predicate: RELATIONSHIP_SOURCE, objects: endObjects }]),
+        client.subjectGraphsMatching([{ predicate: RELATIONSHIP_TARGET, objects: endObjects }]),
         rules(),
       ]);
       const conceptOf = (id: string, own: readonly StoredTriple[]): ConceptRef => {
@@ -3285,46 +3064,29 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         [ends[0] ?? '', source.type],
         [ends[1] ?? '', target.type],
       ]);
-      const endOf = (triples: readonly StoredTriple[], predicate: string) =>
-        triples.find((triple) => triple.predicate === predicate)?.object;
       const others = new Set<string>();
       for (const triples of relationships.values()) {
         for (const end of [
-          endOf(triples, RELATIONSHIP_SOURCE),
-          endOf(triples, RELATIONSHIP_TARGET),
+          valueOf(triples, RELATIONSHIP_SOURCE),
+          valueOf(triples, RELATIONSHIP_TARGET),
         ]) {
           if (end !== undefined && !types.has(end)) {
             others.add(end);
           }
         }
       }
-      for (const chunk of chunked([...others])) {
-        const graphs = await read(() =>
-          client.subjectGraphsMatching([
-            { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
-            {
-              predicate: ARCHI_ID,
-              objects: chunk.map((subject) => ({
-                termType: 'literal' as const,
-                value: refOf(model, subject)?.id ?? '',
-                datatype: 'xsd:string',
-              })),
-            },
-          ]),
-        );
-        for (const graph of graphs) {
-          const found = classOf(graph.triples);
-          if (found !== undefined) {
-            types.set(graph.subject, found[0] as ConceptType);
-          }
+      for (const graph of await queries.resourcesAt(model, others)) {
+        const found = classOf(graph.triples);
+        if (found !== undefined) {
+          types.set(graph.subject, found[0] as ConceptType);
         }
       }
       const refs = [...relationships].flatMap(([subject, triples]): RelationshipRef[] => {
         const relationship = classOf(triples)?.[0];
         const ref = refOf(model, subject);
         const [from, to] = [
-          endOf(triples, RELATIONSHIP_SOURCE),
-          endOf(triples, RELATIONSHIP_TARGET),
+          valueOf(triples, RELATIONSHIP_SOURCE),
+          valueOf(triples, RELATIONSHIP_TARGET),
         ];
         const fromType = from === undefined ? undefined : types.get(from);
         const toType = to === undefined ? undefined : types.get(to);
@@ -3410,24 +3172,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             : operation.folder;
       const [folder, modelOwn, existing, siblings] = await Promise.all([
         folderOf(model, folderId),
-        read(() => client.triplesOfSubject(model)),
-        read(() =>
-          client.subjectGraphsMatching([
-            { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
-            {
-              predicate: ARCHI_ID,
-              objects: [{ termType: 'literal', value: id, datatype: 'xsd:string' }],
-            },
-          ]),
-        ),
-        read(() =>
-          client.subjectGraphsMatching([
-            {
-              predicate: RDF_TERMS.container,
-              objects: [{ termType: 'iri', value: resourceIri(model, 'folder', folderId) }],
-            },
-          ]),
-        ),
+        client.triplesOfSubject(model),
+        queries.resourcesById(model, [id]),
+        queries.contentsOf([resourceIri(model, 'folder', folderId)]),
       ]);
       if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
@@ -3467,9 +3214,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const list = listOf(className);
       const positions = siblings.flatMap((graph) => {
         const sibling = classOf(graph.triples)?.[0];
-        const position = graph.triples.find((triple) => triple.predicate === RDF_TERMS.position);
+        const position = valueOf(graph.triples, RDF_TERMS.position);
         return sibling !== undefined && listOf(sibling) === list && position !== undefined
-          ? [Number(position.object)]
+          ? [Number(position)]
           : [];
       });
       const object = {
@@ -3504,35 +3251,15 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       };
     }
 
-    /**
-     * The stored triples of an object and of everything it contains, one search per level, as the
-     * reader reads a view. Resources without an Archi ID (bendpoints, properties, features) contain
-     * nothing, so they end the descent.
-     */
-    async function subtreeOf(model: string, subject: string): Promise<StoredTriple[]> {
-      const triples = [...(await read(() => client.triplesOfSubject(subject)))];
-      let level = [subject];
-      while (level.length > 0) {
-        const graphs = (
-          await Promise.all(
-            chunked(level).map((chunk) =>
-              read(() =>
-                client.subjectGraphsMatching([
-                  {
-                    predicate: RDF_TERMS.container,
-                    objects: chunk.map((value) => ({ termType: 'iri' as const, value })),
-                  },
-                ]),
-              ),
-            ),
-          )
-        ).flat();
-        triples.push(...graphs.flatMap((graph) => graph.triples));
-        level = graphs
-          .map((graph) => graph.subject)
-          .filter((child) => refOf(model, child) !== undefined);
-      }
-      return triples;
+    /** The stored triples of a resource and of everything it contains. */
+    async function subtreeTriples(
+      model: string,
+      subject: string,
+      own?: readonly StoredTriple[],
+    ): Promise<StoredTriple[]> {
+      const triples = own ?? (await client.triplesOfSubject(subject));
+      const graphs = await queries.subtreeOf(model, [{ subject, triples }]);
+      return graphs.flatMap((graph) => graph.triples);
     }
 
     /** Duplicates elements and views at the end of the folders of their originals. */
@@ -3552,8 +3279,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         resourceIri(model, target.kind, target.id),
       );
       const [modelOwn, subtrees] = await Promise.all([
-        read(() => client.triplesOfSubject(model)),
-        Promise.all(roots.map((root) => subtreeOf(model, root))),
+        client.triplesOfSubject(model),
+        Promise.all(roots.map((root) => subtreeTriples(model, root))),
       ]);
       if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
@@ -3573,12 +3300,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             `${describe(target)} is a relationship; only elements and views are duplicated`,
           );
         }
-        const container = own.find((triple) => triple.predicate === RDF_TERMS.container)?.object;
-        const original = triplesToObjects(
-          storedRdf(triples).map(({ triple }) => triple),
-          model,
-          [root],
-        ).get(root);
+        const container = valueOf(own, RDF_TERMS.container);
+        const original = triplesToObjects(rdfOf(triples), model, [root]).get(root);
         if (container === undefined || original === undefined) {
           throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
         }
@@ -3596,26 +3319,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       if (new Set(copyIds).size !== copyIds.length) {
         throw new OperationError('InvalidObject', 'Two copies have the same ID');
       }
-      for (const chunk of chunked(copyIds)) {
-        const existing = await read(() =>
-          client.subjectGraphsMatching([
-            { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
-            {
-              predicate: ARCHI_ID,
-              objects: chunk.map((value) => ({
-                termType: 'literal' as const,
-                value,
-                datatype: 'xsd:string',
-              })),
-            },
-          ]),
+      const [existing] = await queries.resourcesById(model, copyIds);
+      if (existing !== undefined) {
+        throw new OperationError(
+          'ObjectExists',
+          `The model has an object ${refOf(model, existing.subject)?.id ?? ''} already`,
         );
-        if (existing.length > 0) {
-          throw new OperationError(
-            'ObjectExists',
-            `The model has an object ${refOf(model, existing[0]?.subject ?? '')?.id ?? ''} already`,
-          );
-        }
       }
       // Archi appends each copy to the folder of its original (fParent.getElements().add).
       const places = new ListPlaces(
@@ -3660,24 +3369,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     /** The positions taken in each list of the given folders, by `<folder> <list>`. */
     async function takenPositions(folders: readonly string[]): Promise<Map<string, Set<number>>> {
       const taken = new Map<string, Set<number>>();
-      if (folders.length === 0) {
-        return taken;
-      }
-      const children = await read(() =>
-        client.subjectGraphsMatching([
-          {
-            predicate: RDF_TERMS.container,
-            objects: folders.map((value) => ({ termType: 'iri' as const, value })),
-          },
-        ]),
-      );
-      for (const graph of children) {
-        const container = graph.triples.find((triple) => triple.predicate === RDF_TERMS.container);
-        const position = graph.triples.find((triple) => triple.predicate === RDF_TERMS.position);
+      for (const graph of await queries.contentsOf(folders)) {
+        const container = valueOf(graph.triples, RDF_TERMS.container);
+        const position = valueOf(graph.triples, RDF_TERMS.position);
         const className = classOf(graph.triples)?.[0];
         if (container !== undefined && position !== undefined && className !== undefined) {
-          const key = `${container.object} ${listOf(className)}`;
-          taken.set(key, (taken.get(key) ?? new Set()).add(Number(position.object)));
+          const key = `${container} ${listOf(className)}`;
+          taken.set(key, (taken.get(key) ?? new Set()).add(Number(position)));
         }
       }
       return taken;
@@ -3719,16 +3417,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
       const sources = reads.map((read, index) => {
         const target = operation.moves[index]?.target ?? { kind: 'model' };
-        const container = read.own.find(
-          (triple) => triple.predicate === RDF_TERMS.container,
-        )?.object;
+        const container = valueOf(read.own, RDF_TERMS.container);
         const ref = container === undefined ? undefined : refOf(model, container);
         if (read.own.some((triple) => triple.predicate === FOLDER_TYPE) || ref?.kind !== 'folder') {
           throw new OperationError('FixedFolder', `The top-level ${describe(target)} stays`);
         }
         return {
           folder: ref.id,
-          position: read.own.find((t) => t.predicate === RDF_TERMS.position),
+          position: valueOf(read.own, RDF_TERMS.position),
         };
       });
       // The folders of the chains, which the check of the depth reads again (issue #360).
@@ -3833,7 +3529,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           target: move.target,
           expected: version,
           folder: source.folder,
-          ...(source.position === undefined ? {} : { position: Number(source.position.object) }),
+          ...(source.position === undefined ? {} : { position: Number(source.position) }),
         });
       });
       if (placed.length === 0) {
@@ -3864,52 +3560,17 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       target: predicateOf('ArchimateRelationship.target'),
     };
 
-    const valueIn = (triples: readonly StoredTriple[], predicate: string) =>
-      triples.find((triple) => triple.predicate === predicate)?.object;
-
     /** Refuses an ID that no concept of the model has. */
     async function assertConcepts(model: string, ids: readonly string[]): Promise<void> {
       if (ids.length === 0) {
         return;
       }
-      const found = await byIds(model, ids);
+      const found = await queries.byIds(model, ids);
       for (const id of ids) {
         if (classOf(found.get(id)?.triples ?? [])?.[1].iriKind !== 'concept') {
           throw new OperationError('ObjectNotFound', `The model has no concept ${id}`);
         }
       }
-    }
-
-    /** The stored resources with the Archi IDs, by ID: at most one each. */
-    async function byIds(
-      model: string,
-      ids: readonly string[],
-    ): Promise<Map<string, SubjectGraph>> {
-      const found = await read(() =>
-        Promise.all(
-          chunked([...new Set(ids)]).map((chunk) =>
-            client.subjectGraphsMatching([
-              { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
-              {
-                predicate: ARCHI_ID,
-                objects: chunk.map((value) => ({
-                  termType: 'literal' as const,
-                  value,
-                  datatype: 'xsd:string',
-                })),
-              },
-            ]),
-          ),
-        ),
-      );
-      const result = new Map<string, SubjectGraph>();
-      for (const graph of found.flat()) {
-        const id = refOf(model, graph.subject)?.id;
-        if (id !== undefined) {
-          result.set(id, graph);
-        }
-      }
-      return result;
     }
 
     /**
@@ -3920,7 +3581,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       subject: string,
       own?: readonly StoredTriple[],
       readSubject: (subject: string) => Promise<readonly StoredTriple[]> = (each) =>
-        read(() => client.triplesOfSubject(each)),
+        client.triplesOfSubject(each),
     ): Promise<{ readonly subject: string; readonly triples: readonly StoredTriple[] }[]> {
       const chain: { subject: string; triples: readonly StoredTriple[] }[] = [];
       let current = subject;
@@ -3928,7 +3589,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       // As deep as a model file may nest its diagram objects and connections.
       for (let depth = 0; depth < MAX_XML_DEPTH; depth++) {
         chain.push({ subject: current, triples });
-        const container = valueIn(triples, RDF_TERMS.container);
+        const container = valueOf(triples, RDF_TERMS.container);
         if (classOf(triples)?.[1].iriKind !== 'component' || container === undefined) {
           break;
         }
@@ -3964,7 +3625,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             const triples = await readOnce(iri);
             const element =
               classOf(triples)?.[0] === 'DiagramModelArchimateObject'
-                ? valueIn(triples, COMPONENT_PREDICATES.element)
+                ? valueOf(triples, COMPONENT_PREDICATES.element)
                 : undefined;
             return element === undefined
               ? undefined
@@ -3985,7 +3646,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       return (subject) => {
         let reading = reads.get(subject);
         if (reading === undefined) {
-          reading = read(() => client.triplesOfSubject(subject));
+          reading = client.triplesOfSubject(subject);
           reads.set(subject, reading);
         }
         return reading;
@@ -4025,9 +3686,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
       if (!restore && className === 'DiagramModelArchimateObject' && element !== undefined) {
         const shown =
-          elementClass ??
-          classOf(await read(() => client.triplesOfSubject(element)))?.[0] ??
-          'element';
+          elementClass ?? classOf(await client.triplesOfSubject(element))?.[0] ?? 'element';
         if (shown === 'Junction') {
           throw new OperationError(
             'WrongContainer',
@@ -4206,8 +3865,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               ] as const,
           ),
         ),
-        byIds(model, endIds),
-        byIds(model, referencedIds),
+        queries.byIds(model, endIds),
+        queries.byIds(model, referencedIds),
       ]);
       const chainOf = new Map(containerChains);
       for (const [key, chain] of chainOf) {
@@ -4240,8 +3899,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         }
         const triples = ends.get(id)?.triples ?? [];
         const iri =
-          valueIn(triples, COMPONENT_PREDICATES.element) ??
-          valueIn(triples, COMPONENT_PREDICATES.relationship);
+          valueOf(triples, COMPONENT_PREDICATES.element) ??
+          valueOf(triples, COMPONENT_PREDICATES.relationship);
         return iri === undefined ? undefined : refOf(model, iri)?.id;
       };
       for (const item of items) {
@@ -4271,7 +3930,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               `${item.container.kind} ${item.container.id}`,
               found?.[0],
               found?.[1].iriKind,
-              self === undefined ? undefined : valueIn(self.triples, COMPONENT_PREDICATES.element),
+              self === undefined ? undefined : valueOf(self.triples, COMPONENT_PREDICATES.element),
             );
           }
         }
@@ -4326,11 +3985,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             const triples = referenced.get(item.relationship)?.triples ?? [];
             const sourceConcept = refOf(
               model,
-              valueIn(triples, COMPONENT_PREDICATES.source) ?? '',
+              valueOf(triples, COMPONENT_PREDICATES.source) ?? '',
             )?.id;
             const targetConcept = refOf(
               model,
-              valueIn(triples, COMPONENT_PREDICATES.target) ?? '',
+              valueOf(triples, COMPONENT_PREDICATES.target) ?? '',
             )?.id;
             if (
               sourceConcept !== conceptOf(item.source) ||
@@ -4416,14 +4075,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             triple.predicate === RDF_TERMS.imageData || triple.predicate === RDF_TERMS.imageSvg,
         );
       for (const path of paths) {
-        const [from, at] = await read(() =>
-          Promise.all([
-            source === undefined
-              ? Promise.resolve([] as readonly StoredTriple[])
-              : client.triplesOfSubject(imageIri(source, path)),
-            client.triplesOfSubject(imageIri(target, path)),
-          ]),
-        );
+        const [from, at] = await Promise.all([
+          source === undefined
+            ? Promise.resolve([] as readonly StoredTriple[])
+            : client.triplesOfSubject(imageIri(source, path)),
+          client.triplesOfSubject(imageIri(target, path)),
+        ]);
         const data = dataOf(from);
         const bytes = imageBytes(from);
         if (data === undefined || bytes === undefined) {
@@ -4442,7 +4099,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         const newPath = there === undefined ? path : createImagePath(path);
         result.set(path, newPath);
         const subject = imageIri(target, newPath);
-        for (const { triple } of storedRdf(from)) {
+        for (const triple of rdfOf(from)) {
           insert.push({
             subject,
             predicate: triple.predicate,
@@ -4486,9 +4143,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
       const copied = snapshot as unknown as CoreCopySnapshot;
       const view = resourceIri(model, 'view', operation.view);
-      const [viewOwn, modelOwn] = await read(() =>
-        Promise.all([client.triplesOfSubject(view), client.triplesOfSubject(model)]),
-      );
+      const [viewOwn, modelOwn] = await Promise.all([
+        client.triplesOfSubject(view),
+        client.triplesOfSubject(model),
+      ]);
       if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
@@ -4517,9 +4175,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       });
       const [existing, inView] = await Promise.all([
         sameModel
-          ? byIds(model, [...conceptIds, ...referencedViews, ...profileIds])
+          ? queries.byIds(model, [...conceptIds, ...referencedViews, ...profileIds])
           : Promise.resolve(new Map<string, SubjectGraph>()),
-        subtreeOf(model, view),
+        subtreeTriples(model, view, viewOwn),
       ]);
       const kindOfId = (id: string) => classOf(existing.get(id)?.triples ?? [])?.[1].iriKind;
       // A view reference to the view itself is left out: addComponents refuses one.
@@ -4575,18 +4233,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         });
       } else {
         // Into another model: specializations matched or copied, images copied (copyProfiles).
-        const profiles = await read(() =>
-          client.subjectGraphsMatching([
-            { predicate: RDF_TERMS.container, objects: [{ termType: 'iri', value: model }] },
-            {
-              predicate: RDF_TERMS.type,
-              objects: [{ termType: 'iri', value: RDF_CLASSES.Profile.iri }],
-            },
-          ]),
-        );
+        const profiles = await client.subjectGraphsMatching([
+          { predicate: RDF_TERMS.container, objects: [iriObject(model)] },
+          ofClasses([RDF_CLASSES.Profile.iri]),
+        ]);
         const targetProfiles = [
           ...triplesToObjects(
-            storedRdf(profiles.flatMap((graph) => graph.triples)).map(({ triple }) => triple),
+            rdfOf(profiles.flatMap((graph) => graph.triples)),
             model,
             profiles.map((graph) => graph.subject),
           ).values(),
@@ -4594,7 +4247,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         const nextPlace =
           Math.max(
             -1,
-            ...profiles.map((graph) => Number(valueIn(graph.triples, RDF_TERMS.position) ?? -1)),
+            ...profiles.map((graph) => Number(valueOf(graph.triples, RDF_TERMS.position) ?? -1)),
           ) + 1;
         const newProfiles: Profile[] = [];
         const mapped = new Map<string, string>();
@@ -4700,18 +4353,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       };
       if (concepts.length > 0) {
         // The top-level folders by their type, in one search.
-        const tops = await read(() =>
-          client.subjectGraphsMatching([
-            { predicate: RDF_TERMS.container, objects: [{ termType: 'iri', value: model }] },
-            {
-              predicate: RDF_TERMS.type,
-              objects: [{ termType: 'iri', value: RDF_CLASSES.Folder.iri }],
-            },
-          ]),
-        );
+        const tops = await client.subjectGraphsMatching([
+          { predicate: RDF_TERMS.container, objects: [iriObject(model)] },
+          ofClasses([RDF_CLASSES.Folder.iri]),
+        ]);
         const folders = new Map(
           tops.flatMap((graph) => {
-            const type = FOLDER_TYPES.get(valueIn(graph.triples, FOLDER_TYPE) ?? '');
+            const type = FOLDER_TYPES.get(valueOf(graph.triples, FOLDER_TYPE) ?? '');
             const ref = refOf(model, graph.subject);
             return type === undefined || ref?.kind !== 'folder' ? [] : [[type, ref.id] as const];
           }),
@@ -4759,11 +4407,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         });
       }
       await run({ type: 'addComponents', components });
-      const last = inner.lastChange(
-        model,
-        await inner.read(() => overlay.client.triplesOfSubject(model)),
-        { by: actorNow(), at, operation: operation.type },
-      );
+      const last = inner.lastChange(model, await overlay.client.triplesOfSubject(model), {
+        by: actorNow(),
+        at,
+        operation: operation.type,
+      });
       overlay.apply({ deleteTripleIds: last.deleteIds, insert: last.insert.map(toTripleInput) });
       return {
         change: overlay.change(),
@@ -4811,8 +4459,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const classes = new Map<string, string>();
       const ends = new Map<string, { readonly source: string; readonly target: string }>();
       const endsOf = (triples: readonly StoredTriple[]) => {
-        const source = refOf(model, valueIn(triples, COMPONENT_PREDICATES.source) ?? '')?.id;
-        const target = refOf(model, valueIn(triples, COMPONENT_PREDICATES.target) ?? '')?.id;
+        const source = refOf(model, valueOf(triples, COMPONENT_PREDICATES.source) ?? '')?.id;
+        const target = refOf(model, valueOf(triples, COMPONENT_PREDICATES.target) ?? '')?.id;
         return source === undefined || target === undefined ? undefined : { source, target };
       };
       const loadClasses = async (ids: Iterable<string>) => {
@@ -4820,7 +4468,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         if (missing.length === 0) {
           return;
         }
-        for (const [id, graph] of await byIds(model, missing)) {
+        for (const [id, graph] of await queries.byIds(model, missing)) {
           const found = classOf(graph.triples);
           if (found?.[1].iriKind === 'concept') {
             classes.set(id, found[0]);
@@ -4856,20 +4504,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         if (todo.length === 0) {
           return 0;
         }
-        const iris = todo.map((id) => resourceIri(model, 'concept', id));
+        const concepts = todo.map((id) => iriObject(resourceIri(model, 'concept', id)));
         const graphs = (
           await Promise.all(
-            chunked(iris).flatMap((chunk) =>
-              [COMPONENT_PREDICATES.source, COMPONENT_PREDICATES.target].map((predicate) =>
-                read(() =>
-                  client.subjectGraphsMatching([
-                    {
-                      predicate,
-                      objects: chunk.map((value) => ({ termType: 'iri' as const, value })),
-                    },
-                  ]),
-                ),
-              ),
+            [COMPONENT_PREDICATES.source, COMPONENT_PREDICATES.target].map((predicate) =>
+              queries.searchByObjects([], predicate, concepts),
             ),
           )
         ).flat();
@@ -5174,14 +4813,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       // written here (the connection alone) cannot tell.
       const targetPositions = new Map(
         reads.flatMap((read, index) => {
-          const value = valueIn(read.own, RDF_TERMS.targetPosition);
+          const value = valueOf(read.own, RDF_TERMS.targetPosition);
           const id = items[index]?.target.id;
           return value === undefined || id === undefined ? [] : [[id, Number(value)] as const];
         }),
       );
-      const currentContainer = reads.map((read) => valueIn(read.own, RDF_TERMS.container) ?? '');
+      const currentContainer = reads.map((read) => valueOf(read.own, RDF_TERMS.container) ?? '');
       const currentPosition = reads.map((read) =>
-        Number(valueIn(read.own, RDF_TERMS.position) ?? 0),
+        Number(valueOf(read.own, RDF_TERMS.position) ?? 0),
       );
       const containerRef = (iri: string): ComponentContainer => {
         const ref = refOf(model, iri);
@@ -5279,7 +4918,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               `${move.container.kind} ${move.container.id}`,
               found[0],
               found[1].iriKind,
-              self === undefined ? undefined : valueIn(self.triples, COMPONENT_PREDICATES.element),
+              self === undefined ? undefined : valueOf(self.triples, COMPONENT_PREDICATES.element),
               shownClass.get(destinationIri),
               restore,
             );
@@ -5438,22 +5077,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     }
 
     /** The connections of relationships, in every view: their stored resources. */
-    async function connectionsOf(model: string, relationshipIds: readonly string[]) {
-      if (relationshipIds.length === 0) {
-        return [];
-      }
-      return read(() =>
-        client.subjectGraphsMatching([
-          {
-            predicate: COMPONENT_PREDICATES.relationship,
-            objects: relationshipIds.map((id) => ({
-              termType: 'iri' as const,
-              value: resourceIri(model, 'concept', id),
-            })),
-          },
-        ]),
+    const connectionsOf = (model: string, relationshipIds: readonly string[]) =>
+      queries.searchByObjects(
+        [],
+        COMPONENT_PREDICATES.relationship,
+        relationshipIds.map((id) => iriObject(resourceIri(model, 'concept', id))),
       );
-    }
 
     /** The bendpoints of a connection as stored, with 0 for an offset that is not. */
     const bendpointsIn = (object: ModelObject | undefined): Bendpoint[] =>
@@ -5483,8 +5112,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     /** The concept that a stored component shows: its element or relationship. */
     const conceptShown = (model: string, triples: readonly StoredTriple[]) => {
       const iri =
-        valueIn(triples, COMPONENT_PREDICATES.element) ??
-        valueIn(triples, COMPONENT_PREDICATES.relationship);
+        valueOf(triples, COMPONENT_PREDICATES.element) ??
+        valueOf(triples, COMPONENT_PREDICATES.relationship);
       return iri === undefined ? undefined : refOf(model, iri)?.id;
     };
 
@@ -5625,7 +5254,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             `${describe(item.target)} cannot connect to itself`,
           );
         }
-        const targetPosition = valueIn(snap.own, RDF_TERMS.targetPosition);
+        const targetPosition = valueOf(snap.own, RDF_TERMS.targetPosition);
         return {
           item,
           snap,
@@ -5633,8 +5262,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           before: { source: idField(object, 'source'), target: idField(object, 'target') },
           relationship: idField(object, 'archimateRelationship'),
           bendpoints: bendpointsIn(object),
-          container: valueIn(snap.own, RDF_TERMS.container) ?? '',
-          position: Number(valueIn(snap.own, RDF_TERMS.position) ?? 0),
+          container: valueOf(snap.own, RDF_TERMS.container) ?? '',
+          position: Number(valueOf(snap.own, RDF_TERMS.position) ?? 0),
           targetPosition: targetPosition === undefined ? undefined : Number(targetPosition),
         };
       });
@@ -5646,17 +5275,17 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ),
       ];
       const [ends, others] = await Promise.all([
-        byIds(
+        queries.byIds(
           model,
           connections.flatMap(({ item }) => [item.ends.source, item.ends.target]),
         ),
-        byIds(model, unread),
+        queries.byIds(model, unread),
       ]);
       for (const id of unread) {
         const triples = others.get(id)?.triples ?? [];
         relationshipEnds.set(id, {
-          source: refOf(model, valueIn(triples, COMPONENT_PREDICATES.source) ?? '')?.id ?? '',
-          target: refOf(model, valueIn(triples, COMPONENT_PREDICATES.target) ?? '')?.id ?? '',
+          source: refOf(model, valueOf(triples, COMPONENT_PREDICATES.source) ?? '')?.id ?? '',
+          target: refOf(model, valueOf(triples, COMPONENT_PREDICATES.target) ?? '')?.id ?? '',
         });
       }
       const classOfEnd = (id: string) => classOf(ends.get(id)?.triples ?? [])?.[0] ?? '';
@@ -5720,14 +5349,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const targets = [...new Set(connections.map(({ item }) => componentIri(item.ends.target)))];
       const [takenInSources, endingAt] = await Promise.all([
         takenPositions(sources),
-        read(() =>
-          client.subjectGraphsMatching([
-            {
-              predicate: CONNECTION_TARGET,
-              objects: targets.map((value) => ({ termType: 'iri' as const, value })),
-            },
-          ]),
-        ),
+        queries.searchByObjects([], CONNECTION_TARGET, targets.map(iriObject)),
       ]);
       const setOf = (taken: Map<string, Set<number>>, key: string): Set<number> => {
         let found = taken.get(key);
@@ -5740,8 +5362,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const own = new Set(connections.map(({ snap }) => snap.subject));
       const takenAtTargets = new Map<string, Set<number>>();
       for (const graph of endingAt) {
-        const target = valueIn(graph.triples, CONNECTION_TARGET);
-        const position = valueIn(graph.triples, RDF_TERMS.targetPosition);
+        const target = valueOf(graph.triples, CONNECTION_TARGET);
+        const position = valueOf(graph.triples, RDF_TERMS.targetPosition);
         if (!own.has(graph.subject) && target !== undefined && position !== undefined) {
           setOf(takenAtTargets, target).add(Number(position));
         }
@@ -5782,8 +5404,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const versions: OperationResult['versions'] = [];
       const sets: ReturnType<typeof tripleChange>[] = [];
       for (const { item, snap, object } of relationships) {
-        const container = valueIn(snap.own, RDF_TERMS.container);
-        const position = valueIn(snap.own, RDF_TERMS.position);
+        const container = valueOf(snap.own, RDF_TERMS.container);
+        const position = valueOf(snap.own, RDF_TERMS.position);
         const next = objectsToTriples(
           [
             {
@@ -5878,7 +5500,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         .reverse()
         .slice(1)
         .flatMap(({ triples }) => {
-          const position = Number(valueIn(triples, RDF_TERMS.position) ?? 0);
+          const position = Number(valueOf(triples, RDF_TERMS.position) ?? 0);
           const className = classOf(triples)?.[0] ?? '';
           return isSubtypeOf(className, 'DiagramModelConnection') ? [-1, position] : [position];
         });
@@ -5939,7 +5561,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         throw new OperationError('InvalidObject', `${describe(target)} cannot connect to itself`);
       }
       const other = isSource ? ends.target : ends.source;
-      const found = await byIds(model, [operation.component, other]);
+      const found = await queries.byIds(model, [operation.component, other]);
       const newEnd = found.get(operation.component);
       if (newEnd === undefined || classOf(newEnd.triples)?.[1].iriKind !== 'component') {
         throw new OperationError(
@@ -6002,8 +5624,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           );
         }
         const storedEnds = {
-          source: refOf(model, valueIn(stored.own, COMPONENT_PREDICATES.source) ?? '')?.id ?? '',
-          target: refOf(model, valueIn(stored.own, COMPONENT_PREDICATES.target) ?? '')?.id ?? '',
+          source: refOf(model, valueOf(stored.own, COMPONENT_PREDICATES.source) ?? '')?.id ?? '',
+          target: refOf(model, valueOf(stored.own, COMPONENT_PREDICATES.target) ?? '')?.id ?? '',
         };
         if (newConcept !== (isSource ? storedEnds.source : storedEnds.target)) {
           const next = withEnd(storedEnds, newConcept);
@@ -6019,16 +5641,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           // another view to the first component of the new concept, or out of that view.
           const [all, candidates] = await Promise.all([
             connectionsOf(model, [relationshipId]),
-            read(() =>
-              client.subjectGraphsMatching([
-                {
-                  predicate: isConnection(newClass)
-                    ? COMPONENT_PREDICATES.relationship
-                    : COMPONENT_PREDICATES.element,
-                  objects: [{ termType: 'iri', value: resourceIri(model, 'concept', newConcept) }],
-                },
-              ]),
-            ),
+            client.subjectGraphsMatching([
+              {
+                predicate: isConnection(newClass)
+                  ? COMPONENT_PREDICATES.relationship
+                  : COMPONENT_PREDICATES.element,
+                objects: [iriObject(resourceIri(model, 'concept', newConcept))],
+              },
+            ]),
           ]);
           const firstIn = new Map<string, { id: string; order: number[] }>();
           for (const candidate of candidates) {
@@ -6058,8 +5678,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           for (const [id, other] of others) {
             reads.set(id, other);
             const connectionEnds = {
-              source: refOf(model, valueIn(other.own, RDF_TERMS.container) ?? '')?.id ?? '',
-              target: refOf(model, valueIn(other.own, CONNECTION_TARGET) ?? '')?.id ?? '',
+              source: refOf(model, valueOf(other.own, RDF_TERMS.container) ?? '')?.id ?? '',
+              target: refOf(model, valueOf(other.own, CONNECTION_TARGET) ?? '')?.id ?? '',
             };
             const connectionView = viewOfChain(await ancestry(other.subject, other.own));
             if (connectionView === view) {
@@ -6170,7 +5790,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       if (sum.deleteTripleIds.length === 0 && sum.insert.length === 0) {
         return { change: undefined, versions, inverse, affectedViews };
       }
-      const modelOwn = await read(() => overlay.client.triplesOfSubject(model));
+      const modelOwn = await overlay.client.triplesOfSubject(model);
       const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: operation.type });
       overlay.apply({ deleteTripleIds: last.deleteIds, insert: last.insert.map(toTripleInput) });
       return {
@@ -6227,8 +5847,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           target,
           expected,
           className,
-          source: refOf(model, valueIn(snap.own, COMPONENT_PREDICATES.source) ?? '')?.id ?? '',
-          end: refOf(model, valueIn(snap.own, COMPONENT_PREDICATES.target) ?? '')?.id ?? '',
+          source: refOf(model, valueOf(snap.own, COMPONENT_PREDICATES.source) ?? '')?.id ?? '',
+          end: refOf(model, valueOf(snap.own, COMPONENT_PREDICATES.target) ?? '')?.id ?? '',
         };
       });
       for (const { className, source, end } of relationships) {
@@ -6276,10 +5896,19 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       baseIri: options.baseIri,
       maxUnpackedBytes: options.maxUnpackedBytes,
       readingLimits: options.readingLimits,
-      capacity: () => options.store.capacity(),
+      // Asked before the change is built, so its failure is that of a read of the edit.
+      async capacity() {
+        try {
+          return await options.store.capacity();
+        } catch (error: unknown) {
+          throw ofStorageFailure(
+            error,
+            ({ message }) => new OperationError('StorageUnavailable', message),
+          );
+        }
+      },
       proofs,
       actor: actorNow,
-      read,
       isModel: (own) => classesOf(own).some((mapping) => mapping.iriKind === 'model'),
       lastChange,
       rules: async () => {
@@ -6296,7 +5925,6 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     const idChange = idChanges({
       client,
       actor: actorNow,
-      read,
       isModel: (own) => classesOf(own).some((mapping) => mapping.iriKind === 'model'),
       lastChange,
       error: (code, message, conflicts) =>
@@ -6356,16 +5984,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         return;
       }
       const found = await objectLeftTooDeep(model, built.change, built.moved ?? new Map(), {
-        own: built.reads ?? ((subject) => read(() => client.triplesOfSubject(subject))),
-        within: (containers) =>
-          read(() =>
-            client.subjectGraphsMatching([
-              {
-                predicate: RDF_TERMS.container,
-                objects: containers.map((value) => ({ termType: 'iri' as const, value })),
-              },
-            ]),
-          ),
+        own: built.reads ?? ((subject) => client.triplesOfSubject(subject)),
+        within: (containers) => queries.contentsOf(containers),
       });
       if (found !== undefined) {
         const ref = refOf(model, found.subject);
@@ -6445,7 +6065,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
     }
 
-    return { build, read, classesOf, lastChange };
+    return { build, classesOf, lastChange };
   }
 
   const base = builderFor(healthyData);
@@ -6510,7 +6130,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       return { change: undefined, versions: [...versions.values()], inverse };
     }
     // One last change for the compound, in place of the one of its last operation.
-    const modelOwn = await builder.read(() => overlay.client.triplesOfSubject(model));
+    const modelOwn = await overlay.client.triplesOfSubject(model);
     const last = builder.lastChange(model, modelOwn, {
       by: actorNow(),
       at,
@@ -6544,15 +6164,6 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       : base.build(model, modelId, operation, at, copyRights);
   }
 
-  function storeFailure(error: unknown): unknown {
-    return error instanceof ModelStoreError
-      ? new OperationError(error.code, error.message, {
-          violations: error.violations,
-          cause: error.cause,
-        })
-      : error;
-  }
-
   const editor: ModelEditor = {
     async deleteModel(modelId) {
       if (!isModelId(modelId)) {
@@ -6560,30 +6171,26 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
       const model = modelIri(options.baseIri, modelId);
       const deleting = options.whileDeleting ?? ((work) => work());
-      try {
-        // Every resource of a model names it with mdl:model (ADR-0007), the model itself aside.
-        await deleting(() =>
-          store.change(async () => {
-            const [own, graphs, related] = await Promise.all([
-              base.read(() => healthyData.triplesOfSubject(model)),
-              base.read(() => healthyData.subjectGraphsWith(RDF_TERMS.model, model)),
-              options.relatedTripleIds?.(model) ?? Promise.resolve([]),
-            ]);
-            if (!base.classesOf(own).some((mapping) => mapping.iriKind === 'model')) {
-              throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
-            }
-            return {
-              deleteTripleIds: [
-                ...[...own, ...graphs.flatMap((graph) => graph.triples)].map((triple) => triple.id),
-                ...related,
-              ],
-              insert: [],
-            };
-          }),
-        );
-      } catch (error: unknown) {
-        throw storeFailure(error);
-      }
+      // Every resource of a model names it with mdl:model (ADR-0007), the model itself aside.
+      await deleting(() =>
+        store.change(async () => {
+          const [own, graphs, related] = await Promise.all([
+            healthyData.triplesOfSubject(model),
+            healthyData.subjectGraphsWith(RDF_TERMS.model, model),
+            options.relatedTripleIds?.(model) ?? Promise.resolve([]),
+          ]);
+          if (!base.classesOf(own).some((mapping) => mapping.iriKind === 'model')) {
+            throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+          }
+          return {
+            deleteTripleIds: [
+              ...[...own, ...graphs.flatMap((graph) => graph.triples)].map((triple) => triple.id),
+              ...related,
+            ],
+            insert: [],
+          };
+        }),
+      );
       options.changes?.publish({ kind: 'deleted', model });
     },
 
@@ -6600,9 +6207,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         const check =
           first.change === undefined
             ? { valid: true, violations: [] }
-            : await store.check(first.change).catch((error: unknown) => {
-                throw storeFailure(error);
-              });
+            : await store.check(first.change);
         return {
           dryRun: true,
           changed: first.change !== undefined,
@@ -6630,17 +6235,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         };
       }
       let latest = first;
-      try {
-        await store.change(async (attempt) => {
-          if (attempt > 1) {
-            latest = await build(model, modelId, operation, at, caller);
-            assertInverse(latest);
-          }
-          return latest.change;
-        });
-      } catch (error: unknown) {
-        throw storeFailure(error);
-      }
+      await store.change(async (attempt) => {
+        if (attempt > 1) {
+          latest = await build(model, modelId, operation, at, caller);
+          assertInverse(latest);
+        }
+        return latest.change;
+      });
       const lastChange =
         latest.change === undefined ? undefined : { by: actorNow(), at, operation: operation.type };
       if (lastChange !== undefined) {
@@ -6669,17 +6270,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     },
   };
   return {
-    deleteModel: (modelId) => editor.deleteModel(modelId),
+    deleteModel: (modelId) => withStorageFailures(() => editor.deleteModel(modelId)),
     // The reads of an edit share one set of permits, and none starts once the edit has answered.
     async apply(modelId, request, caller) {
       assertNesting(request.operation);
       assertSize(request.operation);
-      const calls: EditCalls = { permits: new Permits(), ended: false };
-      try {
-        return await editCalls.run(calls, () => editor.apply(modelId, request, caller));
-      } finally {
-        calls.ended = true;
-      }
+      return withStorageFailures(() => withPermits(() => editor.apply(modelId, request, caller)));
     },
   };
 }

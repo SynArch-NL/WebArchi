@@ -18,6 +18,7 @@ import {
   NESTING_TOO_DEEP_MESSAGE,
   objectNestingProblem,
   type ArchimateIssue,
+  type LoadedArchimateFile,
 } from '@webarchi/archimate-io';
 import {
   checkModel,
@@ -219,6 +220,68 @@ function readExchangeFile(bytes: Uint8Array): ArchimateModel {
   }
 }
 
+/**
+ * Refuses a model with problems of Archi's model checker, because Archi would not save it, with the
+ * problems and the model's name.
+ */
+function refuseProblems(
+  model: ArchimateModel,
+  problems: readonly ModelCheckIssue[],
+  message = MODEL_CHECK_MESSAGE,
+): void {
+  if (problems.length > 0) {
+    throw new UploadRefusal(
+      'ModelCheckFailed',
+      message,
+      listed(problems, 'problems', toIssue),
+      model.name,
+    );
+  }
+}
+
+/**
+ * A model file opened as Archi opens it: unpacked within the limit, read, and converted by the
+ * compatibility handlers. A file that Archi does not open is refused with its problems; `notOpened`
+ * says so for the file at hand. The problems of Archi's model checker are in `modelCheck`, for
+ * the caller to refuse ({@link refuseProblems}) or to leave: a file that is imported into a model
+ * is not stored as it is, and the model that the import gives is checked instead.
+ */
+function openModelFile(
+  bytes: Uint8Array,
+  { maxUnpackedBytes }: Pick<UploadOptions, 'maxUnpackedBytes'>,
+  notOpened = 'The file is no model that Archi opens',
+): LoadedArchimateFile {
+  try {
+    return loadArchimateFile(bytes, { maxUnpackedBytes });
+  } catch (error: unknown) {
+    if (error instanceof ArchimateParseError) {
+      throw new UploadRefusal(
+        'InvalidFile',
+        error.ownLimitMessage ?? notOpened,
+        listed(error.issues, 'problems', toIssue),
+      );
+    }
+    throw error;
+  }
+}
+
+/** A template file unpacked within the limit: its manifest, its model file, and its thumbnails. */
+function openTemplate(
+  bytes: Uint8Array,
+  { maxUnpackedBytes }: Pick<UploadOptions, 'maxUnpackedBytes'>,
+): ReturnType<typeof readTemplate> {
+  try {
+    return readTemplate(bytes, { maxUnpackedBytes });
+  } catch (error: unknown) {
+    if (error instanceof TemplateReadError) {
+      throw new UploadRefusal('InvalidFile', error.message, [
+        { code: error.code, message: error.message },
+      ]);
+    }
+    throw error;
+  }
+}
+
 /** The images of a model that it uses, as Archi keeps them when it saves the model. */
 function usedImages(
   model: ArchimateModel,
@@ -315,53 +378,14 @@ export function readModelUpload(
   const format = options.format ?? importFormatOf(bytes);
   if (format === 'exchange') {
     const model = readExchangeFile(bytes);
-    const problems = checkModel(model);
-    if (problems.length > 0) {
-      throw new UploadRefusal(
-        'ModelCheckFailed',
-        MODEL_CHECK_MESSAGE,
-        listed(problems, 'problems', toIssue),
-        model.name,
-      );
-    }
+    refuseProblems(model, checkModel(model));
     refuseTooDeep(model);
     refuseAboveCapacity(model, new Map(), options.tripleBudget);
     return { model, images: new Map(), warnings: [], compatibilityHandlers: [] };
   }
-  let modelBytes = bytes;
-  if (format === 'template') {
-    try {
-      modelBytes = readTemplate(bytes, { maxUnpackedBytes: options.maxUnpackedBytes }).modelFile;
-    } catch (error: unknown) {
-      if (error instanceof TemplateReadError) {
-        throw new UploadRefusal('InvalidFile', error.message, [
-          { code: error.code, message: error.message },
-        ]);
-      }
-      throw error;
-    }
-  }
-  let file;
-  try {
-    file = loadArchimateFile(modelBytes, { maxUnpackedBytes: options.maxUnpackedBytes });
-  } catch (error: unknown) {
-    if (error instanceof ArchimateParseError) {
-      throw new UploadRefusal(
-        'InvalidFile',
-        error.ownLimitMessage ?? 'The file is no model that Archi opens',
-        listed(error.issues, 'problems', toIssue),
-      );
-    }
-    throw error;
-  }
-  if (file.modelCheck.length > 0) {
-    throw new UploadRefusal(
-      'ModelCheckFailed',
-      MODEL_CHECK_MESSAGE,
-      listed(file.modelCheck, 'problems', toIssue),
-      file.model.name,
-    );
-  }
+  const modelBytes = format === 'template' ? openTemplate(bytes, options).modelFile : bytes;
+  const file = openModelFile(modelBytes, options);
+  refuseProblems(file.model, file.modelCheck);
   const model = format === 'template' ? modelFromTemplate(file.model) : file.model;
   const images = usedImages(model, file.images);
   refuseTooDeep(model);
@@ -390,37 +414,13 @@ export interface TemplateUpload {
  * checker and whose objects lie no deeper than an edit may put them, as a model's (issue #360).
  */
 export function readTemplateUpload(bytes: Uint8Array, options: UploadOptions): TemplateUpload {
-  let template;
-  try {
-    template = readTemplate(bytes, { maxUnpackedBytes: options.maxUnpackedBytes });
-  } catch (error: unknown) {
-    if (error instanceof TemplateReadError) {
-      throw new UploadRefusal('InvalidFile', error.message, [
-        { code: error.code, message: error.message },
-      ]);
-    }
-    throw error;
-  }
-  let file;
-  try {
-    file = loadArchimateFile(template.modelFile, { maxUnpackedBytes: options.maxUnpackedBytes });
-  } catch (error: unknown) {
-    if (error instanceof ArchimateParseError) {
-      throw new UploadRefusal(
-        'InvalidFile',
-        error.ownLimitMessage ?? 'The model of the template is no model that Archi opens',
-        listed(error.issues, 'problems', ({ code, message }) => ({ code, message })),
-      );
-    }
-    throw error;
-  }
-  if (file.modelCheck.length > 0) {
-    throw new UploadRefusal(
-      'ModelCheckFailed',
-      TEMPLATE_MODEL_CHECK_MESSAGE,
-      listed(file.modelCheck, 'problems', ({ code, message }) => ({ code, message })),
-    );
-  }
+  const template = openTemplate(bytes, options);
+  const file = openModelFile(
+    template.modelFile,
+    options,
+    'The model of the template is no model that Archi opens',
+  );
+  refuseProblems(file.model, file.modelCheck, TEMPLATE_MODEL_CHECK_MESSAGE);
   refuseTooDeep(file.model);
   const images = usedImages(file.model, file.images);
   refuseAboveCapacity(file.model, images, options.tripleBudget);
@@ -441,24 +441,7 @@ export interface SourceUpload {
 
 /** An `.archimate` file to import into a model, opened as Archi opens it. */
 export function readSourceUpload(bytes: Uint8Array, options: UploadOptions): SourceUpload {
-  let file;
-  try {
-    file = loadArchimateFile(bytes, { maxUnpackedBytes: options.maxUnpackedBytes });
-  } catch (error: unknown) {
-    if (error instanceof ArchimateParseError) {
-      throw new UploadRefusal(
-        'InvalidFile',
-        error.ownLimitMessage ?? 'The file is no model that Archi opens',
-        listed(error.issues, 'problems', (issue) => ({
-          code: issue.code,
-          message: issue.message,
-          ...(issue.line === undefined ? {} : { line: issue.line }),
-          ...(issue.column === undefined ? {} : { column: issue.column }),
-        })),
-      );
-    }
-    throw error;
-  }
+  const file = openModelFile(bytes, options);
   refuseAboveCapacity(file.model, usedImages(file.model, file.images), options.tripleBudget);
   return { model: file.model, images: new Map(file.images) };
 }

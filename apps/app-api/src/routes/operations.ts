@@ -10,6 +10,7 @@ import type { Session } from '../access/authentication.ts';
 import { sessionOf } from '../access/route-guards.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { sendDomainError } from '../errors.ts';
+import { base64Text } from '../models/base64.ts';
 import {
   OperationErrorResponse,
   OperationRequest,
@@ -228,7 +229,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
           {
             operation: {
               type: 'importModel',
-              file: Buffer.from(body).toString('base64'),
+              file: base64Text(body),
               update: (request.query.update ?? false) || updateAll,
               updateAll,
             },

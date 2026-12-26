@@ -6,7 +6,7 @@
  */
 
 import { RDF_TERMS } from '@webarchi/core';
-import { storedObject, type RdfObject, type RdfTriple } from '@webarchi/model-rdf';
+import type { RdfObject, RdfTriple } from '@webarchi/model-rdf';
 
 import {
   FORBIDDEN,
@@ -14,11 +14,12 @@ import {
   UNAUTHORIZED,
   type HealthyDataClient,
   type HealthyDataViolation,
-  type StoredTriple,
   type TermInput,
   type TripleChange,
   type TripleInput,
 } from '../healthydata/client.ts';
+import { readOneState } from './one-state.ts';
+import { rdfOf, type ExtraObject } from './versions.ts';
 
 export type ModelStoreErrorCode =
   /** The model alone has more triples than the capacity budget of a dataset (ADR-0010). */
@@ -106,13 +107,10 @@ export interface ModelStore {
   write(triples: readonly RdfTriple[]): Promise<void>;
   /**
    * The triples of a model: those of the model resource and of every resource with `mdl:model`
-   * set to it, for the predicates of the mapping and the `extra` predicates. Empty when no such
+   * set to it, those of the mapping and those that `extra` reads (`rdfOf`). Empty when no such
    * model is stored.
    */
-  read(
-    modelIri: string,
-    extra?: (predicate: string, raw: string) => RdfObject | undefined,
-  ): Promise<RdfTriple[]>;
+  read(modelIri: string, extra?: ExtraObject): Promise<RdfTriple[]>;
   /**
    * Writes a change in one transaction: a dry run, then the commit with its hash. When another
    * write touched the same subject graphs in between, the change is built again from a new read
@@ -176,13 +174,13 @@ export const STORE_REFUSAL_MESSAGES = {
  * a failure of the storage itself (`StorageUnavailable`, `WritesDisabled`, `StorageRejected`) is
  * internal: HealthyData's text, as the client's scope or certificate problem, or the network
  * error. The routes log it and answer a fixed message in its place (`sendDomainError`).
+ *
+ * Any other error is a defect of the app-api's own code, as every failure of a call is a
+ * `HealthyDataError`: it stays as it is, and answers `500` (`ofStorageFailure`).
  */
-function storeError(error: unknown, access: 'read' | 'write'): ModelStoreError {
+function storeError(error: unknown, access: 'read' | 'write'): unknown {
   if (!(error instanceof HealthyDataError)) {
-    return new ModelStoreError(
-      'StorageUnavailable',
-      error instanceof Error ? error.message : String(error),
-    );
+    return error;
   }
   const refusal = (code: keyof typeof STORE_REFUSAL_MESSAGES): ModelStoreError =>
     new ModelStoreError(
@@ -215,12 +213,6 @@ function storeError(error: unknown, access: 'read' | 'write'): ModelStoreError {
     return refusal('ValidationTimeout');
   }
   return new ModelStoreError('StorageUnavailable', error.message);
-}
-
-/** Whether two reads of a subject hold the same triples, by their IDs. */
-function sameTriples(a: readonly StoredTriple[], b: readonly StoredTriple[]): boolean {
-  const ids = new Set(a.map((triple) => triple.id));
-  return a.length === b.length && b.every((triple) => ids.has(triple.id));
 }
 
 export function createModelStore(
@@ -257,36 +249,18 @@ export function createModelStore(
     },
 
     async read(modelIri, extra) {
-      let stored: StoredTriple[];
+      // The model's own triples before and after its pages, as the read models check a read
+      // (ADR-0011, ADR-0014): when a write came in between, the read is repeated once.
+      const readOwn = () => client.triplesOfSubject(modelIri);
+      let read;
       try {
-        // The model's own triples before and after its pages, as the read models check a read
-        // (ADR-0011, ADR-0014): when a write came in between, the read is repeated once.
-        let before = await client.triplesOfSubject(modelIri);
-        for (let attempt = 1; ; attempt++) {
-          const graphs = await client.subjectGraphsWith(RDF_TERMS.model, modelIri);
-          const own = await client.triplesOfSubject(modelIri);
-          stored = [...own];
-          for (const graph of graphs) {
-            for (const triple of graph.triples) {
-              stored.push(triple);
-            }
-          }
-          if (sameTriples(before, own) || attempt === 2) {
-            break;
-          }
-          before = own;
-        }
+        read = await readOneState(await readOwn(), readOwn, () =>
+          client.subjectGraphsWith(RDF_TERMS.model, modelIri),
+        );
       } catch (error: unknown) {
         throw storeError(error, 'read');
       }
-      const triples: RdfTriple[] = [];
-      for (const { subject, predicate, object } of stored) {
-        const term = storedObject(predicate, object) ?? extra?.(predicate, object);
-        if (term !== undefined) {
-          triples.push({ subject, predicate, object: term });
-        }
-      }
-      return triples;
+      return rdfOf([...read.own, ...read.value.flatMap((graph) => graph.triples)], extra);
     },
 
     async change(build) {
@@ -306,8 +280,10 @@ export function createModelStore(
           }
           return await client.commit(change, dryRun.stateHash);
         } catch (error: unknown) {
-          const failure = error instanceof ModelStoreError ? error : storeError(error, 'write');
-          if (failure.code !== 'ConflictingChange' || attempt >= CHANGE_ATTEMPTS) {
+          const failure = storeError(error, 'write');
+          const collided =
+            failure instanceof ModelStoreError && failure.code === 'ConflictingChange';
+          if (!collided || attempt >= CHANGE_ATTEMPTS) {
             throw failure;
           }
         }

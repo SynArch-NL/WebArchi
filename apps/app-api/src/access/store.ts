@@ -30,6 +30,7 @@ import {
 } from '@webarchi/model-rdf';
 
 import type { HealthyDataClient, StoredTriple, TripleChange } from '../healthydata/client.ts';
+import { valueOf } from '../healthydata/stored-triples.ts';
 import { toTripleInput, type ModelStore } from '../models/model-store.ts';
 import { AccessError, accessFailureOf } from './access-error.ts';
 import { DISPLAY_NAME_PROBLEM, oneLineName } from './display-name.ts';
@@ -229,10 +230,6 @@ export interface AccessStore {
   unlinkIdentity(userId: string, index: number, actor: string): Promise<User>;
 }
 
-function value(triples: readonly StoredTriple[], predicate: string): string | undefined {
-  return triples.find((triple) => triple.predicate === predicate)?.object;
-}
-
 function values(triples: readonly StoredTriple[], predicate: string): string[] {
   return triples.filter((triple) => triple.predicate === predicate).map((triple) => triple.object);
 }
@@ -253,13 +250,13 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
 
   function userFrom(subject: string, triples: readonly StoredTriple[]): User {
     const id = userIdOf(baseIri, subject);
-    const levelIri = value(triples, ACC_TERMS.level);
+    const levelIri = valueOf(triples, ACC_TERMS.level);
     const level = levelIri === undefined ? undefined : levelOf(levelIri);
-    const displayName = value(triples, ACC_TERMS.displayName);
-    const enabled = value(triples, ACC_TERMS.enabled);
-    const version = Number(value(triples, ACC_TERMS.credentialVersion));
-    const createdAt = value(triples, ACC_TERMS.createdAt);
-    const createdBy = value(triples, ACC_TERMS.createdBy);
+    const displayName = valueOf(triples, ACC_TERMS.displayName);
+    const enabled = valueOf(triples, ACC_TERMS.enabled);
+    const version = Number(valueOf(triples, ACC_TERMS.credentialVersion));
+    const createdAt = valueOf(triples, ACC_TERMS.createdAt);
+    const createdBy = valueOf(triples, ACC_TERMS.createdBy);
     if (
       id === undefined ||
       level === undefined ||
@@ -275,10 +272,10 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         `The stored triples of ${subject} do not form a user`,
       );
     }
-    const username = value(triples, ACC_TERMS.username);
-    const email = value(triples, ACC_TERMS.email);
-    const emailVerifiedAt = value(triples, ACC_TERMS.emailVerifiedAt);
-    const deletedAt = value(triples, ACC_TERMS.deletedAt);
+    const username = valueOf(triples, ACC_TERMS.username);
+    const email = valueOf(triples, ACC_TERMS.email);
+    const emailVerifiedAt = valueOf(triples, ACC_TERMS.emailVerifiedAt);
+    const deletedAt = valueOf(triples, ACC_TERMS.deletedAt);
     return {
       id,
       iri: subject,
@@ -406,10 +403,10 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     if (index === undefined) {
       return undefined;
     }
-    const issuer = value(triples, ACC_TERMS.issuer);
-    const subjectClaim = value(triples, ACC_TERMS.subject);
-    const linkedAt = value(triples, ACC_TERMS.linkedAt);
-    const linkedBy = value(triples, ACC_TERMS.linkedBy);
+    const issuer = valueOf(triples, ACC_TERMS.issuer);
+    const subjectClaim = valueOf(triples, ACC_TERMS.subject);
+    const linkedAt = valueOf(triples, ACC_TERMS.linkedAt);
+    const linkedBy = valueOf(triples, ACC_TERMS.linkedBy);
     if (issuer === undefined || subjectClaim === undefined || linkedAt === undefined) {
       throw new AccessError('StoredUserInvalid', `The identity ${subject} is incomplete`);
     }
@@ -463,7 +460,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       },
     ]);
     for (const graph of graphs) {
-      const owner = value(graph.triples, ACC_TERMS.user);
+      const owner = valueOf(graph.triples, ACC_TERMS.user);
       if (owner === undefined) {
         continue;
       }
@@ -710,9 +707,9 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         if (triples.length === 0) {
           return undefined;
         }
-        const hash = value(triples, ACC_TERMS.passwordHash);
-        const mustChange = value(triples, ACC_TERMS.mustChangePassword);
-        const changedAt = value(triples, ACC_TERMS.passwordChangedAt);
+        const hash = valueOf(triples, ACC_TERMS.passwordHash);
+        const mustChange = valueOf(triples, ACC_TERMS.mustChangePassword);
+        const changedAt = valueOf(triples, ACC_TERMS.passwordChangedAt);
         if (hash === undefined || mustChange === undefined || changedAt === undefined) {
           throw new AccessError('StoredUserInvalid', `The credential of ${user.id} is incomplete`);
         }
