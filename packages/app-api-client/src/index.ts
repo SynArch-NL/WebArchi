@@ -82,7 +82,8 @@ export function createAppApi(options: AppApiOptions = {}): AppApi {
   // Read without the DOM's types, as the app-api's tests import this module too.
   const pageOrigin = (globalThis as { location?: { origin?: string } }).location?.origin ?? '';
   const client = createClient({
-    baseUrl: (options.baseUrl ?? pageOrigin).replace(/\/+$/, ''),
+    // The slashes at the end, from the first of them only: one pass over the text.
+    baseUrl: (options.baseUrl ?? pageOrigin).replace(/(?<!\/)\/+$/, ''),
     // The app-api answers JSON; anything else fails as a SyntaxError (see expectData), where the
     // client's default would take the response's content type at its word.
     parseAs: 'json',
