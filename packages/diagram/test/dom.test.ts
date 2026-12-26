@@ -153,7 +153,10 @@ describe('the DOM of the own engine', () => {
     const before = [...(objects?.children ?? [])];
     const untouched = connections?.children[1];
     diagram.update(moveObject(scene, 'a', 0, 100));
-    expect([...(objects?.children ?? [])]).toEqual(before);
+    // The same nodes, not equal ones.
+    expect([...(objects?.children ?? [])].every((node, index) => node === before[index])).toBe(
+      true,
+    );
     expect(objects?.children[1]?.getAttribute('transform')).toBe('translate(20 140)');
     expect(ids(connections)).toEqual(['c1', 'c2']);
     expect(connections?.children[1]).toBe(untouched);
@@ -1021,6 +1024,9 @@ describe('the own engine, read-only with the selection tool (#300)', () => {
     expect(diagram.svg.style.cursor).toBe('grab');
     host.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     expect(diagram.svg.style.cursor).toBe('grab');
+    // The one of the keys goes through `listen`, as those of the pointer and the wheel do.
+    host.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }));
+    expect(diagram.svg.style.cursor).toBe('grab');
   });
 
   it("ends a mouse's drag without its result when its capture is lost (#328)", () => {
@@ -1600,6 +1606,21 @@ describe('the own engine, editing: moving and resizing', () => {
     }
   });
 
+  it('reports the moves by the keys when it is destroyed, and nothing after that', () => {
+    vi.useFakeTimers();
+    try {
+      const { diagram, changes } = mountEditable();
+      diagram.select(['r2']);
+      diagram.nudge(5, 0);
+      diagram.destroy();
+      mounted = undefined;
+      expect(changes).toHaveLength(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('holds the scene and the gesture through a cancel, a freeze, or a change of mode while moves by the keys wait to rest', () => {
     vi.useFakeTimers();
     try {
@@ -2125,6 +2146,17 @@ describe('a scene from outside during a gesture', () => {
     expect(diagram.selection().ids).toEqual(['a']);
   });
 
+  it('shows the last of the scenes that came during one press', () => {
+    const { diagram, shown } = mountWatched();
+    const last = moveObject(scene, 's', 0, 20);
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    diagram.update(outside);
+    diagram.update(last);
+    fire(diagram.svg, 'pointerup', 200, 150);
+    expect(shown).toEqual([last]);
+    expect(diagram.scene()).toBe(last);
+  });
+
   it('lets a resize go on, and shows the scene from outside when the resize is cancelled', () => {
     const { diagram, changes, shown } = mountWatched();
     diagram.select(['s']);
@@ -2148,6 +2180,42 @@ describe('a scene from outside during a gesture', () => {
     expect(changes).toEqual([]);
     expect(shown).toEqual([outside]);
     expect(diagram.scene()).toBe(outside);
+  });
+
+  it('reports nothing for a click on a resize handle, and shows the scene from outside then', () => {
+    const { diagram, changes, shown } = mountWatched();
+    diagram.select(['s']);
+    // The bottom right corner of the service.
+    fire(diagram.svg, 'pointerdown', 620, 355);
+    diagram.update(outside);
+    expect(diagram.scene()).toBe(scene);
+    fire(diagram.svg, 'pointerup', 620, 355);
+    expect(changes).toEqual([]);
+    expect(shown).toEqual([outside]);
+  });
+
+  it('keeps the newest scene when one comes while a click is reported', () => {
+    const newest = moveObject(scene, 's', 0, 20);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const shown: Scene[] = [];
+    const diagram = mountDiagram(host, scene, {
+      onChange: () => undefined,
+      onSceneShown: (taken) => shown.push(taken),
+      onSelectionChange: () => {
+        diagram.update(newest);
+      },
+    });
+    mounted = diagram;
+    diagram.select(['r2', 'a']);
+    // A click on the actor selects it alone. The first scene waits for its end, and the second one
+    // comes from the callback of its release.
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    diagram.update(outside);
+    expect(shown).toEqual([]);
+    fire(diagram.svg, 'pointerup', 200, 150);
+    expect(shown).toEqual([newest]);
+    expect(diagram.scene()).toBe(newest);
   });
 
   it('takes a scene from outside at once during a marquee, which goes on', () => {
@@ -2226,6 +2294,18 @@ describe('moving an end of a selected connection, in the DOM', () => {
     expect(changes).toHaveLength(0);
     expect(feedback?.querySelector('[data-connect-line]')).toBeNull();
     expect(diagram.svg.style.cursor).toBe('');
+  });
+
+  it('draws the line of a moved source from the target, which stays', () => {
+    const diagram = mountReconnect([]);
+    diagram.select(['c2']);
+    const start = scene.connections.find((each) => each.id === 'c2')?.points[0];
+    const end = targetOf('c2');
+    fire(diagram.svg, 'pointerdown', start?.x ?? 0, start?.y ?? 0);
+    fire(diagram.svg, 'pointermove', 400, 150);
+    const line = diagram.svg.querySelector('[data-connect-line]');
+    expect(line?.getAttribute('x1')).toBe(String(end.x));
+    expect(line?.getAttribute('y1')).toBe(String(end.y));
   });
 
   it('moves nothing where the rules forbid it, for a click, or for a connection not selected', () => {
@@ -2321,7 +2401,30 @@ describe('the bendpoints of a selected connection, in the DOM', () => {
     fire(diagram.svg, 'pointerdown', x, y);
     fire(diagram.svg, 'pointerup', x, y);
     expect(changes).toHaveLength(0);
+    // A click may move by 3 pixels.
+    fire(diagram.svg, 'pointerdown', x, y);
+    fire(diagram.svg, 'pointermove', x + 2, y);
+    fire(diagram.svg, 'pointerup', x + 2, y);
+    expect(changes).toHaveLength(0);
     // Two ends with square handles.
     expect(diagram.svg.querySelectorAll('[data-handle]')).toHaveLength(2);
+  });
+
+  it('puts a bendpoint on the grid when it snaps', () => {
+    const changes: Scene[] = [];
+    const { diagram } = mount(scene, changes);
+    diagram.setGrid({ size: 12, snap: true, visible: false, guides: false });
+    diagram.select(['c2']);
+    const middle = diagram.svg.querySelector('[data-bendpoint="create"]');
+    const x = Number(middle?.getAttribute('cx'));
+    const y = Number(middle?.getAttribute('cy'));
+    fire(diagram.svg, 'pointerdown', x, y);
+    fire(diagram.svg, 'pointermove', 650, 200);
+    fire(diagram.svg, 'pointerup', 650, 200);
+    // The multiples of 12 nearest to (650, 200).
+    expect(changes.at(-1)?.connections.find((each) => each.id === 'c2')?.points[1]).toEqual({
+      x: 648,
+      y: 204,
+    });
   });
 });

@@ -456,6 +456,9 @@ describe('the touch gestures of the engine', () => {
     dragWith(diagram, { x: 635, y: 110 }, { x: 665, y: 140 }, 'mouse');
     expect(changes).toHaveLength(0);
     diagram.select(['r']);
+    // A finger's jitter, within the tolerance of a tap, resizes nothing.
+    dragWith(diagram, { x: 635, y: 110 }, { x: 639, y: 113 });
+    expect(changes).toHaveLength(0);
     dragWith(diagram, { x: 635, y: 110 }, { x: 665, y: 140 });
     expect(changes[0]?.objects[1]?.bounds).toEqual(at(500, 40, 150, 85));
   });
@@ -571,6 +574,22 @@ describe('the touch gestures after the review of #181', () => {
     expect(changes[0]?.objects[1]?.bounds.x).toBe(540);
   });
 
+  it('forgets the long press of a finger that is gone, or of a diagram that is', () => {
+    vi.useFakeTimers();
+    const presses: DiagramPress[] = [];
+    const { diagram } = mount({ onLongPress: (press) => presses.push(press) });
+    // On the connection, which it selects: a press that begins no gesture.
+    fire(diagram, 'pointerdown', 560, 240);
+    fire(diagram, 'pointercancel', 560, 240);
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(presses).toHaveLength(0);
+    fire(diagram, 'pointerdown', 560, 60, 'touch', 2);
+    diagram.destroy();
+    mounted = undefined;
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(presses).toHaveLength(0);
+  });
+
   it("leaves the label's edit to a shell that takes a finger's double tap", () => {
     const edits: DiagramTarget[] = [];
     const taps: DiagramPress[] = [];
@@ -679,6 +698,49 @@ describe('the touch gestures after the external review of #181', () => {
     diagram.setMode('select');
     fire(diagram, 'pointermove', 900, 500, 'touch', 2);
     expect(diagram.viewport()).toEqual(pinched);
+  });
+
+  it('ends a pinch when the browser takes one of its fingers or a third one away', () => {
+    for (const gone of [1, 2, 3]) {
+      const { diagram } = mount({ pinch: true });
+      fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
+      fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
+      fire(diagram, 'pointerdown', 400, 500, 'touch', 3);
+      fire(diagram, 'pointermove', 900, 500, 'touch', 2);
+      const pinched = diagram.viewport();
+      expect(pinched.k).toBe(2);
+      fire(diagram, 'pointercancel', 400, 500, 'touch', gone);
+      fire(diagram, 'pointermove', 1000, 500, 'touch', 2);
+      fire(diagram, 'pointermove', 650, 500, 'touch', 1);
+      expect(diagram.viewport()).toEqual(pinched);
+      diagram.destroy();
+    }
+  });
+
+  it('takes the next tap once the browser took both fingers of a pinch away', () => {
+    const { diagram } = mount({ pinch: true });
+    fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
+    fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
+    fire(diagram, 'pointercancel', 700, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 800, 500, 'touch', 2);
+    fire(diagram, 'pointerdown', 560, 60, 'touch', 3);
+    fire(diagram, 'pointerup', 560, 60, 'touch', 3);
+    expect(diagram.selection().ids).toEqual(['r']);
+  });
+
+  it('takes no tap on the connect handle as a tap of a double tap', () => {
+    const taps: DiagramPress[] = [];
+    const gestures: ConnectHandleGesture[] = [];
+    const { diagram } = mount({
+      onDoubleTap: (press) => taps.push(press),
+      onConnectHandle: (gesture) => gestures.push(gesture),
+    });
+    diagram.select(['s']);
+    const plus = connectHandlePosition(scene, 's', 1) ?? { x: 0, y: 0 };
+    tap(diagram, plus.x, plus.y);
+    tap(diagram, plus.x, plus.y);
+    expect(gestures).toHaveLength(2);
+    expect(taps).toHaveLength(0);
   });
 
   it('takes no drag that moved an object as a tap of a double tap', () => {
@@ -1141,8 +1203,12 @@ describe("the nearest handle, after the agent's review of 4913eb0", () => {
 
     it('moves the end where it is nearer than the creation handle', () => {
       const { diagram, moved } = mountSmall();
-      // 20 from the source end, outside the service; the middle of the line is 82 away.
-      dragWith(diagram, client(560, 280), client(150, 100), 'mouse');
+      // 20 from the source end, outside the service; the middle of the line is 82 away. An end has
+      // no cursor of its own, and neither does it show that of the farther handle.
+      const press = client(560, 280);
+      fire(diagram, 'pointermove', press.x, press.y, 'mouse');
+      expect(diagram.svg.style.cursor).toBe('');
+      dragWith(diagram, press, client(150, 100), 'mouse');
       expect(moved).toEqual(['source']);
     });
 
@@ -1150,7 +1216,10 @@ describe("the nearest handle, after the agent's review of 4913eb0", () => {
       const { diagram, moved } = mountSmall();
       // The line's target end meets the middle of the role's bottom edge.
       const end = scene.connections[0]?.points.at(-1) ?? { x: 0, y: 0 };
-      dragWith(diagram, client(end.x, end.y), client(150, 100), 'mouse');
+      const press = client(end.x, end.y);
+      fire(diagram, 'pointermove', press.x, press.y, 'mouse');
+      expect(diagram.svg.style.cursor).toBe('');
+      dragWith(diagram, press, client(150, 100), 'mouse');
       expect(moved).toEqual(['target']);
     });
 
