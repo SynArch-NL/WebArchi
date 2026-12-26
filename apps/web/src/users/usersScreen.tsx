@@ -2,7 +2,8 @@
 // `admin-users`; touch-shell-plan §2.7, T10): its state and its dialogs. The screen of each shell
 // shows the users its own way (`admin/AdminUsers.tsx`, `touch/TouchAdmin.tsx`); both offer:
 // - "New User..." with a generated password shown once or a password typed by the admin;
-// - the edit of the names, the level, and the state, and "Set Password...";
+// - the edit of the names, the level, and the state, and "Set Password..." for every user but the
+//   admin, whose own is in the account's menu (#561);
 // - "End Sessions", and Delete with a confirmation that names the models the user owns, which the
 //   admin takes over where nobody else owns them (decision 5.12b);
 // - "Clean Up Grants", and the tombstones on request;

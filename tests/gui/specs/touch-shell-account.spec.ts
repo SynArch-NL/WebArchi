@@ -4,8 +4,8 @@
 //   verifies the address and the forced change of the given password; changes the password from
 //   `⋯`; signs out from `⋯`; and signs in again with the new password;
 // - the admin shares a copy of Archisurance with a made user from the model's `⋯` in the library;
-// - the admin opens Users… from `⋯`, creates a user with `+`, and changes its level from the
-//   user's `⋯`.
+// - the admin opens Users… from `⋯`, whose own row offers neither a password nor a delete (#561),
+//   creates a user with `+`, and changes its level from the user's `⋯`.
 // The users and the copy are made and deleted by the tests.
 
 import { expect, test, type APIRequestContext, type Page } from '../test.ts';
@@ -178,6 +178,16 @@ test('creates a user and changes its level in the administration', async ({ page
     await more(page, 'Users…');
     await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
     expect(new URL(page.url()).hash).toBe('#/admin/users');
+
+    // The admin's own `⋯`: the password is changed in the account, with the current one (#561).
+    await page
+      .getByRole('listitem')
+      .filter({ hasText: '(you)' })
+      .getByRole('button', { name: 'Actions of Administrator' })
+      .tap();
+    await expect(page.getByRole('menuitem')).toHaveText(['Edit…', 'Identities…', 'End Sessions']);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem')).toHaveCount(0);
 
     // `+`: New User… with a typed password.
     await page.getByRole('button', { name: 'New User…', exact: true }).tap();
