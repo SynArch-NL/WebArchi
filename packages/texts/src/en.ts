@@ -1320,8 +1320,29 @@ export const en = {
       editTitle: 'Edit User',
       displayName: 'Name',
       email: 'E-mail address',
-      emailChange:
-        'A changed address must be verified again: the user enters a code mailed to it at the next sign-in.',
+      // How the user signs in at a changed address, by what the installation offers, and which
+      // sessions it ends; or that none is taken.
+      newAddress: {
+        noMail:
+          'This installation sends no mail, so it takes no new address: the address could never be verified.',
+        code: 'A changed address must be verified again: the user enters a code mailed to it at the next sign-in.',
+        codeOrProvider:
+          'A changed address must be verified again: the user enters a code mailed to it at the next sign-in with a password or a code. A sign-in through {{name}} asks for none.',
+        provider:
+          'The user signs in through {{name}}, which asks for no code. Only the first administrator signs in with a password here, and at a changed address only once it is configured on the host of this installation.',
+        ends: 'Every session of the user ends.',
+        ownCode:
+          'A changed address must be verified again: you enter a code mailed to it at your next sign-in.',
+        ownCodeOrProvider:
+          'A changed address must be verified again: you enter a code mailed to it at your next sign-in with a password or a code. A sign-in through {{name}} asks for none.',
+        // Also where the changed address is the one configured on the host, which the session cannot
+        // tell: the password then signs in at it, and the provider only with a linked account.
+        ownProvider:
+          'Through {{name}} you sign in without a code, with an account that is linked to yours. With a password only the first administrator signs in here, at the address configured on the host of this installation.',
+        ownFirstAdmin:
+          'Only the first administrator signs in with a password here, at the address configured on the host of this installation. At a changed address you sign in with your password only once it is configured there; until then only through {{name}}, with an account that is linked to yours and without a code.',
+        ownEnds: 'Your other sessions end; you stay signed in here.',
+      },
       level: 'Level',
       enabled: 'May sign in',
       self: 'Your own level and state are changed by another administrator.',
@@ -1455,6 +1476,24 @@ export const en = {
       submit: 'Change',
       changing: 'Changing…',
       cancel: 'Cancel',
+    },
+    confirm: {
+      hint: 'This changes how you sign in yourself. Confirm it with your current password.',
+      // For an administrator who does not know the password, where no code sets another.
+      unknown: 'If you do not know it, ask another administrator to make this change.',
+      unknownOnTheHost:
+        'If you do not know it, ask another administrator to make this change. The password of the first administrator can also be set again on the host of this installation.',
+      none: 'Your account has no password to confirm this with.',
+      // For an account without a password: why, and then what to do.
+      without:
+        'This changes how you sign in yourself, which your current password confirms, and your account has none.',
+      setFirst:
+        'Set a password in the menu with your name, and then make this change. Or ask another administrator to make it.',
+      signInFirst:
+        'Sign in with a code, set a password in the menu with your name, and then make this change. Or ask another administrator to make it.',
+      anotherAdmin: 'Ask another administrator to make this change.',
+      onTheHost:
+        'Ask another administrator to make this change. The password of the first administrator can also be set on the host of this installation.',
     },
   },
   status: {

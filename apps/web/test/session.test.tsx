@@ -544,7 +544,7 @@ describe('the sign-in through the provider (iteration 20b)', () => {
           user: {
             ...session.user,
             hasPassword: false,
-            currentPasswordRequired: false,
+            currentPasswordRequired: true,
             level: 'user',
             signedInWith: 'provider',
           },
@@ -564,6 +564,27 @@ describe('the sign-in through the provider (iteration 20b)', () => {
         .getByRole('menuitem', { name: 'Signed in through Mock provider' })
         .getAttribute('aria-disabled'),
     ).toBe('true');
+  });
+
+  it('offers a first password to a user without one where the session says that the change needs none', async () => {
+    server.use(
+      http.get('*/api/session', () =>
+        HttpResponse.json({
+          ...session,
+          user: {
+            ...session.user,
+            hasPassword: false,
+            currentPasswordRequired: false,
+            signedInWith: 'code',
+          },
+        }),
+      ),
+    );
+    gate();
+    fireEvent.click(await screen.findByRole('button', { name: 'Signed in as Administrator' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Set Password...' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Set Password' });
+    expect(within(dialog).queryByLabelText('Current password')).toBeNull();
   });
 
   it('offers no password where the session says the local login does not take the user', async () => {

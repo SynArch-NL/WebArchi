@@ -249,7 +249,7 @@ describe('the administration of users', () => {
     expect(patched[1]).toEqual({ enabled: false });
     fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
 
-    // A changed address: the dialog says it must be verified again.
+    // A changed address: the dialog says it must be verified again, and that it ends the sessions.
     fireEvent.click(screen.getByRole('button', { name: 'Edit Mila Jansen' }));
     form = dialog('Edit User');
     fireEvent.change(within(form).getByLabelText('E-mail address'), {
@@ -257,7 +257,7 @@ describe('the administration of users', () => {
     });
     expect(
       within(form).getByText(
-        'A changed address must be verified again: the user enters a code mailed to it at the next sign-in.',
+        'A changed address must be verified again: the user enters a code mailed to it at the next sign-in. Every session of the user ends.',
       ),
     ).toBeDefined();
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));

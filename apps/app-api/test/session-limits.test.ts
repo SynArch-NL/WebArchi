@@ -613,18 +613,16 @@ describe('the changes of a password that need no current one (#296)', () => {
         });
       };
       // The writes of the user wait until the test opens them, and then fail when it says so.
-      const writes = vi
-        .spyOn(store, 'setPassword')
-        .mockImplementation(async (userId, passwordHashOfNext, mustChangePassword, actor) => {
-          if (userId === user.id) {
-            writing += 1;
-            await held;
-            if (fails) {
-              throw new AccessError('StorageUnavailable', 'Trilibre is not reachable');
-            }
+      const writes = vi.spyOn(store, 'setPassword').mockImplementation(async (...write) => {
+        if (write[0] === user.id) {
+          writing += 1;
+          await held;
+          if (fails) {
+            throw new AccessError('StorageUnavailable', 'Trilibre is not reachable');
           }
-          return setPassword(userId, passwordHashOfNext, mustChangePassword, actor);
-        });
+        }
+        return setPassword(...write);
+      });
       /** Sends twenty changes at once; the statuses of those that began, once they have ended. */
       const twenty = async (token: string) => {
         hold();
@@ -653,7 +651,8 @@ describe('the changes of a password that need no current one (#296)', () => {
         fails = true;
         expect(await twenty(token)).toEqual([503, 503, 503, 503, 503]);
         fails = false;
-        expect(await twenty(token)).toEqual([200, 200, 200, 200, 200]);
+        // The first that is written ends the session of the others, which write nothing.
+        expect((await twenty(token)).sort()).toEqual([200, 401, 401, 401, 401]);
         const now = (await store.userById(user.id)) ?? user;
         expect((await set(byCode(now))).statusCode).toBe(200);
       } finally {

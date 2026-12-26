@@ -40,6 +40,7 @@ import {
 } from '@webarchi/app-api-client';
 
 import { api, queryKeys, readAgain } from '../api/queries.ts';
+import { SESSION_KEY, type SessionState } from '../session/session.ts';
 
 export const adminKeys = {
   /** Under `users`, as the directory is, so that a changed user makes both stale. */
@@ -93,12 +94,22 @@ export interface UserChange {
   readonly patch: UserPatch;
 }
 
-/** Changes the names, the level, or the state of a user. */
+/**
+ * Changes the names, the address, the level, or the state of a user. After a new address of one's own
+ * the session goes on as another one (ADR-0017), which is read again: it names the address, and
+ * whether a change of the password asks for the current one.
+ */
 export function useChangeUser() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ userId, patch }: UserChange): Promise<UserRecord> =>
       expectData(patchApiUsersByUserId({ client: api, path: { userId }, body: patch })),
+    onSuccess: async (_user, { userId, patch }) => {
+      const session = client.getQueryData<SessionState>(SESSION_KEY);
+      if (patch.email !== undefined && session?.kind === 'signedIn' && session.user.id === userId) {
+        await readAgain(client, { queryKey: SESSION_KEY, exact: true });
+      }
+    },
     onSettled: () => changed(client),
   });
 }

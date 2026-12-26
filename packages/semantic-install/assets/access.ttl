@@ -138,7 +138,7 @@ acc:enabled
 acc:credentialVersion
     a owl:DatatypeProperty ;
     rdfs:label "credential version" ;
-    rdfs:comment "Raised when the password changes, the user is disabled, or the user or an admin ends the sessions; a session token names the version it was issued for." ;
+    rdfs:comment "Raised when the password or the address changes, an external identity is unlinked, the user is disabled, or the user or an admin ends the sessions; a session token names the version it was issued for." ;
     rdfs:domain acc:User ;
     rdfs:range xsd:integer .
 

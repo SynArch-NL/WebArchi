@@ -110,7 +110,7 @@ describe("the authentication's cache of users (performance plan F2)", () => {
     // A lookup begins, the user's sessions are ended meanwhile, and the lookup answers the user of
     // before, version 0, after the lookup that began after the change has answered version 1.
     const before = authentication.holds(sessionOf(0, 1_000));
-    authentication.forget(USER_ID);
+    authentication.forget(user(1));
     const after = authentication.holds(sessionOf(0, 1_000));
     expect(asked).toHaveLength(2);
     asked[1]?.answer(user(1));
@@ -381,7 +381,7 @@ describe('the confirmation of a request once its body has come (#298)', () => {
     // forgets the user; the lookup then answers the user as it read it before the write.
     const atHeaders = authentication.authenticate(request, reply);
     expect(asked).toHaveLength(1);
-    authentication.forget(USER_ID);
+    authentication.forget(user(1));
     asked[0]?.answer(user(0));
     await atHeaders;
     expect(request.session?.user.id).toBe(USER_ID);

@@ -10,6 +10,11 @@ export type AccessErrorCode =
   /** No mail transport is configured, so nothing that needs mail can be done (ADR-0017). */
   | 'MailUnavailable'
   | 'UserNotFound'
+  /**
+   * The user's credential version is another one than a change was asked under: the session or the
+   * code that asked for it ended meanwhile.
+   */
+  | 'CredentialsChanged'
   /** Another user that is not deleted holds the external identity (iteration 20b). */
   | 'IdentityTaken'
   /** The user has no external identity with the index. */
@@ -41,6 +46,19 @@ export class AccessError extends Error {
     super(message, options);
     this.code = code;
   }
+}
+
+/** Whether the store refused a write of a user for no user or a tombstone (#385). */
+export function userGone(error: unknown): boolean {
+  return error instanceof AccessError && error.code === 'UserNotFound';
+}
+
+/**
+ * Whether the store refused a write of the session's own user because the session ended after the
+ * request was authenticated: an admin deleted the user, or the credential version was raised.
+ */
+export function endedMeanwhile(error: unknown): boolean {
+  return userGone(error) || (error instanceof AccessError && error.code === 'CredentialsChanged');
 }
 
 /**

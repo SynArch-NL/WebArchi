@@ -171,8 +171,13 @@ export interface AccessStore {
   /**
    * Marks the user's address verified now (a code sent to it was entered); unchanged when it is.
    * Like every write of a user but the deletion, `UserNotFound` for no user or a tombstone (#385).
+   *
+   * `version`, here and at the other writes that take it, is the credential version that the
+   * session or the code of the change was valid for: `CredentialsChanged` when the user has another
+   * one by the time of the write, as what asked for the change has ended then (ADR-0017). An admin's
+   * change of another user names none.
    */
-  markEmailVerified(userId: string, actor: string): Promise<User>;
+  markEmailVerified(userId: string, actor: string, version?: number): Promise<User>;
   /**
    * Replaces the password of a user that is not deleted, which raises the credential version
    * (every session ends); a tombstone's credential went with the deletion and stays gone (#385).
@@ -182,6 +187,7 @@ export interface AccessStore {
     passwordHash: string,
     mustChangePassword: boolean,
     actor: string,
+    version?: number,
   ): Promise<User>;
   /**
    * Raises the credential version, which ends every session of a user that is not deleted; a
@@ -190,11 +196,11 @@ export interface AccessStore {
   endSessions(userId: string, actor: string): Promise<User>;
   /**
    * Changes the display name, the e-mail, the level, or the state of a user that is not deleted.
-   * A new address is unverified and must be free (`EmailTaken`). Disabling raises the credential
-   * version, so every session ends. Demoting or disabling the
+   * A new address is unverified and must be free (`EmailTaken`). A new address and disabling raise
+   * the credential version, so every session ends. Demoting or disabling the
    * last enabled admin is refused (`LastAdmin`), checked under the registry's lock.
    */
-  updateUser(userId: string, changes: UserChanges, actor: string): Promise<User>;
+  updateUser(userId: string, changes: UserChanges, actor: string, version?: number): Promise<User>;
   /**
    * Deletes a user as a tombstone (decision 5.12): the credential goes; the user stays marked
    * deleted with its names, disabled, with its credential version raised, and without its address,
@@ -221,7 +227,12 @@ export interface AccessStore {
    * Links an identity to a user that is not deleted: `IdentityTaken` when a user that is not
    * deleted holds it already, `UserNotFound` for no user or a tombstone.
    */
-  linkIdentity(userId: string, identity: NewIdentity, actor: string): Promise<ExternalIdentity>;
+  linkIdentity(
+    userId: string,
+    identity: NewIdentity,
+    actor: string,
+    version?: number,
+  ): Promise<ExternalIdentity>;
   /**
    * Takes an identity away from a user: `IdentityNotFound` when the user has none with the index.
    * The same change raises the credential version, so every session of the user ends, the ones
@@ -599,12 +610,23 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     }
   }
 
+  /** Refuses a change asked under another credential version than the user has under the lock. */
+  function guardVersion(user: User, version: number | undefined): void {
+    if (version !== undefined && user.credentialVersion !== version) {
+      throw new AccessError(
+        'CredentialsChanged',
+        `The credentials of ${user.id} changed after the change was asked for`,
+      );
+    }
+  }
+
   /**
    * Replaces the user's own triples, bumping nothing but what `next` changed, under the registry;
    * `guard` runs first, under the same lock. `next` answers `undefined` for a change that is
    * already the case, which writes nothing. A tombstone is refused with `UserNotFound` before the
    * guard and `next` see it (#385), as `linkIdentity` refuses it: no write but the deletion
-   * reaches a deleted user, which answers it unchanged (`tombstone: 'unchanged'`).
+   * reaches a deleted user, which answers it unchanged (`tombstone: 'unchanged'`). `version` is the
+   * credential version that the change was asked under (`guardVersion`).
    */
   function changeUser(
     userId: string,
@@ -617,9 +639,10 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       readonly guard?: (user: User) => Promise<void>;
       readonly related?: (user: User) => Promise<TripleChange>;
       readonly tombstone?: 'refused' | 'unchanged';
+      readonly version?: number | undefined;
     } = {},
   ): Promise<User> {
-    const { guard, related, tombstone = 'refused' } = options;
+    const { guard, related, tombstone = 'refused', version } = options;
     const subject = userIri(baseIri, userId);
     let result: User | undefined;
     return registry
@@ -639,6 +662,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           result = stored.user;
           return undefined;
         }
+        guardVersion(stored.user, version);
         if (guard !== undefined) {
           await guard(stored.user);
         }
@@ -834,7 +858,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       return created;
     },
 
-    markEmailVerified(userId, actor) {
+    markEmailVerified(userId, actor, version) {
       return changeUser(
         userId,
         `the address of ${userId}`,
@@ -843,10 +867,11 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
             ? undefined
             : { user: { ...user, emailVerifiedAt: now().toISOString() } },
         actor,
+        { version },
       );
     },
 
-    setPassword(userId, passwordHash, mustChangePassword, actor) {
+    setPassword(userId, passwordHash, mustChangePassword, actor, version) {
       return changeUser(
         userId,
         `the password of ${userId}`,
@@ -855,6 +880,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           credential: { passwordHash, mustChangePassword, passwordChangedAt: now().toISOString() },
         }),
         actor,
+        { version },
       );
     },
 
@@ -883,7 +909,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       );
     },
 
-    async updateUser(userId, changes, actor) {
+    async updateUser(userId, changes, actor, version) {
       const takesAdminAway =
         (changes.level !== undefined && changes.level !== 'admin') || changes.enabled === false;
       const address = changes.email?.trim().toLowerCase();
@@ -895,8 +921,10 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         `user ${userId}`,
         (user) => {
           const email = address ?? user.email;
-          // The same address keeps its verification; a new one is unverified (ADR-0017).
-          const verifiedAt = email === user.email ? user.emailVerifiedAt : undefined;
+          // The same address keeps its verification; a new one is unverified, and the sessions of
+          // the user, which began while the user had the one before, end with it (ADR-0017).
+          const moved = email !== user.email;
+          const verifiedAt = moved ? undefined : user.emailVerifiedAt;
           const enabled = changes.enabled ?? user.enabled;
           const disabled = user.enabled && !enabled;
           return {
@@ -909,7 +937,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
               ...(verifiedAt === undefined ? {} : { emailVerifiedAt: verifiedAt }),
               level: changes.level ?? user.level,
               enabled,
-              credentialVersion: disabled ? user.credentialVersion + 1 : user.credentialVersion,
+              credentialVersion: user.credentialVersion + (disabled || moved ? 1 : 0),
               createdAt: user.createdAt,
               createdBy: user.createdBy,
             },
@@ -925,6 +953,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
               await guardEmailFree(address, user.id);
             }
           },
+          version,
         },
       );
     },
@@ -973,7 +1002,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       }
     },
 
-    async linkIdentity(userId, input, actor) {
+    async linkIdentity(userId, input, actor, version) {
       const subjectIri = userIri(baseIri, userId);
       let linked: ExternalIdentity | undefined;
       try {
@@ -985,6 +1014,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           if (stored === undefined || stored.user.deletedAt !== undefined) {
             throw new AccessError('UserNotFound', `No user ${userId} is stored`);
           }
+          guardVersion(stored.user, version);
           const holder = await readUserByIdentity(input.issuer, input.subject);
           if (holder !== undefined) {
             throw new AccessError(

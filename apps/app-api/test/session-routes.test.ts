@@ -311,7 +311,7 @@ describe('a session', () => {
     });
     expect(ended.statusCode).toBe(204);
     appOf().access.authentication.forget(
-      (await appOf().access.store.userByEmail(ADMIN_EMAIL))?.id ?? '',
+      defined(await appOf().access.store.userByEmail(ADMIN_EMAIL)),
     );
     const after = await appOf().app.inject({
       method: 'GET',
@@ -573,6 +573,51 @@ describe('the session routes and the reissue (the review of pull request B)', ()
     expect(ended.headers[SESSION_HEADER]).toBeUndefined();
     // The route clears the cookie for every carrier; nothing sets one after it.
     expect(setCookies(ended).map((cookie) => cookie.includes('Max-Age=0'))).toEqual([true]);
+  }, 30_000);
+});
+
+describe('the cookie of a session that has ended', () => {
+  it('is cleared for a user who is deleted or disabled, and left when the credential version was raised', async () => {
+    const { app, access } = appOf();
+    const admin = defined(await access.store.userByEmail(ADMIN_EMAIL));
+    for (const [name, end, cleared] of [
+      ['gone', (id: string) => access.store.deleteUser(id, admin.iri), true],
+      ['off', (id: string) => access.store.updateUser(id, { enabled: false }, admin.iri), true],
+      // The session may go on in the same browser with another token (ADR-0017).
+      ['raised', (id: string) => access.store.endSessions(id, admin.iri), false],
+    ] as const) {
+      const user = await access.store.createUser(
+        {
+          email: addr(`ends-${name}`),
+          emailVerified: true,
+          displayName: name,
+          level: 'user',
+          mustChangePassword: false,
+        },
+        admin.iri,
+      );
+      const { token } = issueToken(
+        access.keys,
+        { userId: user.id, credentialVersion: user.credentialVersion },
+        clock,
+      );
+      await end(user.id);
+      const refused = await app.inject({
+        method: 'GET',
+        url: '/api/session',
+        headers: { cookie: `webarchi_session_test=${token}` },
+      });
+      expect(refused.statusCode, name).toBe(401);
+      expect(refused.json()).toMatchObject({
+        code: 'Unauthenticated',
+        message: 'The session has ended',
+      });
+      if (cleared) {
+        expect(refused.headers['set-cookie'], name).toMatch(/^webarchi_session_test=; .*Max-Age=0/);
+      } else {
+        expect(refused.headers['set-cookie'], name).toBeUndefined();
+      }
+    }
   }, 30_000);
 });
 

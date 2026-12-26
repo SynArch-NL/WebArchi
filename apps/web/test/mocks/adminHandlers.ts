@@ -2,11 +2,13 @@
 // users as an admin reads them, with the tombstones on request and the directory's filter; a
 // created user, with a generated password when the admin gave none; one user with the models it
 // owns; the changes and a password set, refused for the admin's own level, state, and password as
-// the app-api refuses them; the sessions ended; the tombstone; and the orphan cleanup. Stateless: a
-// test that needs to see a call captures it with its own handler.
+// the app-api refuses them, and the own address and an identity of one's own taken with the current
+// password only; the sessions ended; the tombstone; and the orphan cleanup. Stateless: a test that
+// needs to see a call captures it with its own handler.
 
 import type {
   DirectoryEntry,
+  IdentityLinkRequest,
   NewUserRequest,
   PasswordSetRequest,
   UserPatch,
@@ -14,7 +16,7 @@ import type {
 } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 
-import { session } from '../fixtures/session.ts';
+import { ADMIN_PASSWORD, session } from '../fixtures/session.ts';
 import { ISSUER, attempts, milaIdentities } from '../fixtures/sso.ts';
 import { milaRecord, users } from '../fixtures/users.ts';
 
@@ -28,6 +30,12 @@ const refusal = (status: number, code: string, message: string) =>
 const OWN_ACCOUNT = 'An administrator never changes the level or the state of their own account';
 const OWN_PASSWORD =
   'An admin never sets their own password here; they change it as every user does';
+
+/** The refusal of a change of the admin's own way to sign in without the current password. */
+const unconfirmed = (userId: unknown, body: { readonly currentPassword?: string }) =>
+  userId === session.user.id && body.currentPassword !== ADMIN_PASSWORD
+    ? refusal(401, 'InvalidCredentials', 'The current password is wrong')
+    : undefined;
 
 /** A directory entry as the full record of the user, with the admin as its creator. */
 function record(user: DirectoryEntry): UserRecord {
@@ -101,7 +109,14 @@ export const adminHandlers = [
     if (user.id === session.user.id && (patch.level !== undefined || patch.enabled !== undefined)) {
       return refusal(400, 'OwnAccount', OWN_ACCOUNT);
     }
-    const changed = { ...record(user), ...patch };
+    const moved = patch.email !== undefined && patch.email.toLowerCase() !== user.email;
+    const refused = moved ? unconfirmed(user.id, patch) : undefined;
+    if (refused !== undefined) {
+      return refused;
+    }
+    const changes = { ...patch };
+    delete changes.currentPassword;
+    const changed = { ...record(user), ...changes };
     // A changed address is unverified again (ADR-0017).
     return HttpResponse.json(
       patch.email === undefined || patch.email === user.email
@@ -139,9 +154,13 @@ export const adminHandlers = [
         : HttpResponse.json({ items: [] }),
   ),
   http.post('*/api/users/:userId/identities', async ({ params, request }) => {
-    const body = (await request.json()) as { issuer: string; subject: string };
+    const body = (await request.json()) as IdentityLinkRequest;
     if (body.issuer !== ISSUER) {
       return refusal(400, 'UnknownIssuer', "The issuer is not the configured provider's");
+    }
+    const refused = unconfirmed(params.userId, body);
+    if (refused !== undefined) {
+      return refused;
     }
     if (body.subject === 'sub-mila') {
       return refusal(409, 'IdentityTaken', 'Another user holds the identity');

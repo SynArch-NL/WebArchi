@@ -27081,7 +27081,7 @@
                     "user": {
                       "properties": {
                         "currentPasswordRequired": {
-                          "description": "Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017).",
+                          "description": "Whether a change of the password needs the current one: always, unless this session began with a one-time code (ADR-0017). True for a user without a password (hasPassword) means that this session sets no first one.",
                           "type": "boolean"
                         },
                         "displayName": { "type": "string" },
@@ -27225,7 +27225,7 @@
                     "user": {
                       "properties": {
                         "currentPasswordRequired": {
-                          "description": "Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017).",
+                          "description": "Whether a change of the password needs the current one: always, unless this session began with a one-time code (ADR-0017). True for a user without a password (hasPassword) means that this session sets no first one.",
                           "type": "boolean"
                         },
                         "displayName": { "type": "string" },
@@ -27584,7 +27584,7 @@
                     "user": {
                       "properties": {
                         "currentPasswordRequired": {
-                          "description": "Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017).",
+                          "description": "Whether a change of the password needs the current one: always, unless this session began with a one-time code (ADR-0017). True for a user without a password (hasPassword) means that this session sets no first one.",
                           "type": "boolean"
                         },
                         "displayName": { "type": "string" },
@@ -28172,14 +28172,14 @@
     },
     "/api/session/password": {
       "post": {
-        "description": "Needs the current password when the user has one, unless the session began with a one-time code, which proves the address as a reset link by mail would: a user who forgot the password, or never got a given one, signs in by code and sets a new one; a user who signs in by code only sets a first one (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token. A wrong current password answers 401 InvalidCredentials and counts as a failed sign-in at the user's address from this client address, within the same limits (POST /api/session): while they refuse, the change answers 429 with Retry-After before the password is verified; the wrong current password that makes 5 in 15 minutes of the user, from whatever clients, ends every session of the user, this one included (401 Unauthenticated), and the user's changes under way count towards that limit (429 while they would exceed it, and for the ones of the sessions that ended so). Of the changes that need no current password 5 of a user may be under way at once (429 with Retry-After beyond them). Refused with 403 LocalLoginOff for a user whom the password does not take: the local login off and the user not the first admin's break-glass (iteration 20b).",
+        "description": "Needs the current password, unless the session began with a one-time code, which proves the address as a reset link by mail would: a user who forgot the password, or never got a given one, signs in by code and sets a new one, and so does a user without a password who sets a first one (ADR-0017). In any other session a user without a password is refused with 403 PasswordNotSet. Raises the credential version, so every other session of the user ends; this one gets a new token. A wrong current password answers 401 InvalidCredentials and counts as a failed sign-in at the user's address from this client address, within the same limits (POST /api/session): while they refuse, the change answers 429 with Retry-After before the password is verified; the wrong current password that makes 5 in 15 minutes of the user, from whatever clients and at whichever route that asks for it (also PATCH /api/users/{userId} and POST /api/users/{userId}/identities on an admin's own account), ends every session of the user, this one included (401 Unauthenticated), and the user's changes under way count towards that limit (429 while they would exceed it, and for the ones of the sessions that ended so). Of the changes that need no current password 5 of a user may be under way at once (429 with Retry-After beyond them). Refused with 403 LocalLoginOff for a user whom the password does not take: the local login off and the user not the first admin's break-glass (iteration 20b).",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "properties": {
                   "currentPassword": {
-                    "description": "Required when the user has a password, unless the session began with a one-time code.",
+                    "description": "Required, unless the session began with a one-time code (currentPasswordRequired).",
                     "maxLength": 1024,
                     "minLength": 1,
                     "type": "string"
@@ -28211,7 +28211,7 @@
                     "user": {
                       "properties": {
                         "currentPasswordRequired": {
-                          "description": "Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017).",
+                          "description": "Whether a change of the password needs the current one: always, unless this session began with a one-time code (ADR-0017). True for a user without a password (hasPassword) means that this session sets no first one.",
                           "type": "boolean"
                         },
                         "displayName": { "type": "string" },
@@ -33510,7 +33510,7 @@
         "x-access": { "level": "admin" }
       },
       "patch": {
-        "description": "For admins: the display name, the address (unverified again when it changes, and free among the users that are not deleted: 409 EmailTaken; without mail, 503 MailUnavailable), the level, or the state. A display name without a visible character is refused (400 ValidationFailed). Disabling ends every session of the user. An admin never changes their own level or disables their own account (400 OwnAccount); the last enabled admin is never demoted or disabled (400 LastAdmin).",
+        "description": "For admins: the display name, the address (unverified again when it changes, and free among the users that are not deleted: 409 EmailTaken; without mail, 503 MailUnavailable), the level, or the state. A display name without a visible character is refused (400 ValidationFailed). A new address and disabling end every session of the user; of a new address of the admin's own, every session but the one that changed it, which gets a new token (the cookie, or x-webarchi-session for a bearer client). An admin never changes their own level or disables their own account (400 OwnAccount); the last enabled admin is never demoted or disabled (400 LastAdmin). A new address of the admin's own account is confirmed with the current password (currentPassword), however the session began: 401 InvalidCredentials without it or with a wrong one, and 403 PasswordNotSet for an account without a password, which sets one first, in a session begun with a one-time code (POST /api/session/password), or asks another admin. A wrong one counts as at that route, within the same limits (429 with Retry-After), and the one that makes 5 in 15 minutes at the three routes together ends every session of the admin (401 Unauthenticated). Another user's account needs no password, and one given is ignored.",
         "parameters": [
           {
             "in": "path",
@@ -33527,6 +33527,12 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "currentPassword": {
+                    "description": "The current password of the admin who calls, which confirms this change of the admin's own account; ignored where none is needed.",
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "displayName": {
                     "description": "The name the user is shown and addressed by, mandatory as the address is. Stored on one line: every run of white space and control characters becomes one space, and the controls of the direction of text are left out. An empty one is refused by the schema, and one without a visible character with 400 ValidationFailed.",
                     "maxLength": 256,
@@ -33771,6 +33777,33 @@
             },
             "description": "Default Response"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -33976,7 +34009,7 @@
         "x-access": { "level": "admin" }
       },
       "post": {
-        "description": "For admins: the user then signs in through the provider with it. An identity that a user that is not deleted holds already is refused (409 IdentityTaken); a tombstone takes none (404). Nothing links an identity by itself (decision 5.20); an admin may link one to any user, an admin included (decision 10.13).",
+        "description": "For admins: the user then signs in through the provider with it. An identity that a user that is not deleted holds already is refused (409 IdentityTaken); a tombstone takes none (404). Nothing links an identity by itself (decision 5.20); an admin may link one to any user, an admin included (decision 10.13). A link to the admin's own account is confirmed with the current password (currentPassword), however the session began: 401 InvalidCredentials without it or with a wrong one, and 403 PasswordNotSet for an account without a password, which sets one first, in a session begun with a one-time code (POST /api/session/password), or asks another admin. A wrong one counts as at that route, within the same limits (429 with Retry-After), and the one that makes 5 in 15 minutes at the three routes together ends every session of the admin (401 Unauthenticated). Another user's account needs no password, and one given is ignored.",
         "parameters": [
           {
             "in": "path",
@@ -33992,8 +34025,14 @@
           "content": {
             "application/json": {
               "schema": {
-                "description": "An identity to link to the user; unique among the users that are not deleted.",
+                "description": "An identity to link to the user, unique among the users that are not deleted; to the caller's own account with the current password.",
                 "properties": {
+                  "currentPassword": {
+                    "description": "The current password of the admin who calls, which confirms this change of the admin's own account; ignored where none is needed.",
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "issuer": {
                     "description": "The issuer, as its ID tokens name it: an https URL without query or fragment, and the configured one when a provider is configured (400 UnknownIssuer otherwise); http only where WEBARCHI_OIDC_ALLOW_HTTP is set.",
                     "maxLength": 512,
@@ -34012,7 +34051,7 @@
               }
             }
           },
-          "description": "An identity to link to the user; unique among the users that are not deleted.",
+          "description": "An identity to link to the user, unique among the users that are not deleted; to the caller's own account with the current password.",
           "required": true
         },
         "responses": {
@@ -34184,6 +34223,33 @@
             },
             "description": "Default Response"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -34219,7 +34285,7 @@
     },
     "/api/users/{userId}/identities/{index}": {
       "delete": {
-        "description": "For admins: the user no longer signs in through the provider with it, and every session of the user ends, as the user's credential version is raised in the same change: the sessions that began through the identity end with it. The index is a non-negative integer (400 otherwise); 409 when every attempt met a competing write.",
+        "description": "For admins: the user no longer signs in through the provider with it, and every session of the user ends, as the user's credential version is raised in the same change: the sessions that began through the identity end with it. No password is asked, also on the admin's own account: it takes a way to sign in away and gives none. The index is a non-negative integer (400 otherwise); 409 when every attempt met a competing write.",
         "parameters": [
           {
             "in": "path",

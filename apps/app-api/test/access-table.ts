@@ -107,7 +107,9 @@ export const ACCESS_TABLE: readonly AccessGroup[] = [
       'POST /api/users': 'creates a user, with a level',
       'GET /api/users/{userId}': 'the level, the state, and the models of a user (5.8)',
       'PATCH /api/users/{userId}':
-        'changes the name, the address, the level, or the state of a user',
+        'changes the name, the address, the level, or the state of a user; the route asks for the ' +
+        "current password before it changes the admin's own address (ADR-0017), and refuses their " +
+        'own level and state (400 OwnAccount); a new address ends the sessions of the user',
       'DELETE /api/users/{userId}':
         'deletes a user and takes over the models they owned alone (5.12)',
       'POST /api/users/{userId}/password':
@@ -117,9 +119,12 @@ export const ACCESS_TABLE: readonly AccessGroup[] = [
         "ends the sessions of any user, the admin's own included",
       'GET /api/users/{userId}/identities':
         'the identities a user signs in with at the provider (10.6)',
-      'POST /api/users/{userId}/identities': 'links one, which then signs in as that user (10.13)',
+      'POST /api/users/{userId}/identities':
+        'links one, which then signs in as that user (10.13); the route asks for the current ' +
+        "password before it links one to the admin's own account (ADR-0017)",
       'DELETE /api/users/{userId}/identities/{index}':
-        'unlinks one, and ends the sessions of the user',
+        "unlinks one, and ends the sessions of the user; the admin's own too, without the current " +
+        'password, as it gives no way to sign in',
       'GET /api/session/oidc/attempts':
         'the names and addresses of refused sign-ins, to link (10.6)',
       'POST /api/access/cleanup': 'removes the grants whose model or user is gone, on any model',
