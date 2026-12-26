@@ -87,14 +87,17 @@ describe.each(DOMAINS)('a failure behind %s', (domain) => {
     return undefined;
   };
 
-  it('is a failure of the storage when Trilibre failed', async () => {
-    const failure = await failedWith(new HealthyDataError('Trilibre GET /triples: timeout'));
+  it('is a failure of the storage when Trilibre failed, with that failure as its cause', async () => {
+    const failed = new HealthyDataError('Trilibre GET /triples: timeout');
+    const failure = await failedWith(failed);
 
     expect(failure).toMatchObject({
       code: 'StorageUnavailable',
       message: 'Trilibre GET /triples: timeout',
     });
     expect(failure).not.toBeInstanceOf(HealthyDataError);
+    // The log names the call and the read that made it by the stack of the cause (#308).
+    expect((failure as Error).cause).toBe(failed);
   });
 
   it('stays the defect that it is when the code of the app-api failed', async () => {
@@ -133,6 +136,20 @@ describe('the parts of a failure that a domain takes over', () => {
         message: 'The change does not conform',
         violations,
         cause,
+      },
+      made: true,
+    });
+  });
+
+  it("are a failed read, its message, and the error itself of the client's error", () => {
+    const error = new HealthyDataError('Trilibre GET /triples: timeout');
+
+    expect(partsOf(error)).toEqual({
+      parts: {
+        code: 'StorageUnavailable',
+        message: 'Trilibre GET /triples: timeout',
+        violations: [],
+        cause: error,
       },
       made: true,
     });

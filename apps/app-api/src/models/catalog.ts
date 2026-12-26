@@ -17,7 +17,6 @@ import {
 } from '@webarchi/exchange';
 import {
   ARCHI_ID_PROBLEM_TEXT,
-  RDF_FEATURES,
   RDF_TERMS,
   VALIDATION_CHECKS,
   archiIdProblem,
@@ -55,6 +54,7 @@ import type { HealthyDataClient, StoredTriple } from '../healthydata/client.ts';
 import { valueOf } from '../healthydata/stored-triples.ts';
 import { METAMODEL_UNAVAILABLE_MESSAGE } from '../errors.ts';
 import { lastChangeFrom } from './last-change.ts';
+import { ARCHI_ID } from './mapping.ts';
 import type { ModelStore } from './model-store.ts';
 import type { InvalidIdObject, LastChange } from './read-contract.ts';
 import { ofStorageFailure } from './storage-failure.ts';
@@ -197,14 +197,6 @@ function lastChangeOf(iri: string, triples: readonly RdfTriple[]): { lastChange?
   );
 }
 
-const ARCHI_ID = (() => {
-  const mapping = RDF_FEATURES['Identifier.id'];
-  if (mapping?.kind !== 'literal') {
-    throw new Error('The RDF mapping stores no Archi ID');
-  }
-  return mapping.predicate;
-})();
-
 /** The fields of an object that name it: its own name, or the concept whose name it shows. */
 interface Named {
   readonly id?: unknown;
@@ -289,7 +281,7 @@ const SHOWN_INVALID_IDS = 5;
 function storageFailure(error: unknown): unknown {
   return ofStorageFailure(
     error,
-    ({ message }) => new ModelCatalogError('StorageUnavailable', message),
+    ({ message, cause }) => new ModelCatalogError('StorageUnavailable', message, [], { cause }),
   );
 }
 

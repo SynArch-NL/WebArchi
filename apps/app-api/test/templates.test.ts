@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { grantGone } from './fixed-owner.ts';
 import { withDeclaredSize } from './forged-archive.ts';
+import { TEMPLATE_MODEL_CHECK_MESSAGE } from '../src/models/templates.ts';
 import { BASE_IRI, IMPORT_MAX_BYTES, operationsApp, type OperationsApp } from './operations-app.ts';
 
 const MODEL = new URL(
@@ -27,6 +28,11 @@ const MODEL = new URL(
 );
 const INSTALLED = new URL(
   '../../../archi-master/com.archimatetool.templates/templates/customizable-report.architemplate',
+  import.meta.url,
+);
+/** A model with problems of Archi's model checker. */
+const EDGE_CASES = new URL(
+  '../../../packages/archimate-io/test/fixtures/archi-5.5/edge-cases.archimate',
   import.meta.url,
 );
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -261,6 +267,29 @@ describe('template files', () => {
       code: 'InvalidFile',
       message: 'Template manifest is missing.',
     });
+  });
+
+  it('refuses a template whose model Archi would not save, in the words for a template', async () => {
+    const file = zipSync({
+      'manifest.xml': strToU8('<manifest type="model"><name>T</name></manifest>'),
+      'model.archimate': new Uint8Array(readFileSync(EDGE_CASES)),
+    });
+
+    const refused = await postFile('/api/templates/import', file);
+    // The same file opened as a new model is refused in the words for a model.
+    const asModel = await postFile('/api/models/import', file);
+
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({
+      code: 'ModelCheckFailed',
+      message: TEMPLATE_MODEL_CHECK_MESSAGE,
+    });
+    expect(refused.json<{ issues: unknown[] }>().issues).not.toEqual([]);
+    expect(asModel.statusCode).toBe(400);
+    expect(asModel.json<{ code: string; message: string }>().code).toBe('ModelCheckFailed');
+    expect(asModel.json<{ code: string; message: string }>().message).not.toBe(
+      TEMPLATE_MODEL_CHECK_MESSAGE,
+    );
   });
 
   it('refuses a template that declares more than the limit when unpacked, and one whose model does (#294)', async () => {

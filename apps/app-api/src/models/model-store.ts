@@ -174,6 +174,7 @@ export const STORE_REFUSAL_MESSAGES = {
  * a failure of the storage itself (`StorageUnavailable`, `WritesDisabled`, `StorageRejected`) is
  * internal: HealthyData's text, as the client's scope or certificate problem, or the network
  * error. The routes log it and answer a fixed message in its place (`sendDomainError`).
+ * HealthyData's error is the cause here too, as its stack names the call.
  *
  * Any other error is a defect of the app-api's own code, as every failure of a call is a
  * `HealthyDataError`: it stays as it is, and answers `500` (`ofStorageFailure`).
@@ -189,6 +190,9 @@ function storeError(error: unknown, access: 'read' | 'write'): unknown {
       code === 'ValidationFailed' ? error.violations : [],
       { cause: error },
     );
+  const failure = (
+    code: 'StorageUnavailable' | 'WritesDisabled' | 'StorageRejected',
+  ): ModelStoreError => new ModelStoreError(code, error.message, [], { cause: error });
   if (error.status === 413) {
     return refusal('RequestTooLarge');
   }
@@ -196,15 +200,10 @@ function storeError(error: unknown, access: 'read' | 'write'): unknown {
     return refusal('ConflictingChange');
   }
   if (error.status === UNAUTHORIZED || error.status === FORBIDDEN) {
-    return new ModelStoreError(
-      access === 'write' ? 'WritesDisabled' : 'StorageUnavailable',
-      error.message,
-    );
+    return failure(access === 'write' ? 'WritesDisabled' : 'StorageUnavailable');
   }
   if (error.status === 400) {
-    return error.violations.length > 0
-      ? refusal('ValidationFailed')
-      : new ModelStoreError('StorageRejected', error.message);
+    return error.violations.length > 0 ? refusal('ValidationFailed') : failure('StorageRejected');
   }
   if (error.code === 'ValidationResourceLimit') {
     return refusal('DatasetFull');
@@ -212,7 +211,7 @@ function storeError(error: unknown, access: 'read' | 'write'): unknown {
   if (error.code === 'ValidationTimeout') {
     return refusal('ValidationTimeout');
   }
-  return new ModelStoreError('StorageUnavailable', error.message);
+  return failure('StorageUnavailable');
 }
 
 export function createModelStore(

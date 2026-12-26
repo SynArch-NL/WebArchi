@@ -142,8 +142,8 @@ export class ModelReadError extends Error {
   override readonly name = 'ModelReadError';
   readonly code: ModelReadErrorCode;
 
-  constructor(code: ModelReadErrorCode, message: string) {
-    super(message);
+  constructor(code: ModelReadErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options);
     this.code = code;
   }
 }
@@ -486,7 +486,7 @@ async function guarded<T>(run: () => Promise<T>): Promise<T> {
     }
     throw ofStorageFailure(
       error,
-      ({ message }) => new ModelReadError('StorageUnavailable', message),
+      ({ message, cause }) => new ModelReadError('StorageUnavailable', message, { cause }),
     );
   }
 }

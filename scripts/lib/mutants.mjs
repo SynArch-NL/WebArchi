@@ -46,6 +46,8 @@ const OPERATIONS = 'apps/app-api/src/models/operations.ts';
 const READER = 'apps/app-api/src/models/reader.ts';
 const MODEL_QUERIES = 'apps/app-api/src/models/model-queries.ts';
 const FROM_TRIPLES = 'packages/model-rdf/src/from-triples.ts';
+/** The tests of the queries that answer objects of their own model only (#315). */
+const TWO_MODELS_TESTS = 'apps/app-api/test/two-models.test.ts';
 /** The tests of the order of what HealthyData reads (#324). */
 const READ_ORDER_TESTS = 'apps/app-api/test/read-order.test.ts';
 const APP_API_TESTS = ['apps/app-api/test'];
@@ -657,7 +659,7 @@ export const MUTANTS = [
   },
   {
     id: 'one-state-failure-stands',
-    rule: 'A read that failed after a write came in between is repeated, as one that answered is',
+    rule: 'A read that failed on what it read, after a write came in between, is repeated',
     file: 'apps/app-api/src/models/one-state.ts',
     find: 'if (after === state || attempt === READ_ATTEMPTS) {',
     replace: 'if (!result.ok || after === state || attempt === READ_ATTEMPTS) {',
@@ -671,6 +673,115 @@ export const MUTANTS = [
     find: 'if (error instanceof HealthyDataError) {',
     replace: 'if (error instanceof Error) {',
     tests: ['apps/app-api/test/storage-failure.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'one-state-storage-checked',
+    rule: 'A failure of the storage ends a read at once, without the check of its state and without a repeat',
+    file: 'apps/app-api/src/models/one-state.ts',
+    find: 'if (error instanceof HealthyDataError) {',
+    replace: 'if (error === undefined) {',
+    tests: ['apps/app-api/test/one-state.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'one-state-order',
+    rule: 'The state of a model does not depend on the order of its triples',
+    file: 'apps/app-api/src/models/one-state.ts',
+    find: '    .sort()\n',
+    replace: '',
+    tests: ['apps/app-api/test/one-state.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'storage-failure-no-cause',
+    rule: "The error of a domain has the storage's failure as its cause, so that the log names the call and its read",
+    file: 'apps/app-api/src/models/storage-failure.ts',
+    find: '      cause: error,\n',
+    replace: '      cause: undefined,\n',
+    tests: ['apps/app-api/test/storage-failure.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'store-failure-no-cause',
+    rule: "The error of the store has the storage's failure as its cause, so that the log names the call and its read",
+    file: 'apps/app-api/src/models/model-store.ts',
+    find: 'new ModelStoreError(code, error.message, [], { cause: error })',
+    replace: 'new ModelStoreError(code, error.message)',
+    tests: ['apps/app-api/test/one-state.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'unsettled-read-etag',
+    rule: 'A read that writes interrupted at both attempts answers no ETag',
+    file: READER,
+    find: 'settled(settled ? stateOf(own) : undefined)',
+    replace: 'settled(stateOf(own))',
+    tests: ['apps/app-api/test/conditional-reads.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'own-model-images-used',
+    rule: 'A query of a model answers objects of that model only: the images in use, of the list of the images',
+    file: READER,
+    find: '[inModel(model), ofClasses(IMAGE_USER_CLASSES)],',
+    replace: '[ofClasses(IMAGE_USER_CLASSES)],',
+    tests: [TWO_MODELS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'own-model-image-users',
+    rule: 'A query of a model answers objects of that model only: those that show an image to delete',
+    file: OPERATIONS,
+    find: '          inModel(model),\n          { predicate: RDF_TERMS.imagePath, objects: [textObject(operation.path)] },\n          ofClasses(IMAGE_USER_CLASSES),',
+    replace:
+      '          { predicate: RDF_TERMS.imagePath, objects: [textObject(operation.path)] },\n          ofClasses(IMAGE_USER_CLASSES),',
+    tests: [TWO_MODELS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'own-model-svg-source',
+    rule: 'A query of a model answers objects of that model only: the images with the source of a new SVG',
+    file: OPERATIONS,
+    find: '              inModel(model),\n              { predicate: RDF_TERMS.imageSvg',
+    replace: '              { predicate: RDF_TERMS.imageSvg',
+    tests: [TWO_MODELS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'own-model-property-keys',
+    rule: 'A query of a model answers objects of that model only: the properties with a key to rename or delete',
+    file: OPERATIONS,
+    find: 'const properties = [inModel(model), ofClasses([RDF_CLASSES.Property.iri])];',
+    replace: 'const properties = [ofClasses([RDF_CLASSES.Property.iri])];',
+    tests: [TWO_MODELS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'own-model-profiles',
+    rule: 'A query of a model answers objects of that model only: the specializations that a new one must differ from',
+    file: OPERATIONS,
+    find: 'return client.subjectGraphsMatching([inModel(model), ofClasses([RDF_CLASSES.Profile.iri])]);',
+    replace: 'return client.subjectGraphsMatching([ofClasses([RDF_CLASSES.Profile.iri])]);',
+    tests: [TWO_MODELS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'template-violations',
+    rule: 'A template that the shapes refuse answers the violations',
+    file: 'apps/app-api/src/models/templates.ts',
+    find: 'new TemplateError(code, message, { violations, cause })',
+    replace: 'new TemplateError(code, message, { cause })',
+    tests: ['apps/app-api/test/failure-answers.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'template-model-check-message',
+    rule: 'A template file whose model Archi would not save is refused in the words for a template',
+    file: 'apps/app-api/src/models/uploads.ts',
+    find: 'refuseProblems(file.model, file.modelCheck, TEMPLATE_MODEL_CHECK_MESSAGE);',
+    replace: 'refuseProblems(file.model, file.modelCheck, MODEL_CHECK_MESSAGE);',
+    tests: ['apps/app-api/test/templates.test.ts'],
     packages: APP_API_TESTS,
   },
 

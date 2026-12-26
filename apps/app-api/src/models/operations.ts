@@ -5903,7 +5903,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         } catch (error: unknown) {
           throw ofStorageFailure(
             error,
-            ({ message }) => new OperationError('StorageUnavailable', message),
+            ({ message, cause }) => new OperationError('StorageUnavailable', message, { cause }),
           );
         }
       },

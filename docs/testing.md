@@ -175,6 +175,12 @@ A test protects a rule only when it fails once the rule is broken. `scripts/lib/
 
 Issue #317 added the rules that hold for every gesture of the diagram engine ([ADR-0012](adr/0012-diagram-engine.md)): a cancelled press is no tap and no long press any more, a press begins one gesture, no other pointer reaches it, a click whose release never came is forgotten, a destroyed diagram hears nothing, and the waiting pointer moves are handled before the other events and calls, with the exceptions that the ADR names.
 
+Issue #315 added the rules of the queries that the reader, the editor, and the deletion share, and of what goes with them:
+
+- **The queries:** a large set of objects is searched in chunks, a subject that several chunks find is answered once, and a query answers objects of its own model only (a mutant for each query that `apps/app-api/test/two-models.test.ts` holds).
+- **One state:** a read that failed on what it read is repeated after a write, a failure of the storage ends it at once, the order of the triples makes no other state, and a read that settled on no state answers no `ETag`.
+- **The failures:** only a failure of the storage is answered as one, with the error of Trilibre's client as its cause, and a refused template answers its violations and the message for a template.
+
 ```bash
 pnpm mutants                       # every mutant, against the test files named with it
 pnpm mutants <id> [<id> ...]       # only these

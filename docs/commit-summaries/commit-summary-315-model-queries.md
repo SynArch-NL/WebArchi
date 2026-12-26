@@ -30,14 +30,14 @@ The review was made at `1d6aafd`. Two of its remarks no longer held: the reads o
 
 | Helper | The difference | The shared one |
 | --- | --- | --- |
-| Search by a set of objects | The editor made one search, however large the set, for the places taken in containers, the siblings and connection ends of a restore, and the connections of relationships; the others searched in chunks | In chunks. More than 200 objects take more calls, at once; Trilibre refused one search above its limit of 10,000 objects |
+| Search by a set of objects | The editor made one search, however large the set, for the places taken in containers, the siblings and connection ends of a restore, the connections of relationships, and those that end at a component; the others searched in chunks | In chunks. More than 200 objects take more calls, at once; Trilibre refused one search above its limit of 10,000 objects |
 | The same | A subject that two chunks found came back twice, as a concept with two of more than 200 specializations, whose use was then counted twice | Once, as one search answers it |
 | Resources by their IDs | The editor searched the chunks one after another for the references of a restore, the other ends of relationships, and the IDs of copies, and asked for an empty ID in place of an IRI that is none of the model | At once, and such an IRI is not asked for. A duplicate refused for an ID in its first chunk makes the calls of its other chunks too |
 | Descent of a subtree | The reader tells each level to its caller, the editor did not need it | Tells it when asked |
 | Contents of a class | The reader named the class first in some searches, the editor the container | The container first, which selects the most |
 | Permits | The editor started no call that still waited when the edit had answered, the reader did | None is started |
 | Stored triples to RDF | The editor left out a class outside the mapping, such as the one that marks a template; the reader, the deletion, and the read of a whole model kept it. The decoding ignores it | Leaves it out. The export and the templates ask for the class of a template by name (`storedExtra`) |
-| One state | The read models repeat a read that failed after a write came in between, the read of a whole model did not | Repeats it |
+| One state | The read models repeat a read that failed after a write came in between, the read of a whole model did not | Repeats it, until the review: `commit-summary-315-review-fixes.md` |
 | Base64 | A thumbnail was decoded without a check of its length | Checked as the images are |
 | A model file | The import of a template dropped the line of a problem where the file is read, the other two kept it | Kept there; the templates' answer leaves it out, as before |
 | The same | The import into a model does not refuse the problems of Archi's model checker in the file | Still so, on purpose: the model that the import gives is checked instead |
@@ -47,9 +47,9 @@ The review was made at `1d6aafd`. Two of its remarks no longer held: the reads o
 
 ## What a caller reads differently
 
-- A defect of the app-api's own code within a read of an edit or a write of the store answers `500 InternalError` and not `503 StorageUnavailable` (`storage-failure.test.ts`).
+- A defect of the app-api's own code within a read of an edit, a read of a whole model (the export, the validation, a template), or a write of the store answers `500 InternalError` and not `503 StorageUnavailable` (`storage-failure.test.ts`).
 - A thumbnail whose base64 lacks its padding is refused with `400 InvalidThumbnail` (`templates.test.ts`).
-- An export or a validation whose read failed after a write came in between is read again (`one-state.test.ts`).
+- An export or a validation whose read failed after a write came in between is read again. The review took this back (`commit-summary-315-review-fixes.md`).
 - The use of a specialization is counted once per concept above 200 specializations (`model-queries.test.ts`).
 
 ## Archi
@@ -63,7 +63,7 @@ Nothing ported.
 - The counts of calls and round trips that the tests pin are the same, and no bound of ADR-0011's route table changes.
 - The four new mutants are killed by the new tests. By hand, each undone: the queries with permits of their own leave a descent waiting for good (three tests time out); a class of a template that the export does not ask for fails six tests of the templates; a level told before the search of the next fails the test of the descent and the one of the view's round trips; and an unchecked thumbnail and a store that maps every error fail their tests.
 - The smoke suite passes on a fresh smoke stack with Trilibre at `0c7ab0c` (`origin/main`): 170 of 170 steps, before that merge, which brings nothing of the app-api.
-- Not run: the GUI flows, which run in CI; no contract and nothing of the web changes.
+- Not run: the GUI flows, which run in CI; nothing of the web changes. Of the contracts, one takes less than it did: a thumbnail needs the padding of its base64.
 
 ## Known limitations and follow-up
 

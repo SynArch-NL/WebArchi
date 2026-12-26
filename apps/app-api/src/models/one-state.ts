@@ -7,7 +7,7 @@
  * calls mean that no write came in between.
  */
 
-import type { StoredTriple } from '../healthydata/client.ts';
+import { HealthyDataError, type StoredTriple } from '../healthydata/client.ts';
 
 /** A read of a model that a write interrupted is repeated once (ADR-0014). */
 export const READ_ATTEMPTS = 2;
@@ -35,6 +35,13 @@ export interface OneState<T> {
 /**
  * Runs a read between two reads of the model's own triples, of which `before` is the first, and
  * once more when they differ; the second answer stands.
+ *
+ * A read that fails on what it read is checked too: it may have seen half of a write, such as a
+ * relationship without the end that the write removed between two calls. A failure of the storage
+ * is thrown on at once, without the check and without a repeat (#315). It says nothing of the
+ * state: every call of a read asks Trilibre by a filter, which answers what is there and, for
+ * what a write removed, nothing, so no write makes a call fail. The check would ask a storage that
+ * just failed, wait for a second timeout, and throw its own failure in place of the first.
  */
 export async function readOneState<T>(
   before: readonly StoredTriple[],
@@ -43,11 +50,14 @@ export async function readOneState<T>(
 ): Promise<OneState<T>> {
   let state = stateOf(before);
   for (let attempt = 1; ; attempt++) {
-    // A write may make an intermediate reconstruction fail (for example, it removes a
-    // relationship endpoint between two calls). Check the state even on that failure.
     const result = await run().then(
       (value) => ({ ok: true as const, value }),
-      (error: unknown) => ({ ok: false as const, error }),
+      (error: unknown) => {
+        if (error instanceof HealthyDataError) {
+          throw error;
+        }
+        return { ok: false as const, error };
+      },
     );
     const own = await readOwn();
     const after = stateOf(own);

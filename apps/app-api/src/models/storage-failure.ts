@@ -14,7 +14,11 @@ export interface StorageFailure {
   /** Internal but for the store's own words: the routes answer a fixed message for it (#308). */
   readonly message: string;
   readonly violations: readonly HealthyDataViolation[];
-  /** The error behind the store's, for the log (#308). */
+  /**
+   * The error of Trilibre's client, for the log (#308): its stack names the call that failed and
+   * the read of the operation that made it, which the domain's error, made around the whole read
+   * or edit, does not.
+   */
   readonly cause: unknown;
 }
 
@@ -40,7 +44,7 @@ export function ofStorageFailure(
       code: 'StorageUnavailable',
       message: error.message,
       violations: [],
-      cause: undefined,
+      cause: error,
     });
   }
   return error;

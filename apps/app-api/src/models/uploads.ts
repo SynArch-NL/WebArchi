@@ -222,12 +222,12 @@ function readExchangeFile(bytes: Uint8Array): ArchimateModel {
 
 /**
  * Refuses a model with problems of Archi's model checker, because Archi would not save it, with the
- * problems and the model's name.
+ * problems and the model's name; `message` says so of a model or of a template.
  */
 function refuseProblems(
   model: ArchimateModel,
   problems: readonly ModelCheckIssue[],
-  message = MODEL_CHECK_MESSAGE,
+  message: string,
 ): void {
   if (problems.length > 0) {
     throw new UploadRefusal(
@@ -378,14 +378,14 @@ export function readModelUpload(
   const format = options.format ?? importFormatOf(bytes);
   if (format === 'exchange') {
     const model = readExchangeFile(bytes);
-    refuseProblems(model, checkModel(model));
+    refuseProblems(model, checkModel(model), MODEL_CHECK_MESSAGE);
     refuseTooDeep(model);
     refuseAboveCapacity(model, new Map(), options.tripleBudget);
     return { model, images: new Map(), warnings: [], compatibilityHandlers: [] };
   }
   const modelBytes = format === 'template' ? openTemplate(bytes, options).modelFile : bytes;
   const file = openModelFile(modelBytes, options);
-  refuseProblems(file.model, file.modelCheck);
+  refuseProblems(file.model, file.modelCheck, MODEL_CHECK_MESSAGE);
   const model = format === 'template' ? modelFromTemplate(file.model) : file.model;
   const images = usedImages(model, file.images);
   refuseTooDeep(model);

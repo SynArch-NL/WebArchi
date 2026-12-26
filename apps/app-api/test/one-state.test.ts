@@ -1,7 +1,7 @@
 // The check that a read of several calls saw one state of a model (ADR-0011, ADR-0014), which the
 // read models and the read of a whole model share (issue #315). read-check.test.ts holds the calls
-// of both; here is what the read of a whole model took over from the read models: a read that fails
-// after a write came in between is repeated too.
+// of both; here is what becomes of a read that fails: one that may have seen half of a write is
+// repeated, and a failure of the storage ends the read at once.
 
 import { createModel, RDF_TERMS } from '@webarchi/core';
 import { memoryHealthyData } from '@webarchi/healthydata-client/testing';
@@ -32,13 +32,19 @@ const own = (state: number): StoredTriple[] => [
 
 describe('the read of one state', () => {
   it('answers with the own triples it settled on, in whatever order they came', async () => {
+    let runs = 0;
     const read = await readOneState(
       own(1),
       () => Promise.resolve(own(1).reverse()),
-      () => Promise.resolve('answer'),
+      () => {
+        runs++;
+        return Promise.resolve('answer');
+      },
     );
 
     expect(read).toEqual({ value: 'answer', own: own(1).reverse(), settled: true });
+    // Another order is no write: the read is not repeated for it.
+    expect(runs).toBe(1);
   });
 
   it('runs again after a write, and says that it did not settle when writes keep coming', async () => {
@@ -67,10 +73,31 @@ describe('the read of one state', () => {
     const { value } = await readOneState(own(1), () => Promise.resolve(own(2)), failing);
     expect(value).toBe('whole');
   });
+
+  it('throws a failure of the storage as it is, without asking the storage again', async () => {
+    const failure = new HealthyDataError('Trilibre POST /triples/subjects/search: timeout');
+    let runs = 0;
+    let checks = 0;
+
+    const read = readOneState(
+      own(1),
+      () => {
+        checks++;
+        return Promise.reject(new HealthyDataError('Trilibre GET /triples: timeout'));
+      },
+      () => {
+        runs++;
+        return Promise.reject(failure);
+      },
+    );
+
+    await expect(read).rejects.toBe(failure);
+    expect({ runs, checks }).toEqual({ runs: 1, checks: 0 });
+  });
 });
 
 describe('the read of a whole model, for the export and the validation', () => {
-  /** A store whose first search fails, after a write when `written` says so. */
+  /** A store whose first search fails, after a write when `written` says so, with its calls. */
   function failingOnce(written: boolean) {
     const healthyData = memoryHealthyData(
       modelToTriples(createModel('Model'), { baseIri: BASE_IRI, modelId: 'm1' }),
@@ -80,10 +107,16 @@ describe('the read of a whole model, for the export and the validation', () => {
       timeoutMs: 1000,
       fetch: healthyData.fetch,
     });
+    const failure = new HealthyDataError('the search failed');
     let searches = 0;
+    let ownReads = 0;
     const store = createModelStore(
       {
         ...client,
+        triplesOfSubject: (subject) => {
+          ownReads++;
+          return client.triplesOfSubject(subject);
+        },
         subjectGraphsWith: (predicate, object) => {
           if (++searches > 1) {
             return client.subjectGraphsWith(predicate, object);
@@ -97,32 +130,29 @@ describe('the read of a whole model, for the export and the validation', () => {
               },
             ]);
           }
-          return Promise.reject(new HealthyDataError('the search failed'));
+          return Promise.reject(failure);
         },
       },
       { writeTimeoutMs: 1000, maxBodyBytes: 1024 * 1024, tripleBudget: 200_000 },
     );
-    return { store, searches: () => searches };
+    return { store, failure, calls: () => ({ ownReads, searches }) };
   }
 
-  it('is repeated when it failed after a write came in between, as the read models are', async () => {
-    const { store, searches } = failingOnce(true);
+  it.each([
+    ['no write came in between', false],
+    ['a write came in between', true],
+  ])(
+    'fails at once with the storage, whose failure is the cause, when %s',
+    async (_what, written) => {
+      const { store, failure, calls } = failingOnce(written);
 
-    const triples = await store.read(MODEL);
-
-    expect(searches()).toBe(2);
-    expect(triples.some(({ subject }) => subject === MODEL)).toBe(true);
-    expect(triples.some(({ subject }) => subject !== MODEL)).toBe(true);
-  });
-
-  it('fails with the storage when no write did', async () => {
-    const { store, searches } = failingOnce(false);
-
-    await expect(store.read(MODEL)).rejects.toMatchObject({
-      name: 'ModelStoreError',
-      code: 'StorageUnavailable',
-      message: 'the search failed',
-    });
-    expect(searches()).toBe(1);
-  });
+      await expect(store.read(MODEL)).rejects.toMatchObject({
+        name: 'ModelStoreError',
+        code: 'StorageUnavailable',
+        message: 'the search failed',
+        cause: failure,
+      });
+      expect(calls()).toEqual({ ownReads: 1, searches: 1 });
+    },
+  );
 });
