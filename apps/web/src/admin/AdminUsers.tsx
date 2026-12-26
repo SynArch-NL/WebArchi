@@ -5,11 +5,12 @@
 // and creation, the tombstones on request; "New User..." with a generated password shown once or a
 // password typed by the admin; the edit of the names, the level, and the state; "Set Password...";
 // "End Sessions"; Delete with a confirmation that names the models the user owns, which the admin
-// takes over where nobody else owns them (decision 5.12b); and "Clean Up Grants". Since iteration
-// 20b, with a provider configured: "Identities..." per user, and the sign-in attempts that no user
-// holds, each linked to a user or made a new user (AttemptsPanel). The web decides nothing: a user
-// who is not an admin is told so, and the app-api refuses every call anyway (AGENTS.md). Archi has
-// no counterpart; the texts are the web's own.
+// takes over where nobody else owns them (decision 5.12b); and "Clean Up Grants". The admin's own
+// row has no "Set Password..." (#561) and no Delete: the user menu changes the own password. Since
+// iteration 20b, with a provider configured: "Identities..." per user, and the sign-in attempts
+// that no user holds, each linked to a user or made a new user (AttemptsPanel). The web decides
+// nothing: a user who is not an admin is told so, and the app-api refuses every call anyway
+// (AGENTS.md). Archi has no counterpart; the texts are the web's own.
 
 import { useTranslation } from 'react-i18next';
 
@@ -188,18 +189,20 @@ export function AdminUsers() {
                             >
                               {t('admin.users.edit')}
                             </button>
-                            <button
-                              type="button"
-                              className={screenStyles.link}
-                              aria-label={t('admin.users.setPasswordOf', {
-                                name: user.displayName,
-                              })}
-                              onClick={() => {
-                                setDialog({ kind: 'password', user });
-                              }}
-                            >
-                              {t('admin.users.setPassword')}
-                            </button>
+                            {self ? null : (
+                              <button
+                                type="button"
+                                className={screenStyles.link}
+                                aria-label={t('admin.users.setPasswordOf', {
+                                  name: user.displayName,
+                                })}
+                                onClick={() => {
+                                  setDialog({ kind: 'password', user });
+                                }}
+                              >
+                                {t('admin.users.setPassword')}
+                              </button>
+                            )}
                             {providerName === undefined ? null : (
                               <button
                                 type="button"

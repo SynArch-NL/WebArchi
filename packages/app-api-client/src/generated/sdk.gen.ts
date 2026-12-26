@@ -1301,7 +1301,7 @@ export const deleteApiUsersByUserIdIdentitiesByIndex = <ThrowOnError extends boo
 /**
  * Set a user's password
  *
- * For admins: a new password, given within the policy or generated and answered once; the user must change it at the next login unless mustChangePassword is false. Every session of the user ends.
+ * For admins: a new password, given within the policy or generated and answered once; the user must change it at the next login unless mustChangePassword is false. Every session of the user ends. An admin never sets their own password here (400 OwnAccount): they change it as every user does (POST /api/session/password).
  */
 export const postApiUsersByUserIdPassword = <ThrowOnError extends boolean = false>(
   options: Options<PostApiUsersByUserIdPasswordData, ThrowOnError>,

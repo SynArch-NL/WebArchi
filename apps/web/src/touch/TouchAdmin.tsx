@@ -5,8 +5,9 @@
 //   tombstones on request;
 // - `+` in the bar: New User…;
 // - `⋯` in the bar: Show Deleted Users and Clean Up Grants;
-// - a user's `⋯`: Edit…, Set Password…, Identities… with a provider, End Sessions, and Delete
-//   User… for every user but oneself;
+// - a user's `⋯`: Edit…, Identities… with a provider, and End Sessions, and for every user but
+//   oneself Set Password… (#561) and Delete User…; the account in the bar's `⋯` changes the own
+//   password;
 // - with a provider, the sign-in attempts below the users (`users/AttemptsPanel.tsx`).
 // A user who is not an admin is told so; the app-api refuses every call anyway (AGENTS.md).
 
@@ -34,7 +35,7 @@ export function TouchAdmin() {
 
   const userEntries = (user: DirectoryEntry): MenuEntry[] => [
     { id: 'edit', label: t('touch.admin.edit') },
-    { id: 'password', label: t('touch.admin.setPassword') },
+    ...(user.id === me?.id ? [] : [{ id: 'password', label: t('touch.admin.setPassword') }]),
     ...(providerName === undefined
       ? []
       : [{ id: 'identities', label: t('touch.admin.identities') }]),

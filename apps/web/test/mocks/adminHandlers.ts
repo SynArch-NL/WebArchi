@@ -1,9 +1,9 @@
 // The fixture server's handlers of the administration (ADR-0016, the slice `admin-users`): the
 // users as an admin reads them, with the tombstones on request and the directory's filter; a
 // created user, with a generated password when the admin gave none; one user with the models it
-// owns; the changes, refused for the admin's own level and state as the app-api refuses them; a
-// password set; the sessions ended; the tombstone; and the orphan cleanup. Stateless: a test that
-// needs to see a call captures it with its own handler.
+// owns; the changes and a password set, refused for the admin's own level, state, and password as
+// the app-api refuses them; the sessions ended; the tombstone; and the orphan cleanup. Stateless: a
+// test that needs to see a call captures it with its own handler.
 
 import type {
   DirectoryEntry,
@@ -26,6 +26,8 @@ const refusal = (status: number, code: string, message: string) =>
   HttpResponse.json({ statusCode: status, message, code }, { status });
 
 const OWN_ACCOUNT = 'An administrator never changes the level or the state of their own account';
+const OWN_PASSWORD =
+  'An admin never sets their own password here; they change it as every user does';
 
 /** A directory entry as the full record of the user, with the admin as its creator. */
 function record(user: DirectoryEntry): UserRecord {
@@ -109,6 +111,9 @@ export const adminHandlers = [
   }),
   http.post('*/api/users/:userId/password', async ({ params, request }) => {
     const body = (await request.json()) as PasswordSetRequest;
+    if (params.userId === session.user.id) {
+      return refusal(400, 'OwnAccount', OWN_PASSWORD);
+    }
     const user = found(params.userId);
     return user === undefined
       ? refusal(404, 'UserNotFound', `No user ${String(params.userId)}`)

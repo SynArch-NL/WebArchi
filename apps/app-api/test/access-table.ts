@@ -111,8 +111,8 @@ export const ACCESS_TABLE: readonly AccessGroup[] = [
       'DELETE /api/users/{userId}':
         'deletes a user and takes over the models they owned alone (5.12)',
       'POST /api/users/{userId}/password':
-        "sets the password of any user (5.18), the admin's own included, without the current one: " +
-        '#561',
+        "sets the password of any other user (5.18); the route refuses the admin's own account " +
+        '(400 OwnAccount)',
       'POST /api/users/{userId}/sessions/end':
         "ends the sessions of any user, the admin's own included",
       'GET /api/users/{userId}/identities':

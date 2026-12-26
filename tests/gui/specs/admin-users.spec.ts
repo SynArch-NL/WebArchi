@@ -3,8 +3,9 @@
 // typed password, raises its level, sets a generated password shown once and uses it as the user,
 // who verifies the address with the mailed code, to create a model, ends the user's sessions (the token is refused
 // after), deletes the user with the confirmation that names the model, which the admin owns then,
-// and cleans up the grants; a user sees no "Users..." and is refused on the route. The users and
-// models of the test are made and deleted by it.
+// and cleans up the grants; the admin's own row offers neither a password nor a delete (#561); a
+// user sees no "Users..." and is refused on the route. The users and models of the test are made
+// and deleted by it.
 
 import { expect, test, type APIRequestContext } from '../test.ts';
 
@@ -37,6 +38,12 @@ test('manages a user from new to deleted, with the takeover of the model it owne
   await page.getByRole('menuitem', { name: 'Users...' }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'Users' })).toBeVisible();
   expect(new URL(page.url()).hash).toBe('#/admin/users');
+  // The admin's own row: the password is changed in the user menu, with the current one (#561).
+  await expect(page.getByRole('row').filter({ hasText: '(you)' }).getByRole('button')).toHaveText([
+    'Edit...',
+    'Identities...',
+    'End Sessions',
+  ]);
   const row = page.getByRole('row').filter({ hasText: handle });
   try {
     // New User... with a typed password.
