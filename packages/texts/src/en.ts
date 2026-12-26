@@ -85,6 +85,8 @@ export const en = {
     allModels: 'All models',
     loading: 'Opening the model…',
     failed: 'The model could not be opened: {{message}}',
+    // Beside the open model in both shells, when a later read of it fails (#580).
+    notReadAgain: 'The model could not be read again: {{message}}',
     resetLayout: 'Reset layout',
     readOnly: 'You may read this model, not change it.',
     panels: {
@@ -1360,6 +1362,25 @@ export const en = {
     checking: 'Checking your session…',
     failed: 'The session could not be read: {{message}}',
     retry: 'Try again',
+    // Over the screens of a signed-in user, when a later read of the session fails (#580).
+    unanswered:
+      'The App API does not answer as it should. Your screens stay, and WebArchi keeps asking; until it answers, an edit may not be stored. The error: {{message}}',
+    offline: 'The browser is offline.',
+    // In place of the screens from a sign-out until the app-api has answered it (#580).
+    leaving: {
+      asking: 'Signing you out…',
+      changes:
+        'Signing you out… A change of yours is still being stored. The sign-in screen shows after it.',
+      heading: 'You are still signed in',
+      here: 'The App API has not confirmed the sign-out yet. WebArchi keeps asking while this page is open. Until the sign-in screen shows, this browser stays signed in, also after a reload.',
+      everywhere:
+        'The App API has not confirmed the sign-out everywhere yet. WebArchi keeps asking while this page is open. Until the sign-in screen shows, this browser stays signed in, also after a reload, and so do your other browsers.',
+      alone: 'Sign out of this browser alone',
+      shared:
+        'On a computer that others use, wait for the sign-in screen, or delete the cookies of this site in the browser.',
+      error: 'The error: {{message}}',
+      noAnswer: 'The App API did not answer in time.',
+    },
     expired: 'Your session has ended. Sign in again to continue.',
     login: {
       heading: 'Sign in',

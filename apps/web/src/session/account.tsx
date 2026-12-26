@@ -8,7 +8,7 @@
 // (`localLogin`: on, or the first admin's break-glass), as the web decides nothing itself
 // (AGENTS.md).
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -37,8 +37,6 @@ export function useAccount(shell: 'classic' | 'touch' = 'classic') {
   const client = useQueryClient();
   const user = useSessionUser();
   const [changing, setChanging] = useState(false);
-  const out = useMutation({ mutationFn: () => signOut(client) });
-  const everywhere = useMutation({ mutationFn: () => signOutEverywhere(client) });
   const methods = useQuery(methodsOptions());
   if (user === undefined) {
     return undefined;
@@ -106,17 +104,15 @@ export function useAccount(shell: 'classic' | 'touch' = 'classic') {
     /** The accessible name of the account's menu. */
     label: t('session.user.menu', { name: user.displayName }),
     groups,
-    /** Whether a sign-out is under way. */
-    busy: out.isPending || everywhere.isPending,
     choose: (id: AccountAction) => {
       if (id === 'users') {
         navigate({ screen: 'admin' });
       } else if (id === 'password') {
         setChanging(true);
       } else if (id === 'everywhere') {
-        everywhere.mutate();
+        signOutEverywhere(client);
       } else if (id === 'out') {
-        out.mutate();
+        signOut(client);
       }
     },
     /** The dialog that an entry opened, if any. */

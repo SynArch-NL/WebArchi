@@ -499,10 +499,11 @@ export function ModelDetails({ modelId, canEdit }: { modelId: string; canEdit: b
       forgetCreated(modelId);
     }
   }, [naming, modelId]);
-  if (model.isError) {
+  // A later read that fails leaves the fields with what was typed: the shell says so above (#580).
+  if (model.isLoadingError) {
     return <Failed message={model.error.message} />;
   }
-  if (!model.isSuccess) {
+  if (model.data === undefined) {
     return <Reading />;
   }
   const { data } = model;

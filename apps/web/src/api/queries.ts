@@ -50,10 +50,17 @@ import type { ReadKind } from '@webarchi/editing';
 import type { SceneImage } from '@webarchi/notation';
 import i18next from 'i18next';
 
+import { changing } from './changesUnderWay.ts';
+
 // The refusal of an ID that no address can name (#489) says it in a text of the catalogue
 // (ADR-0013), as the views do, wherever a reader shows the message of its failure.
 export const api = createAppApi({
   describeUnaddressable: (id) => i18next.t('app.unaddressableId', { id }),
+  onCall: (request, answer) => {
+    if (request.method !== 'GET') {
+      void changing(answer);
+    }
+  },
 });
 
 /** The message of a refusal or a failure, for the screens that show it as it is. */
@@ -754,11 +761,13 @@ export class ImportError extends AppApiError {
 
 /** Sends an .archimate file to the app-api as a file, as the import route asks. */
 export async function importArchimateFile(file: File): Promise<ImportResponse> {
-  const response = await fetch(`/api/models/import?fileName=${encodeURIComponent(file.name)}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
-    body: file,
-  });
+  const response = await changing(
+    fetch(`/api/models/import?fileName=${encodeURIComponent(file.name)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+      body: file,
+    }),
+  );
   const body: unknown = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new ImportError(response.status, body as Partial<ImportErrorResponse>);

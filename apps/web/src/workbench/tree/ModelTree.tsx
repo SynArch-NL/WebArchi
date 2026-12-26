@@ -13,7 +13,11 @@
 //   is scrolled to, as Archi's `setSelection(selection, true)`;
 // - after an edit of the model, every folder read so far is read again: the open ones at once,
 //   keeping their rows until every new answer is there and then taking them together, a closed
-//   one when it opens again.
+//   one when it opens again;
+// - a later read that fails says nothing about the contents (#580): the rows stay, with the
+//   selection and a name being typed, and the folder says beside its name that it could not be
+//   read, until it is read again, when the model is (`useAnsweredAgain`) or when it opens again. Only
+//   a folder that is gone (404) loses its rows;
 // - the context menu and its actions (TreeRows.tsx, treeMenu.ts).
 
 import {
@@ -26,10 +30,21 @@ import {
 } from '@headless-tree/core';
 import { useTree } from '@headless-tree/react';
 import { useQueryClient } from '@tanstack/react-query';
+import { AppApiError } from '@webarchi/app-api-client';
 import type { ReadKind } from '@webarchi/editing';
 import { useEffect, useRef, useState } from 'react';
 
-import { folderQuery, FRESH_FOR_MS, modelQuery, readQuery, treeQuery } from '../../api/queries.ts';
+import { useAnsweredAgain } from '../../api/answeredAgain.ts';
+import {
+  folderQuery,
+  FRESH_FOR_MS,
+  messageOf,
+  modelQuery,
+  queryKeys,
+  readQuery,
+  treeQuery,
+  useModel,
+} from '../../api/queries.ts';
 import { useEditingRevision } from '../../editing/EditingContext.tsx';
 import { forgetCreated, wasCreated } from '../../model/newModel.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
@@ -57,6 +72,15 @@ import { useTreeDrag } from './move.tsx';
 /** The reads that the tree shows: the model's own data, its top folders, and their folders. */
 const TREE_READS: readonly ReadKind[] = ['model', 'tree', 'folder'];
 
+/** A row under the root or a folder, as the tree takes them from their read. */
+interface Row {
+  readonly id: string;
+  readonly data: TreeItem;
+}
+
+const omit = (failed: Readonly<Record<string, string>>, id: string) =>
+  Object.fromEntries(Object.entries(failed).filter(([each]) => each !== id));
+
 /** The whole model tree; `hidden` while the filtered tree takes its place. */
 export function ModelTree({ hidden = false }: { hidden?: boolean }) {
   const { modelId, openView, selectionHandedOver } = useWorkbench();
@@ -73,6 +97,10 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
   const viewsFolderOpened = useRef(false);
   const read = useRef(new Map<string, TreeItem>());
   const wasExpanded = useRef<readonly string[]>(expandedItems);
+  /** The rows of the last answer about the root and each folder, which stay when a read fails. */
+  const answers = useRef(new Map<string, Row[]>());
+  /** What just failed, for `children` to take as it is, in place of a second read. */
+  const justFailed = useRef<ReadonlyMap<string, unknown>>(new Map());
 
   const model = async () => modelItem(await readQuery(client, modelQuery(modelId)));
 
@@ -86,29 +114,44 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
       ? readQuery(client, { ...treeQuery(modelId), staleTime: FRESH_FOR_MS })
       : readQuery(client, { ...folderQuery(modelId, itemId), staleTime: FRESH_FOR_MS });
 
-  const children = async (itemId: string): Promise<{ id: string; data: TreeItem }[]> => {
+  const rowsOf = async (itemId: string): Promise<Row[]> => {
+    if (itemId === ROOT_ITEM) {
+      return [{ id: MODEL_ITEM, data: await model() }];
+    }
+    const { items } = await readFolder(itemId);
+    for (const item of items) {
+      read.current.set(item.id, item);
+    }
+    if (itemId === MODEL_ITEM && !viewsFolderOpened.current) {
+      viewsFolderOpened.current = true;
+      const views = items.find((item) => item.folderType === 'diagrams');
+      if (views !== undefined && views.hasChildren !== false) {
+        setExpandedItems((expanded) => [...expanded, views.id]);
+      }
+    }
+    return items.map((item) => ({ id: item.id, data: item }));
+  };
+
+  /** Notes a read that failed; answers the rows that stay. */
+  const rowsAfter = (itemId: string, error: unknown): Row[] => {
+    setFailed((current) => ({ ...current, [itemId]: messageOf(error) }));
+    if (error instanceof AppApiError && error.status === 404) {
+      answers.current.delete(itemId);
+    }
+    return answers.current.get(itemId) ?? [];
+  };
+
+  const children = async (itemId: string): Promise<Row[]> => {
+    if (justFailed.current.has(itemId)) {
+      return rowsAfter(itemId, justFailed.current.get(itemId));
+    }
     try {
-      if (itemId === ROOT_ITEM) {
-        return [{ id: MODEL_ITEM, data: await model() }];
-      }
-      const { items } = await readFolder(itemId);
-      for (const item of items) {
-        read.current.set(item.id, item);
-      }
-      if (itemId === MODEL_ITEM && !viewsFolderOpened.current) {
-        viewsFolderOpened.current = true;
-        const views = items.find((item) => item.folderType === 'diagrams');
-        if (views !== undefined && views.hasChildren !== false) {
-          setExpandedItems((expanded) => [...expanded, views.id]);
-        }
-      }
-      return items.map((item) => ({ id: item.id, data: item }));
+      const rows = await rowsOf(itemId);
+      answers.current.set(itemId, rows);
+      setFailed((current) => (current[itemId] === undefined ? current : omit(current, itemId)));
+      return rows;
     } catch (error) {
-      setFailed((current) => ({
-        ...current,
-        [itemId]: error instanceof Error ? error.message : String(error),
-      }));
-      return [];
+      return rowsAfter(itemId, error);
     }
   };
 
@@ -124,7 +167,7 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     dataLoader: {
       // The tree asks for the data of the focused item even when its folder gave it already, and
       // keeps the last answer, so this answers the data that is known rather than a placeholder.
-      // When the model cannot be read, the workbench says so instead of showing the tree.
+      // When the first read of the model fails, the workbench says so instead of showing the tree.
       getItem: async (itemId) =>
         itemId === MODEL_ITEM
           ? model().catch(() => LOADING_ITEM)
@@ -153,15 +196,22 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     wasExpanded.current = expandedItems;
     for (const id of opened) {
       if (failed[id] !== undefined) {
-        setFailed((current) =>
-          Object.fromEntries(Object.entries(current).filter(([failedId]) => failedId !== id)),
-        );
+        setFailed((current) => omit(current, id));
         void tree.getItemInstance(id).invalidateChildrenIds();
       }
     }
     // Only the opening of a folder reads it again, not a new failure.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expandedItems]);
+
+  // What could not be read is read again once the model is: the tree reads outside a component, so
+  // the reads that are made again for the screens (`readFailedAgain`) leave it out.
+  const { isRefetchError } = useModel(modelId);
+  useAnsweredAgain(isRefetchError, () => {
+    for (const id of Object.keys(failed)) {
+      void tree.getItemInstance(id).invalidateChildrenIds(true);
+    }
+  });
 
   // A model just created in the library opens its Default View behind the tree, and its name is
   // renamed in the tree (NewArchimateModelAction).
@@ -210,18 +260,29 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
       } else {
         // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
         delete loaded[id];
+        answers.current.delete(id);
       }
     }
     // Every open folder is read first, and the tree takes all the answers at once: a concept that
     // moved from one open folder to another never shows in both while one answer is still due.
-    // A read that fails here fails again in the tree's own read, which shows the failure.
+    const failures = new Map<string, unknown>();
     const fresh = Promise.all(
-      reread.map((id) => (id === ROOT_ITEM ? model() : readFolder(id)).catch(() => undefined)),
+      reread.map((id) =>
+        (id === ROOT_ITEM ? model() : readFolder(id)).catch((error: unknown) => {
+          failures.set(id, error);
+        }),
+      ),
     );
     // A selected item that its open folder no longer holds, and that no other folder read holds,
     // has left the model; one that moved to another open folder stays selected.
     void fresh.then(async () => {
-      await Promise.all(reread.map((id) => tree.getItemInstance(id).invalidateChildrenIds(true)));
+      // While the model cannot be read either, its answer has what failed read again
+      // (`useAnsweredAgain`), and no second read is made here. A folder that failed alone gets one.
+      const waits = client.getQueryState(queryKeys.model(modelId))?.status === 'error';
+      justFailed.current = waits ? failures : new Map();
+      const taken = reread.map((id) => tree.getItemInstance(id).invalidateChildrenIds(true));
+      justFailed.current = new Map();
+      await Promise.all(taken);
       const present = new Set(Object.values(loaded).flat());
       const removed = new Set(
         [...parents].flatMap(([id, parent]) =>
