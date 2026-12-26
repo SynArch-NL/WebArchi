@@ -16,8 +16,9 @@ export interface StorageFailure {
   readonly violations: readonly HealthyDataViolation[];
   /**
    * The error of Trilibre's client, for the log (#308): its stack names the call that failed and
-   * the read of the operation that made it, which the domain's error, made around the whole read
-   * or edit, does not.
+   * what led to it, which the domain's error, made around the whole read or edit, does not. It
+   * keeps ten frames, as Node does by default: enough for the read of a route or of a single
+   * operation, not always for the operation within a compound.
    */
   readonly cause: unknown;
 }

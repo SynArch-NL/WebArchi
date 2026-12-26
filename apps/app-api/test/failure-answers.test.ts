@@ -444,7 +444,7 @@ describe('a failure of the storage behind the routes of a model, its owner signe
     }
   });
 
-  it('leaves in the log which read of which route or operation failed', async () => {
+  it('leaves in the log which read of a route or of a single operation failed', async () => {
     // The same search of Trilibre fails behind each: only the stack tells them apart, that of the
     // client's error, as the error of the domain is made around the whole read or edit (#315).
     const operation = (payload: Record<string, unknown>): InjectOptions => ({
