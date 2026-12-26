@@ -9,7 +9,7 @@
 // rendering: a tag or attribute that is added to the code's list alone fails them.
 
 import DOMPurify from 'dompurify';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { renderMarkdown } from '../src/markdown.ts';
 
@@ -171,6 +171,29 @@ describe('documentation as Markdown', () => {
       '2',
     ]);
     expect(outsideTheList(rendered)).toEqual([]);
+  });
+
+  it('has the browser read no style for the alignment of a table, which the page refuses (#303)', () => {
+    // markdown-it writes the alignment as a `style`. The page never shows it (ADR-0022), but the
+    // sanitiser has the browser read its text first, and the content security policy then refuses
+    // every such style with an error in the console.
+    const read = vi.spyOn(DOMParser.prototype, 'parseFromString');
+    try {
+      const rendered = html('| a | b | c |\n|:--|:-:|--:|\n| 1 | 2 | 3 |');
+      expect(read).toHaveBeenCalled();
+      expect(read.mock.calls.map(([text]) => text).join('\n')).not.toContain('style');
+      expect([...rendered.querySelectorAll('th, td')].map((cell) => cell.textContent)).toEqual([
+        'a',
+        'b',
+        'c',
+        '1',
+        '2',
+        '3',
+      ]);
+      expect(outsideTheList(rendered)).toEqual([]);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('keeps what Markdown writes: headings, emphasis, lists, quotes, code, rules, and links', () => {

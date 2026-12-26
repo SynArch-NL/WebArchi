@@ -154,7 +154,7 @@ const READ_BUDGET_MS = 10_000;
  * The floor of passed steps (scripts/lib/smoke-runner.mjs): a run on the smoke stack skips no step
  * and passes every one, so a run below it left steps out. Raise it when the suite grows.
  */
-const MINIMUM_PASSED_STEPS = 154;
+const MINIMUM_PASSED_STEPS = 156;
 const { results, step } = createRunner();
 
 async function get(url, { accept = 'application/json', authorization, dispatcher } = {}) {
@@ -2322,6 +2322,158 @@ await step('web sends no Strict-Transport-Security from localhost', async () => 
     proxied.headers.get('strict-transport-security') === null,
     'the proxied /api answer sends Strict-Transport-Security',
   );
+});
+
+// The security headers (#303, ADR-0016) come with everything that nginx sends: a page, a file, the
+// app-api's answers, its refusals, and nginx's own error pages. The smoke stack names one site that
+// may show the web in a frame, WEBARCHI_WEB_FRAME_ANCESTORS of its compose file. The GUI suite runs
+// under the policy and holds the pages to it.
+await step('web sends its security headers with every answer, its errors included', async () => {
+  const framedBy = 'frame-ancestors https://localhost:9443';
+  const read = async (path, headers = {}) => {
+    const response = await fetch(`${WEB_URL}${path}`, {
+      headers,
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    const body = await response.text();
+    return { response, body, policy: response.headers.get('content-security-policy') ?? '' };
+  };
+  const page = await read('/');
+  const script = /<script type="module" crossorigin src="(\/assets\/[^"]+\.js)"/.exec(
+    page.body,
+  )?.[1];
+  assert(script !== undefined, 'index.html loads no script');
+  const directives = page.policy.split(';').map((directive) => directive.trim());
+  for (const directive of [
+    "default-src 'none'",
+    "script-src 'self'",
+    "img-src 'self' data: blob:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "worker-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    framedBy,
+  ]) {
+    assert(directives.includes(directive), `/ has the policy ${page.policy}, not ${directive}`);
+  }
+  assert(!page.policy.includes('unsafe-'), `/ has the policy ${page.policy}`);
+  const seen = [];
+  for (const [path, status, type] of [
+    ['/', 200, 'text/html'],
+    [script, 200, 'application/javascript'],
+    ['/api/health', 200, 'application/json'],
+    // The app-api's own refusal, and nginx's own error page.
+    ['/api/no-such-route', 404, 'application/json'],
+    ['/assets/no-such-file.js', 404, 'text/html'],
+  ]) {
+    const { response, policy } = await read(path);
+    assert(response.status === status, `${path} answered HTTP ${response.status}`);
+    const served = response.headers.get('content-type') ?? '';
+    assert(served.startsWith(type), `${path} is served as ${served}`);
+    assert(policy === page.policy, `${path} has the policy ${policy || 'none'}`);
+    for (const [name, value] of [
+      ['x-content-type-options', 'nosniff'],
+      ['referrer-policy', 'same-origin'],
+    ]) {
+      const sent = response.headers.get(name);
+      assert(sent === value, `${path} is sent with ${name}: ${sent}`);
+    }
+    seen.push(`${path} ${status}`);
+  }
+  // What a browser may keep is as before: a file whose name holds its hash, and no error.
+  const kept = async (path) => (await read(path)).response.headers.get('cache-control');
+  assert((await kept('/')) === 'no-cache', '/ may be kept');
+  assert((await kept(script)) === 'public, max-age=31536000, immutable', `${script} is not kept`);
+  assert((await kept('/assets/no-such-file.js')) === null, 'an error may be kept');
+  // An image of a model has a stricter policy of the app-api's own: it stays as it is, beside a
+  // second one that says only who may show it in a frame.
+  const model = imported.get('kitchenSink');
+  assert(model !== undefined, 'the kitchen sink was not imported');
+  const [image] = [...loadArchimateFile(readFileSync(MODEL_FILES.kitchenSink.path)).images.keys()];
+  const shown = await read(`/api/models/${model.id}/image?path=${encodeURIComponent(image)}`);
+  assert(shown.response.ok, `${image} answered HTTP ${shown.response.status}`);
+  assert(
+    shown.policy === `default-src 'none'; style-src 'unsafe-inline'; sandbox, ${framedBy}`,
+    `${image} has the policy ${shown.policy}`,
+  );
+  assert(
+    shown.response.headers.get('x-content-type-options') === 'nosniff',
+    `${image} is sent with ${shown.response.headers.get('x-content-type-options')}`,
+  );
+  return `${seen.join(', ')}, and an image with its own policy; ${framedBy}`;
+});
+
+// The rate of the session routes (#303, ADR-0016), counted by the client's address: 10 a second and
+// 100 at once in the smoke stack, as wherever nothing else is set. The calls come from inside the
+// web container through its loopback, the trusted proxy, under addresses of this step's own, so
+// that the suites' calls from the host keep their count.
+await step('web refuses the calls of the session routes beyond its rate, per client', () => {
+  const web = serviceContainer('test', 'web');
+  assert(web !== null, 'the smoke stack runs no web');
+  /** The answers to `count` calls, one after another on one connection. */
+  const call = (client, method, path, count) => {
+    const output = execFileSync(
+      'docker',
+      [
+        'exec',
+        web,
+        'curl',
+        '--silent',
+        '--insecure',
+        '--request',
+        method,
+        '--header',
+        `X-Forwarded-For: ${client}`,
+        '--write-out',
+        '\\n%{http_code} %header{retry-after}\\n',
+        `https://127.0.0.1${path}?call=[1-${count}]`,
+      ],
+      { encoding: 'utf8', timeout: 60_000 },
+    );
+    const lines = output.trimEnd().split('\n');
+    assert(lines.length === 2 * count, `${lines.length} lines of ${count} answers`);
+    return Array.from({ length: count }, (_, index) => {
+      const [status = '', retryAfter = ''] = (lines[2 * index + 1] ?? '').split(' ');
+      return { status, retryAfter, body: lines[2 * index] ?? '' };
+    });
+  };
+  const answers = call('203.0.113.20', 'GET', '/api/session/methods', 300);
+  const refused = answers.filter(({ status }) => status === '429');
+  assert(
+    answers.slice(0, 100).every(({ status }) => status === '200'),
+    'a call within the 100 at once was refused',
+  );
+  assert(refused.length > 0, `none of ${answers.length} calls was refused`);
+  assert(
+    answers.length === refused.length + answers.filter(({ status }) => status === '200').length,
+    'a call was answered with neither 200 nor 429',
+  );
+  // The app-api's error shape, with the reason code that the sign-in screen knows.
+  const [{ body, retryAfter }] = refused;
+  const { timestamp, ...error } = JSON.parse(body);
+  assert(
+    JSON.stringify(error) ===
+      JSON.stringify({
+        statusCode: 429,
+        code: 'TooManyAttempts',
+        message: 'Too many attempts; try again later',
+        method: 'GET',
+        path: '/api/session/methods',
+      }),
+    `a refused call answered ${body}`,
+  );
+  assert(!Number.isNaN(Date.parse(timestamp)), `a refused call answered the time ${timestamp}`);
+  assert(retryAfter === '1', `a refused call answered Retry-After: ${retryAfter}`);
+  const [other] = call('203.0.113.21', 'GET', '/api/session/methods', 1);
+  assert(other?.status === '200', `another client's call answered HTTP ${other?.status}`);
+  // The end of a session is not counted, or a limit would keep the session alive.
+  const ends = call('203.0.113.22', 'DELETE', '/api/session', 300);
+  assert(
+    ends.every(({ status }) => status === '401'),
+    'an end of a session was refused by the rate',
+  );
+  return `${refused.length} of ${answers.length} calls refused; another client and ${ends.length} ends of a session pass`;
 });
 
 // The client's address behind a proxy (the brief of 2026-11-02 for Caddy on the host; infra/docker/

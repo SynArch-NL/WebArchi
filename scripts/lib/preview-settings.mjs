@@ -9,9 +9,13 @@
 //                      whose X-Forwarded-For nginx takes (infra/docker/web-config.sh); empty: none.
 //                      For a proxy on the host, such as Caddy, net-web's gateway (infra/docker/README.md,
 //                      "The web")
+//   WEB_FRAME_ANCESTORS, WEB_SESSION_RATE
+//                      the sites that may show the preview in a frame, and the calls of its session
+//                      routes per client address (scripts/lib/web-edge-settings.mjs)
 //
-// WEBARCHI_PREVIEW_WEB_NAME, when not empty, and WEBARCHI_WEB_TRUSTED_PROXY, when set at all, in the
-// environment win over the file.
+// WEBARCHI_PREVIEW_WEB_NAME, when not empty, and WEBARCHI_WEB_TRUSTED_PROXY,
+// WEBARCHI_WEB_FRAME_ANCESTORS, and WEBARCHI_WEB_SESSION_RATE, when set at all, in the environment win
+// over the file.
 // The secrets are elsewhere: .cache/preview-dns-credentials and .cache/preview-mail-credentials.
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -19,8 +23,17 @@ import { isIP } from 'node:net';
 import { join } from 'node:path';
 
 import { refuseRepeatedKey } from './secret-file.mjs';
+import {
+  NO_WEB_EDGE_SETTINGS,
+  WEB_EDGE_SETTINGS_KEYS,
+  webEdgeSettings,
+} from './web-edge-settings.mjs';
 
-export const PREVIEW_SETTINGS_KEYS = Object.freeze(['WEB_NAME', 'WEB_TRUSTED_PROXY']);
+export const PREVIEW_SETTINGS_KEYS = Object.freeze([
+  'WEB_NAME',
+  'WEB_TRUSTED_PROXY',
+  ...WEB_EDGE_SETTINGS_KEYS,
+]);
 /** The name of an action that does not start the preview (stop, down) and has no name (RFC 6761). */
 export const NO_PREVIEW_WEB_NAME = 'preview.invalid';
 
@@ -87,7 +100,7 @@ export function parsePreviewSettings(text) {
  * The preview's settings. `required` (an action that starts the preview) refuses without its DNS
  * name; otherwise a missing name is `preview.invalid`, so that stop and down still run.
  * @param {{ cacheDir: string, env?: Record<string, string | undefined>, required: boolean }} options
- * @returns {{ webName: string, trustedProxy: string }}
+ * @returns {{ webName: string, trustedProxy: string, frameAncestors: string, sessionRate: string }}
  */
 export function previewSettings({ cacheDir, env = process.env, required }) {
   const file = previewSettingsFile(cacheDir);
@@ -97,6 +110,13 @@ export function previewSettings({ cacheDir, env = process.env, required }) {
     // A variable that is set wins, empty included: it can turn the file's proxies off for once.
     const trustedProxy = checkTrustedProxies(
       env.WEBARCHI_WEB_TRUSTED_PROXY ?? values.WEB_TRUSTED_PROXY ?? '',
+    );
+    const edge = webEdgeSettings(
+      {
+        WEB_FRAME_ANCESTORS: env.WEBARCHI_WEB_FRAME_ANCESTORS ?? values.WEB_FRAME_ANCESTORS,
+        WEB_SESSION_RATE: env.WEBARCHI_WEB_SESSION_RATE ?? values.WEB_SESSION_RATE,
+      },
+      'the preview',
     );
     if (webName === '') {
       if (required) {
@@ -108,7 +128,7 @@ export function previewSettings({ cacheDir, env = process.env, required }) {
     } else if (!isDnsName(webName)) {
       throw new Error(`The preview's WEB_NAME is no DNS name: ${webName}`);
     }
-    return { webName: webName || NO_PREVIEW_WEB_NAME, trustedProxy };
+    return { webName: webName || NO_PREVIEW_WEB_NAME, trustedProxy, ...edge };
   } catch (error) {
     if (required) {
       throw error;
@@ -118,6 +138,6 @@ export function previewSettings({ cacheDir, env = process.env, required }) {
       `${file} could not be read (${error instanceof Error ? error.message : String(error)}); ` +
         "the preview's settings stay empty for this action",
     );
-    return { webName: NO_PREVIEW_WEB_NAME, trustedProxy: '' };
+    return { webName: NO_PREVIEW_WEB_NAME, trustedProxy: '', ...NO_WEB_EDGE_SETTINGS };
   }
 }

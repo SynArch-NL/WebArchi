@@ -6,7 +6,7 @@
 // as the claim gave it, after which the account signs in. These tests start without the storage
 // state of the others; the admin acts through a second context with it.
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
 import { ADMIN_STORAGE_STATE, MUTATION_HEADERS, SIGNED_OUT, WEB_URL } from '../auth.ts';
 import { GUI_MAIL_DOMAIN } from '../mailpit.ts';

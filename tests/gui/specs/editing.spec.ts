@@ -1,7 +1,7 @@
 // Editing in the model tree and the properties (iteration 10), on a copy of Archisurance that
 // each test imports and deletes again: never on the demo model.
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../test.ts';
 
 import {
   deleteModel,

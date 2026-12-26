@@ -219,6 +219,21 @@ export default defineConfig(
     },
   },
   {
+    // A spec of the GUI suite takes its `test` from the suite's own module, which holds every page to
+    // the web's content security policy (#303); that module hands on all that Playwright's exports.
+    files: ['tests/gui/specs/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          name: '@playwright/test',
+          message:
+            'Import from \'../test.ts\', whose test fails on what the content security policy stops (docs/testing.md, "GUI tests").',
+        },
+      ],
+    },
+  },
+  {
     // No raw invisible character or non-character in any source that ESLint reads (#330).
     plugins: { webarchi },
     rules: { 'webarchi/no-invisible-characters': 'error' },

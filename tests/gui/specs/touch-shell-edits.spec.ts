@@ -5,7 +5,7 @@
 // Delete from Model, undo and redo, ARM for a new element in another, and selecting several. After
 // every flow the export passes Archi's checker.
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
 import {
   boxOf,

@@ -3,7 +3,7 @@
 // the last owner is kept; a model another user created shows without a grant, and "Give Myself
 // Access" makes it readable. The users and models of the test are made and deleted by it.
 
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '../test.ts';
 
 import { MUTATION_HEADERS, SIGNED_OUT, SMOKE_ADMIN, WEB_URL } from '../auth.ts';
 import { GUI_MAIL_DOMAIN, firstSignInByApi } from '../mailpit.ts';

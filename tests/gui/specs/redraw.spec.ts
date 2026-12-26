@@ -4,7 +4,7 @@
 // connection (D2, #211), while the connections whose routes changed are drawn anew in their nodes. A
 // second drag, from the scene that the first read kept, does the same. The copy is deleted again.
 
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '../test.ts';
 
 import {
   boxOf,

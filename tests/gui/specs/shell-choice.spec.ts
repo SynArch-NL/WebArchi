@@ -2,7 +2,7 @@
 // desktop with a mouse and no touch: a browser that remembers no shell starts in Modern UI,
 // whatever its pointer, and a switch to the classic interface is remembered after a reload.
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../test.ts';
 
 test('starts in Modern UI with a mouse, and remembers a switch to the classic interface', async ({
   page,

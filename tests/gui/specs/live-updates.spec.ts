@@ -5,7 +5,7 @@
 // to the window, while the admin's zoom, selection, and a name being typed stay as they were. The
 // user and the model are made and deleted by the test.
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test.ts';
 
 import { MUTATION_HEADERS, SIGNED_OUT, WEB_URL } from '../auth.ts';
 import { GUI_MAIL_DOMAIN, firstSignIn } from '../mailpit.ts';

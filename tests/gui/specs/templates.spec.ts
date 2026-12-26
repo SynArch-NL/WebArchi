@@ -4,7 +4,7 @@
 // manager, and a new model from the template, which opens. On a copy of Archisurance that the test
 // imports; the test deletes the copy, the template, and the new model again.
 
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '../test.ts';
 
 import {
   boxOf,

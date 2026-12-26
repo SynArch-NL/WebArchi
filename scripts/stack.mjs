@@ -138,6 +138,7 @@ import {
   startVariables,
 } from './lib/stack-secrets.mjs';
 import { SCRIPTS_SIDECAR, exportScriptsCertificate } from './lib/scripts-certificate.mjs';
+import { NO_WEB_EDGE_SETTINGS, webEdgeEnv } from './lib/web-edge-settings.mjs';
 
 // The production stack has no down, destroy or reset: no script removes its data (issue #137). The
 // demo has a reset, which keeps its CA, and no backup, down or destroy (issue #286).
@@ -216,8 +217,9 @@ function composeVariables(state, profile, kind, { keepsCa = false } = {}) {
     keepsCa,
   });
   const required = kind === 'start' || kind === 'check';
-  // The preview's own settings (its DNS name, the proxies in front of its web), outside Git, read
-  // once per action; those of the production stack and the demo (their public name) likewise.
+  // The preview's own settings (its DNS name, the proxies in front of its web, and its web's edge),
+  // outside Git, read once per action; those of the production stack and the demo (their public
+  // name and their web's edge) likewise.
   const settings =
     stackName === 'preview' ? previewSettings({ cacheDir: CACHE_DIR, required }) : undefined;
   const hostedSettings = hosted
@@ -246,6 +248,9 @@ function composeVariables(state, profile, kind, { keepsCa = false } = {}) {
       ? {}
       : previewWebEnv({ cacheDir: CACHE_DIR, required, webName: settings.webName })),
     ...(settings === undefined ? {} : { WEBARCHI_WEB_TRUSTED_PROXY: settings.trustedProxy }),
+    // The sites that may show the web in a frame, and the rate of its session routes (#303); the
+    // smoke stack has its own site in its compose file, and the web's default rate.
+    ...webEdgeEnv(settings ?? hostedSettings ?? NO_WEB_EDGE_SETTINGS),
     // The public name of the production stack or the demo, for the web's HSTS header.
     ...(hostedSettings === undefined
       ? {}
@@ -527,7 +532,7 @@ async function up(prepared = prepareStart()) {
       console.log(
         env.WEBARCHI_WEB_TRUSTED_PROXY
           ? `${stackName}: nginx takes the client's address from X-Forwarded-For of ${env.WEBARCHI_WEB_TRUSTED_PROXY} only (WEB_TRUSTED_PROXY)`
-          : `${stackName}: nginx trusts no proxy (WEB_TRUSTED_PROXY is empty): behind a proxy on the host, every client shares its address`,
+          : `${stackName}: nginx trusts no proxy (WEB_TRUSTED_PROXY is empty): behind a proxy on the host, every client shares its address, and with it one count of the session routes (WEB_SESSION_RATE)`,
       );
     }
     // The first admin (ADR-0016, ADR-0017): its address and the password's file, never the password.

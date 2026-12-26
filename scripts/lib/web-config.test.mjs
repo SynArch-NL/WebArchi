@@ -1,11 +1,13 @@
 // The web's nginx settings from its environment (infra/docker/web-config.sh): the one HSTS host,
-// and the trusted proxies whose X-Forwarded-For nginx's real_ip module takes (the brief of
-// 2026-11-02 for Caddy on the host), with the values of both stacks' compose files. What nginx then
-// does with them is the smoke suite's step "web takes the client address from the X-Forwarded-For
-// of a trusted proxy only".
+// the trusted proxies whose X-Forwarded-For nginx's real_ip module takes (the brief of
+// 2026-11-02 for Caddy on the host), the sites that may show the web in a frame, and the rate of the
+// session routes (#303), with the values of the stacks' compose files; and what apps/web/nginx.conf
+// says of the headers of every answer and of that rate. Which values the last two settings take is
+// tested in web-edge-settings.test.mjs. What nginx then does with all of it is the smoke suite's:
+// its steps on the trusted proxy, on the security headers, and on the calls of the session routes.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { composeBlock, composeService, composeValue, unquote } from './compose-text.mjs';
+import { nginxDirectives } from './nginx-text.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../../infra/docker/web-config.sh', import.meta.url));
 const read = (/** @type {string} */ path) =>
@@ -99,6 +102,49 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
     expect(run({ WEBARCHI_WEB_HSTS_MAX_AGE: 'a day' }).status).toBe(2);
   });
 
+  it('names the sites that may show the web in a frame, and none without the setting (#303)', () => {
+    expect(run({}).status).toBe(0);
+    expect(directives('frame-ancestors.conf')).toEqual([`default "'none'";`]);
+    expect(run({ WEBARCHI_WEB_FRAME_ANCESTORS: ' , ' }).status).toBe(0);
+    expect(directives('frame-ancestors.conf')).toEqual([`default "'none'";`]);
+    expect(
+      run({
+        WEBARCHI_WEB_FRAME_ANCESTORS: 'https://portal.example.org, https://a.example.org:8443',
+      }).status,
+    ).toBe(0);
+    expect(directives('frame-ancestors.conf')).toEqual([
+      'default "https://portal.example.org https://a.example.org:8443";',
+    ]);
+  });
+
+  it('writes the rate of the session routes, and ten seconds of it as what may come at once (#303)', () => {
+    expect(run({}).status).toBe(0);
+    expect(directives('session-zone.conf')).toEqual([
+      'limit_req_zone $session_client zone=webarchi_session:10m rate=10r/s;',
+    ]);
+    expect(directives('session-limit.conf')).toEqual([
+      'limit_req zone=webarchi_session burst=100 nodelay;',
+    ]);
+    expect(run({ WEBARCHI_WEB_SESSION_RATE: '250' }).status).toBe(0);
+    expect(directives('session-zone.conf')).toEqual([
+      'limit_req_zone $session_client zone=webarchi_session:10m rate=250r/s;',
+    ]);
+    expect(directives('session-limit.conf')).toEqual([
+      'limit_req zone=webarchi_session burst=2500 nodelay;',
+    ]);
+  });
+
+  it('writes nothing at all when one of its settings is refused, so that the web does not start', () => {
+    for (const env of [
+      { WEBARCHI_WEB_FRAME_ANCESTORS: '*' },
+      { WEBARCHI_WEB_SESSION_RATE: '0' },
+      { WEBARCHI_WEB_TRUSTED_PROXY: 'caddy' },
+    ]) {
+      expect(run(env).status, JSON.stringify(env)).toBe(2);
+      expect(readdirSync(dir), JSON.stringify(env)).toEqual([]);
+    }
+  });
+
   it("logs a request's path without its query, its time, the app-api's time, and its Server-Timing (#113)", () => {
     const conf = read('apps/web/nginx.conf');
     const format = /log_format webarchi ([^;]+);/.exec(conf)?.[1] ?? '';
@@ -176,4 +222,137 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
       expect(composeBlock(web, '    ports:')?.trim()).toBe(`- '127.0.0.1:${port}:443'`);
     },
   );
+});
+
+describe("the headers of the web's answers (apps/web/nginx.conf, #303)", () => {
+  const conf = nginxDirectives(read('apps/web/nginx.conf'));
+  const named = (/** @type {string} */ name) => conf.filter((directive) => directive.name === name);
+  /** The values of a map by their keys, of the variable that it makes. */
+  const mapped = (/** @type {string} */ variable) =>
+    Object.fromEntries(
+      conf
+        .filter(
+          ({ within }) => within.at(-1)?.name === 'map' && within.at(-1)?.args[1] === variable,
+        )
+        .map(({ name, args }) => [name, args[0] ?? '']),
+    );
+  /** The directives of a policy, each with its sources. */
+  const policy = (/** @type {string} */ text) =>
+    Object.fromEntries(
+      text.split(';').map((directive) => {
+        const [name = '', ...sources] = directive.trim().split(/\s+/);
+        return [name, sources];
+      }),
+    );
+
+  it('are set for the whole server and in no location, which would inherit none of them', () => {
+    const headers = named('add_header');
+    for (const { args, within } of headers) {
+      expect(
+        within.map(({ name }) => name),
+        args.join(' '),
+      ).toEqual(['server']);
+    }
+    expect(headers.map(({ args }) => args)).toEqual([
+      ['Strict-Transport-Security', '$hsts', 'always'],
+      ['Content-Security-Policy', '$content_security_policy', 'always'],
+      ['X-Content-Type-Options', 'nosniff', 'always'],
+      ['Referrer-Policy', 'same-origin', 'always'],
+      // An error is not kept, and an answer of the app-api says it itself.
+      ['Cache-Control', '$cache_control'],
+      ['Retry-After', '$session_retry_after', 'always'],
+    ]);
+    // The same server serves everything; the other one is the container's health check on its own
+    // loopback.
+    const servers = named('server');
+    expect(servers).toHaveLength(2);
+    expect(new Set(headers.map(({ within }) => within[0]))).toEqual(new Set([servers[0]]));
+    expect(mapped('$cache_control')).toEqual({
+      default: 'no-cache',
+      '~^/api/': '',
+      '~^/assets/': 'public, max-age=31536000, immutable',
+    });
+  });
+
+  it("hold a page to the web's own files, and leave who may frame it to the installation", () => {
+    const { '': page = '', default: own = '' } = mapped('$content_security_policy');
+    const { 'style-src': styles = [], ...rest } = policy(page);
+    expect(rest).toEqual({
+      'default-src': ["'none'"],
+      'script-src': ["'self'"],
+      'img-src': ["'self'", 'data:', 'blob:'],
+      'connect-src': ["'self'"],
+      'object-src': ["'none'"],
+      'worker-src': ["'none'"],
+      'base-uri': ["'none'"],
+      'form-action': ["'self'"],
+      'frame-ancestors': ['$frame_ancestors'],
+    });
+    // Beside its files, two styles by their hashes (apps/web/test/contentSecurityPolicy.test.tsx).
+    expect(styles[0]).toBe("'self'");
+    expect(styles.slice(1).map((source) => source.slice(0, 8))).toEqual(["'sha256-", "'sha256-"]);
+    expect(page).not.toContain('unsafe-');
+    // An answer with a policy of its own keeps it, and gets only the rule on frames beside it.
+    expect(policy(own)).toEqual({ 'frame-ancestors': ['$frame_ancestors'] });
+    expect(conf.find(({ args }) => args[1] === '$content_security_policy')?.args[0]).toBe(
+      '$upstream_http_content_security_policy',
+    );
+    expect(
+      named('include').map(({ args, within }) => [args[0], within.at(-1)?.args[1]]),
+    ).toContainEqual(['/etc/nginx/frame-ancestors.conf', '$frame_ancestors']);
+    // Their own nosniff goes, as nginx sends one with every answer.
+    expect(named('proxy_hide_header').map(({ args }) => args)).toEqual([
+      ['X-Content-Type-Options'],
+    ]);
+  });
+
+  it('limit the calls of the session routes alone, and never the end of a session', () => {
+    const limited = named('include').filter(({ args }) => args[0]?.endsWith('session-limit.conf'));
+    expect(limited.map(({ within }) => within.map(({ args }) => args.join(' ')))).toEqual([
+      ['', '/api/', '/api/session'],
+    ]);
+    expect(mapped('$session_client')).toEqual({
+      default: '$binary_remote_addr',
+      'DELETE /api/session': '',
+      'POST /api/session/end-all': '',
+    });
+    // The zone stands outside the servers, as nginx has it.
+    expect(
+      named('include').find(({ args }) => args[0]?.endsWith('session-zone.conf'))?.within,
+    ).toEqual([]);
+  });
+
+  it("answer a refused call of the session routes in the app-api's error shape", () => {
+    const inSession = conf.filter(({ within }) => within.at(-1)?.args[0] === '/api/session');
+    expect(inSession.map(({ name, args }) => [name, ...args])).toEqual([
+      ['include', '/etc/nginx/session-limit.conf'],
+      ['limit_req_status', '429'],
+      ['limit_req_log_level', 'warn'],
+      ['error_page', '429', '@too_many_attempts'],
+      ['proxy_pass', '$app_api'],
+    ]);
+    const [answer] = named('return').filter(
+      ({ within }) => within.at(-1)?.args[0] === '@too_many_attempts',
+    );
+    expect(answer?.args[0]).toBe('429');
+    // The error shape of the app-api (apps/app-api/src/errors.ts); its values are nginx's own
+    // variables, of which only the path is the client's, and only plain characters of it.
+    expect(JSON.parse(answer?.args[1] ?? '')).toEqual({
+      statusCode: 429,
+      code: 'TooManyAttempts',
+      message: 'Too many attempts; try again later',
+      method: '$request_method',
+      path: '$refused_path',
+      timestamp: '$time_iso8601',
+    });
+    const { default: otherwise, ...plain } = mapped('$refused_path');
+    expect(otherwise).toBe('/api/session');
+    const [pattern = ''] = Object.keys(plain);
+    const path = new RegExp(pattern.replace(/^~/, ''));
+    expect('/api/session/oidc/start').toMatch(path);
+    expect('/api/session/end-all').toMatch(path);
+    expect('/api/session/","code":"x').not.toMatch(path);
+    expect('/api/session/\\').not.toMatch(path);
+    expect(mapped('$session_retry_after')).toEqual({ default: '', REJECTED: '1' });
+  });
 });

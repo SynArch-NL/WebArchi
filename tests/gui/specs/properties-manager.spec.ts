@@ -5,7 +5,7 @@
 // with that own change (issue #365). On a copy of Archisurance that the test imports and deletes
 // again.
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
 import {
   deleteModel,

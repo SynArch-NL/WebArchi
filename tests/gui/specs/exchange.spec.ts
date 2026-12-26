@@ -6,7 +6,7 @@
 
 import { readFileSync } from 'node:fs';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test.ts';
 
 import {
   DEMO_MODEL,

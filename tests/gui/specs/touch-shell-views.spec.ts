@@ -6,7 +6,7 @@
 // - a view's sheet in the view picker renames the view and deletes it.
 // After every flow the export passes Archi's checker.
 
-import { expect, test, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page, type TestInfo } from '../test.ts';
 
 import {
   boxOf,

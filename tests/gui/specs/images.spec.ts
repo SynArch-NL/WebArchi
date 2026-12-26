@@ -5,7 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '../test.ts';
 
 import { deleteModel, exportPassesTheChecker, importArchisurance, viewCanvas } from '../support.ts';
 

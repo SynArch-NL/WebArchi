@@ -23,8 +23,9 @@ import {
  * The paths at which each stack's file differs from production's, as Compose reads them: a key
  * that one of the two lacks, a service or a volume included, is one path. The preview has its
  * certificate from Let's Encrypt (web-acme) and publishes its ports for a look from the machine;
- * the smoke stack has the mail and sign-in stand-ins, short certificates, and no restarts. What
- * production's containers may do that the others may not is decided in #319.
+ * the smoke stack has the mail and sign-in stand-ins, a site that may show its web in a frame,
+ * short certificates, and no restarts. What production's containers may do that the others may not
+ * is decided in #319.
  * @type {Readonly<Record<keyof typeof COMPOSE_STACKS, readonly string[]>>}
  */
 const LISTED = {
@@ -98,6 +99,7 @@ const LISTED = {
     'services.semantic-install.environment.WEBARCHI_INSTALL_PROFILE',
     'services.smoke-cert',
     'services.web-cert.environment.CERT_DURATION',
+    'services.web.environment.WEBARCHI_WEB_FRAME_ANCESTORS',
     'services.web.environment.WEBARCHI_WEB_HSTS_HOST',
     'services.web.environment.WEBARCHI_WEB_HSTS_MAX_AGE',
     'services.web.environment.WEBARCHI_WEB_TRUSTED_PROXY',
@@ -116,7 +118,7 @@ const LISTED = {
  */
 const PRODUCTION_AT_LISTED = {
   preview: '7977570d05deb164',
-  smoke: 'ed5f69f83b6c87c1',
+  smoke: 'a78427166fdbfd7e',
 };
 
 describe('the compose files of the preview and the smoke stack', () => {

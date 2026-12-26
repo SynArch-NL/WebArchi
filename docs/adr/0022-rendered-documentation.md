@@ -15,7 +15,7 @@ Until now the rendering allowed HTML and sanitised it with DOMPurify's defaults,
 - `<img src>` to any host, also as a Markdown image: the author learns when the documentation is read, and from which address.
 - SVG and MathML, every `data-*` and `aria-*` attribute, `id` and `name` with a prefix, and elements such as `details`.
 
-The sanitiser is the only defence, as the web sends no Content Security Policy; that is issue #303 and not decided here.
+The sanitiser was the only defence when this was decided, as the web sent no content security policy. It sends one since issue #303 ([ADR-0016](0016-end-user-authentication-and-https.md)).
 
 The models of the repository itself, the demo model and the kitchen sink, hold neither HTML nor Markdown in their documentation.
 
@@ -114,4 +114,4 @@ A closed list takes away more than what was aimed at. The review of the pull req
 - A documentation text still has no bound on its length; its preview renders its first 10,000 characters and says so (issue #354, choice 10). A reference link in that start whose definition lies beyond it shows as its text. A row of a Markdown table beyond the first 10,000 empty cells of a text ends with its last cell that holds text, or with its first cell when all of them are empty.
 - A single line break in the text shows as a space, where Archi shows a new line (issue #355).
 - A new place that renders documentation as HTML goes through `renderMarkdown`. The app-api's rendering of Markdown is to text (`markdown-text.ts`) and is not affected by the list; it has the same bound on the empty cells of tables, with its own port of markdown-it's rule of tables (issue #475). A test compares the port's tokens with those of markdown-it's own rule, and pins a hash of the source of the installed markdown-it's rule (`src/rules_block/table.ts`, from its source map): an update of markdown-it that changes the rule, in its tokens or only in its cost, fails until the port has been compared with the new rule and brought up to date.
-- A Content Security Policy stays its own decision (issue #303). This list does not replace it: it is the one defence of this page until then.
+- The content security policy is a decision of its own, in [ADR-0016](0016-end-user-authentication-and-https.md) (issue #303). It stops a script or a style that a flaw of this list would let through; what documentation may show stays this list's. The sanitiser has the browser read a text before it takes out what is not listed, so a `style` that an author wrote in HTML makes the browser note in its console that the policy refused it, and changes nothing of what shows. The alignment that Markdown gives the columns of a table is left out before that.

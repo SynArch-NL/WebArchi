@@ -184,6 +184,23 @@ nginx serves TLS on port 443 with the files in its `web_certs` volume, `tls.crt`
 
 Empty, nginx ignores every `X-Forwarded-For` and the client's address is the connection's. The remaining risks of trusting the gateway: every local process on the host that reaches `127.0.0.1:5273` arrives from the gateway too and could then choose the client's address, which is acceptable on a host where no untrusted local processes run; the published port on the host's IPv6 wildcard must be closed from outside by the host's firewall; a Docker network of the proxy's own would be stricter, but a proxy on the host has none. Clients on the LAN that come in through the router's hairpin NAT appear as the router's address and share one count in the login limits. A proxy that sets HSTS only when the web does not (Caddy's `?Strict-Transport-Security`) leaves the web's own header as it is.
 
+**The security headers** (#303, ADR-0016). Every answer of the web carries them, nginx's own error pages included: a content security policy, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: same-origin`, beside `Strict-Transport-Security` for the one public name. They stand once in `apps/web/nginx.conf`, for the whole server, and no location sets a header of its own, as it would then send none of the server's (`scripts/lib/web-config.test.mjs`). The policy lets a page load the web's own scripts, styles, and answers, and nothing of another host. The images of a model and of a view keep the stricter policy that the app-api gives them. A reverse proxy in front leaves these headers as they are. The development server (`pnpm dev`) sends none of them.
+
+**WebArchi in a frame of another site** (#303). By default no site may show WebArchi in a frame. An installation names the sites that may in `WEB_FRAME_ANCESTORS` of its settings file (`.cache/preview-settings`, `.cache/production-settings`, or `.cache/demo-settings`), as a list of origins with commas between them:
+
+```text
+WEB_FRAME_ANCESTORS=https://portal.example.org, https://intranet.example.org:8443
+```
+
+- **Only sites of the installation's own domain are supported**, such as `portal.example.org` around `webarchi.example.org`. The session cookie is `SameSite=Strict`, so a browser sends it in a frame only when the page around it is of the same site. On a site of another domain WebArchi would show, but nobody would stay signed in. The cookie stays so, because the protection against requests from other sites, and with it the compression of answers (above), rests on it.
+- **What an origin is:** `https://`, a name in lowercase, and a port when it is another than 443. Anything else stops the start of the stack before anything changes, and the web's own start after it: a wildcard, a scheme alone, `http://`, a path, or a slash at the end. No value opens WebArchi to every site.
+- **The sign-in through a provider** (single sign-on) belongs in a tab of its own, as a provider commonly refuses to be shown in a frame. The session then holds in the frame too.
+
+**The rate of the session routes** (#303). nginx takes ten calls a second from one client address at `/api/session` and everything below it, and a hundred at once. Beyond that it answers `429 TooManyAttempts` itself, in the app-api's error shape and with `Retry-After: 1`. The sign-out, here and everywhere, is not counted. A page load makes two such calls, a sign-in with a password one more, and one through a provider four more, the page's second load among them.
+
+- **Another rate:** `WEB_SESSION_RATE` of the same settings file, a whole number of calls per second from 1 to 1000. Ten seconds' worth may come at once. A value that is none stops the start, as above.
+- **Where every client shares one address**, they share one count, and one of them can use it up for all, as with the app-api's own limits per address. That is so behind a proxy that `WEBARCHI_WEB_TRUSTED_PROXY` does not name, or that sends no `X-Forwarded-For`; on a Docker that brings every connection in from the network's gateway, as a rootless one does; and for an office behind one address. The first is a setting to correct. For the others, raise the rate with the number of people.
+
 ### PostgreSQL
 
 - `ssl=on` with the sidecar's files and `ssl_min_protocol_version=TLSv1.2`; `ssl_ca_file` is the root that verifies client certificates from W5.
@@ -347,6 +364,7 @@ The app-api gets two Compose secrets, `session_key` (`WEBARCHI_SESSION_KEY_FILE=
 | Trilibre's clients | the app-api, the installer, and the test scripts (`smoke-cert`) | the app-api and the installer (`PRODUCTION_CLIENT_IDS`) | as production |
 | Install profile | `empty` or `demo`, kept | `empty`, fixed in the compose file | `demo`, fixed in the compose file |
 | Trusted proxy | the installation's `WEB_TRUSTED_PROXY` | `net-web`'s gateway, fixed | its own `net-web`'s gateway, fixed |
+| Sites that may show it in a frame, and the rate of the session routes ("The web") | the installation's `WEB_FRAME_ANCESTORS` and `WEB_SESSION_RATE` of `.cache/preview-settings`; none, and 10 a second | the same of `.cache/production-settings` | the same of `.cache/demo-settings` |
 | HSTS | a day | a year, as the plan sets for production (`docs/end-user-authentication-plan.md`, section 2.7) | a year, for its own public name |
 | Lock, removal | the repository's stack lock; `down`, `destroy`, `reset` | no lock on its host (the lock where `STACK_LOCK_DIR` is set); no `down`, `destroy` or `reset` | as production for the lock; `reset` without a confirmation, which removes OneDB's volume, writes a new first admin password, and keeps the CA's volume; no `down`, `destroy` or backup |
 | Subnets | `10.231.12.0/24` to `10.231.18.0/24` | `10.231.20.0/24` to `10.231.23.0/24`, so that a test run fits beside the development stacks | `10.231.24.0/24` to `10.231.27.0/24`, beside production's on its host and beside the development stacks |
