@@ -243,9 +243,10 @@ const viewOfGroup = (group: string | undefined): string | undefined =>
  * them under way, also one made outside a component as the model tree's folders, started again
  * (`readAgain`; #415: also what an answer after the provider ended asks to be read again, as a
  * workbench opened again shows it); `mark`, only marked, so that whoever shows them next reads them
- * (what an edit answered after the provider ended changed, while others may still wait, which
- * `read` follows); or `close`, as `mark` after a read under way is cancelled, as the reads of the
- * workbench that closes are.
+ * (what an edit answered after the provider ended changed, while others may still wait), but a read
+ * of them under way, which began before the edit, takes the mark away with its answer, until the
+ * `read` that follows the last of those edits; or `close`, as `mark` after a read under way is
+ * cancelled, as the reads of the workbench that closes are.
  */
 type Invalidation = 'read' | 'mark' | 'close';
 
@@ -647,10 +648,11 @@ export function EditingProvider({
     };
     /**
      * Marks what an edit changed as to be read again, which `tryFlush` does once the stack is idle.
-     * After the end nothing tells it so, and what shows the reads next must not take them for fresh
-     * meanwhile: they are marked at once, and read once the edits handed over are answered, so that
-     * a queue of them makes one read and not one per answer (#582). An undo or a redo puts nothing on
-     * the screen before its read: nothing confirms a gesture.
+     * After the end nothing tells it so, and what shows the reads next should not take them for
+     * fresh meanwhile: they are marked at once, and read once the edits handed over are answered, so
+     * that a queue of them makes one read and not one per answer (#582). Only a read under way at an
+     * answer brings the state from before that edit, unmarked, until the last of them is answered.
+     * An undo or a redo puts nothing on the screen before its read: nothing confirms a gesture.
      */
     const markStale = (reads: ReadsChanged, viewId: string | undefined, step: Step) => {
       unread = true;

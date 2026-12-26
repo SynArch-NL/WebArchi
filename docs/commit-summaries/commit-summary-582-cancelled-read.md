@@ -27,7 +27,8 @@ After a move the tree reads its open folders again and takes the answers togethe
   - after a cancelled read whose old data was taken;
   - after a cancelled read without old data, in the seven reads that used no helper and failed then;
   - after a write that came just after the answer, which was taken as it was;
-  - for a folder that the model tree of a closing workbench waits for, whose read the closing cancelled; and once more for it when edits are answered after the closing.
+  - for a folder that the model tree of a closing workbench waits for, whose read the closing cancelled; and once more for it when edits are answered after the closing;
+  - for what is shown when the last edit is answered after the closing, such as the library's list of models, or the view of a workbench opened again, which were only marked.
 - Fewer requests than before: a query that is removed or reset while it is read, as at the end of the session, is not read again.
 
 ## Tests
