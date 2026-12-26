@@ -1,4 +1,4 @@
-// Base64 text of the operations: image bytes and files.
+// Base64 text of the requests and answers: image bytes, thumbnails, and files.
 
 /**
  * Base64 as `Buffer` writes it: characters of the alphabet and at most two `=` at the end, in a

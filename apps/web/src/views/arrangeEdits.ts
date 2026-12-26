@@ -14,8 +14,8 @@
 // leaves at once, as it shows its own drags (`ownScene.ts`, ADR-0014, #448), so that a gesture
 // right after it is built on it. Order ▸ and Delete from View (keep children) depend on every child
 // of a container, so right after an own edit that added objects, which the view shows only after
-// its read, they wait for that read and then count the new objects among the children, as Archi
-// does (`whenNewShown`, ADR-0014, #476).
+// its read, they are made on the view as stored, which holds the new objects, and so count them
+// among the children, as Archi does (`runOnChildren`, ADR-0014, #476).
 
 import { aspectRatioSize } from '@webarchi/core';
 import type { Diagram } from '@webarchi/diagram';
@@ -26,55 +26,15 @@ import {
   type Alignment,
   type Match,
 } from '@webarchi/editing';
-import { objectDefaultSize, type Bounds, type Scene, type SceneObject } from '@webarchi/notation';
+import { objectDefaultSize, type Bounds, type SceneObject } from '@webarchi/notation';
 import type { TFunction } from 'i18next';
 import type { RefObject } from 'react';
 
 import { boundsScene, keptChildrenScene, reorderedScene, routerScene } from './ownScene.ts';
-import type { ViewEdits } from './viewEdits.ts';
+import type { MadeEdit, ViewEdits, ViewState } from './viewEdits.ts';
 
 /** What Order ▸ does with the selected objects. */
 export type OrderKind = 'bringToFront' | 'bringForward' | 'sendToBack' | 'sendBackward';
-
-/**
- * The new places of Order ▸ (`reordered`) on a scene that may hold objects that own edits asked for
- * after it added (`later`, #476). Archi adds those after it, so they come at the end of their
- * lists, in front of what it moves, in the order in which they are stored. They are not always
- * stored after the objects that edits asked for before it added: a paste that waits for its copy,
- * or a drop of the model tree that reads relations, is stored after a new object asked for later.
- * So every changed list gets them at its end with their new places, and no place that another
- * child keeps is claimed.
- */
-function reorderedBefore(
-  scene: Scene,
-  selected: readonly string[],
-  kind: OrderKind,
-  later: ReadonlySet<string>,
-): { readonly id: string; readonly position: number }[] {
-  const changed = reordered(
-    { ...scene, objects: scene.objects.filter((object) => !later.has(object.id)) },
-    selected,
-    kind,
-  );
-  if (later.size === 0 || changed.length === 0) {
-    return changed;
-  }
-  const parentOf = new Map(scene.objects.map((object) => [object.id, object.parentId]));
-  const counts = new Map<string | undefined, number>();
-  for (const { id } of changed) {
-    const parentId = parentOf.get(id);
-    counts.set(parentId, (counts.get(parentId) ?? 0) + 1);
-  }
-  const atEnd = scene.objects.flatMap((object) => {
-    const count = counts.get(object.parentId);
-    if (!later.has(object.id) || count === undefined) {
-      return [];
-    }
-    counts.set(object.parentId, count + 1);
-    return [{ id: object.id, position: count }];
-  });
-  return [...changed, ...atEnd];
-}
 
 /** A new place and size of an object, absolute. */
 export interface BoundsChange {
@@ -90,7 +50,7 @@ export interface ArrangeInput {
    */
   readonly edits: Pick<
     ViewEdits,
-    'runShown' | 'versionOf' | 'storedSizeOf' | 'storedRouter' | 'whenNewShown'
+    'runShown' | 'versionOf' | 'storedSizeOf' | 'storedRouter' | 'runOnChildren'
   >;
   /** The engine that shows the view, with its scene and selection. */
   readonly diagram: RefObject<Diagram | undefined>;
@@ -119,7 +79,7 @@ export interface ArrangeEdits {
 /** The arrangement of the view's selected objects, as one edit each (see the header). */
 export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
   const { viewId, edits, diagram, t } = input;
-  const { runShown, versionOf, storedSizeOf, storedRouter, whenNewShown } = edits;
+  const { runShown, versionOf, storedSizeOf, storedRouter, runOnChildren } = edits;
 
   /**
    * New bounds of objects, as one setBounds with the versions of the view as read, relative to
@@ -192,19 +152,17 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
     });
 
   /** Delete from View (keep children) of the selected containers (see `deleteKeepChildren`). */
-  const deleteKeeping = (selected: readonly string[]) => {
-    const current = diagram.current;
-    if (current === undefined) {
-      return;
-    }
-    const figure = current.scene();
+  const deleteKeeping = (
+    selected: readonly string[],
+    { scene: figure, versionOf: versionIn, storedSizeOf: sizeIn }: ViewState,
+  ): MadeEdit | undefined => {
     const chosen = new Set(selected);
     const containers = figure.objects.filter(
       (object) =>
         chosen.has(object.id) && figure.objects.some((each) => each.parentId === object.id),
     );
     if (containers.length === 0) {
-      return;
+      return undefined;
     }
     // The nearest container above that the delete does not take: Archi's action handles the
     // containers one after the other, so the children of a container in a deleted container end
@@ -227,10 +185,10 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
           // move, and a move would change the version that its delete expects.
           .filter((child) => child.parentId === container.id && !deleted.has(child.id))
           .map((child) => {
-            const stored = storedSizeOf(child.id);
+            const stored = sizeIn(child.id);
             return {
               target: { kind: 'component' as const, id: child.id },
-              expected: versionOf(child.id),
+              expected: versionIn(child.id),
               container:
                 parent === undefined
                   ? { kind: 'view' as const, id: viewId }
@@ -245,17 +203,8 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
           })
       );
     });
-    const after = keptChildrenScene(
-      figure,
-      moves.map((move) => ({
-        id: move.target.id,
-        containerId: move.container.kind === 'view' ? undefined : move.container.id,
-      })),
-      containers.map((container) => container.id),
-    );
-    void runShown(
-      t('editing.labels.deleteKeepChildren'),
-      {
+    return {
+      operation: {
         type: 'compound',
         operations: [
           { type: 'reparentComponents', moves },
@@ -263,13 +212,22 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
             type: 'delete',
             targets: containers.map((container) => ({
               target: { kind: 'component' as const, id: container.id },
-              expected: versionOf(container.id),
+              expected: versionIn(container.id),
             })),
           },
         ],
       },
-      { scene: after },
-    );
+      after: () => ({
+        scene: keptChildrenScene(
+          figure,
+          moves.map((move) => ({
+            id: move.target.id,
+            containerId: move.container.kind === 'view' ? undefined : move.container.id,
+          })),
+          containers.map((container) => container.id),
+        ),
+      }),
+    };
   };
 
   return {
@@ -277,37 +235,34 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
      * Order ▸ (Archi: ObjectPositionAction): the selected objects move among the children of their
      * containers as Archi's list moves them, one after the other; every child of a changed
      * container gets its new place, as one reorderComponents. The selection is the one asked for;
-     * the children are counted once the view shows the objects that its own edits added (#476).
+     * the children are those of the view with the objects that its own edits added (#476). It moves
+     * no object on the canvas and none to another container, so an edit after it stands without it.
      */
     reorder: (kind) => {
       const selected = diagram.current?.selection().ids;
       if (selected === undefined) {
         return;
       }
-      const label = t(`views.menu.${kind}`);
-      whenNewShown(label, (later) => {
-        const current = diagram.current;
-        if (current === undefined) {
-          return;
-        }
-        const scene = current.scene();
-        const changed = reorderedBefore(scene, selected, kind, later);
-        if (changed.length === 0) {
-          return;
-        }
-        void runShown(
-          label,
-          {
-            type: 'reorderComponents',
-            changes: changed.map(({ id, position }) => ({
-              target: { kind: 'component' as const, id },
-              expected: versionOf(id),
-              position,
-            })),
-          },
-          { scene: reorderedScene(scene, changed) },
-        );
-      });
+      runOnChildren(
+        t(`views.menu.${kind}`),
+        ({ scene, versionOf: versionIn }) => {
+          const changed = reordered(scene, selected, kind);
+          return changed.length === 0
+            ? undefined
+            : {
+                operation: {
+                  type: 'reorderComponents',
+                  changes: changed.map(({ id, position }) => ({
+                    target: { kind: 'component' as const, id },
+                    expected: versionIn(id),
+                    position,
+                  })),
+                },
+                after: () => ({ scene: reorderedScene(scene, changed) }),
+              };
+        },
+        { laterStands: true },
+      );
     },
     /** Position ▸ Align (GEF's AlignmentAction): the others line up with the primary selection. */
     align: (alignment) => {
@@ -352,17 +307,15 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
      * Delete from View (keep children) (Archi: DeleteContainerAction): the children of every
      * selected container move to its container, at the same place on the canvas, and then the
      * container leaves the view; as one compound of reparentComponents and delete. The selection is
-     * the one asked for; the children are counted once the view shows the objects that its own
-     * edits added (#476).
+     * the one asked for; the children are those of the view with the objects that its own edits
+     * added (#476).
      */
     deleteKeepChildren: () => {
       const selected = diagram.current?.selection().ids;
       if (selected !== undefined) {
-        // A child that an own edit asked for after it added moves out too: the container was still
-        // shown when it was asked for, and its delete would otherwise take that child along.
-        whenNewShown(t('editing.labels.deleteKeepChildren'), () => {
-          deleteKeeping(selected);
-        });
+        runOnChildren(t('editing.labels.deleteKeepChildren'), (view) =>
+          deleteKeeping(selected, view),
+        );
       }
     },
     /**

@@ -8,8 +8,6 @@
  * crosses to the thread of the requests with its code, as the editor answers it.
  */
 
-import { createHash } from 'node:crypto';
-
 import { objectMadeTooDeep, objectTooDeepMessage } from '@webarchi/archimate-io';
 import { checkModel, shownArchiId, type ArchimateModel } from '@webarchi/core';
 import {
@@ -33,8 +31,10 @@ import type {
   TargetVersion,
   VersionedTarget,
 } from './operations-contract.ts';
-import { objectVersions } from './versions.ts';
+import { contentVersion, objectVersions } from './versions.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
+
+export { contentVersion } from './versions.ts';
 
 /** The codes of the refusals of the check of a next model and of a `replaceModel`'s content. */
 export type ReplacementRefusalCode =
@@ -69,25 +69,6 @@ export class ReplacementRefusal extends Error {
     this.code = code;
     this.issues = issues;
   }
-}
-
-/** The version of the whole content of a model: a hash of all triples of its mapping. */
-export function contentVersion(triples: Iterable<RdfTriple>): string {
-  const keys: string[] = [];
-  for (const triple of triples) {
-    const { object } = triple;
-    keys.push(
-      JSON.stringify([
-        triple.subject,
-        triple.predicate,
-        object.termType,
-        object.value,
-        object.termType === 'literal' ? object.datatype : null,
-      ]),
-    );
-  }
-  keys.sort();
-  return createHash('sha256').update(keys.join('\n')).digest('hex').slice(0, 32);
 }
 
 /**

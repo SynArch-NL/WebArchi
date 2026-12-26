@@ -55,22 +55,18 @@ import {
   type TemplateMark,
 } from '@webarchi/model-rdf';
 
-import {
-  HealthyDataError,
-  type HealthyDataClient,
-  type HealthyDataViolation,
-  type StoredTriple,
+import type {
+  HealthyDataClient,
+  HealthyDataViolation,
+  StoredTriple,
 } from '../healthydata/client.ts';
+import { valueOf } from '../healthydata/stored-triples.ts';
 import { ModelCatalogError, storedExtra, type ModelCatalog } from './catalog.ts';
 import { requestActor } from './actor.ts';
 import type { ModelChanges } from './changes.ts';
-import {
-  ModelStoreError,
-  toTripleInput,
-  type ModelStore,
-  type ModelStoreErrorCode,
-} from './model-store.ts';
+import { toTripleInput, type ModelStore, type ModelStoreErrorCode } from './model-store.ts';
 import { capacityOf, readTemplateFile, type ReadingLimits } from './file-reading.ts';
+import { ofStorageFailure } from './storage-failure.ts';
 import { TEMPLATE_MODEL_CHECK_MESSAGE, UploadRefusal, type UploadRefusalCode } from './uploads.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
 
@@ -225,17 +221,13 @@ export interface TemplateServiceOptions {
   readonly changes?: Pick<ModelChanges, 'publish'>;
 }
 
+/** A failure of the storage as the templates answer it; any other error as it is. */
 function storageFailure(error: unknown): unknown {
-  if (error instanceof ModelStoreError) {
-    return new TemplateError(error.code, error.message, {
-      violations: error.violations,
-      cause: error.cause,
-    });
-  }
-  if (error instanceof HealthyDataError) {
-    return new TemplateError('StorageUnavailable', error.message);
-  }
-  return error;
+  return ofStorageFailure(
+    error,
+    ({ code, message, violations, cause }) =>
+      new TemplateError(code, message, { violations, cause }),
+  );
 }
 
 function isPng(bytes: Uint8Array): boolean {
@@ -342,17 +334,15 @@ export function createTemplateService(options: TemplateServiceOptions): Template
     if (mark === undefined) {
       return undefined;
     }
-    const value = (predicate: string) =>
-      own.find((triple) => triple.predicate === predicate)?.object;
     const key = keyThumbnailNumber(mark);
-    const source = value(PROVENANCE.source);
-    const createdAt = value(PROVENANCE.generatedAt);
+    const source = valueOf(own, PROVENANCE.source);
+    const createdAt = valueOf(own, PROVENANCE.generatedAt);
     return {
       id,
       iri: subject,
       name: mark.name,
       description: mark.description,
-      modelName: value(RDFS_LABEL) ?? '',
+      modelName: valueOf(own, RDFS_LABEL) ?? '',
       thumbnails,
       ...(key === undefined ? {} : { keyThumbnail: key }),
       ...(source === undefined ? {} : { source }),
@@ -488,7 +478,7 @@ export function createTemplateService(options: TemplateServiceOptions): Template
       if (templateMarkOf(own) === undefined) {
         throw new TemplateError('TemplateNotFound', `No template ${id} is stored`);
       }
-      const data = image.find((triple) => triple.predicate === RDF_TERMS.imageData)?.object;
+      const data = valueOf(image, RDF_TERMS.imageData);
       const bytes = data === undefined ? undefined : fromHex(data);
       if (bytes === undefined) {
         throw new TemplateError(

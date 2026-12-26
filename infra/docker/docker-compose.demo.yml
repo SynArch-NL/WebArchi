@@ -594,6 +594,11 @@ services:
       # X-Forwarded-For (real_ip: the rightmost address that is not this one) and passes it on to
       # the app-api (infra/docker/README.md, "The web").
       WEBARCHI_WEB_TRUSTED_PROXY: 10.231.27.1
+      # The sites that may show the web in a frame, and the calls of the session routes per second and
+      # client (WEB_FRAME_ANCESTORS and WEB_SESSION_RATE of .cache/demo-settings;
+      # infra/docker/web-config.sh); empty: no site, and the web's default.
+      WEBARCHI_WEB_FRAME_ANCESTORS: ${WEBARCHI_WEB_FRAME_ANCESTORS:-}
+      WEBARCHI_WEB_SESSION_RATE: ${WEBARCHI_WEB_SESSION_RATE:-}
     volumes:
       - web_certs:/certs:ro
     networks:

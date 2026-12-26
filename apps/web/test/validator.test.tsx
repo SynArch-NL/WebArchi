@@ -82,7 +82,7 @@ function renderPanel() {
 
 const grid = () => screen.findByRole('treegrid', { name: 'Issues' });
 const row = async (text: string) =>
-  within(await grid()).findByRole('row', { name: new RegExp(text.replace(/[()]/g, '\\$&')) });
+  within(await grid()).findByRole('row', { name: (name) => name.includes(text) });
 
 describe('the Validator panel', () => {
   it('validates when it opens, and shows the categories and their issues', async () => {

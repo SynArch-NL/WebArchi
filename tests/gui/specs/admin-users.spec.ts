@@ -6,7 +6,7 @@
 // and cleans up the grants; a user sees no "Users..." and is refused on the route. The users and
 // models of the test are made and deleted by it.
 
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '../test.ts';
 
 import { MUTATION_HEADERS, SIGNED_OUT, WEB_URL } from '../auth.ts';
 import { GUI_MAIL_DOMAIN, firstSignIn, firstSignInByApi } from '../mailpit.ts';

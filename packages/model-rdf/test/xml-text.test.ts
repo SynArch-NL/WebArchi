@@ -67,10 +67,8 @@ describe('firstNonXmlText', () => {
       const error = refusal(modelWith(element));
       expect(error.code).toBe('InvalidText');
       expect(error.subject).toBe(objectId);
-      expect(error.message).toMatch(
-        new RegExp(
-          `^The ${field.replace(/[[\].]/g, '\\$&')} of object a1 holds the character U\\+`,
-        ),
+      expect(error.message.slice(0, error.message.indexOf('U+'))).toBe(
+        `The ${field} of object a1 holds the character `,
       );
     }
     expect(

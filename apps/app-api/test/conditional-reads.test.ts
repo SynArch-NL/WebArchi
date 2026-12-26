@@ -6,7 +6,8 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import { modelIri } from '@webarchi/model-rdf';
+import { RDF_TERMS } from '@webarchi/core';
+import { XSD_STRING, literal, modelIri } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
 import { namesAny, namesToken, readToken } from '../src/routes/read-token.ts';
@@ -85,6 +86,10 @@ describe('conditional reads (performance plan F9, #77)', () => {
       expect(again.statusCode, url).toBe(304);
       expect(again.body, url).toBe('');
       expect(again.headers.etag, url).toBe(etag);
+      // What nginx makes of the two is the same policy too: neither names one of its own (#303).
+      for (const { headers } of [first, again]) {
+        expect(headers['content-security-policy'], url).toBeUndefined();
+      }
       expect(healthyData.calls() - before, url).toBe(1);
       // nginx makes the ETag of a compressed answer weak, and a browser sends it so.
       const weak = await app.inject({ url, headers: { 'if-none-match': `W/${String(etag)}` } });
@@ -171,6 +176,33 @@ describe('conditional reads (performance plan F9, #77)', () => {
       headers: { 'if-none-match': String(repeated.headers.etag) },
     });
     expect(again.statusCode).toBe(304);
+  });
+
+  it('answers no ETag for a read that writes interrupted at both attempts', async () => {
+    // A write lands before the second and before the third read of the model's own triples, the
+    // checks of the two attempts: the answer may mix two states, so no ETag names it.
+    const model = modelIri(BASE_IRI, 'm1');
+    const ownReads = `subjectValue=${encodeURIComponent(model)}&`;
+    let writing = false;
+    let own = 0;
+    const { app, healthyData } = await operationsApp([['m1', archisurance()]], {
+      beforeCall: (request) => {
+        if (writing && request.url.includes(ownReads) && ++own > 1) {
+          const write = literal(`write ${String(own)}`, XSD_STRING);
+          healthyData.insert([
+            { subject: model, predicate: RDF_TERMS.lastOperation, object: write },
+          ]);
+        }
+        return Promise.resolve();
+      },
+    });
+    writing = true;
+
+    const response = await app.inject({ url: `/api/models/m1/views/${LAYERED_VIEW}` });
+
+    expect(response.statusCode).toBe(200);
+    expect(own).toBe(3);
+    expect(response.headers.etag).toBeUndefined();
   });
 
   it('reads the model itself no more often for a read answered in full', async () => {

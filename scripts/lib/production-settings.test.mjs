@@ -12,6 +12,9 @@ import {
   productionSettingsFile,
 } from './production-settings.mjs';
 
+/** The settings of the web's edge when none is given: no site frames it, and its own rate. */
+const NO_EDGE = { frameAncestors: '', sessionRate: '' };
+
 describe("the production stack's own settings (issue #137)", () => {
   let cacheDir;
   beforeEach(() => {
@@ -38,11 +41,13 @@ describe("the production stack's own settings (issue #137)", () => {
   it('gives an action that starts nothing a name that resolves nowhere', () => {
     expect(productionSettings({ cacheDir, required: false })).toEqual({
       webName: NO_PRODUCTION_WEB_NAME,
+      ...NO_EDGE,
     });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     write('WEB_NAME=not a name\n');
     expect(productionSettings({ cacheDir, required: false })).toEqual({
       webName: 'production.invalid',
+      ...NO_EDGE,
     });
   });
 
@@ -50,6 +55,7 @@ describe("the production stack's own settings (issue #137)", () => {
     write('# the public name\nWEB_NAME="webarchi.example.org"\n');
     expect(productionSettings({ cacheDir, required: true })).toEqual({
       webName: 'webarchi.example.org',
+      ...NO_EDGE,
     });
   });
 
@@ -60,6 +66,30 @@ describe("the production stack's own settings (issue #137)", () => {
         'is no DNS name',
       );
     }
+  });
+
+  it('takes the sites that may frame the web and the rate of its session routes (#303)', () => {
+    write(
+      'WEB_NAME=webarchi.example.org\nWEB_FRAME_ANCESTORS="https://portal.example.org, https://intranet.example.org:8443"\nWEB_SESSION_RATE=25\n',
+    );
+    expect(productionSettings({ cacheDir, required: true })).toEqual({
+      webName: 'webarchi.example.org',
+      frameAncestors: 'https://portal.example.org, https://intranet.example.org:8443',
+      sessionRate: '25',
+    });
+    write('WEB_NAME=webarchi.example.org\nWEB_FRAME_ANCESTORS=*\n');
+    expect(() => productionSettings({ cacheDir, required: true })).toThrow(
+      'The WEB_FRAME_ANCESTORS of the production stack holds an entry that is no origin',
+    );
+    write('WEB_NAME=webarchi.example.org\nWEB_SESSION_RATE=fast\n');
+    expect(() => productionSettings({ cacheDir, required: true })).toThrow(
+      'The WEB_SESSION_RATE of the production stack is no whole number',
+    );
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(productionSettings({ cacheDir, required: false })).toEqual({
+      webName: 'production.invalid',
+      ...NO_EDGE,
+    });
   });
 
   it('refuses an unknown key, the preview proxy setting included, and a key given twice', () => {
@@ -89,13 +119,13 @@ describe("the demo stack's own settings (issue #286)", () => {
     expect(() => settings(true)).toThrow(
       /The public name of the demo stack is missing: .*demo-settings with the line WEB_NAME=<the public name> \(docs\/testing.md, "Demo stack"\)/,
     );
-    expect(settings(false)).toEqual({ webName: 'demo.invalid' });
+    expect(settings(false)).toEqual({ webName: 'demo.invalid', ...NO_EDGE });
     expect(noWebName('demo')).toBe('demo.invalid');
   });
 
   it('takes its own public name, and names the demo in a refusal', () => {
     writeFileSync(productionSettingsFile(cacheDir, 'demo'), 'WEB_NAME=demo.webarchi.example.org\n');
-    expect(settings(true)).toEqual({ webName: 'demo.webarchi.example.org' });
+    expect(settings(true)).toEqual({ webName: 'demo.webarchi.example.org', ...NO_EDGE });
     expect(() => parseProductionSettings('WEB_PROXY=x\n', 'demo')).toThrow(
       'line 1 of the demo settings is no KEY=VALUE of WEB_NAME',
     );

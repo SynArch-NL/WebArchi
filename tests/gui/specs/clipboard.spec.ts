@@ -3,7 +3,7 @@
 // the export passes Archi's checker. The copy is the user's who made it: the next user of the
 // browser cannot paste it (#301, ADR-0016).
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
 import { GUI_MAIL_DOMAIN, firstSignIn } from '../mailpit.ts';
 import {

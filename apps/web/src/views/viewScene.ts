@@ -12,8 +12,10 @@ import { DEFAULT_ARM_SETTINGS } from '@webarchi/core';
 import {
   buildScene,
   viewImagePaths,
+  type Scene,
   type SceneConcept,
   type SceneImage,
+  type SceneResources,
   type SceneView,
   type ViewInput,
 } from '@webarchi/notation';
@@ -42,6 +44,35 @@ export function timed<T>(name: string, step: () => T): T {
 
 const NO_IMAGES: ReadonlyMap<string, SceneImage> = new Map();
 
+/** The concepts that a view shows, by ID. */
+const conceptsOf = (content: ViewContent | undefined) =>
+  new Map<string, ViewConcept>(content?.concepts.map((each) => [each.id, each]));
+
+/** The views that a view refers to, by ID. */
+const viewsOf = (content: ViewContent | undefined) =>
+  new Map<string, SceneView>(
+    content?.views.map((each) => [each.id, { type: each.type, name: each.name }]),
+  );
+
+/** The scene of a view as read. */
+const sceneWith = (
+  content: ViewContent,
+  concepts: ReadonlyMap<string, ViewConcept>,
+  resources: Omit<SceneResources, 'labels'>,
+): Scene =>
+  buildScene(content.view, concepts, textMeasure(), {
+    ...resources,
+    labels: new Map(Object.entries(content.labels)),
+  });
+
+/**
+ * The scene of a view as read, for an edit that is made on what the model stores and not on what the
+ * screen shows (#510): the objects in their containers and their order, at their places. It is not
+ * for drawing: its images are not loaded, and it hides no connection by the model's ARM settings.
+ */
+export const storedScene = (content: ViewContent): Scene =>
+  sceneWith(content, conceptsOf(content), { images: NO_IMAGES, views: viewsOf(content) });
+
 /**
  * A view of a model, read, with what its drawing needs: the read of the view and of the model,
  * its concepts and the views that it refers to by ID, and the scene, once everything it waits for
@@ -50,17 +81,8 @@ const NO_IMAGES: ReadonlyMap<string, SceneImage> = new Map();
 export function useViewScene(modelId: string, viewId: string) {
   const content = useQuery(viewQuery(modelId, viewId));
   const model = useQuery(modelQuery(modelId));
-  const concepts = useMemo(
-    () => new Map<string, ViewConcept>(content.data?.concepts.map((each) => [each.id, each])),
-    [content.data],
-  );
-  const views = useMemo(
-    () =>
-      new Map<string, SceneView>(
-        content.data?.views.map((each) => [each.id, { type: each.type, name: each.name }]),
-      ),
-    [content.data],
-  );
+  const concepts = useMemo(() => conceptsOf(content.data), [content.data]);
+  const views = useMemo(() => viewsOf(content.data), [content.data]);
   const imagePaths = useMemo(
     () =>
       content.data === undefined
@@ -88,19 +110,13 @@ export function useViewScene(modelId: string, viewId: string) {
         ? undefined
         : timed('webarchi:scene', () =>
             keepScene(
-              buildScene(
-                content.data.view as unknown as ViewInput,
-                concepts as ReadonlyMap<string, SceneConcept>,
-                textMeasure(),
-                {
-                  images,
-                  views,
-                  labels: new Map(Object.entries(content.data.labels)),
-                  arm,
-                  // A legend with the colour scheme User shows the model's colours.
-                  ...(fillColours === undefined ? {} : { fillColours }),
-                },
-              ),
+              sceneWith(content.data, concepts, {
+                images,
+                views,
+                arm,
+                // A legend with the colour scheme User shows the model's colours.
+                ...(fillColours === undefined ? {} : { fillColours }),
+              }),
             ),
           ),
     [content.data, concepts, images, views, arm, fillColours, keepScene],

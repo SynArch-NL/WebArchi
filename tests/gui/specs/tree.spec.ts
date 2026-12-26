@@ -1,7 +1,7 @@
 // The model tree and the hints: Archi's folders, order, icons, keyboard, the menu while the tree
 // reads, and the hint of the selection.
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../test.ts';
 
 import { DEMO_MODEL, openFolders, openWorkbench, treeRow } from '../support.ts';
 

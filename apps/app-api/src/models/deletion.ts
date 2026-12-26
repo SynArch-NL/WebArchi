@@ -21,21 +21,13 @@
 
 import { MAX_XML_DEPTH } from '@webarchi/archimate-io';
 import { RDF_TERMS, isSubtypeOf, type ModelObject, type RdfClassMapping } from '@webarchi/core';
-import {
-  refOf,
-  storedObject,
-  triplesToObjects,
-  type IriRef,
-  type RdfTriple,
-} from '@webarchi/model-rdf';
+import { refOf, triplesToObjects, type IriRef } from '@webarchi/model-rdf';
 
-import type {
-  HealthyDataClient,
-  StoredTriple,
-  SubjectGraph,
-  SubjectPattern,
-} from '../healthydata/client.ts';
-import { CLASS_BY_IRI, chunked, predicateOf } from './mapping.ts';
+import type { HealthyDataClient, StoredTriple, SubjectGraph } from '../healthydata/client.ts';
+import { valueOf } from '../healthydata/stored-triples.ts';
+import { CLASS_BY_IRI, predicateOf } from './mapping.ts';
+import { inModel, iriObject, modelQueries } from './model-queries.ts';
+import { rdfOf } from './versions.ts';
 
 const PREDICATES = {
   source: predicateOf('ArchimateRelationship.source'),
@@ -62,10 +54,6 @@ export function classOf(
   return undefined;
 }
 
-function valueOf(triples: readonly StoredTriple[], predicate: string): string | undefined {
-  return triples.find((triple) => triple.predicate === predicate)?.object;
-}
-
 /** The resources that a delete takes along, by IRI, with their stored triples. */
 export type Deletion = ReadonlyMap<string, readonly StoredTriple[]>;
 
@@ -79,21 +67,9 @@ export async function gatherDeletion(
   roots: readonly SubjectGraph[],
 ): Promise<Deletion> {
   const graphs = new Map<string, readonly StoredTriple[]>();
-  const inModel: SubjectPattern = {
-    predicate: RDF_TERMS.model,
-    objects: [{ termType: 'iri', value: model }],
-  };
-  const byObjects = async (predicate: string, subjects: readonly string[]) => {
-    const found = await Promise.all(
-      chunked(subjects).map((chunk) =>
-        client.subjectGraphsMatching([
-          inModel,
-          { predicate, objects: chunk.map((value) => ({ termType: 'iri' as const, value })) },
-        ]),
-      ),
-    );
-    return found.flat();
-  };
+  const queries = modelQueries(client);
+  const byObjects = (predicate: string, subjects: readonly string[]) =>
+    queries.searchByObjects([inModel(model)], predicate, subjects.map(iriObject));
 
   let frontier: SubjectGraph[] = [];
   for (const root of roots) {
@@ -231,15 +207,6 @@ export function restorableOf(
   readonly targetPositions: Record<string, number>;
   readonly positions: Record<string, number>;
 } {
-  const rdf: RdfTriple[] = [];
-  for (const triples of deletion.values()) {
-    for (const { subject, predicate, object } of triples) {
-      const term = storedObject(predicate, object);
-      if (term !== undefined) {
-        rdf.push({ subject, predicate, object: term });
-      }
-    }
-  }
   const roots: { subject: string; container: IriRef; position: number | undefined }[] = [];
   const targetPositions: Record<string, number> = {};
   const positions: Record<string, number> = {};
@@ -275,7 +242,7 @@ export function restorableOf(
   }
   roots.sort((a, b) => (a.subject < b.subject ? -1 : a.subject > b.subject ? 1 : 0));
   const objects = triplesToObjects(
-    rdf,
+    rdfOf([...deletion.values()].flat()),
     model,
     roots.map((root) => root.subject),
   );

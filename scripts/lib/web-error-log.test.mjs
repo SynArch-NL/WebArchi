@@ -3,8 +3,9 @@
 // BusyBox awk behind the filter, here with their queries put back: a request body buffered to a
 // temporary file, over HTTP/1.1 and HTTP/2; a body above `client_max_body_size`; an upstream that
 // refuses the connection, and one that does not answer in time; an answer buffered to a temporary
-// file. That the running web passes its error log through the filter is the smoke suite's step
-// "the web's error log and both request logs hold an import without its query".
+// file; a call of the session routes beyond their rate (#303). That the running web passes its error log through the filter is the smoke suite's step
+// "the web's error log and both request logs hold an import without its query", and its step on the
+// rate reads the line of a refused call there.
 
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -61,6 +62,10 @@ describe("nginx's error log without the queries of its requests (infra/docker/we
       [
         `${AT} [warn] 31#31: *6 an upstream response is buffered to a temporary file /var/cache/nginx/proxy_temp/2/00/0000000002 while reading upstream, ${CLIENT}, request: "GET /api/models/m1/export?format=exchange&language=Text-of-the-language HTTP/1.1", upstream: "${UPSTREAM}/api/models/m1/export?format=exchange&language=Text-of-the-language", host: "localhost:5274"`,
         `${AT} [warn] 31#31: *6 an upstream response is buffered to a temporary file /var/cache/nginx/proxy_temp/2/00/0000000002 while reading upstream, ${CLIENT}, request: "GET /api/models/m1/export HTTP/1.1", upstream: "${UPSTREAM}/api/models/m1/export", host: "localhost:5274"`,
+      ],
+      [
+        `${AT} [warn] 31#31: *9 limiting requests, excess: 100.030 by zone "webarchi_session", ${CLIENT}, request: "GET /api/session/oidc/callback?code=Text-of-the-code&state=Text-of-the-state HTTP/2.0", host: "localhost:5274"`,
+        `${AT} [warn] 31#31: *9 limiting requests, excess: 100.030 by zone "webarchi_session", ${CLIENT}, request: "GET /api/session/oidc/callback HTTP/2.0", host: "localhost:5274"`,
       ],
     ];
     expect(filtered(cases.map(([line]) => line ?? ''))).toEqual(cases.map(([, cut]) => cut));

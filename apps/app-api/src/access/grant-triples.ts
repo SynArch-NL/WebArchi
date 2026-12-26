@@ -15,6 +15,8 @@ import {
 } from '@webarchi/core';
 import { XSD_DATE_TIME, iri, literal, type RdfTriple } from '@webarchi/model-rdf';
 
+import { valueOf } from '../healthydata/stored-triples.ts';
+
 export interface Grant {
   readonly id: string;
   readonly iri: string;
@@ -44,8 +46,7 @@ export function grantFrom(
   subject: string,
   triples: readonly { readonly predicate: string; readonly object: string }[],
 ): Grant | undefined {
-  const value = (predicate: string) =>
-    triples.find((triple) => triple.predicate === predicate)?.object;
+  const value = (predicate: string) => valueOf(triples, predicate);
   const id = grantIdOf(baseIri, subject);
   const roleIri = value(ACC_TERMS.role);
   const role = roleIri === undefined ? undefined : roleOf(roleIri);

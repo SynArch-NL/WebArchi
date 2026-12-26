@@ -2,7 +2,7 @@
 // phone, as screenshots attached to the report. They are evidence to look at, not golden images:
 // nothing is compared with an earlier screenshot.
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test.ts';
 
 import {
   deleteModel,

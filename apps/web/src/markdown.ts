@@ -46,6 +46,19 @@ markdown.core.ruler.after('block', 'bounded_empty_cells', (state) => {
   state.tokens = kept;
 });
 
+/**
+ * The cells of a Markdown table without their alignment, which markdown-it writes as a `style`:
+ * it never reaches the page (ADR-0022), and the sanitiser would first have the browser read it,
+ * which the page's content security policy refuses with an error in the console per cell (#303).
+ */
+markdown.core.ruler.after('block', 'no_alignment', (state) => {
+  for (const token of state.tokens) {
+    if (token.type === 'th_open' || token.type === 'td_open') {
+      token.attrs = null;
+    }
+  }
+});
+
 /** Whether the tokens from `at` are a cell of a table's body without text. */
 function isEmptyCell(tokens: readonly { type: string; content: string }[], at: number): boolean {
   return (

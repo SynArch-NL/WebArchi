@@ -10,7 +10,7 @@
 // the Specializations Manager. On a copy of Archisurance that the tests import and delete again:
 // never on the demo model.
 
-import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Browser, type Page } from '../test.ts';
 
 import {
   boxOf,

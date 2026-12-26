@@ -15,7 +15,7 @@
 //   back and forward move between them.
 // The export passes Archi's checker after every flow.
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
 import {
   boxOf,

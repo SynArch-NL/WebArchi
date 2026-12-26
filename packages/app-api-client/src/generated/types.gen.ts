@@ -18171,7 +18171,7 @@ export type PostApiTemplatesData = {
     thumbnails?: Array<{
       number: number;
       /**
-       * The PNG file in base64.
+       * The PNG file in base64 with its padding: a length that is no multiple of four is refused (400 InvalidThumbnail).
        */
       png: string;
     }>;
