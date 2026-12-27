@@ -43,11 +43,19 @@
 /** @typedef {'killed' | 'survived' | 'error' | 'interrupted'} Verdict */
 
 const OPERATIONS = 'apps/app-api/src/models/operations.ts';
-/** What the parts of the editor share: the places in lists, the context, and the edit of one object. */
+/**
+ * What the parts of the editor share: the places in lists, the context, the edit of one object, and
+ * the stored images.
+ */
 const LIST_PLACES = 'apps/app-api/src/models/editor/list-places.ts';
 const EDITOR_CONTEXT = 'apps/app-api/src/models/editor/context.ts';
 const OBJECT_EDIT = 'apps/app-api/src/models/editor/object-edit.ts';
+const STORED_IMAGES = 'apps/app-api/src/models/editor/stored-images.ts';
+/** The parts of the editor. */
 const FORMAT_PART = 'apps/app-api/src/models/editor/parts/format.ts';
+const IMAGES_PART = 'apps/app-api/src/models/editor/parts/images.ts';
+const PROFILES_PART = 'apps/app-api/src/models/editor/parts/profiles.ts';
+const PROPERTIES_PART = 'apps/app-api/src/models/editor/parts/properties.ts';
 /** The context of a part over the storage, where the builders of a compound have its overlay. */
 const STORAGE_CONTEXT =
   'editorContext(healthyData, { baseIri: options.baseIri, actor: actorNow, ' +
@@ -57,6 +65,10 @@ const MODEL_QUERIES = 'apps/app-api/src/models/model-queries.ts';
 const FROM_TRIPLES = 'packages/model-rdf/src/from-triples.ts';
 /** The tests of the queries that answer objects of their own model only (#315). */
 const TWO_MODELS_TESTS = 'apps/app-api/test/two-models.test.ts';
+/** The tests of the edits of images, of specializations, and of several property lists (#315). */
+const SEVERAL_EDITS_TESTS = 'apps/app-api/test/image-profile-property-edits.test.ts';
+/** The round trip, which holds the last change after an operation of every type (#315). */
+const ROUND_TRIP_TESTS = 'apps/app-api/test/round-trip.test.ts';
 /** The tests of the order of what HealthyData reads (#324). */
 const READ_ORDER_TESTS = 'apps/app-api/test/read-order.test.ts';
 const APP_API_TESTS = ['apps/app-api/test'];
@@ -156,7 +168,7 @@ export const MUTANTS = [
   {
     id: 'position-profile-count',
     rule: 'A created specialization takes the place after the highest one of the model',
-    file: OPERATIONS,
+    file: PROFILES_PART,
     find: 'operation.position ?? Math.max(-1, ...others.map((profile) => profile.position)) + 1;',
     replace: 'operation.position ?? others.length;',
     tests: ['apps/app-api/test/positions-after-gap.test.ts'],
@@ -607,7 +619,7 @@ export const MUTANTS = [
   {
     id: 'read-order-property-owners',
     rule: 'The properties that an edit of property keys reads are in the order of their positions',
-    file: OPERATIONS,
+    file: PROPERTIES_PART,
     find: '.sort((a, b) => a.position - b.position)',
     replace: '.slice()',
     tests: [READ_ORDER_TESTS],
@@ -746,26 +758,35 @@ export const MUTANTS = [
   {
     id: 'own-model-image-users',
     rule: 'A query of a model answers objects of that model only: those that show an image to delete',
-    file: OPERATIONS,
-    find: '          inModel(model),\n          { predicate: RDF_TERMS.imagePath, objects: [textObject(operation.path)] },\n          ofClasses(IMAGE_USER_CLASSES),',
+    file: IMAGES_PART,
+    find: '      inModel(model),\n      { predicate: RDF_TERMS.imagePath, objects: [textObject(operation.path)] },\n      ofClasses(IMAGE_USER_CLASSES),',
     replace:
-      '          { predicate: RDF_TERMS.imagePath, objects: [textObject(operation.path)] },\n          ofClasses(IMAGE_USER_CLASSES),',
+      '      { predicate: RDF_TERMS.imagePath, objects: [textObject(operation.path)] },\n      ofClasses(IMAGE_USER_CLASSES),',
     tests: [TWO_MODELS_TESTS],
     packages: APP_API_TESTS,
   },
   {
     id: 'own-model-svg-source',
     rule: 'A query of a model answers objects of that model only: the images with the source of a new SVG',
-    file: OPERATIONS,
-    find: '              inModel(model),\n              { predicate: RDF_TERMS.imageSvg',
-    replace: '              { predicate: RDF_TERMS.imageSvg',
+    file: STORED_IMAGES,
+    find: '          inModel(model),\n          { predicate: RDF_TERMS.imageSvg',
+    replace: '          { predicate: RDF_TERMS.imageSvg',
     tests: [TWO_MODELS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'own-model-image-bytes',
+    rule: 'A query of a model answers objects of that model only: the images with the bytes of a new one',
+    file: STORED_IMAGES,
+    find: '      inModel(model),\n      {\n        predicate: RDF_TERMS.imageData,',
+    replace: '      {\n        predicate: RDF_TERMS.imageData,',
+    tests: [SEVERAL_EDITS_TESTS],
     packages: APP_API_TESTS,
   },
   {
     id: 'own-model-property-keys',
     rule: 'A query of a model answers objects of that model only: the properties with a key to rename or delete',
-    file: OPERATIONS,
+    file: PROPERTIES_PART,
     find: 'const properties = [inModel(model), ofClasses([RDF_CLASSES.Property.iri])];',
     replace: 'const properties = [ofClasses([RDF_CLASSES.Property.iri])];',
     tests: [TWO_MODELS_TESTS],
@@ -774,7 +795,7 @@ export const MUTANTS = [
   {
     id: 'own-model-profiles',
     rule: 'A query of a model answers objects of that model only: the specializations that a new one must differ from',
-    file: OPERATIONS,
+    file: PROFILES_PART,
     find: 'return client.subjectGraphsMatching([inModel(model), ofClasses([RDF_CLASSES.Profile.iri])]);',
     replace: 'return client.subjectGraphsMatching([ofClasses([RDF_CLASSES.Profile.iri])]);',
     tests: [TWO_MODELS_TESTS],
@@ -871,6 +892,209 @@ export const MUTANTS = [
     find: 'withArmSettings(features,',
     replace: 'withArmSettings([],',
     tests: ['apps/app-api/test/one-object-edits.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'editor-images-read-storage',
+    rule: 'An edit of an image in a compound meets what the edits before it left',
+    file: OPERATIONS,
+    find: 'imageEdits(context)',
+    replace: `imageEdits(${STORAGE_CONTEXT})`,
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'editor-profiles-read-storage',
+    rule: 'An edit of a specialization in a compound meets what the edits before it left',
+    file: OPERATIONS,
+    find: 'profileEdits(context)',
+    replace: `profileEdits(${STORAGE_CONTEXT})`,
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-image-svg-inverse',
+    rule: 'The delete of an SVG image can be undone: its bytes are read from its source',
+    file: STORED_IMAGES,
+    find: 'return source === undefined ? undefined : svgBytes(source);',
+    replace: 'return undefined;',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-image-first-path',
+    rule: 'Of several stored images with the same bytes, a new one takes the first path',
+    file: STORED_IMAGES,
+    find: '    .sort();',
+    replace: '    .sort()\n    .reverse();',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-property-lists-metadata',
+    rule: 'The version of a model whose property keys change holds its metadata',
+    file: PROPERTIES_PART,
+    find: 'subject === model ? [subject, metadataIri(model)] : [subject],',
+    replace: '[subject],',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-property-keys-unchanged',
+    rule: 'A change of property keys leaves out an object whose properties stay as they are',
+    file: PROPERTIES_PART,
+    find: 'if (items === undefined) {\n      continue;',
+    replace: "if (items === undefined) {\n      throw new Error('unchanged');",
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-property-keys-reads',
+    rule: 'A change of the empty key reads no objects but those with a changed key',
+    file: PROPERTIES_PART,
+    find: 'container === metadata || !keys.includes(key)',
+    replace: 'container === metadata',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-property-lists-twice',
+    rule: 'An operation with two lists of properties for one object is refused',
+    file: PROPERTIES_PART,
+    find: 'if (new Set(subjects).size !== subjects.length) {',
+    replace: 'if (false) {',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-property-lists-unchanged',
+    rule: 'Property lists that are set as they are stored change nothing',
+    file: PROPERTIES_PART,
+    find: 'if (deleteIds.length === 0 && insert.length === 0) {',
+    replace: 'if (false) {',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-profile-conflicts',
+    rule: 'A specialization that is given to concepts which have changed is refused with each of them',
+    file: PROFILES_PART,
+    find: 'expected: wanted, version });\n      continue;',
+    replace: 'expected: wanted, version });\n      break;',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-profile-kept-name',
+    rule: 'A specialization keeps a name that another one has when its name and type stay',
+    file: PROFILES_PART,
+    find: 'if (!restore && (next.name !== current.name || next.conceptType !== current.conceptType)) {',
+    replace: 'if (!restore) {',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-profile-kept-image',
+    rule: 'A specialization keeps an image that the model lacks when its image stays',
+    file: PROFILES_PART,
+    find: 'if (next.imagePath !== current.imagePath) {',
+    replace: 'if (next.imagePath !== undefined) {',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-profile-restored-type',
+    rule: 'The undo of a delete gives a specialization back to a concept of another type',
+    file: PROFILES_PART,
+    find: 'if (!restore && className !== operation.conceptType) {',
+    replace: 'if (className !== operation.conceptType) {',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-profile-undo-id',
+    rule: 'The undo of a delete stores no second object under an ID that is taken',
+    file: PROFILES_PART,
+    find: 'if (taken.size > 0) {',
+    replace: 'if (taken.size > 0 && !restore) {',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-profile-undo-place',
+    rule: 'The undo of a delete stores no second specialization at a place',
+    file: PROFILES_PART,
+    find: 'operation.position !== undefined &&',
+    replace: 'operation.position !== undefined &&\n    !restore &&',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-profile-undo-type',
+    rule: 'The undo of another concept type is refused while concepts have the specialization',
+    file: PROFILES_PART,
+    find: 'if (users.length > 0) {',
+    replace: 'if (users.length > 0 && !restore) {',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-profile-same-type',
+    rule: 'A specialization that concepts have may be given the concept type that it has',
+    file: PROFILES_PART,
+    find: 'if (next.conceptType !== current.conceptType) {',
+    replace: 'if (operation.conceptType !== undefined) {',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-property-keys-same',
+    rule: 'A change of property keys that changes none reads nothing but the model',
+    file: PROPERTIES_PART,
+    find: 'if (!changesPropertyKeys(change)) {',
+    replace:
+      'await client.subjectGraphsMatching([inModel(model)]);\n  if (!changesPropertyKeys(change)) {',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-image-actor',
+    rule: 'The last change of a model names the signed-in user: after a new image',
+    file: IMAGES_PART,
+    find: 'by: context.actor(), at,',
+    replace: 'by: context.baseIri, at,',
+    of: 2,
+    occurrence: 1,
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-profile-time',
+    rule: 'The last change of a model has the time of the request: after a new specialization',
+    file: PROFILES_PART,
+    find: 'by: context.actor(), at,',
+    replace: 'by: context.actor(), at: new Date(0).toISOString(),',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-property-lists-actor',
+    rule: 'The last change of a model names the signed-in user: after a change of several property lists',
+    file: PROPERTIES_PART,
+    find: 'by: context.actor(), at,',
+    replace: 'by: context.baseIri, at,',
+    of: 2,
+    occurrence: 2,
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-object-actor',
+    rule: 'The last change of a model names the signed-in user: after an edit of one object',
+    file: OBJECT_EDIT,
+    find: 'by: context.actor(),',
+    replace: 'by: context.baseIri,',
+    tests: [ROUND_TRIP_TESTS],
     packages: APP_API_TESTS,
   },
   {

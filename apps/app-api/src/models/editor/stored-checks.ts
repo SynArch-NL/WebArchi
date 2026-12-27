@@ -6,7 +6,6 @@
  * exactly the concept's class).
  */
 
-import { RDF_TERMS } from '@webarchi/core';
 import { imageIri, resourceIri } from '@webarchi/model-rdf';
 
 import type { HealthyDataClient } from '../../healthydata/client.ts';
@@ -14,6 +13,7 @@ import { valueOf } from '../../healthydata/stored-triples.ts';
 import { classOf } from '../deletion.ts';
 import { predicateOf } from '../mapping.ts';
 import { OperationError } from './errors.ts';
+import { isImageResource } from './stored-images.ts';
 
 /** Refuses an image path that the model holds no image for (ADR-0007). */
 export async function checkImage(
@@ -22,11 +22,7 @@ export async function checkImage(
   path: string,
 ): Promise<void> {
   const triples = await client.triplesOfSubject(imageIri(model, path));
-  if (
-    !triples.some(
-      (triple) => triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.imageClass,
-    )
-  ) {
+  if (!isImageResource(triples)) {
     throw new OperationError('ObjectNotFound', `The model has no image ${path}`);
   }
 }
