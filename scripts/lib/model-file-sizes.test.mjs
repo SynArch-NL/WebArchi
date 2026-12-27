@@ -23,7 +23,7 @@ const MAX_LINES = 1000;
  */
 const RECORDED = {
   // #315: its builders move to editor/parts/, one part per pull request.
-  'operations.ts': 5100,
+  'operations.ts': 4100,
 };
 
 /**
