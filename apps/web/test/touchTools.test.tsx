@@ -505,6 +505,17 @@ describe("the touch shell's model tools", () => {
       type: 'setAppearanceDefaults',
       defaults: { fillColours: { BusinessActor: '#ff8800' } },
     });
+
+    // A colour that an open picker moved to applies as its group folds (#571).
+    fireEvent.input(actor, { target: { value: '#123456' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Business elements' }));
+    expect(actor.isConnected).toBe(false);
+    await waitFor(() => {
+      expect(sent).toHaveLength(3);
+    });
+    expect(sent[2]?.operation).toMatchObject({
+      defaults: { fillColours: { BusinessActor: '#123456' } },
+    });
   });
 
   it('shows the stored default colour again after an edit that was refused (#305)', async () => {

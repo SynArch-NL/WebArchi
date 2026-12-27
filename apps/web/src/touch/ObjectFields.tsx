@@ -3,12 +3,20 @@
 // applies on Enter or when the field is left, a text of several lines that applies when it is left
 // (with the Markdown preview of documentation), a choice, and a check box. A typed text applies at
 // the version that the field showed when the typing started (`model/draft.ts`), so that a change by
-// someone else read meanwhile conflicts rather than being overwritten. Their text is at least 16
-// pixels, so that a phone does not zoom into the field.
+// someone else read meanwhile conflicts rather than being overwritten. It also applies at a tap on
+// another object, which takes the field away (`model/leaving.ts`, #571), and Escape gives the typing
+// up, as back does. Their text is at least 16 pixels, so that a phone does not zoom into the field.
 
 import { useQuery } from '@tanstack/react-query';
 import { nameText, xmlText } from '@webarchi/editing';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../icons.tsx';
@@ -60,6 +68,23 @@ export function Field({
   );
 }
 
+/**
+ * The keys of a field in which something is typed: Enter applies it, for a text of several lines
+ * (`lines`) with Ctrl or Cmd, and Escape gives the typing up. An Escape that ends the composition of a
+ * character is not one of the field; the others go on, so that Escape closes a sheet over the page.
+ */
+export function onFieldKey(
+  event: ReactKeyboardEvent,
+  { apply, giveUp, lines = false }: { apply: () => void; giveUp: () => void; lines?: boolean },
+): void {
+  if (event.key === 'Enter' && (!lines || event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    apply();
+  } else if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+    giveUp();
+  }
+}
+
 /** A line of text, such as a name: Enter or leaving the field applies it when it changed. */
 export function TextInput<Version>({
   label,
@@ -81,7 +106,7 @@ export function TextInput<Version>({
   onCommit: (text: string, version: Version) => void;
 }) {
   const id = useId();
-  const { draft, change, commit, leave } = useDraft(value, version, onCommit);
+  const { draft, change, commit, leave, giveUp } = useDraft(value, version, onCommit);
   const input = useRef<HTMLInputElement>(null);
   // A field `selected` takes the focus with its text chosen when it shows. The dialog around it
   // (React Aria's) may take the focus for itself as it opens; the field then takes it back, once,
@@ -139,10 +164,7 @@ export function TextInput<Version>({
           change(nameText(event.currentTarget.value));
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            commit();
-          }
+          onFieldKey(event, { apply: commit, giveUp });
         }}
         onBlur={leave}
       />
@@ -175,7 +197,7 @@ export function TextArea<Version>({
   const { t } = useTranslation();
   const id = useId();
   const [preview, setPreview] = useState(() => markdown && savedPreview());
-  const { draft, change, commit, leave } = useDraft(value, version, onCommit);
+  const { draft, change, commit, leave, giveUp } = useDraft(value, version, onCommit);
   const html = useQuery(markdownQuery(draft, preview));
   return (
     <Field
@@ -216,10 +238,7 @@ export function TextArea<Version>({
             change(xmlText(event.currentTarget.value));
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-              event.preventDefault();
-              commit();
-            }
+            onFieldKey(event, { apply: commit, giveUp, lines: true });
           }}
           onBlur={leave}
         />
@@ -255,7 +274,7 @@ export function NumberInput({
   onCommit: (value: number) => void;
 }) {
   const id = useId();
-  const { text, change, commit, leave } = useNumberField(value, {
+  const { text, change, commit, leave, giveUp } = useNumberField(value, {
     min,
     max,
     onStart,
@@ -279,10 +298,13 @@ export function NumberInput({
           change(event.currentTarget.value);
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            commit(event.currentTarget.value);
-          }
+          const { value: entered } = event.currentTarget;
+          onFieldKey(event, {
+            apply: () => {
+              commit(entered);
+            },
+            giveUp,
+          });
         }}
         onBlur={(event) => {
           leave(event.currentTarget.value);

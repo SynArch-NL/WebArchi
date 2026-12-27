@@ -39,7 +39,7 @@ import { openPropertiesManager } from '../model/managers.ts';
 import { focusIsFree, focusNow } from '../focusMoves.ts';
 import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
-import { Check } from './ObjectFields.tsx';
+import { Check, onFieldKey } from './ObjectFields.tsx';
 import { PointMenu } from './PointMenu.tsx';
 
 /** The properties of one object, which a reader only reads. */
@@ -337,7 +337,7 @@ function Cell({
   onFocus?: () => void;
   onCommit: (text: string, at: RowAt) => void;
 }) {
-  const { draft, change, commit, leave } = useDraft(value, at, onCommit);
+  const { draft, change, commit, leave, giveUp } = useDraft(value, at, onCommit);
   return (
     <input
       ref={inputRef}
@@ -352,10 +352,7 @@ function Cell({
         change(nameText(event.currentTarget.value));
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          commit();
-        }
+        onFieldKey(event, { apply: commit, giveUp });
       }}
       onBlur={leave}
     />

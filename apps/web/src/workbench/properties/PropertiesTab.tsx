@@ -47,8 +47,10 @@ import { propertyKeysQuery, propertyValuesQuery } from '../../api/queries.ts';
 import { useModalDialog } from '../../dialog/useModalDialog.ts';
 import { useEditingActions } from '../../editing/EditingContext.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
+import { useLeaving } from '../../model/leaving.ts';
 import { openPropertiesManager } from '../../model/managers.ts';
 import { useOwners } from '../../model/owners.ts';
+import { sameTarget } from '../../model/propertyEdits.ts';
 import { focusIsFree, focusNow } from '../../focusMoves.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
@@ -112,6 +114,12 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     enabled: editing?.column === 'value',
   });
 
+  // A cell goes with its row, as when another tab removes the property, and its typing ends with it:
+  // nothing is sent, now or when the panel goes (`model/leaving.ts`, #571).
+  if (editing !== undefined && rows[editing.row] === undefined) {
+    setEditing(undefined);
+  }
+
   // The rows that stay selected when the table changes.
   const chosen = rows.filter((_row, index) => selected.has(index));
 
@@ -148,12 +156,15 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     }
   };
 
-  /** Applies the cell, and goes on to the next or previous cell for Tab. */
+  /** The edit of a cell that was applied last, which the next render ends. */
+  const applied = useRef<Editing | undefined>(undefined);
+  /** Applies the cell, once, and goes on to the next or previous cell for Tab. */
   const commitCell = (step?: 1 | -1) => {
     const current = editing;
-    if (current === undefined) {
+    if (current === undefined || current === applied.current) {
       return;
     }
+    applied.current = current;
     setEditing(undefined);
     const row = current.shown;
     const change = current.column === 'key' ? { key: current.text } : { value: current.text };
@@ -164,7 +175,16 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
         current.column === 'key'
           ? t('editing.labels.setPropertyName')
           : t('editing.labels.setProperty'),
-        setRow(current.owners, row, change),
+        // Those of several objects that the panel still reads get it, as they get a name.
+        setRow(
+          current.owners.map((owner) =>
+            owners.some(({ target }) => sameTarget(target, owner.target))
+              ? owner
+              : { ...owner, properties: [] },
+          ),
+          row,
+          change,
+        ),
       );
     }
     if (step !== undefined) {
@@ -175,6 +195,11 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       }
     }
   };
+
+  // A cell that goes with the panel at a press on another object applies like one that is left.
+  useLeaving(() => {
+    commitCell();
+  });
 
   const newRow = () => {
     const [after] = single === undefined ? [] : chosen.slice(-1);

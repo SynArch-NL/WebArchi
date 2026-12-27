@@ -273,10 +273,14 @@ describe('the Appearance tab of an object', () => {
     fireEvent.change(picker, { target: { value: '#123456' } });
     enter(screen.getByRole('spinbutton', { name: 'Fill Opacity' }), '100');
     await lastSent(sent, 2);
-    // A number that is typed stays with its object too.
+    // A number that is typed stays with its object too, which gets it as the field goes (#571).
     type(screen.getByRole('spinbutton', { name: 'Line Opacity' }), '12');
     expect(picker.value).toBe('#123456');
     fireEvent.click(screen.getByRole('button', { name: 'Choose another' }));
+    expect(await lastSent(sent, 3)).toMatchObject({
+      target: { kind: 'component', id: '4071' },
+      formats: { lineAlpha: 12 },
+    });
     expect(screen.getByLabelText<HTMLInputElement>('Choose Font Colour').value).toBe(stored);
     for (const name of ['Fill Opacity', 'Line Opacity']) {
       expect(screen.getByRole<HTMLInputElement>('spinbutton', { name }).value).toBe('255');

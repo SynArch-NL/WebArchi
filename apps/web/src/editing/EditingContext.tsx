@@ -94,6 +94,7 @@ import {
   viewOfKey,
 } from '../api/queries.ts';
 import { markDeleted } from '../model/lostAccess.ts';
+import { sessionNow } from '../session/session.ts';
 import { AddedObjects } from './addedObjects.ts';
 import { AskedOrder, turnIn, type AskedEdit, type Turn, type ViewOrders } from './askedOrder.ts';
 import {
@@ -183,6 +184,14 @@ export interface EditingActions {
     /** The edit as its view asked for it before (`askedIn`); without it, it is asked for now. */
     asked?: AskedEdit,
   ) => Promise<OperationResult | undefined>;
+  /**
+   * Calls `apply`, in which a field that goes applies what it held (`model/leaving.ts`, #571). The
+   * edits that it makes ask for the user's access as it is now, and show no message when the app-api
+   * finds that their object is gone: the user entered nothing, and the object went by itself.
+   */
+  readonly leaving: (apply: () => void) => void;
+  /** Whether the edit being made now is that of a field that goes (`leaving`). */
+  readonly fieldGoes: () => boolean;
   /**
    * Checks an edit with the app-api's dry run before it runs, as a question that asks first needs
    * (the views that a reconnect changes, what a delete takes along): once the edits handed over so
@@ -938,7 +947,13 @@ export function EditingProvider({
         }
       };
     };
+    // The screens of a session go with it, and this provider with them. An edit that still waits for
+    // its turn, or for a read of what it needs, comes here after that.
+    const session = sessionNow();
     const execute: Executor<Operation, OperationResult> = async (operation, step, group, edit) => {
+      if (sessionNow() !== session) {
+        throw new DroppedEdit(step);
+      }
       const sent = step === 'run' ? own.rebase(operation) : operation;
       // The children of the containers as the views show them may be others until they are read again:
       // after an edit that adds objects, and after every Undo and Redo, whatever it did (#585).
@@ -1184,6 +1199,19 @@ export function EditingProvider({
     [life],
   );
 
+  /** The access as it is now: a field that goes makes its edit by a render from before. */
+  const mayEdit = useRef(canEdit);
+  mayEdit.current = canEdit;
+  const going = useRef(false);
+  const leaving = useCallback((apply: () => void) => {
+    going.current = true;
+    try {
+      apply();
+    } finally {
+      going.current = false;
+    }
+  }, []);
+  const fieldGoes = useCallback(() => going.current, []);
   const run = useCallback(
     async (
       label: string,
@@ -1194,7 +1222,8 @@ export function EditingProvider({
       shown?: ShownEdit,
       asked?: AskedEdit,
     ) => {
-      if (!canEdit) {
+      const goes = fieldGoes();
+      if (!(goes ? mayEdit.current : canEdit)) {
         notify(translate.current('workbench.readOnly'));
         return undefined;
       }
@@ -1215,13 +1244,15 @@ export function EditingProvider({
         };
         return await inTurn(start, behind);
       } catch (error: unknown) {
-        if (refused?.(error) !== true) {
+        // Of several objects, the others did not get the edit either, which the message then says.
+        const objectGone = goes && operation.type !== 'compound' && isMissing(error);
+        if (refused?.(error) !== true && !objectGone) {
           notify(failureText(label, error, translate.current));
         }
         return undefined;
       }
     },
-    [stack, notify, canEdit, inTurn, waitsNow, askedOrder, objects, shownEdits],
+    [stack, notify, canEdit, fieldGoes, inTurn, waitsNow, askedOrder, objects, shownEdits],
   );
   const step = useCallback(
     async (which: 'undo' | 'redo') => {
@@ -1292,6 +1323,8 @@ export function EditingProvider({
       underWay: life.underWay,
       atRest: life.atRest,
       run,
+      leaving,
+      fieldGoes,
       dryRun: check,
       takeDropped,
       lastAnswerAt,
@@ -1316,6 +1349,8 @@ export function EditingProvider({
       current,
       life,
       run,
+      leaving,
+      fieldGoes,
       check,
       takeDropped,
       lastAnswerAt,

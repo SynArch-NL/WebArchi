@@ -23,7 +23,7 @@
 
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { getAllViewpoints, getViewpoint } from '@webarchi/core';
-import { useState, type ReactNode } from 'react';
+import { useState, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -36,6 +36,7 @@ import {
 } from '../../api/queries.ts';
 import { conceptTitle } from '../../model/titles.ts';
 import { ClassIcon } from '../../icons.tsx';
+import { Place } from '../../model/leaving.ts';
 import { openSpecializationsManager } from '../../model/managers.ts';
 import {
   accessTypeEdit,
@@ -112,7 +113,7 @@ interface Multiple {
 
 export function PropertiesPanel() {
   const { t } = useTranslation();
-  const { selected, selection } = useWorkbench();
+  const { selected, selection, selectionMade } = useWorkbench();
   // The tab chosen last, kept across selections as Eclipse's property sheet keeps it.
   const [tab, setTab] = useState<Tab>('main');
   if (selected === undefined) {
@@ -129,26 +130,17 @@ export function PropertiesPanel() {
           ),
         }
       : undefined;
-  const props = {
-    key: `${selected.kind}:${selected.id}:${String(selection.length)}`,
-    selected,
-    tab,
-    setTab,
-    ...(multiple === undefined ? {} : { multiple }),
-  };
-  switch (selected.kind) {
-    case 'model':
-      return <ModelProperties {...props} />;
-    case 'folder':
-      return <FolderProperties {...props} />;
-    case 'element':
-    case 'relationship':
-      return <ConceptProperties {...props} />;
-    case 'view':
-      return <ViewProperties {...props} />;
-    case 'component':
-      return <ComponentProperties {...props} />;
-  }
+  // Another selection has fields of its own, so that what is typed in one applies to the objects that
+  // it was typed for (`model/leaving.ts`, #571); and so has another object that is shown, as after the
+  // one before was deleted, since the fields hold the version of the one that they show.
+  const key = `${selectionMade} ${selected.kind}:${selected.id}`;
+  const props = { selected, tab, setTab, ...(multiple === undefined ? {} : { multiple }) };
+  const Properties = PROPERTIES[selected.kind];
+  return (
+    <Place at={tab}>
+      <Properties key={key} {...props} />
+    </Place>
+  );
 }
 
 interface SheetProps {
@@ -158,6 +150,16 @@ interface SheetProps {
   /** Set when several objects are selected. */
   readonly multiple?: Multiple;
 }
+
+/** The sheet of each kind of selected object. */
+const PROPERTIES: Readonly<Record<Selected['kind'], ComponentType<SheetProps>>> = {
+  model: ModelProperties,
+  folder: FolderProperties,
+  element: ConceptProperties,
+  relationship: ConceptProperties,
+  view: ViewProperties,
+  component: ComponentProperties,
+};
 
 /** The kind of sheet of a selected object: elements and relationships share the concept's. */
 function sheetKind(selected: Selected): string {

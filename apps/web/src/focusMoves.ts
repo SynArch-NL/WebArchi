@@ -13,6 +13,14 @@ const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="
 /** Whether an element takes typing: an input, a text area, a choice, or editable content. */
 export const isField = (element: Element): boolean => element.matches(FIELD);
 
+/** Leaves the field that holds the focus, if one does, as a press elsewhere does: its text applies. */
+export function leaveField(): void {
+  const now = document.activeElement;
+  if (now instanceof HTMLElement && isField(now)) {
+    now.blur();
+  }
+}
+
 /** What holds the focus now, to tell later whether it moved since. */
 export const focusNow = (): Element | null => document.activeElement;
 

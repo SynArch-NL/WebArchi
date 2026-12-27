@@ -163,6 +163,8 @@ export function TouchView({
   viewId,
   canEdit,
   selection,
+  selectionMade,
+  selectionFields,
   onSelect,
   detailsOpen,
   onDetailsOpenChange,
@@ -180,7 +182,11 @@ export function TouchView({
   canEdit: boolean;
   /** The components selected in the view. */
   selection: readonly string[];
-  onSelect: (selection: readonly string[]) => void;
+  /** The keys of the selection for the fields of the details sheet (`useUserSelection`). */
+  selectionMade: string;
+  selectionFields: string;
+  /** Another selection; `kept` when the user did not make it, as when another tab deletes one. */
+  onSelect: (selection: readonly string[], kept?: boolean) => void;
   /**
    * Whether the details sheet is expanded: the open model's, which also places the message after
    * an edit, which outlives a view (#186).
@@ -360,8 +366,8 @@ export function TouchView({
             tapped.current = next;
             select.current(next);
           },
-          onSelectionChange: (chosen) => {
-            select.current(chosen.ids);
+          onSelectionChange: (chosen, kept) => {
+            select.current(chosen.ids, kept);
             // A selected connection's ends may move: their rules want the relations read.
             const shownScene = diagram.current?.scene();
             for (const id of chosen.ids) {
@@ -413,7 +419,7 @@ export function TouchView({
       return mounted;
     },
     applySelection: (chosen) => {
-      select.current(chosen.ids);
+      select.current(chosen.ids, true);
     },
     editName: (id) => {
       editLabel.current(id);
@@ -422,7 +428,7 @@ export function TouchView({
     leaveGone: () => undefined,
     closeViews: (ids) => {
       if (ids.includes(viewId)) {
-        navigate({ screen: 'workbench', modelId });
+        navigate({ screen: 'workbench', modelId }, true);
       }
     },
   });
@@ -620,7 +626,7 @@ export function TouchView({
   useEffect(() => {
     if (gone) {
       editing.notice(t('touch.view.gone'));
-      navigate({ screen: 'workbench', modelId });
+      navigate({ screen: 'workbench', modelId }, true);
     }
     // Once, when the read says so; the notice and the route need nothing else.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1721,6 +1727,8 @@ export function TouchView({
           scene={scene}
           concepts={concepts}
           selection={selection}
+          selectionMade={selectionMade}
+          selectionFields={selectionFields}
           canEdit={canEdit}
           open={detailsOpen}
           onOpenChange={setDetailsOpen}

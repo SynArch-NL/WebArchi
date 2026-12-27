@@ -47,13 +47,17 @@ const readsOf = (modelId: string, client: QueryClient): EditingReads => ({
   model: () => readQuery(client, { ...modelQuery(modelId), staleTime: 0 }),
 });
 
-/** The targets of selected objects with their versions as they are now. */
+/**
+ * The targets of selected objects with their versions as they are now; one that the model no longer
+ * has fails the read, or is left out.
+ */
 export function readExpected(
   modelId: string,
   client: QueryClient,
   objects: readonly Addressable[],
+  options?: { readonly leaveOutGone: boolean },
 ): Promise<Expected[]> {
-  return expectedOf(readsOf(modelId, client), objects);
+  return expectedOf(readsOf(modelId, client), objects, options);
 }
 
 /** The targets of objects with their versions and names as they are now, by the object's ID. */

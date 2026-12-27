@@ -405,7 +405,7 @@ function IdChanges({
     }
     const renamed = selection.map((each) => withChangedId(each, change));
     if (renamed.some((each, index) => each !== selection[index])) {
-      select(renamed);
+      select(renamed, true);
     }
   });
   return null;
