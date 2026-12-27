@@ -4,7 +4,8 @@
 // working copy of the specializations and applies it on OK as one "Change Specializations": the
 // table by name with Restricted To and Instances, New with "Specialization N" of the default type, a
 // name refused without a message, a type that stays while in use and takes the image away, Delete
-// after its question, an image chosen from the gallery, and the operations of OK.
+// after its question, which ends alone when it is cancelled, an image chosen from the gallery, and the
+// operations of OK.
 
 import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -199,6 +200,27 @@ describe('the Specializations Manager', () => {
         },
       ],
     });
+  });
+
+  it('stays with what was typed when its question is cancelled, by back or by Escape (#595)', async () => {
+    routes();
+    const dialog = await open();
+    rename(dialog, 'Partner', 'Supplier');
+    const ask = async () => {
+      fireEvent.click(row(dialog, 'Supplier'));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+      return screen.findByRole<HTMLDialogElement>('dialog', { name: 'Delete' });
+    };
+    // Back in the touch shell sends the question a `cancel`, as the browser does.
+    fireEvent(await ask(), new Event('cancel', { cancelable: true }));
+    expect(screen.queryByRole('dialog', { name: 'Delete' })).toBeNull();
+    expect(names(dialog)).toEqual(['Customer', 'Supplier', 'Server']);
+    // Escape while the focus is nowhere.
+    await ask();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Delete' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Specializations Manager' })).toBe(dialog);
+    expect(names(dialog)).toEqual(['Customer', 'Supplier', 'Server']);
   });
 
   it('chooses an image of the model for the selected specializations', async () => {

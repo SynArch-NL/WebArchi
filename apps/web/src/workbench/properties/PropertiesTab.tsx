@@ -589,7 +589,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
  * and Deselect All, and Add Selected, Add Unique (only the keys an object does not have), or
  * Cancel. Without keys in the model, nothing can be added.
  */
-function AddMultipleDialog({
+export function AddMultipleDialog({
   keys,
   onAdd,
   onCancel,
@@ -599,29 +599,12 @@ function AddMultipleDialog({
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null);
-  useModalDialog(dialog);
+  const modal = useModalDialog(onCancel);
   const titleId = useId();
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const chosen = keys.filter((key) => checked.has(key));
   return (
-    <dialog
-      ref={dialog}
-      className={styles.dialog}
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onCancel();
-      }}
-      onKeyDown={(event) => {
-        // The keys of the modal dialog stay in it, as in ConfirmDialog.
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          onCancel();
-        }
-      }}
-    >
+    <dialog {...modal} className={styles.dialog} aria-labelledby={titleId}>
       <h2 id={titleId} className={styles.dialogTitle}>
         {t('properties.table.addMultipleTitle')}
       </h2>

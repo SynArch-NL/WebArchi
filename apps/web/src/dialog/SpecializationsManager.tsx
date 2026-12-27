@@ -165,8 +165,7 @@ export function SpecializationsManager({
   // The working copy starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...profilesQuery(modelId), refetchOnMount: 'always' });
   const { failed, unanswered } = panelReads(read);
-  const dialog = useRef<HTMLDialogElement>(null);
-  useModalDialog(dialog);
+  const modal = useModalDialog(onClose);
   const titleId = useId();
   const [rows, setRows] = useState<Row[] | undefined>(undefined);
   // The stored specializations of the read that the working copy starts from, for the deletes.
@@ -263,20 +262,9 @@ export function SpecializationsManager({
 
   return (
     <dialog
-      ref={dialog}
+      {...modal}
       className={`${dialogStyles.dialog ?? ''} ${dialogStyles.wide ?? ''}`}
       aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          onClose();
-        }
-      }}
     >
       <h2 id={titleId} className={dialogStyles.title}>
         {c('title')}
