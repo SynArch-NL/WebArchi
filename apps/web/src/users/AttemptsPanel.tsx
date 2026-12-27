@@ -34,7 +34,7 @@ function addressOf(
 }
 
 /** "Link to User...": the user chosen from those who may sign in. */
-function LinkAttemptDialog({
+export function LinkAttemptDialog({
   attempt,
   users,
   onClose,
@@ -52,7 +52,7 @@ function LinkAttemptDialog({
   const [currentPassword, setCurrentPassword] = useState('');
   const own = useSessionUser()?.id === userId;
   const link = useLinkIdentity();
-  const modal = useModalDialog(onClose, select);
+  const modal = useModalDialog(onClose, { first: select });
 
   return (
     <dialog {...modal} className={dialogStyles.dialog} aria-labelledby={titleId}>

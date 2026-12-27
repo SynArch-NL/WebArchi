@@ -6,7 +6,8 @@
 // its component goes on, is shown again as it was; one with nothing under way ends as its Cancel does
 // (#595). Escape, which the hook answers so that it does not come to that, but for an input method's.
 // And that a dialog answers its own `cancel` alone. The browser is imitated here, step by step; the GUI
-// flows of `templates.spec.ts` press Escape and leave a file chooser in a real one.
+// flows of `templates.spec.ts` press Escape and leave a file chooser in a real one. What each dialog of
+// the web gives the hook as its Cancel is in `dialogCancel.test.tsx`.
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useRef, useState, type ReactNode } from 'react';
@@ -27,7 +28,7 @@ afterEach(() => {
 
 function TwoButtons({ onClose }: { onClose: () => void }) {
   const second = useRef<HTMLButtonElement>(null);
-  const modal = useModalDialog(onClose, second);
+  const modal = useModalDialog(onClose, { first: second });
   return (
     <dialog {...modal}>
       <button type="button">First</button>
@@ -58,6 +59,19 @@ function Opener() {
         />
       ) : null}
     </>
+  );
+}
+
+function OwnKeys({ onKey, onClose }: { onKey: (key: string) => void; onClose: () => void }) {
+  const modal = useModalDialog(onClose, {
+    onKeyDown(event) {
+      onKey(event.key);
+    },
+  });
+  return (
+    <dialog {...modal}>
+      <button type="button">Key</button>
+    </dialog>
   );
 }
 
@@ -102,12 +116,30 @@ describe('a modal dialog (#305)', () => {
     expect(page).not.toHaveBeenCalled();
   });
 
-  it('asks for a font with the focus on its name, whose text is chosen to type over it', () => {
+  it('has its own keys from the hook, all but the Escape that cancels it, and keeps those too', () => {
+    const [own, page, ends] = [vi.fn(), vi.fn(), vi.fn()];
+    window.addEventListener('keydown', page);
+    onTestFinished(() => {
+      window.removeEventListener('keydown', page);
+    });
+    render(<OwnKeys onKey={own} onClose={ends} />);
+    for (const key of ['Enter', 'z', 'Escape']) {
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Key' }), { key });
+    }
+    expect(own.mock.calls).toEqual([['Enter'], ['z']]);
+    expect(ends).toHaveBeenCalledTimes(1);
+    expect(page).not.toHaveBeenCalled();
+  });
+
+  it('asks for a font with the focus on its name, whose text is chosen to type over it, until Enter', () => {
     const font = { name: 'Arial', height: 9, bold: false, italic: false, colour: '#000000' };
-    render(<FontDialog font={font} onChoose={nothing} onCancel={nothing} />);
+    const choose = vi.fn();
+    render(<FontDialog font={font} onChoose={choose} onCancel={nothing} />);
     const name = screen.getByLabelText<HTMLInputElement>('Font:');
     expect(document.activeElement).toBe(name);
     expect([name.selectionStart, name.selectionEnd]).toEqual([0, font.name.length]);
+    fireEvent.keyDown(name, { key: 'Enter' });
+    expect(choose.mock.calls).toEqual([[font]]);
   });
 });
 
@@ -160,6 +192,24 @@ function Screen({ saving = false, failure }: { saving?: boolean; failure?: strin
           name="Names"
           saving={saving}
           {...(failure === undefined ? {} : { failure })}
+          onClose={() => {
+            setOpen(false);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** Two dialogs, of which the upper one ends at once. */
+function OverAnother({ onLowerClose }: { onLowerClose: () => void }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <Saving name="Lower" onClose={onLowerClose} />
+      {open ? (
+        <Saving
+          name="Upper"
           onClose={() => {
             setOpen(false);
           }}
@@ -288,6 +338,35 @@ describe('a modal dialog that the browser closes against its will (#595)', () =>
     lower.removeAttribute('open');
     closed(lower);
     expect(lowerEnds).not.toHaveBeenCalled();
+  });
+
+  it('keeps the dialog under it, also when it ends at once, before the browser cancels that one', async () => {
+    const lowerEnds = vi.fn();
+    render(<OverAnother onLowerClose={lowerEnds} />);
+    const [lower, upper] = [opened('Lower'), opened('Upper')];
+    cancelled(upper);
+    expect(upper.isConnected).toBe(false);
+    cancelled(lower);
+    closed(lower);
+    expect(lower.open).toBe(true);
+    expect(lowerEnds).not.toHaveBeenCalled();
+    // The browser's next request, in a later task, is for the one that is on top then.
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve);
+    });
+    cancelled(lower);
+    expect(lowerEnds).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends one dialog with each of two requests that it can prevent, however fast they come', () => {
+    const lowerEnds = vi.fn();
+    render(<OverAnother onLowerClose={lowerEnds} />);
+    const [lower, upper] = [opened('Lower'), opened('Upper')];
+    fireEvent(upper, new Event('cancel', { cancelable: true }));
+    expect(upper.isConnected).toBe(false);
+    expect(lowerEnds).not.toHaveBeenCalled();
+    fireEvent(lower, new Event('cancel', { cancelable: true }));
+    expect(lowerEnds).toHaveBeenCalledTimes(1);
   });
 
   it('is there again as the forced change of a password, which has no way out, where one typed', () => {

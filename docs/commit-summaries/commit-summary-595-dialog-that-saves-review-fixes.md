@@ -21,7 +21,7 @@ A modal dialog answers its own `cancel` alone, and no Escape that belongs to an 
 
 - `apps/web/src/dialog/useModalDialog.ts` takes what Cancel does as its first argument, and gives the dialog its `ref` and its key handler: `<dialog {...modal}>`. It listens to `cancel` on the element itself and answers it only when the element is its target. Its one test of Escape leaves out a key of an input method and one that a control took.
 - All 15 components with a modal `<dialog>` use it so, and lose their own `onCancel` and Escape. This also holds for the dialogs on `ConfirmDialog`. The three with an Enter of their own (the font, the image gallery, and the gallery of the templates) call the hook's handler first.
-- A new dialog cannot leave it out: without what the hook gives, it does not open; without a Cancel, it does not pass the typecheck; and the lint rule on `showModal()` also refuses an `onCancel` on a `<dialog>` (`scripts/lib/lint-rules.mjs`).
+- A new dialog cannot leave its Cancel out: without the hook's `ref`, it does not open; without a Cancel, it does not pass the typecheck; and the lint rule on `showModal()` also refuses an `onCancel` on a `<dialog>` (`scripts/lib/lint-rules.mjs`). It could still leave out the hook's key handler, until the second review fixes.
 - `apps/web/src/templates/TemplateManagerDialog.tsx`: Cancel, as in finding 2.
 - `docs/testing.md` and the index of decisions (`docs/adr/README.md`).
 
@@ -66,6 +66,8 @@ Mutations that make them fail:
 
 ## Known limitations
 
-- The fields that take Escape themselves still answer one within a composition, as before: a name edited in place, such as in the model tree, on a view, and in the cells of the managers. That is not in the scope of #595.
+- The fields that take Escape themselves still answer one within a composition, as before: a name edited in place, such as in the model tree, on a view, and in the cells of the managers. So does the font dialog an Enter within one. That is not in the scope of #595, and is issue #621.
 - An input method was imitated: by its events in the unit tests, and by the debugging protocol in headless Chromium. No real one was tried, and neither were Firefox, Safari, and a phone.
-- The list of checks in `AGENTS.md` names the lint rule by `showModal(` alone; `docs/testing.md` names both parts.
+- The list of checks in `AGENTS.md` names the lint rule by `showModal(` alone; `docs/testing.md` names both parts. The list is issue #622.
+
+Corrected by the second review fixes of #595, which also changed the code ([their summary](commit-summary-595-dialog-that-saves-review-fixes-2.md)): what a new dialog can leave out, and the issues of the two limitations.

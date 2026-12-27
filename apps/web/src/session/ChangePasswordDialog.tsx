@@ -67,7 +67,7 @@ export function ChangePasswordDialog({
     }
   };
 
-  const modal = useModalDialog(close, first);
+  const modal = useModalDialog(close, { first });
 
   return (
     <dialog {...modal} className={dialogStyles.dialog} aria-labelledby={titleId}>

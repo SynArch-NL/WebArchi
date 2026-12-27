@@ -43,7 +43,6 @@ export function ImageGalleryDialog({
 }: ImageGalleryDialogProps) {
   const { t } = useTranslation();
   const { run } = useEditingActions();
-  const modal = useModalDialog(onCancel);
   const file = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const models = useModels();
@@ -88,31 +87,32 @@ export function ImageGalleryDialog({
       setChosen(id === modelId ? current : null);
     }
   };
+  const modal = useModalDialog(onCancel, {
+    onKeyDown(event) {
+      if (event.key === 'Enter') {
+        const target = event.target instanceof HTMLElement ? event.target : undefined;
+        const thumbnail = target?.closest<HTMLElement>('[data-path]');
+        const fromFile = target?.closest<HTMLElement>('[data-open-file]');
+        if (thumbnail != null) {
+          // The thumbnail with the focus is the image chosen.
+          event.preventDefault();
+          choose(thumbnail.dataset.path ?? '');
+        } else if (fromFile != null) {
+          event.preventDefault();
+          openFile();
+        } else if (!(target instanceof HTMLButtonElement) && !(target instanceof HTMLLIElement)) {
+          // Elsewhere, such as on the slider, Enter is the default button, OK.
+          event.preventDefault();
+          confirm();
+        }
+      }
+    },
+  });
   return (
     <dialog
       {...modal}
       className={`${styles.dialog ?? ''} ${styles.wide ?? ''}`}
       aria-labelledby={titleId}
-      onKeyDown={(event) => {
-        modal.onKeyDown(event);
-        if (event.key === 'Enter') {
-          const target = event.target instanceof HTMLElement ? event.target : undefined;
-          const thumbnail = target?.closest<HTMLElement>('[data-path]');
-          const fromFile = target?.closest<HTMLElement>('[data-open-file]');
-          if (thumbnail != null) {
-            // The thumbnail with the focus is the image chosen.
-            event.preventDefault();
-            choose(thumbnail.dataset.path ?? '');
-          } else if (fromFile != null) {
-            event.preventDefault();
-            openFile();
-          } else if (!(target instanceof HTMLButtonElement) && !(target instanceof HTMLLIElement)) {
-            // Elsewhere, such as on the slider, Enter is the default button, OK.
-            event.preventDefault();
-            confirm();
-          }
-        }
-      }}
     >
       <h2 id={titleId} className={styles.title}>
         {c('galleryTitle')}

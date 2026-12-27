@@ -31,7 +31,7 @@ export function IdentitiesDialog({
   const unlink = useUnlinkIdentity();
   const [failure, setFailure] = useState<string | undefined>();
   const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
-  const modal = useModalDialog(onClose, closeButton);
+  const modal = useModalDialog(onClose, { first: closeButton });
 
   return (
     <dialog {...modal} className={dialogStyles.dialog} aria-labelledby={titleId}>

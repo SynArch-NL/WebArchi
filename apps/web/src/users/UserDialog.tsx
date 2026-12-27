@@ -189,7 +189,7 @@ export function UserDialog({
   const [currentPassword, setCurrentPassword] = useState('');
   const create = useCreateUser();
   const change = useChangeUser();
-  const modal = useModalDialog(onClose, first);
+  const modal = useModalDialog(onClose, { first });
 
   const pending = create.isPending || change.isPending;
   const failure = create.error ?? change.error;

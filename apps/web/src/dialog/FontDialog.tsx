@@ -47,7 +47,6 @@ export interface FontDialogProps {
 export function FontDialog({ font, onChoose, onCancel }: FontDialogProps) {
   const { t } = useTranslation();
   const first = useRef<HTMLInputElement>(null);
-  const modal = useModalDialog(onCancel, first);
   const titleId = useId();
   const listId = useId();
   const [name, setName] = useState(font.name);
@@ -58,11 +57,6 @@ export function FontDialog({ font, onChoose, onCancel }: FontDialogProps) {
   const size = Number(height);
   const valid = name.trim() !== '' && !name.includes('|') && Number.isFinite(size) && size > 0;
 
-  // The font's name takes the focus with its text chosen, to type over it.
-  useEffect(() => {
-    first.current?.select();
-  }, []);
-
   // The keys of the dialog's texts are built from their names.
   const translate = t as unknown as (key: string) => string;
   const c = (key: string) => translate(`properties.component.fontDialog.${key}`);
@@ -71,19 +65,21 @@ export function FontDialog({ font, onChoose, onCancel }: FontDialogProps) {
       onChoose({ name: name.trim(), height: size, bold, italic, colour: colour.toLowerCase() });
     }
   };
+  const modal = useModalDialog(onCancel, {
+    first,
+    onKeyDown(event) {
+      if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+        event.preventDefault();
+        choose();
+      }
+    },
+  });
+  // The font's name takes the focus with its text chosen, to type over it.
+  useEffect(() => {
+    first.current?.select();
+  }, []);
   return (
-    <dialog
-      {...modal}
-      className={styles.dialog}
-      aria-labelledby={titleId}
-      onKeyDown={(event) => {
-        modal.onKeyDown(event);
-        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
-          event.preventDefault();
-          choose();
-        }
-      }}
-    >
+    <dialog {...modal} className={styles.dialog} aria-labelledby={titleId}>
       <h2 id={titleId} className={styles.title}>
         {c('title')}
       </h2>

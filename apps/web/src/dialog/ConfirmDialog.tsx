@@ -37,7 +37,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const { t } = useTranslation();
   const confirm = useRef<HTMLButtonElement>(null);
-  const modal = useModalDialog(onCancel, confirm);
+  const modal = useModalDialog(onCancel, { first: confirm });
   const titleId = useId();
   const questionId = useId();
 

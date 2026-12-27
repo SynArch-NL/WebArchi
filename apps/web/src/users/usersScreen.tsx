@@ -101,7 +101,7 @@ function DeleteUserDialog({
 }
 
 /** A generated password, shown once to copy. */
-function ShownPasswordDialog({
+export function ShownPasswordDialog({
   name,
   password,
   onClose,

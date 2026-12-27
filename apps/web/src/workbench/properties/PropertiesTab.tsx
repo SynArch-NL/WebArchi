@@ -559,7 +559,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
  * and Deselect All, and Add Selected, Add Unique (only the keys an object does not have), or
  * Cancel. Without keys in the model, nothing can be added.
  */
-function AddMultipleDialog({
+export function AddMultipleDialog({
   keys,
   onAdd,
   onCancel,
