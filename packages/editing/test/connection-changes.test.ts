@@ -1,7 +1,7 @@
 import type { Operation } from '@webarchi/app-api-client';
 import { describe, expect, it } from 'vitest';
 
-import { connectionsAddedBy } from '../src/adds-connections.ts';
+import { connectionsChangedBy } from '../src/connection-changes.ts';
 
 const connection = (id: string, source: string, target: string) => ({
   container: { kind: 'component' as const, id: source },
@@ -11,10 +11,10 @@ const add = (
   ...components: Extract<Operation, { type: 'addComponents' }>['components']
 ): Extract<Operation, { type: 'addComponents' }> => ({ type: 'addComponents', components });
 
-describe('the connections that an operation adds to a view that exists', () => {
+describe('the connections that an operation adds to a view that exists, or moves', () => {
   it('are those of an addComponents, with their ends, and none of its objects', () => {
     expect(
-      connectionsAddedBy(
+      connectionsChangedBy(
         add(
           {
             container: { kind: 'view', id: 'v1' },
@@ -34,7 +34,7 @@ describe('the connections that an operation adds to a view that exists', () => {
       target: 'e2',
     };
     expect(
-      connectionsAddedBy({
+      connectionsChangedBy({
         type: 'compound',
         operations: [add(connection('c1', 'o1', 'o2')), created, add(connection('c2', 'o3', 'o1'))],
       }),
@@ -44,9 +44,31 @@ describe('the connections that an operation adds to a view that exists', () => {
     ]);
   });
 
+  it.each<readonly [string, Operation]>([
+    [
+      'a reconnect',
+      {
+        type: 'reconnect',
+        target: { kind: 'component', id: 'c1' },
+        expected: 'v',
+        end: 'source',
+        component: 'o4',
+      },
+    ],
+    [
+      'a turn of relationships',
+      {
+        type: 'invertRelationships',
+        targets: [{ target: { kind: 'concept', id: 'r1' }, expected: 'v' }],
+      },
+    ],
+  ])('are some between any two components for %s, which does not tell the ends', (_name, moves) => {
+    expect(connectionsChangedBy(moves)).toEqual([{}]);
+  });
+
   it('are none for an operation that adds nothing', () => {
     expect(
-      connectionsAddedBy({
+      connectionsChangedBy({
         type: 'rename',
         target: { kind: 'concept', id: 'e1' },
         name: 'New',

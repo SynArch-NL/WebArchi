@@ -4,8 +4,9 @@
 // ways are an Undo or a Redo, which run in the command stack, an import into the model, an edit that
 // adds objects and that the view handed over before it was closed and opened again (its nestings do not
 // count then, #587), and another tab's change that brings objects. A gesture that depends on every
-// child of a container (Order ▸, Delete from View (keep children)) asks here whether it has to read the
-// view itself. The view itself counts the new objects of its own edits, from when they are asked for
+// child of a container (Order ▸, Delete from View (keep children)), and a nesting or a drop from the
+// model tree, which add the connections that the view lacks (#603), ask here whether they have to read
+// the view themselves. The view itself counts the new objects of its own edits, from when they are asked for
 // (`viewEdits.ts`, #476), and shows its own nestings at once.
 //
 // An Undo or a Redo counts until the view has read itself, whatever it does, although the view shows at
