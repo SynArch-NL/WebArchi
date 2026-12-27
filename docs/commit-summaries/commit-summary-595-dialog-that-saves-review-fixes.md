@@ -59,7 +59,9 @@ Mutations that make them fail:
 - `pnpm check` passes: 7,342 unit and component tests (2 skipped) and the 32 of the performance suite.
 - The GUI flow of #595 ran 10 times in Chromium against a stand-in for the app-api, without a failure.
 - In headless Chromium, on the built web with the same stand-in: Escape within a composition keeps Manage Templates open; with Escape held down and a read of the templates of one second, the manager was gone within 0.1 s, after one read.
-- Not run on a smoke stack: the smoke suite and the GUI specs. The run stopped before its first step, as Trilibre's `main` had just moved from `f1d63cd` to `337f3a1` and the preview did not follow it yet. The pull request's CI runs both suites.
+- The smoke suite on a fresh smoke stack with Trilibre `337f3a1` (`origin/main`): 174 of 174 steps.
+- The GUI specs `templates`, `specializations` and `touch-shell-back` on that stack: 18 of 18 tests, the last spec in the three touch projects.
+- Not run: the other GUI specs, which run in the pull request's CI.
 - One test that this change does not touch, of the model tree in `apps/web/test/answeredAgain.test.tsx`, failed once in a run of the web's tests on a loaded machine. It passed three times alone, and in the full check.
 
 ## Known limitations
