@@ -13,14 +13,15 @@
 
 /**
  * @param {string} appApiUrl for example http://localhost:3201
- * @param {{ timeoutMs?: number, intervalMs?: number, fetch?: typeof fetch,
- *   now?: () => number, sleep?: (ms: number) => Promise<void> }} [options]
+ * @param {{ timeoutMs?: number, intervalMs?: number, fetch: typeof fetch,
+ *   now?: () => number, sleep?: (ms: number) => Promise<void> }} options `fetch` has no default:
+ *   the caller says with which session it calls (#322)
  * @returns {Promise<Readiness>}
  */
-export async function waitForMetamodel(appApiUrl, options = {}) {
+export async function waitForMetamodel(appApiUrl, options) {
   const timeoutMs = options.timeoutMs ?? 120_000;
   const intervalMs = options.intervalMs ?? 2000;
-  const doFetch = options.fetch ?? fetch;
+  const doFetch = options.fetch;
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const started = now();
