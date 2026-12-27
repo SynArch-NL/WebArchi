@@ -5,23 +5,30 @@
 
 import { beforeEach, vi } from 'vitest';
 
-/** Opens the dialogs of the tests of the calling file so, and tells how many the test has opened. */
-export function useBrowserDialogs(): { readonly opened: () => number } {
-  let opened = 0;
+/** Opens the dialogs of the tests of the calling file so, and tells how many the test has opened, and which. */
+export function useBrowserDialogs(): {
+  readonly opened: () => number;
+  /** The names of those that it opened, in that order: the last one is on top. */
+  readonly names: () => (string | null)[];
+} {
+  let opened: HTMLDialogElement[] = [];
   beforeEach(() => {
-    opened = 0;
+    opened = [];
     const showModal = vi
       .spyOn(HTMLDialogElement.prototype, 'showModal')
       .mockImplementation(function (this: HTMLDialogElement) {
         if (!this.isConnected || this.hasAttribute('open')) {
           throw new DOMException('The dialog cannot open.', 'InvalidStateError');
         }
-        opened += 1;
+        opened.push(this);
         this.setAttribute('open', '');
       });
     return () => {
       showModal.mockRestore();
     };
   });
-  return { opened: () => opened };
+  return {
+    opened: () => opened.length,
+    names: () => opened.map((dialog) => dialog.getAttribute('aria-label')),
+  };
 }

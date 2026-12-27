@@ -36,33 +36,17 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const { t } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
-  useModalDialog(dialog, confirm);
+  const modal = useModalDialog(onCancel, { first: confirm });
   const titleId = useId();
   const questionId = useId();
 
   return (
     <dialog
-      ref={dialog}
+      {...modal}
       className={styles.dialog}
       aria-labelledby={titleId}
       aria-describedby={questionId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onCancel();
-      }}
-      onKeyDown={(event) => {
-        // The keys of a modal question stay in it: React passes them on to the components that
-        // render it, such as the model tree, whose Enter would cancel the activation of Yes, and
-        // to the workbench's Undo and Redo keys.
-        event.stopPropagation();
-        // A dialog shown without showModal has no cancel event of its own.
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          onCancel();
-        }
-      }}
     >
       <h2 id={titleId} className={styles.title}>
         {title}
