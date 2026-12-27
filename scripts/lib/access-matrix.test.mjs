@@ -1,8 +1,9 @@
-// The access matrix of the smoke suite (tests/integration/access-matrix.mjs, #322) over an app that
-// answers as told: what makes it pass and what makes it fail, without a stack. And its calls
-// (access-calls.mjs): one for every route of the reviewed table, 2xx unless they say why not.
+// The access matrix of the smoke suite (tests/integration/smoke/access-matrix.mjs, #322) over an app
+// that answers as told: what makes it pass and what makes it fail, without a stack. And its calls
+// (tests/integration/access-calls.mjs): one for every route of the reviewed table, 2xx unless they say
+// why not.
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { ACCESS_ROLES, ACCESS_ROWS, expectedAnswer } from '../../apps/app-api/test/access-table.ts';
 import { loadArchimateFile } from '../../packages/archimate-io/src/index.ts';
@@ -11,18 +12,9 @@ import {
   PERMITTED_CALLS,
   matrixModelFile,
 } from '../../tests/integration/access-calls.mjs';
-import { accessMatrix } from '../../tests/integration/access-matrix.mjs';
-import { ANONYMOUS_HEADER, anonymous } from './app-api-session.mjs';
-import { assert, createRunner } from './smoke-runner.mjs';
-
-const IDS = {
-  ...MATRIX_OBJECTS,
-  modelId: 'the-matrix-model',
-  templateId: 'the-matrix-template',
-  userId: 'a-role-user',
-  number: '1',
-  index: '0',
-};
+import { accessMatrixSteps } from '../../tests/integration/smoke/access-matrix.mjs';
+import { createContext } from '../../tests/integration/smoke/context.mjs';
+import { createRunner } from './smoke-runner.mjs';
 
 /** @typedef {import('../../apps/app-api/test/access-table.ts').AccessRole} AccessRole */
 /** @typedef {{ route: string, role: AccessRole, path: string, body: unknown }} Request */
@@ -55,65 +47,76 @@ const asTheTableSays = (/** @type {Request} */ { route, role, path }) => {
   return { status, code };
 };
 
+/** The roles that sign in: all but the caller without a session. */
+const SIGNED_IN = ACCESS_ROLES.filter((role) => role !== 'anonymous');
+
 /**
  * Runs the matrix over an app that answers with `answer`, by default as the table says. A role's
  * token is its name with the number of its sign-in.
  * @param {(request: Request) => Answer | undefined} [answer]
+ * @param {{ model?: boolean }} [given] whether the step before the matrix gave its model
  */
-async function runMatrix(answer = () => undefined) {
+async function runMatrix(answer = () => undefined, { model = true } = {}) {
   /** @type {Request[]} */
   const requests = [];
   /** @type {string[]} */
   const signedInAgain = [];
-  /** @type {Record<string, string | undefined>} */
-  const roles = Object.fromEntries(
-    ACCESS_ROLES.map((role) => [role, role === 'anonymous' ? undefined : `${role} 1`]),
-  );
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (/** @type {string} */ url, /** @type {RequestInit} */ init) => {
-      const { pathname } = new URL(url);
-      const headers = new Headers(init.headers);
-      const token = headers.get('authorization')?.replace('Bearer ', '');
-      // A request without a token says so, or the suite's own session would go with it.
-      expect(headers.has(ANONYMOUS_HEADER)).toBe(token === undefined);
-      const role = /** @type {AccessRole} */ (token?.split(' ')[0] ?? 'anonymous');
-      const route =
-        PATTERNS.find(({ method, pattern }) => method === init.method && pattern.test(pathname))
-          ?.route ?? `${init.method} ${pathname}`;
-      const request = { route, role, path: pathname, body: init.body };
-      requests.push(request);
-      const { status, code } =
-        token !== undefined && token !== roles[role]
-          ? { status: 401, code: 'Unauthenticated' }
-          : (answer(request) ?? asTheTableSays(request));
-      return status === 204 || status === 303
-        ? new Response(null, { status })
-        : Response.json({ id: 'made', user: { id: 'the-guest' }, index: 0, code }, { status });
-    }),
-  );
+  /** @type {Record<string, number>} */
+  const signIns = {};
+  const tokenOf = (/** @type {string} */ role) => `${role} ${signIns[role]}`;
+  /** @type {typeof fetch} */
+  const send = async (url, init) => {
+    const { pathname } = new URL(String(url));
+    const token = new Headers(init?.headers).get('authorization')?.replace('Bearer ', '');
+    const role = /** @type {AccessRole} */ (token?.split(' ')[0] ?? 'anonymous');
+    const route =
+      PATTERNS.find(({ method, pattern }) => method === init?.method && pattern.test(pathname))
+        ?.route ?? `${init?.method} ${pathname}`;
+    const request = { route, role, path: pathname, body: init?.body };
+    requests.push(request);
+    const { status, code } =
+      token !== undefined && token !== tokenOf(role)
+        ? { status: 401, code: 'Unauthenticated' }
+        : (answer(request) ?? asTheTableSays(request));
+    return status === 204 || status === 303
+      ? new Response(null, { status })
+      : Response.json({ id: 'made', user: { id: 'the-guest' }, index: 0, code }, { status });
+  };
   const { step, results } = createRunner({ log: () => undefined, logError: () => undefined });
-  await accessMatrix({
+  const context = createContext({
     step,
-    assert,
-    anonymous,
-    signInAgain: async (role) => {
-      signedInAgain.push(role);
-      roles[role] = `${role} ${Number(roles[role]?.split(' ')[1]) + 1}`;
-    },
+    fetch: send,
     appApiUrl: 'http://app-api.test',
+    webUrl: 'https://web.test',
     readBudgetMs: 1000,
     writeBudgetMs: 1000,
-    roles,
-    ids: IDS,
+    caFile: 'no-certificate',
+    adminSession: {
+      current: async () => ({ token: tokenOf('admin') }),
+      renew: async () => {
+        throw new Error('the matrix signs in through the roles');
+      },
+    },
+    clientCertificatesApply: () => true,
   });
+  const signIn = (/** @type {string} */ role) => {
+    signIns[role] = (signIns[role] ?? 0) + 1;
+    const user = { id: `the-${role}`, iri: `iri of the ${role}` };
+    context.roles.keep(role, { token: tokenOf(role), user });
+  };
+  SIGNED_IN.forEach(signIn);
+  if (model) {
+    context.shared.give('matrixModel', { id: 'the-matrix-model' });
+  }
+  context.shared.give('matrixTemplate', { id: 'the-matrix-template' });
+  const signInAgain = async (/** @type {string} */ role) => {
+    signedInAgain.push(role);
+    signIn(role);
+  };
+  await accessMatrixSteps({ ...context, roles: { ...context.roles, signInAgain } });
   const [refusals, permitted] = results;
   return { refusals, permitted, results, requests, signedInAgain };
 }
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 describe('the calls of the access matrix', () => {
   it('are one for every route of the access table, and no other', () => {
@@ -176,8 +179,18 @@ describe('the access matrix', () => {
     expect(called.size).toBe(ACCESS_ROWS.length * ACCESS_ROLES.length);
     expect(requests.filter(({ path }) => /[{}]|undefined/.test(path))).toEqual([]);
     // Both calls that end the caller's sessions, as each role that has one.
-    const roles = ACCESS_ROLES.filter((role) => role !== 'anonymous');
-    expect(signedInAgain).toEqual([...roles, ...roles]);
+    expect(signedInAgain).toEqual([...SIGNED_IN, ...SIGNED_IN]);
+  });
+
+  it('calls nothing without the model of the step before it, and says so', async () => {
+    const { results, requests } = await runMatrix(undefined, { model: false });
+    const missing = expect.stringContaining('the model of the access matrix is not there');
+    // The second is skipped, as the first has failed already.
+    expect(results.map(({ status, error, detail }) => [status, error ?? detail])).toEqual([
+      ['failed', missing],
+      ['skipped', missing],
+    ]);
+    expect(requests).toEqual([]);
   });
 
   it('takes away what each call made at once, as the same role, and nothing of its own', async () => {
@@ -219,7 +232,6 @@ describe('the access matrix', () => {
     ['POST /api/session/end-all', 'answers another 2xx', { status: 200 }],
     ['POST /api/session/end-all', 'gives no answer', undefined],
   ])('signs the role in again when %s %s, and reports that alone', async (route, _what, answer) => {
-    const roles = ACCESS_ROLES.filter((role) => role !== 'anonymous');
     const { refusals, permitted, signedInAgain } = await runMatrix((request) => {
       if (request.route !== route || request.role !== 'admin') {
         return undefined;
@@ -231,7 +243,7 @@ describe('the access matrix', () => {
     });
     expect(refusals?.status).toBe('passed');
     // As in a run that passes: each role after both calls.
-    expect(signedInAgain).toEqual([...roles, ...roles]);
+    expect(signedInAgain).toEqual([...SIGNED_IN, ...SIGNED_IN]);
     expect(permitted?.error).toMatch(/^1 of \d+ calls differ:\n/);
     const got = answer === undefined ? 'fetch failed' : `HTTP ${answer.status}`;
     expect(permitted?.error).toContain(`${route} as admin: ${got}`);

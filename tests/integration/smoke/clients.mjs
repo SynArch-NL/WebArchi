@@ -13,15 +13,38 @@ export const JSON_HEADERS = Object.freeze({
 });
 
 /**
- * One caller of the app-api. `getJson` reads JSON within the budget of a read and fails on an answer
- * that is not 2xx; `postJson` sends JSON within the same budget, and parses the answer whatever its
- * status.
+ * One caller of the app-api. `getText` and `getJson` read within the budget of a read and fail on an
+ * answer that is not 2xx; `postJson` sends JSON within the same budget, and parses the answer whatever
+ * its status; `callJson` makes any call that JSON answers within the budget of a write, and parses the
+ * answer whatever its status.
  * @typedef {object} Client
  * @property {(url: string | URL, init?: RequestInit) => Promise<Response>} fetch
+ * @property {(url: string, accept: string) => Promise<{ response: Response, body: string }>} getText
  * @property {(url: string) => Promise<{ response: Response, json: any }>} getJson
  * @property {(url: string, body: unknown, headers?: Record<string, string>) =>
  *   Promise<{ response: Response, json: any }>} postJson
+ * @property {(url: string, init?: Omit<RequestInit, 'headers'> & {
+ *   headers?: Record<string, string> }) => Promise<{ response: Response, json: any }>} callJson
  */
+
+/**
+ * The JSON of an answer, whatever its status; nothing of one without content. An answer that is no
+ * JSON, such as the page with which the web's nginx answers for an app-api that does not, is told by
+ * its status.
+ * @param {Response} response
+ * @param {string} call
+ */
+async function jsonOf(response, call) {
+  if (response.status === 204) {
+    return undefined;
+  }
+  const body = await response.text();
+  try {
+    return JSON.parse(body);
+  } catch (cause) {
+    throw new Error(`${call} answered HTTP ${response.status} without JSON`, { cause });
+  }
+}
 
 /** The headers that say who calls, which only a client writes. */
 const CREDENTIALS = Object.freeze(['authorization', 'cookie']);
@@ -35,10 +58,18 @@ const CREDENTIALS = Object.freeze(['authorization', 'cookie']);
  * @param {readonly string[]} options.origins where a credential may go: the app-api and the web. A call
  *   without one, as a person at the sign-in screen makes it, may go anywhere, such as to the provider
  * @param {number} options.readBudgetMs the hard limit of a read
+ * @param {number} options.writeBudgetMs the hard limit of a write, with its validation
  * @param {() => Record<string, string> | Promise<Record<string, string>>} options.credential
  * @returns {Client}
  */
-export function createClient({ who, fetch: send, origins, readBudgetMs, credential }) {
+export function createClient({
+  who,
+  fetch: send,
+  origins,
+  readBudgetMs,
+  writeBudgetMs,
+  credential,
+}) {
   /** @type {Client['fetch']} */
   async function call(url, init = {}) {
     const headers = new Headers(init.headers);
@@ -57,16 +88,22 @@ export function createClient({ who, fetch: send, origins, readBudgetMs, credenti
     }
     return send(url, { ...init, headers });
   }
+  /** @type {Client['getText']} */
+  async function getText(url, accept) {
+    const { response, body } = await withinBudget(`GET ${url}`, readBudgetMs, async (signal) => {
+      const response = await call(url, { headers: { accept }, signal });
+      return { response, body: await response.text() };
+    });
+    if (!response.ok) {
+      throw new Error(`GET ${url} answered HTTP ${response.status}`);
+    }
+    return { response, body };
+  }
   return {
     fetch: call,
+    getText,
     async getJson(url) {
-      const { response, body } = await withinBudget(`GET ${url}`, readBudgetMs, async (signal) => {
-        const response = await call(url, { headers: { accept: 'application/json' }, signal });
-        return { response, body: await response.text() };
-      });
-      if (!response.ok) {
-        throw new Error(`GET ${url} answered HTTP ${response.status}`);
-      }
+      const { response, body } = await getText(url, 'application/json');
       return { response, json: JSON.parse(body) };
     },
     async postJson(url, body, headers = {}) {
@@ -76,7 +113,15 @@ export function createClient({ who, fetch: send, origins, readBudgetMs, credenti
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(readBudgetMs),
       });
-      return { response, json: response.status === 204 ? undefined : await response.json() };
+      return { response, json: await jsonOf(response, `POST ${url}`) };
+    },
+    async callJson(url, { headers = {}, ...init } = {}) {
+      const response = await call(url, {
+        ...init,
+        headers: { accept: 'application/json', ...headers },
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      return { response, json: await jsonOf(response, `${init.method ?? 'GET'} ${url}`) };
     },
   };
 }

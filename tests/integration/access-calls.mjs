@@ -1,4 +1,4 @@
-// The calls of the access matrix (access-matrix.mjs) as the roles that the reviewed table lets in
+// The calls of the access matrix (smoke/access-matrix.mjs) as the roles that the reviewed table lets in
 // (apps/app-api/test/access-table.ts, #322): what each route is sent, and what it answers then. The
 // calls use the IDs of what the matrix made, so a permitted call does what the route is for, and
 // answers 2xx. The few that cannot, or that would take something away from the steps after them, are
