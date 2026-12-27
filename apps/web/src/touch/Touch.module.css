@@ -432,6 +432,13 @@
   background: var(--color-hover);
 }
 
+.row[aria-disabled='true'],
+.pickRow .barButton:disabled {
+  background: transparent;
+  cursor: default;
+  opacity: 0.5;
+}
+
 .rowText {
   flex: 1;
   min-width: 0;
@@ -839,6 +846,19 @@
 .pickerNote {
   margin: 0;
   padding: 12px;
+}
+
+/* What the picker says about a creation that waits for the model's folders (#598): a place of one
+   height, empty or not, so that no row of the list below it moves. A longer text scrolls in it. */
+.waitPlace {
+  flex: none;
+  height: calc(3 * 1.5em + 8px);
+  padding: 0 12px 8px;
+  overflow: auto;
+}
+
+.waitPlace p {
+  margin: 0;
 }
 
 .virtualRows {

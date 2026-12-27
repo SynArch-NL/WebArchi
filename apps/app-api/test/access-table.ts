@@ -4,7 +4,7 @@
 //
 // - route-table.test.ts, in `pnpm check`: every route has its row here, and what the route declares
 //   (`'x-access'`, ADR-0016) in the committed OpenAPI document is what its row requires;
-// - the 401/403 matrix of the smoke suite (tests/integration/access-matrix.mjs): every route, called
+// - the 401/403 matrix of the smoke suite (tests/integration/smoke/access-matrix.mjs): every route, called
 //   as every role, answers what its row says.
 //
 // How to read it: each group says who gets in, and lists its routes, each with the reason why that

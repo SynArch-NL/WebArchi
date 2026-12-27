@@ -17,6 +17,10 @@
 //   and the types of new ones that the rules allow from the source, before the relationship.
 // - From `New Element` of the search over the model (#173), it finds or creates an element without
 //   a view: choosing one of the model shows its sheet, and a new one is created in its folder.
+// - A new element chosen while the folders of the model are still being read is created once they
+//   are, and the picker stays open until then (`createWhenRead.ts`, #598). Meanwhile it takes no
+//   other choice and no other name: closing it gives the creation up. What it says about the wait
+//   has a place above the list from the opening on, so that no row moves under a second tap.
 // With an empty field, "New" comes first; with a text, the matches in the model do, with a few
 // types to create below them and the rest a tap away. Beyond the matches of one answer of the
 // search, a row at their end reads the next ones (#183). The lists are virtual, so that a model of
@@ -60,6 +64,7 @@ import {
   type NewProfile,
 } from './newEntries.ts';
 import { cls } from './classes.ts';
+import { useCreateWhenRead } from './createWhenRead.ts';
 
 /** The layers of the choice: those of the search's type menus, without the relations. */
 const LAYERS = TYPE_MENUS.filter((menu) => menu.id !== 'relations').map((menu) => ({
@@ -130,6 +135,8 @@ export interface AddPickerProps {
   /** The view's viewpoint, which limits the types. */
   readonly viewpoint: string | undefined;
   readonly profiles: readonly NewProfile[];
+  /** Whether the model's folders are read, into which `onCreate` puts a new element. */
+  readonly foldersRead: boolean;
   /** The elements that the view shows. */
   readonly inView: ReadonlySet<string>;
   readonly onClose: () => void;
@@ -197,6 +204,7 @@ function PickerContent({
   open,
   viewpoint,
   profiles,
+  foldersRead,
   inView,
   connect,
   withoutView,
@@ -208,6 +216,8 @@ function PickerContent({
   const { t } = useTranslation();
   const [text, setText] = useState('');
   const [layer, setLayer] = useState<string | undefined>(undefined);
+  /** Whether a creation may have to wait in this opening, whose messages then keep their place. */
+  const [mayWait] = useState(!foldersRead);
   /** The search field, which takes the keys again after a layer chosen with a mouse. */
   const searchField = useRef<HTMLInputElement>(null);
   /**
@@ -427,14 +437,33 @@ function PickerContent({
     const image = profiles.find((each) => each.id === entry.profile?.id)?.imageUrl;
     return image === undefined ? entry.elementType : `${IMAGE_ICON}${image}`;
   };
-  const create = (entry: NewEntry) => {
+  /** The name of a new entry: with the name typed, unless it takes none. */
+  const nameOfNew = (entry: NewEntry, name: string) =>
+    name === '' || entry.object !== undefined
+      ? entry.label
+      : t('touch.add.named', { name, type: entry.label });
+  const create = ({ entry, name }: { readonly entry: NewEntry; readonly name: string }) => {
     close();
     // Only a type that made an element is one used last.
-    if (onCreate(entry, typed)) {
+    if (onCreate(entry, name)) {
       rememberType(entry.key);
     }
+    return undefined;
   };
+  const { ask, waiting, refused } = useCreateWhenRead({
+    modelId,
+    foldersRead,
+    open,
+    // `⊕` may take over a picker that is open, and gives it back when its gesture is dropped.
+    use: connect,
+    create,
+    notRead: (message) => t('touch.add.notCreated', { message }),
+  });
+  const waits = waiting !== undefined;
   const add = (match: SearchNode, withConnections: boolean) => {
+    if (waits) {
+      return;
+    }
     close();
     onAdd(
       {
@@ -483,6 +512,8 @@ function PickerContent({
             <button
               type="button"
               className={cls('row')}
+              // Not disabled, which would take the focus, and Escape with it, from the picker.
+              aria-disabled={waits}
               aria-label={t(shownHere ? 'touch.add.existingInView' : 'touch.add.existing', {
                 name,
                 type: match.specialization?.name ?? defaultName(match.type),
@@ -506,6 +537,7 @@ function PickerContent({
               <MenuTrigger>
                 <Button
                   className={cls('barButton')}
+                  isDisabled={waits}
                   aria-label={t('touch.add.options', { name: match.label })}
                 >
                   <span aria-hidden="true">⋯</span>
@@ -538,19 +570,19 @@ function PickerContent({
           <button
             type="button"
             className={cls('row')}
+            aria-disabled={waits}
             onClick={() => {
-              create(entry);
+              if (!waits) {
+                // The view's own objects go into no folder.
+                (entry.object === undefined ? ask : create)({ entry, name: typed });
+              }
             }}
           >
             <span aria-hidden="true" className={cls('plus')}>
               +
             </span>
             <MenuIcon icon={iconOf(entry)} className={cls('listIcon')} />
-            <span className={cls('rowText')}>
-              {typed === '' || entry.object !== undefined
-                ? entry.label
-                : t('touch.add.named', { name: typed, type: entry.label })}
-            </span>
+            <span className={cls('rowText')}>{nameOfNew(entry, typed)}</span>
           </button>
         );
       }
@@ -579,6 +611,8 @@ function PickerContent({
           className={cls('searchField')}
           aria-label={connect === undefined ? t('touch.add.search') : t('touch.connect.search')}
           value={text}
+          // The name that was asked for is the one that is made.
+          isReadOnly={waits}
           onChange={(value) => {
             setText(value);
             setAllMatches(false);
@@ -635,6 +669,20 @@ function PickerContent({
           </Popover>
         </Select>
       </div>
+      {mayWait ? (
+        <div className={cls('waitPlace')}>
+          {waiting === undefined ? null : (
+            <p role="status" className={cls('muted')}>
+              {t('touch.add.waiting', { what: nameOfNew(waiting.entry, waiting.name) })}
+            </p>
+          )}
+          {refused === undefined ? null : (
+            <p role="alert" className={cls('error')}>
+              {refused}
+            </p>
+          )}
+        </div>
+      ) : null}
       <div ref={body} className={cls('pickerBody')}>
         <div className={cls('virtualRows')} style={{ height: virtual.getTotalSize() }}>
           {virtual.getVirtualItems().map((item) => {

@@ -1586,7 +1586,10 @@ export const en = {
       details: 'Details of {{name}}',
       cancel: 'Cancel',
       create: 'Create',
-      notCreated: 'The view was not created: the model is still being read. Try again.',
+      waiting: 'Reading the folders of the model, then creating the view…',
+      notCreated:
+        'The view was not created, as the folders of the model could not be read: {{message}}',
+      noFolder: 'The view was not created: the model has no folder for views.',
     },
     view: {
       label: 'View {{name}}',
@@ -1624,7 +1627,10 @@ export const en = {
       add: 'Add',
       withoutConnections: 'Add without connections',
       named: '"{{name}}" as {{type}}',
-      notCreated: 'The element was not created: the model is still being read. Try again.',
+      waiting: 'Reading the folders of the model, then creating {{what}}… Close to cancel.',
+      notCreated:
+        'The element was not created, as the folders of the model could not be read: {{message}}',
+      noFolder: 'The element was not created: the model has no folder for its type.',
     },
     object: {
       close: 'Close',

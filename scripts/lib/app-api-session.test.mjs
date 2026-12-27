@@ -95,6 +95,13 @@ describe('signIn', () => {
     ).rejects.toThrow(/HTTP 403 EmailNotVerified/);
   });
 
+  it('has no fetch of its own, so that nobody signs in through the global one by accident (#322)', async () => {
+    const fake = fakeFetch();
+    globalThis.fetch = fake.fetch;
+    await expect(signIn({ appApiUrl: APP_API, retryMs: 1 })).rejects.toThrow(TypeError);
+    expect(fake.calls).toEqual([]);
+  });
+
   it('gives up on NoUsers after the wait, and refuses any other answer', async () => {
     const fake = fakeFetch({ noUsersFirst: 99 });
     await expect(
