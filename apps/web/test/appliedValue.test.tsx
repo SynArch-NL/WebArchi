@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
 
-// What a control shows around an edit of its value (`model/appliedValue.ts`, #305): one rule, asked
-// here of the two controls that hold it, the colour picker behind a swatch and the number field,
-// against an app-api whose answers and reads the test holds back. That each shell's own controls
-// follow it is in appearance.test.tsx and touchStyle.test.tsx. Then the same of a text field, which has
-// a rule of its own (`model/draft.ts`): a text that is applied stays as a value does (#573), and a
-// refusal that reads nothing again leaves it.
+// What a control shows around an edit of its value (`model/appliedValue.ts`, #305, #573): one rule,
+// asked here of the three controls that hold it, the colour picker behind a swatch, the number field,
+// and the text field, against an app-api whose answers and reads the test holds back. That each shell's
+// own controls follow it is in appearance.test.tsx and touchStyle.test.tsx. Then what a text field has of
+// its own (`model/draft.ts`): a refusal that reads nothing again leaves the text.
 
 import { useQuery } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -25,6 +24,7 @@ import { useColourPicker } from '../src/model/colourPicker.ts';
 import { useDraft } from '../src/model/draft.ts';
 import { useNumberField } from '../src/model/numberField.ts';
 import { documentationEdit, useEditSelection } from '../src/model/propertyEdits.ts';
+import { useFormatDraft } from '../src/views/componentEdits.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { gate } from './gate.ts';
@@ -40,7 +40,10 @@ const CLIENT = '1337';
 
 interface ControlProps {
   readonly stored: string;
-  readonly onValue: (value: string) => void;
+  /** The version of the object with the stored value. */
+  readonly version: string;
+  /** Applies a value, at the version of what the control showed when it was begun, where it tells one. */
+  readonly onValue: (value: string, version?: string) => void;
 }
 
 function Swatch({ stored, onValue }: ControlProps) {
@@ -48,13 +51,14 @@ function Swatch({ stored, onValue }: ControlProps) {
   return <input ref={picker} type="color" aria-label="Value" defaultValue={stored} />;
 }
 
-function NumberControl({ stored, onValue }: ControlProps) {
+function NumberControl({ stored, version, onValue }: ControlProps) {
+  const draft = useFormatDraft({ components: [], versions: { [CLIENT]: version }, viewId: '' });
   const { text, change, commit, leave } = useNumberField(Number(stored), {
     min: 0,
     max: 255,
-    onStart: undefined,
+    onStart: draft.start,
     onValue: (value) => {
-      onValue(String(value));
+      onValue(String(value), draft.versions()[CLIENT]);
     },
   });
   return (
@@ -77,8 +81,8 @@ function NumberControl({ stored, onValue }: ControlProps) {
   );
 }
 
-function TextControl({ stored, onValue }: ControlProps) {
-  const { draft, change, commit, leave, giveUp } = useDraft(stored, 'v-1', onValue);
+function TextControl({ stored, version, onValue }: ControlProps) {
+  const { draft, change, commit, leave, giveUp } = useDraft(stored, version, onValue);
   return (
     <input
       aria-label="Value"
@@ -101,12 +105,17 @@ function TextControl({ stored, onValue }: ControlProps) {
 /** How an operation is answered: made and stored, made but overtaken by another's, refused, or not. */
 type Outcome = 'made' | 'overtaken' | 'refused' | 'conflict' | 'unknown';
 
+/** The version that Client has with a value stored. */
+const versionOf = (stored: string) => `v of ${stored}`;
+
 /** The value that the controls show is the documentation of Client. */
 function appApi(stored: string) {
   const api = {
     stored,
     /** The values sent, `other` for an edit of something else. */
     sent: [] as string[],
+    /** The versions that the edits of the value expected. */
+    expected: [] as string[],
     /** The outcomes of the operations to come, each after its gate; `made` when none is left. */
     outcomes: [] as { readonly outcome: Outcome; readonly after?: Promise<void> }[],
     reads: 0,
@@ -117,12 +126,19 @@ function appApi(stored: string) {
     http.get(`*/api/models/${MODEL}/concepts/${CLIENT}`, async () => {
       api.reads += 1;
       await api.readsAfter;
-      return HttpResponse.json({ ...fixtures.concepts[CLIENT], documentation: api.stored });
+      return HttpResponse.json({
+        ...fixtures.concepts[CLIENT],
+        documentation: api.stored,
+        version: versionOf(api.stored),
+      });
     }),
     http.post(`*/api/models/${MODEL}/operations`, async ({ request }) => {
       const { operation } = (await request.json()) as OperationRequest;
       const value = operation.type === 'setDocumentation' ? operation.documentation : undefined;
       api.sent.push(value ?? 'other');
+      if (operation.type === 'setDocumentation') {
+        api.expected.push(operation.expected);
+      }
       const { outcome, after } = api.outcomes.shift() ?? { outcome: 'made' };
       await after;
       if (outcome === 'refused') {
@@ -172,22 +188,22 @@ function Panel({
   if (data === undefined) {
     return null;
   }
-  const set = (documentation: string) => {
+  const set = (documentation: string, expected = data.version) => {
     const target = { kind: 'concept', id: CLIENT } as const;
-    void run('Value', { type: 'setDocumentation', target, documentation, expected: 'v-1' });
+    void run('Value', { type: 'setDocumentation', target, documentation, expected });
   };
-  const onValue = (documentation: string) => {
+  const onValue = (documentation: string, version?: string) => {
     if (way === 'selection') {
-      edit('Value', 'v-1', documentationEdit(documentation));
+      edit('Value', data.version, documentationEdit(documentation));
     } else if (way === 'report') {
       report('Value', new Error('The edit could not begin.'));
     } else {
-      set(documentation);
+      set(documentation, version);
     }
   };
   return (
     <>
-      <Control key={shown} stored={data.documentation} onValue={onValue} />
+      <Control key={shown} stored={data.documentation} version={data.version} onValue={onValue} />
       <button
         type="button"
         onClick={() => {
@@ -293,12 +309,22 @@ function applyIn(field: HTMLInputElement) {
   }
 }
 
-/** What is chosen or typed comes to nothing: Escape in the picker, or Enter on no whole number. */
+/** Waits until a value is stored and read. */
+async function storedAndRead(value: string) {
+  await waitFor(() => {
+    expect(screen.getByLabelText('Stored').textContent).toBe(value);
+  });
+}
+
+/** What is chosen or typed comes to nothing: Escape in the picker or a text, or Enter on no whole number. */
 function giveUpIn(field: HTMLInputElement) {
   if (field.type === 'color') {
     const opened = field.value;
     fireEvent.click(field);
     typeIn(field, opened);
+  } else if (field.type === 'text') {
+    typeIn(field, 'Who');
+    fireEvent.keyDown(field, { key: 'Escape' });
   } else {
     typeIn(field, '1.9');
     applyIn(field);
@@ -394,10 +420,29 @@ async function showControl(
   };
 }
 
-const CONTROLS = [
-  { name: 'a swatch', Control: Swatch, a: '#aaaaaa', b: '#bbbbbb', c: '#cccccc', part: '#dddddd' },
-  { name: 'a number field', Control: NumberControl, a: '10', b: '200', c: '30', part: '20' },
-];
+const [A, B, C] = ['Who buys.', 'Who pays.', 'Who asks.'];
+const SWATCH = {
+  name: 'a swatch',
+  Control: Swatch,
+  a: '#aaaaaa',
+  b: '#bbbbbb',
+  c: '#cccccc',
+  part: '#dddddd',
+};
+const NUMBER = {
+  name: 'a number field',
+  Control: NumberControl,
+  a: '10',
+  b: '200',
+  c: '30',
+  part: '20',
+};
+const TEXT = { name: 'a text field', Control: TextControl, a: A, b: B, c: C, part: 'Who' };
+const CONTROLS = [SWATCH, NUMBER, TEXT];
+/** Those that show the stored value again after every refusal. */
+const VALUES = [SWATCH, NUMBER];
+/** Those whose edit expects the version of what they showed when the typing began. */
+const TYPED = [NUMBER, TEXT];
 
 describe.each(CONTROLS)('what $name shows around an edit (#305)', ({ Control, a, b, c, part }) => {
   const show = (options?: ShowOptions) => showControl(Control, a, options);
@@ -423,18 +468,6 @@ describe.each(CONTROLS)('what $name shows around an edit (#305)', ({ Control, a,
     expect(field.value).toBe(b);
     await reads.end();
     expect(field.value).toBe(a);
-  });
-
-  it('is the stored value after a refusal that reads nothing again; the same can be sent again', async () => {
-    const { api, choose, sent, field } = await show();
-    api.outcomes.push({ outcome: 'refused' });
-    choose(b);
-    await waitFor(() => {
-      expect(field.value).toBe(a);
-    });
-    expect(api.reads).toBe(1);
-    choose(b);
-    await sent(b, b);
   });
 
   it('is what the read brings after a refusal that reads the model again', async () => {
@@ -567,6 +600,7 @@ describe.each(CONTROLS)('what $name shows around an edit (#305)', ({ Control, a,
     choose(b);
     await sent(b);
     choose(a);
+    expect(field.value).toBe(a);
     await sent(b, a);
     await reads.end();
     expect(field.value).toBe(a);
@@ -664,6 +698,85 @@ describe.each(CONTROLS)('what $name shows around an edit (#305)', ({ Control, a,
     expect(field.value).toBe(b);
   });
 
+  it('is an edit again after an Undo of it, while both wait behind a gesture (#573)', async () => {
+    const { choose, press, sent, field } = await show();
+    press('Wait in a view');
+    choose(b);
+    press('Undo');
+    choose(b);
+    press('Wait no more');
+    await sent(b, a, b);
+    await storedAndRead(b);
+    expect(field.value).toBe(b);
+  });
+
+  it('is the value applied while its edit waits, and another edit is stored and read (#573)', async () => {
+    const { api, choose, press, sent, field, given } = await show();
+    press('Wait in a view');
+    choose(b);
+    press('Edit in another view');
+    await sent('other');
+    await waitFor(() => {
+      expect(api.reads).toBe(2);
+    });
+    await readsSettled();
+    expect(field.value).toBe(b);
+    // Leaving the field once more is no second edit.
+    fireEvent.focus(field);
+    fireEvent.blur(field);
+    press('Wait no more');
+    await sent('other', b);
+    await storedAndRead(b);
+    expect(field.value).toBe(b);
+    expect(given).not.toContain(a);
+  });
+
+  it('is the value applied also when the editing came to rest just before (#573)', async () => {
+    const { type, apply, press, sent, holdReads, field, given } = await show();
+    type(b);
+    const reads = holdReads();
+    act(() => {
+      press('Tell something');
+      apply();
+    });
+    await sent(b);
+    await reads.begun();
+    await reads.end();
+    expect(field.value).toBe(b);
+    expect(given).not.toContain(a);
+  });
+
+  it("is another user's value over the one applied and read only once the edits that wait are done", async () => {
+    const { choose, press, sent, changedElsewhere, field } = await show();
+    choose(b);
+    press('Wait in a view');
+    press('Edit another');
+    await storedAndRead(b);
+    await changedElsewhere(c);
+    expect(field.value).toBe(b);
+    press('Wait no more');
+    await sent(b, 'other');
+    await waitFor(() => {
+      expect(field.value).toBe(c);
+    });
+  });
+});
+
+describe.each(VALUES)('what $name shows after no edit (#305)', ({ Control, a, b }) => {
+  const show = (options?: ShowOptions) => showControl(Control, a, options);
+
+  it('is the stored value after a refusal that reads nothing again; the same can be sent again', async () => {
+    const { api, choose, sent, field } = await show();
+    api.outcomes.push({ outcome: 'refused' });
+    choose(b);
+    await waitFor(() => {
+      expect(field.value).toBe(a);
+    });
+    expect(api.reads).toBe(1);
+    choose(b);
+    await sent(b, b);
+  });
+
   it.each([
     { edit: "a reader's edit", canEdit: false, way: 'run' as const },
     { edit: "a reader's edit of the selection", canEdit: false, way: 'selection' as const },
@@ -678,6 +791,45 @@ describe.each(CONTROLS)('what $name shows around an edit (#305)', ({ Control, a,
     expect(api.sent).toEqual([]);
   });
 });
+
+describe.each(TYPED)(
+  'the version that an edit of $name expects (#573)',
+  ({ Control, a, b, c, part }) => {
+    it('is that of the value shown, so that a change of another user that was not shown conflicts', async () => {
+      const { api, choose, press, sent, changedElsewhere, field } = await showControl(Control, a);
+      api.outcomes.push({ outcome: 'conflict' }, { outcome: 'conflict' });
+      press('Wait in a view');
+      choose(b);
+      await changedElsewhere(c);
+      // The typing goes on from the value that waits, and not from the one read.
+      expect(field.value).toBe(b);
+      choose(part);
+      press('Wait no more');
+      await sent(b, part);
+      expect(api.expected).toEqual([versionOf(a), versionOf(a)]);
+      await waitFor(() => {
+        expect(field.value).toBe(c);
+      });
+      // And from here on it is the one read.
+      choose(b);
+      await sent(b, part, b);
+      expect(api.expected.at(-1)).toBe(versionOf(c));
+    });
+
+    it('is that of the value applied once this is read back, also while another edit waits', async () => {
+      const { api, choose, press, sent, field } = await showControl(Control, a);
+      choose(b);
+      press('Wait in a view');
+      press('Edit another');
+      await storedAndRead(b);
+      expect(field.value).toBe(b);
+      choose(part);
+      press('Wait no more');
+      await sent(b, 'other', part);
+      expect(api.expected).toEqual([versionOf(a), versionOf(b)]);
+    });
+  },
+);
 
 describe('a number field by itself (#305)', () => {
   /** Shows the field with a number stored, between 0 and 255. */
@@ -713,168 +865,84 @@ describe('a number field by itself (#305)', () => {
   });
 });
 
-describe('what a text field shows around an edit (#573)', () => {
-  const [A, B, C] = ['Who buys.', 'Who pays.', 'Who asks.'];
-  const show = (options?: ShowOptions) => showControl(TextControl, A, options);
-  const press = (field: HTMLInputElement, key: string) => {
-    fireEvent.keyDown(field, { key });
+describe('a text field by itself (#573)', () => {
+  /** Shows the field with an edit applied that will be refused for a reason that reads nothing again. */
+  const showRefused = async () => {
+    const shown = await showControl(TextControl, A);
+    const answer = gate();
+    shown.api.outcomes.push({ outcome: 'refused', after: answer.passed });
+    shown.choose(B);
+    await shown.sent(B);
+    const refuse = async () => {
+      answer.open();
+      await screen.findByRole('alert');
+      await act(() => Promise.resolve());
+      expect(shown.field.value).toBe(B);
+    };
+    return { ...shown, refuse };
   };
 
-  it('is the text applied until the read after the edit is in, never the one before', async () => {
-    const { choose, sent, holdReads, changedElsewhere, field, given } = await show();
-    const reads = holdReads();
-    choose(B);
-    await sent(B);
-    await reads.begun();
-    expect(field.value).toBe(B);
-    await reads.end();
-    expect(field.value).toBe(B);
-    expect(given).not.toContain(A);
-    await changedElsewhere(C);
-    expect(field.value).toBe(C);
-  });
-
-  it('is the text applied while its edit waits, and another edit is stored and read', async () => {
-    const { api, choose, press: click, sent, field, given } = await show();
-    click('Wait in a view');
-    choose(B);
-    // The same typed again is no second edit.
-    choose(B);
-    click('Edit in another view');
-    await sent('other');
-    await waitFor(() => {
-      expect(api.reads).toBe(2);
-    });
-    await readsSettled();
-    expect(field.value).toBe(B);
-    // Neither is Enter, nor leaving the field once more.
-    press(field, 'Enter');
+  it('keeps a refused text, which Enter sends again, and leaving the field alone does not', async () => {
+    const { api, refuse, apply, sent, field } = await showRefused();
+    await refuse();
+    expect(api.reads).toBe(1);
+    fireEvent.focus(field);
     fireEvent.blur(field);
-    click('Wait no more');
-    await sent('other', B);
-    await waitFor(() => {
-      expect(screen.getByLabelText('Stored').textContent).toBe(B);
-    });
+    apply();
+    await sent(B, B);
+    await storedAndRead(B);
     expect(field.value).toBe(B);
-    expect(given).not.toContain(A);
   });
 
-  it('is the text that waits, and not another one that is read meanwhile', async () => {
-    const { choose, press: click, sent, field, changedElsewhere } = await show();
-    click('Wait in a view');
-    choose(B);
-    await changedElsewhere(C);
+  it('keeps a refused text until something is read again after an edit, or another text is stored', async () => {
+    const { refuse, press, field } = await showRefused();
+    await refuse();
+    press('Tell something');
+    await act(() => Promise.resolve());
     expect(field.value).toBe(B);
-    click('Wait no more');
-    await sent(B);
-  });
-
-  it('is the text applied also when the editing came to rest just before', async () => {
-    const { type, press: click, sent, holdReads, field, given } = await show();
-    type(B);
-    const reads = holdReads();
-    act(() => {
-      click('Tell something');
-      press(field, 'Enter');
-    });
-    await sent(B);
-    await reads.begun();
-    await reads.end();
-    expect(field.value).toBe(B);
-    expect(given).not.toContain(A);
-  });
-
-  it('is an edit again for the stored text while the text applied last waits', async () => {
-    const { choose, press: click, sent, field } = await show();
-    click('Wait in a view');
-    choose(B);
-    choose(A);
-    expect(field.value).toBe(A);
-    click('Wait no more');
-    await sent(B, A);
-    await waitFor(() => {
-      expect(screen.getByLabelText('Stored').textContent).toBe(A);
-    });
-    expect(field.value).toBe(A);
-  });
-
-  it('is the text applied last after a typing given up while its edit waits', async () => {
-    const { choose, type, press: click, sent, field } = await show();
-    click('Wait in a view');
-    choose(B);
-    type(C);
-    press(field, 'Escape');
-    expect(field.value).toBe(B);
-    click('Wait no more');
-    await sent(B);
-  });
-
-  it('is the stored text at once after a refusal that reads the model again, and what the read brings', async () => {
-    const { api, choose, holdReads, field } = await show();
-    api.outcomes.push({ outcome: 'conflict' });
-    api.stored = C;
-    const reads = holdReads();
-    choose(B);
-    await screen.findByRole('alert');
-    await reads.begun();
+    press('Edit another');
     await waitFor(() => {
       expect(field.value).toBe(A);
     });
-    await reads.end();
-    expect(field.value).toBe(C);
+    cleanup();
+    const another = await showRefused();
+    await another.refuse();
+    await another.changedElsewhere(C);
+    expect(another.field.value).toBe(C);
   });
 
-  it('is the stored text when the read brings the one from before', async () => {
-    const { api, choose, holdReads, field } = await show();
-    api.outcomes.push({ outcome: 'overtaken' });
-    const reads = holdReads();
-    choose(B);
-    await reads.begun();
+  it.each([
+    { how: 'by Enter alone', again: applyIn },
+    {
+      how: 'typed again and left',
+      again: (field: HTMLInputElement) => {
+        typeIn(field, B);
+        fireEvent.blur(field);
+      },
+    },
+  ])('sends a refused text again $how, also while another edit waits', async ({ again }) => {
+    const { refuse, press, sent, field } = await showRefused();
+    press('Wait in a view');
+    press('Edit another');
+    await refuse();
+    again(field);
+    // One edit, also when the field is left after it.
+    fireEvent.focus(field);
+    fireEvent.blur(field);
+    press('Wait no more');
+    await sent(B, 'other', B);
+    await storedAndRead(B);
     expect(field.value).toBe(B);
-    await reads.end();
-    expect(field.value).toBe(A);
   });
 
-  it('stays after a refusal that reads nothing again, and can be sent again', async () => {
-    const { api, choose, sent, field } = await show();
-    api.outcomes.push({ outcome: 'refused' });
-    choose(B);
-    await screen.findByRole('alert');
-    await act(() => Promise.resolve());
-    expect(api.reads).toBe(1);
-    expect(field.value).toBe(B);
-    press(field, 'Enter');
-    await sent(B, B);
-  });
-
-  it("is another user's text once the one applied was read, also while an edit waits", async () => {
-    const { choose, press: click, sent, changedElsewhere, field } = await show();
-    click('Hold the reads');
-    choose(B);
-    await sent(B);
-    click('Wait in a view');
-    click('Edit another');
-    await changedElsewhere(B);
-    expect(field.value).toBe(B);
-    await changedElsewhere(C);
-    expect(field.value).toBe(C);
-    click('Wait no more');
-    await sent(B, 'other');
-  });
-
-  it('is what is typed while the edit of the one before is refused, which can be typed and sent again', async () => {
-    const { api, choose, type, apply, sent, field } = await show();
-    const answer = gate();
-    api.outcomes.push({ outcome: 'refused', after: answer.passed });
-    choose(B);
-    await sent(B);
-    type(C);
-    answer.open();
-    await screen.findByRole('alert');
-    await act(() => Promise.resolve());
-    expect(field.value).toBe(C);
-    type(B);
+  it('makes no edit by Enter of a stored text that nobody typed, while another edit waits', async () => {
+    const { api, apply, press, sent } = await showControl(TextControl, A);
+    press('Wait in a view');
+    press('Edit another');
     apply();
-    await sent(B, B);
+    press('Wait no more');
+    await sent('other');
+    await readsSettled();
+    expect(api.sent).toEqual(['other']);
   });
 });

@@ -1,5 +1,5 @@
-// What a control shows around an edit of its value: one rule for the swatches and the number fields
-// of both shells (#305).
+// What a control shows around an edit of its value: one rule for the swatches, the number fields, and
+// the text fields of both shells (#305, #573).
 // - What is typed or chosen and not applied yet never gives way to a stored value.
 // - What was applied stays shown until the editing is at rest (`useEditingRest`), so that the value
 //   from before the edit does not come back until the read that brings the new one. The control then
@@ -14,8 +14,11 @@
 //   before that edit is read, and the same value again after Default, Undo, or a refusal; and Enter
 //   followed by the browser's change event is one edit. Where the control cannot know what is stored,
 //   as before a read, a value that turns out to change nothing is not kept for Undo.
-// The text fields have a rule of their own (`model/draft.ts`): a text that was applied stays shown as a
-// value here, and also after a refusal that reads nothing again, as a long text would otherwise be lost.
+// - A typing goes on from what the control shows, and so does the version that its edit expects: that of
+//   the stored value as read, or that of the typing before when the value applied then still shows and
+//   another is stored (`begin`). So a change by someone else that the control did not show conflicts, and
+//   is not overwritten.
+// The text fields add what a text needs (`model/draft.ts`): one that was refused stays (`stays`).
 
 import { useEffect, useMemo, useRef } from 'react';
 
@@ -23,7 +26,11 @@ import { useEditingActions, useEditingRest } from '../editing/EditingContext.tsx
 
 /** What a control tells of the value typed or chosen in it. */
 export interface AppliedValue<T> {
-  /** Something is typed or chosen; answers whether it began now. */
+  /**
+   * Something is typed or chosen; answers whether it began now, on the stored value, so that its edit
+   * can take the version of that value. An edit of what goes on from a value applied before, which
+   * shows while another is stored, expects what the edit of that value did.
+   */
   readonly begin: () => boolean;
   /** Whether something is typed or chosen that is not applied yet. */
   readonly underWay: () => boolean;
@@ -33,19 +40,24 @@ export interface AppliedValue<T> {
   readonly giveUp: () => void;
 }
 
-/**
- * The value of a control that has `stored` and shows a value by `show`. `of` names what the value
- * belongs to, for a control that stays when another object is shown in it.
- */
+/** What a control says of its value besides. */
+export interface AppliedValueOptions {
+  /** What the value belongs to, for a control that stays when another object is shown in it. */
+  readonly of?: string | undefined;
+  /** Whether the control goes on showing the value applied last, now that its edit is done. */
+  readonly stays?: () => boolean;
+}
+
+/** The value of a control that has `stored` and shows a value by `show`. */
 export function useAppliedValue<T>(
   stored: T,
   show: (value: T) => void,
-  of?: string,
+  { of, stays = () => false }: AppliedValueOptions = {},
 ): AppliedValue<T> {
   const rested = useEditingRest();
   const { underWay: editUnderWay, asked, atRest } = useEditingActions();
-  const latest = useRef({ stored, show });
-  latest.current = { stored, show };
+  const latest = useRef({ stored, show, stays });
+  latest.current = { stored, show, stays };
   /** The value applied last, or the stored one that came after it. */
   const applied = useRef(stored);
   /** What was asked of the editing when `applied` was the value for certain; nothing when it was not. */
@@ -62,7 +74,7 @@ export function useAppliedValue<T>(
     }
     applied.current = latest.current.stored;
     certainAt.current = atRest() ? asked() : undefined;
-    if (!underWay.current) {
+    if (!underWay.current && !latest.current.stays()) {
       latest.current.show(latest.current.stored);
     }
   }, [stored, rested, of, editUnderWay, asked, atRest]);
@@ -71,7 +83,7 @@ export function useAppliedValue<T>(
       begin: () => {
         const began = !underWay.current;
         underWay.current = true;
-        return began;
+        return began && applied.current === latest.current.stored;
       },
       underWay: () => underWay.current,
       apply: (value, send) => {

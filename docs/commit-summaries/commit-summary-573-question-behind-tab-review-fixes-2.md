@@ -11,7 +11,7 @@ A text that the user applied in the Properties stays in its field while its edit
 1. **A text that waited behind the question disappeared from its field** (P2). Since the first review fixes, what the user makes in the view in front is read while the question waits. A text field took each such read for the end of its own edit and showed the stored text again, although the typed one still waited and was stored after the answer. Now a text that was applied stays while an edit is under way or waits, as the numbers and the colours do since #305 (`apps/web/src/model/draft.ts`).
    - It also stays until the reads after its edit are in. Before, the old text came back for that moment at every edit.
    - When the edit is refused in the end, the stored text comes back, as before. A refusal that reads nothing again still leaves the text, unless something was read again since it was applied.
-   - The text applied last is no second edit while it waits: not when the field is left once more, nor when the same is typed. The stored text is one, as the user then takes the applied one back.
+   - The text applied last is no second edit while it waits: not when the field is left once more, nor when the same is typed, unless something else was asked of the editing since. The stored text is one, as the user then takes the applied one back, but in the property list of the touch shell, which sends no text that its row had as read.
    - Once the text is read back, a change by someone else shows at once, also while another edit still waits.
 2. **ADR-0014 said of all four questions what holds for two** (P3). ARM's question and the warning before a reconnect are asked by an edit under way: the view that asks shows no read and keeps the scene of the gesture, and a change by someone else to it is a conflict. Archi's New Connection question and the Magic Connector's menu hold no reads: the view shows what comes, and the connection expects no version of its ends. The bullet on a drop from the model tree now names the question behind another tab. The summary of the first review fixes had the same sentence, which is corrected there.
 
@@ -33,7 +33,7 @@ What is typed in a field (#571) and a question behind another tab meet in three 
 
 ## Choices
 
-- **A text waits as a value does. Chosen,** as the swatches and the number fields have the rule already. **Not chosen:** following the field's own edit alone, which would need its outcome from every place that applies a text. The difference shows only when the edit is refused while others still wait: the text then stays until these are done, with the message of the refusal.
+- **A text waits as a value does. Chosen,** as the swatches and the number fields have the rule already. **Not chosen:** following the field's own edit alone, which would need its outcome from every place that applies a text. The difference shows while others still wait: a text that was refused stays until these are done, with the message of the refusal, and so does one that was stored and that another user changed before it was read.
 - **A late `close` of a dialog that is open again asks nothing. Chosen,** as nothing tells which opening it belongs to, and the user sees the dialog. **Not chosen:** taking it for a Cancel, which would answer a question that the user sees again.
 
 ## Changes

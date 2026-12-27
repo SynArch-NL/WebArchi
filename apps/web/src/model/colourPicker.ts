@@ -38,7 +38,7 @@ export function useColourPicker(
         picker.current.value = shown ?? NO_COLOUR;
       }
     },
-    of,
+    { of },
   );
   const latest = useRef(onColour);
   latest.current = onColour;

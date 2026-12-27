@@ -63,8 +63,16 @@ interface Shown {
   readonly show: () => void;
 }
 
-/** The modal dialogs of the page in the order that they opened in: the last one is on top. */
-const dialogs: Shown[] = [];
+/**
+ * The modal dialogs of the page in the order that they opened in last, as a browser puts one that opens
+ * over those that are open: the last one is on top.
+ */
+let dialogs: readonly Shown[] = [];
+
+/** Takes a dialog out of those of the page, or puts it on top of them. */
+function place(shown: Shown, onTop: boolean): void {
+  dialogs = [...dialogs.filter((each) => each !== shown), ...(onTop ? [shown] : [])];
+}
 
 /** Those that are in the page: React tells a component that it has gone after taking it out. */
 function inPage(): Shown[] {
@@ -122,6 +130,7 @@ export function useModalDialog(
       element,
       show() {
         const before = focused.current;
+        place(shown, true);
         if (!element.open) {
           if (typeof element.showModal === 'function') {
             element.showModal();
@@ -161,6 +170,7 @@ export function useModalDialog(
     const onClose = () => {
       // One that is open again before its `close` comes, as after its panel was moved, is as it was.
       const asked = answered || element.open;
+      const wasOnTop = isOnTop();
       answered = false;
       // With those under it that the browser closed too, in their order, so that it is on top again.
       for (const each of inPage()) {
@@ -168,7 +178,7 @@ export function useModalDialog(
           each.show();
         }
       }
-      if (!asked && isOnTop()) {
+      if (!asked && wasOnTop) {
         cancelled();
       }
     };
@@ -183,7 +193,6 @@ export function useModalDialog(
     element.addEventListener('close', onClose);
     // After React's own, so that the keys pressed in a dialog do not come here.
     document.addEventListener('keydown', onKeyDown);
-    dialogs.push(shown);
     shown.show();
     // A panel that is moved leaves the page and is back within one task, so it is in sight all along:
     // what tells is that the dialog came into the page again.
@@ -203,7 +212,7 @@ export function useModalDialog(
       element.removeEventListener('cancel', onCancel);
       element.removeEventListener('close', onClose);
       document.removeEventListener('keydown', onKeyDown);
-      dialogs.splice(dialogs.indexOf(shown), 1);
+      place(shown, false);
       if (!inSightNow.current) {
         // Out of sight with its panel, and not ended: the focus stays where the user went.
         element.removeAttribute('open');

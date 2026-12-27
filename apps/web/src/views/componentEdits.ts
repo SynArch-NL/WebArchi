@@ -139,14 +139,16 @@ export function useFormatEdit(selection: FormatSelection): (
   );
 }
 
-/**
- * The versions of the selection when a draft began: `start` takes them, as a typed number's first
- * key or the opening of the font dialog does, and `versions` gives them to the edit.
- */
-export function useFormatDraft(selection: FormatSelection): {
+/** The versions of the selection when a draft began. */
+export interface FormatDraft {
+  /** Takes them, as a typed number's first key or the opening of the font dialog does. */
   readonly start: () => void;
+  /** Gives them to the edit. */
   readonly versions: () => FormatSelection['versions'];
-} {
+}
+
+/** The versions for the draft of one control: another control has its own, as each may wait. */
+export function useFormatDraft(selection: FormatSelection): FormatDraft {
   const startedAt = useRef(selection.versions);
   const latest = useRef(selection.versions);
   latest.current = selection.versions;

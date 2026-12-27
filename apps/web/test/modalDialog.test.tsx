@@ -685,10 +685,17 @@ describe('a modal dialog of a panel behind another tab (#573)', () => {
 
 describe('a modal dialog of a panel that is moved (#573)', () => {
   const onClose = vi.fn();
+  /** What the dialog Named answered, for the panels that ask beside the first one. */
+  const onNamed = vi.fn();
   const components = {
     asking: ({ api }: IDockviewPanelProps) => (
       <PanelInSight panel={api}>
         <TwoButtons onClose={onClose} />
+      </PanelInSight>
+    ),
+    named: ({ api }: IDockviewPanelProps) => (
+      <PanelInSight panel={api}>
+        <Saving name="Named" onClose={onNamed} />
       </PanelInSight>
     ),
     other: () => <input aria-label="Elsewhere" />,
@@ -795,5 +802,46 @@ describe('a modal dialog of a panel that is moved (#573)', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     onClose.mockClear();
     await openedAnew(4, 'First');
+  });
+
+  it('is on top of the dialog of another panel once it is opened anew, and is the one that is asked', async () => {
+    const { api, panel } = await openDock('right');
+    await openedAnew(1);
+    const element = screen.getByRole<HTMLDialogElement>('dialog');
+    act(() => {
+      api?.addPanel({
+        id: 'named',
+        component: 'named',
+        position: { referencePanel: 'other', direction: 'right' },
+        inactive: true,
+      });
+    });
+    const escape = () => {
+      act(() => {
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+      });
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+    };
+    await waitFor(() => {
+      expect(names()).toEqual([null, 'Named']);
+    });
+    escape();
+    expect(onNamed).toHaveBeenCalledTimes(1);
+    act(() => {
+      panel('asking').group.api.moveTo({ group: panel('other').group, position: 'bottom' });
+    });
+    await waitFor(() => {
+      expect(names()).toEqual([null, 'Named', null]);
+    });
+    escape();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // A request of the browser that it cannot prevent asks it too, and the one under it nothing.
+    cancelled(element);
+    closed(element);
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onNamed).toHaveBeenCalledTimes(1);
+    onClose.mockClear();
   });
 });

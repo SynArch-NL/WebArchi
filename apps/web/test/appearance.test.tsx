@@ -21,6 +21,7 @@ import {
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
+import { gate } from './gate.ts';
 import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { styledView } from './styledView.ts';
 
@@ -415,6 +416,32 @@ describe('the Appearance tab of an object', () => {
     expect(await lastSent(fonts)).toEqual(
       setFormat('4071', { font: '1|Arial|9.0|0|', fontColor: null }),
     );
+  });
+
+  it('applies an opacity typed over one that waits at the versions of that one, and another at its own (#573)', async () => {
+    const answer = gate();
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        await answer.passed;
+        return HttpResponse.json(recorded.renameResult);
+      }),
+    );
+    await openAppearance([client]);
+    const fill = await screen.findByRole('spinbutton', { name: 'Fill Opacity' });
+    enter(fill, '120');
+    await laterVersionOfClient();
+    expect(fill).toHaveProperty('value', '120');
+    enter(screen.getByRole('spinbutton', { name: 'Line Opacity' }), '90');
+    enter(fill, '125');
+    answer.open();
+    await lastSent(sent, 3);
+    expect(sent.map(({ operation }) => operation)).toEqual([
+      setFormat('4071', { alpha: 120 }),
+      { ...setFormat('4071', { lineAlpha: 90 }), expected: 'v-later' },
+      setFormat('4071', { alpha: 125 }),
+    ]);
   });
 
   it('formats every selected object as one compound', async () => {
