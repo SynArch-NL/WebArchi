@@ -129,8 +129,9 @@ describe('what a step gives to a later one', () => {
     shared.give('count', 0);
     expect(shared.need('model').id).toBe('a');
     expect(shared.need('count')).toBe(0);
-    shared.withdraw('model');
+    expect(shared.withdraw('model')).toEqual({ id: 'a' });
     expect(() => shared.need('model')).toThrow(NotGiven);
+    expect(shared.withdraw('model')).toBeUndefined();
     expect(shared.need('count')).toBe(0);
   });
 

@@ -22,7 +22,7 @@ import {
  * The number of files that wait for their types. It only goes down: a file that passes leaves the
  * list (the check fails until it does), and no file is added. A new file is written with its types.
  */
-const PENDING_FILES = 47;
+const PENDING_FILES = 46;
 
 describe('the list of the files that wait for their types', () => {
   /** @type {string[]} */
