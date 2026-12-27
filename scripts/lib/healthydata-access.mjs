@@ -272,7 +272,10 @@ export function expectStatus(result, status, what) {
 
 /**
  * A caller of HealthyData for the checks: `(path, { method, body, authorization }) => { status,
- * headers, json }`, from this machine with the given `dispatcher` (a client certificate), or none.
+ * headers, json }`, from this machine with the given `dispatcher` (a client certificate), or as the
+ * caller whose `fetch` is given.
+ * @param {string} url
+ * @param {{ dispatcher?: unknown, fetch: (url: string, init?: RequestInit) => Promise<Response> }} options
  */
 export function hostCaller(url, { dispatcher, fetch: doFetch }) {
   return (path, options = {}) =>

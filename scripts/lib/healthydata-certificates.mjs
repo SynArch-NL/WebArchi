@@ -35,8 +35,8 @@ const PROBE = 'https://synarch.nl/ns/smoke#ClientCertificateProbe';
  * dry run (which it audits as a write), and refuses the certificate next to a bearer credential
  * that names another client (`401`, its `conflicting-credentials`; the made-up secret is not even
  * looked at).
- * @param {{ url: string, certificate: { dispatcher: () => unknown, subject?: string,
- *   validTo?: string }, fetch: typeof fetch }} options
+ * @param {{ url: string, certificate: { dispatcher: () => unknown,
+ *   subject?: string | undefined, validTo?: string | undefined }, fetch: typeof fetch }} options
  */
 export async function checkClientCertificates({ url, certificate, fetch: doFetch }) {
   const read = `${url}/triples?limit=1`;

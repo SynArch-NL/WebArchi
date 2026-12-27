@@ -172,8 +172,8 @@ export default defineConfig(
   },
   {
     // A step of the smoke suite calls the app-api through the client of its caller, so that the call
-    // says who makes it (#322): the global `fetch` holds the admin's session for the steps that have
-    // not moved into a module yet. And what a step gives to a later one goes through the context.
+    // says who makes it (#322): the global `fetch` carries a session for the read and the operations
+    // smoke, which take no client yet. And what a step gives to a later one goes through the context.
     files: ['tests/integration/smoke/**/*.mjs'],
     rules: {
       'no-restricted-globals': noGlobalFetch(

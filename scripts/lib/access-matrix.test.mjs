@@ -13,8 +13,8 @@ import {
   matrixModelFile,
 } from '../../tests/integration/access-calls.mjs';
 import { accessMatrixSteps } from '../../tests/integration/smoke/access-matrix.mjs';
-import { createContext } from '../../tests/integration/smoke/context.mjs';
 import { createRunner } from './smoke-runner.mjs';
+import { contextOver } from './smoke-testing.mjs';
 
 /** @typedef {import('../../apps/app-api/test/access-table.ts').AccessRole} AccessRole */
 /** @typedef {{ route: string, role: AccessRole, path: string, body: unknown }} Request */
@@ -83,21 +83,15 @@ async function runMatrix(answer = () => undefined, { model = true } = {}) {
       : Response.json({ id: 'made', user: { id: 'the-guest' }, index: 0, code }, { status });
   };
   const { step, results } = createRunner({ log: () => undefined, logError: () => undefined });
-  const context = createContext({
+  const context = contextOver({
     step,
     fetch: send,
-    appApiUrl: 'http://app-api.test',
-    webUrl: 'https://web.test',
-    readBudgetMs: 1000,
-    writeBudgetMs: 1000,
-    caFile: 'no-certificate',
     adminSession: {
       current: async () => ({ token: tokenOf('admin') }),
       renew: async () => {
         throw new Error('the matrix signs in through the roles');
       },
     },
-    clientCertificatesApply: () => true,
   });
   const signIn = (/** @type {string} */ role) => {
     signIns[role] = (signIns[role] ?? 0) + 1;

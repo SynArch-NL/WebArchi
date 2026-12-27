@@ -4,11 +4,10 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createContext } from '../../tests/integration/smoke/context.mjs';
 import { modelEventSteps, openEventStream } from '../../tests/integration/smoke/model-events.mjs';
 import { createRunner } from './smoke-runner.mjs';
+import { WEB, contextOver } from './smoke-testing.mjs';
 
-const WEB = 'https://web.test';
 const EVENTS = '/api/models/of-the-events/events';
 const encoder = new TextEncoder();
 
@@ -110,18 +109,7 @@ function eventsApp({ fails } = {}) {
 async function runSteps(options) {
   const app = eventsApp(options);
   const { step, results } = createRunner({ log: () => undefined, logError: () => undefined });
-  const admin = async () => ({ token: 'admin' });
-  const context = createContext({
-    step,
-    fetch: app.send,
-    appApiUrl: 'http://app-api.test',
-    webUrl: WEB,
-    readBudgetMs: 1000,
-    writeBudgetMs: 1000,
-    caFile: 'no-certificate',
-    adminSession: { current: admin, renew: admin },
-    clientCertificatesApply: () => true,
-  });
+  const context = contextOver({ step, fetch: app.send });
   for (const role of ['nobody', 'reader', 'editor', 'owner']) {
     const user = { id: `id of the ${role}`, iri: `iri of the ${role}` };
     context.roles.keep(role, { token: role, user });
