@@ -3,7 +3,9 @@
 // as the app-api's do (`gatherDeletion`, `restore`). It keeps the place of each object among its
 // siblings, with the gap that a delete leaves. The version of an object follows from its content, so
 // that an edit built on another state meets a conflict. Each edit is answered with its inverse, the
-// versions of the objects that it made or changed, and the model's last change.
+// versions of the objects that it made or changed, and the model's last change. It stores the
+// relationships that a test gives it too (`relate`), and refuses a connection of one that is gone, or that
+// runs otherwise.
 
 import type { QueryClient } from '@tanstack/react-query';
 import { waitFor } from '@testing-library/react';
@@ -25,6 +27,8 @@ import { readsSettled, server } from './render.tsx';
 export const LAYERED = '4056';
 /** Its group External Business Services, which has three objects. */
 export const SERVICES = '4073';
+/** The folder Relations of the model tree. */
+const RELATIONS = '408ff6d3';
 /** The note that every import adds to that group. */
 export const IMPORTED_NOTE = 'imported-note';
 
@@ -40,6 +44,13 @@ interface StoredObject {
   readonly own: Readonly<Record<string, unknown>>;
   readonly container: string;
   readonly position: number;
+}
+
+/** A relationship as stored: its ends, by their concepts, and its type. */
+interface Related {
+  readonly source: string;
+  readonly target: string;
+  readonly type: string;
 }
 
 /** An answer that the app-api refuses an edit with. */
@@ -81,8 +92,20 @@ export interface StoredView {
   readonly onRead: (tell: () => void) => () => void;
   /** Adds a concept that a read of the view names, for the objects and connections that show it. */
   readonly addConcept: (id: string, kind: 'element' | 'relationship', type: string) => void;
+  /**
+   * Gives the model a relationship, which the folder Relations of the model tree shows by its ID. From the
+   * first one on, the concepts and their relationships are answered as the edits leave them.
+   */
+  readonly relate: (id: string, source: string, target: string, type: string) => void;
+  /** The ends of the relationships that the model has now. */
+  readonly related: () => readonly (readonly [source: string, target: string])[];
+  /** Holds the answers to the reads of relationships that begin from now on, each of its moment. */
+  readonly holdRelations: () => Gate;
   /** What someone else stores in the view, which no operation of the test's own tells. */
   readonly byAnother: {
+    /** Deletes a relationship, or turns it round, with the connections that show it. */
+    readonly unrelate: (id: string) => void;
+    readonly turnRound: (id: string) => void;
     /** A note at the end of a container. */
     readonly addNote: (id: string, container: string) => void;
     /** A connection of a relationship from one object to another. */
@@ -183,6 +206,34 @@ export function storedView(): StoredView {
   const addConcept: StoredView['addConcept'] = (id, kind, type) => {
     read.concepts.push({ id, kind, type, name: id, label: id });
   };
+  /** The relationships given and made; one that was deleted has nothing. */
+  const related = new Map<string, Related | undefined>();
+  let heldRelations: Gate | undefined;
+  /** The concept that an object or a connection shows. */
+  const shownBy = (id: string) => {
+    const { archimateElement, archimateRelationship } = objects.get(id)?.own ?? {};
+    return archimateElement ?? archimateRelationship;
+  };
+  const showing = (concepts: readonly string[]) =>
+    [...objects.keys()].filter((id) => concepts.includes(shownBy(id) as string));
+  const relatedNow = (id: string): Related => {
+    const found = related.get(id);
+    if (found === undefined) {
+      throw new Refused(`${id} is not in the model`);
+    }
+    return found;
+  };
+  /** Swaps the ends of a relationship, and of the connections that show it. */
+  const turnRound = (relationship: string) => {
+    const { source, target, type } = relatedNow(relationship);
+    related.set(relationship, { source: target, target: source, type });
+    for (const id of showing([relationship])) {
+      const { own } = objects.get(id) ?? {};
+      const container = String(own?.target);
+      const turned = { ...own, source: container, target: own?.source };
+      objects.set(id, { own: turned, container, position: placeAtEnd(container) });
+    }
+  };
   const childrenOf = (container: string): string[] =>
     [...objects]
       .filter(([, object]) => object.container === container)
@@ -254,14 +305,12 @@ export function storedView(): StoredView {
             expecting(target.id, expected);
             return [target.id];
           }),
-          ...[...objects].flatMap(([id, { own }]) =>
-            concepts.includes(own.archimateElement as string) ? [id] : [],
-          ),
+          ...showing(concepts),
         ];
         const restored = [
           ...concepts.map((id) => ({
             container: { kind: 'folder' as const, id: 'a-folder' },
-            object: { eClass: 'BusinessService', id },
+            object: { eClass: related.get(id)?.type ?? 'BusinessService', id, ...related.get(id) },
           })),
           ...ids.map((id) => ({
             container: containerRef(objects.get(id)?.container ?? LAYERED),
@@ -270,6 +319,7 @@ export function storedView(): StoredView {
           })),
         ];
         ids.forEach(forget);
+        concepts.forEach((id) => related.set(id, undefined));
         return {
           type: 'restore',
           targets: operation.targets.map(({ target }) => target),
@@ -278,6 +328,11 @@ export function storedView(): StoredView {
         };
       }
       case 'restore': {
+        for (const { container, object } of operation.objects) {
+          if (container.kind === 'folder' && 'type' in object) {
+            related.set(object.id as string, object as unknown as Related);
+          }
+        }
         const restored = operation.objects.filter(({ container }) => container.kind !== 'folder');
         for (const { container, position, object } of restored) {
           store(object, container.id, placeOrEnd(container.id, position));
@@ -290,10 +345,25 @@ export function storedView(): StoredView {
           })),
         };
       }
+      case 'invertRelationships':
+        operation.targets.forEach(({ target }) => {
+          turnRound(target.id);
+        });
+        return operation;
       case 'addComponents': {
         for (const { container, object } of operation.components) {
           if (container.kind === 'component' && !objects.has(container.id)) {
             throw new Refused(`${container.id} is not in the view`);
+          }
+          const relationship = object.archimateRelationship as string;
+          if (related.has(relationship)) {
+            const { source, target } = relatedNow(relationship);
+            if (
+              shownBy(object.source as string) !== source ||
+              shownBy(object.target as string) !== target
+            ) {
+              throw new Refused(`${relationship} runs otherwise`);
+            }
           }
           store(object, container.id, placeAtEnd(container.id));
         }
@@ -305,9 +375,16 @@ export function storedView(): StoredView {
           })),
         };
       }
+      case 'createElement':
       case 'createRelationship':
-        // What relationships a concept has is the test's own to answer; the view knows of this one.
-        addConcept(operation.id ?? '', 'relationship', operation.relationshipType);
+        // What relationships a concept has is the test's own to answer, unless it gave some (`relate`).
+        if (operation.type === 'createElement') {
+          addConcept(operation.id ?? '', 'element', operation.elementType);
+        } else {
+          const { id = '', source, target, relationshipType: type } = operation;
+          addConcept(id, 'relationship', type);
+          related.set(id, { source, target, type });
+        }
         return {
           type: 'delete',
           targets: [{ target: { kind: 'concept', id: operation.id ?? '' }, expected: '' }],
@@ -405,6 +482,53 @@ export function storedView(): StoredView {
       { eClass, id, source, target, archimateRelationship: relationship },
       source,
       placeAtEnd(source),
+    );
+  };
+  const relate: StoredView['relate'] = (id, source, target, type) => {
+    addConcept(id, 'relationship', type);
+    related.set(id, { source, target, type });
+    const conceptOf = (each: string) => {
+      const { type: found } = related.get(each) ?? {};
+      const kind = found === undefined ? 'element' : 'relationship';
+      return {
+        id: each,
+        kind,
+        type: found ?? 'BusinessService',
+        name: each,
+        label: each,
+        text: each,
+      };
+    };
+    const now = () =>
+      [...related].flatMap(([each, ends]) => (ends === undefined ? [] : [{ each, ends }]));
+    server.use(
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', async ({ params }) => {
+        const items = now()
+          .filter(({ ends }) => [ends.source, ends.target].includes(String(params.conceptId)))
+          .map(({ each, ends }) => ({
+            relationship: { ...conceptOf(each), usedInViews: true },
+            source: conceptOf(ends.source),
+            target: conceptOf(ends.target),
+            direction: 'outgoing',
+          }));
+        await heldRelations?.passed;
+        return HttpResponse.json({ items });
+      }),
+      http.get('*/api/models/:modelId/concepts/:conceptId', ({ params }) => {
+        const each = String(params.conceptId);
+        const ends = related.get(each);
+        return HttpResponse.json({
+          ...conceptOf(each),
+          ...{ version: '', documentation: '', properties: [], specializations: [] },
+          ...(ends && { source: conceptOf(ends.source), target: conceptOf(ends.target) }),
+        });
+      }),
+      http.get(`*/api/models/:modelId/tree/${RELATIONS}`, () =>
+        HttpResponse.json({
+          ...fixtures.folders[RELATIONS],
+          items: now().map(({ each }) => conceptOf(each)),
+        }),
+      ),
     );
   };
   const place = (id: string, bounds: Bounds, container?: string) => {
@@ -589,6 +713,20 @@ export function storedView(): StoredView {
       };
     },
     addConcept,
-    byAnother: { addNote, connect, place, change, remove: forget },
+    relate,
+    related: () =>
+      [...related.values()].flatMap((ends) => (ends ? [[ends.source, ends.target] as const] : [])),
+    holdRelations: () => {
+      heldRelations = gate();
+      return heldRelations;
+    },
+    byAnother: {
+      unrelate: (id) => {
+        showing([id]).forEach(forget);
+        related.set(id, undefined);
+      },
+      turnRound,
+      ...{ addNote, connect, place, change, remove: forget },
+    },
   };
 }

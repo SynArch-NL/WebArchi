@@ -7,7 +7,7 @@
 // (fixtures/operations.ts).
 
 import { QueryObserver, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { AppApiError, type Operation, type OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { Activity, useEffect, useRef, useState } from 'react';
@@ -17,6 +17,7 @@ import {
   FRESH_FOR_MS,
   folderQuery,
   modelQuery,
+  nextEventSequence,
   readQuery,
   useModel,
   viewQuery,
@@ -106,6 +107,25 @@ function renderHarness(children: React.ReactNode = null) {
 }
 
 const button = (name: string) => screen.getByRole('button', { name });
+
+describe('the connections of a view, which may be others than its read has (#609)', () => {
+  it('may be so since a turn whose answer was lost', async () => {
+    operationsRoute(HttpResponse.error());
+    let editing: ReturnType<typeof useEditingActions> | undefined;
+    const Probe = () => {
+      editing = useEditingActions();
+      return null;
+    };
+    renderHarness(<Probe />);
+    const before = nextEventSequence();
+    const targets = [{ target: { kind: 'concept' as const, id: '657' }, expected: 'v-1' }];
+    await act(async () => {
+      await editing?.run('Invert', { type: 'invertRelationships', targets });
+    });
+    expect(editing?.connectionsMayDiffer(before)).toBe(true);
+    expect(editing?.connectionsMayDiffer(nextEventSequence())).toBe(false);
+  });
+});
 
 describe('editing a model', () => {
   it('sends an edit with the version read, and undoes and redoes it with the inverses', async () => {

@@ -13,7 +13,6 @@
 import { focusManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Operation, RelationsResponse } from '@webarchi/app-api-client';
-import { TREE_DRAG_FORMAT, treeDragModelFormat } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -24,8 +23,9 @@ import {
   bringToFront,
   drag,
   drawnAt,
-  host,
+  drop,
   openView,
+  OUTSIDE,
   point,
   pointIn,
   redo,
@@ -391,8 +391,10 @@ describe('taking an element out of another one (#604)', () => {
     relate(stored, ['r1', HOLDER.concept, NESTED.concept]);
     takeOut('4093');
     await answered(stored, 1);
-    // Deleted since, as in the model tree, while what was read of the parent is still fresh.
+    // Deleted since by another tab, while what was read of the parent is still fresh; an own delete is
+    // in `relationshipsBefore.test.tsx`.
     relationsOf(() => []);
+    tellChange('delete');
     takeOut(NESTED.object);
     await answered(stored, 2);
     expect(last(stored)).toEqual(['reparentComponents']);
@@ -583,25 +585,6 @@ describe('a gesture that needs no read of its own', () => {
   });
 });
 
-/** Drops an element from the model tree, a relationship by an ID as `r1`, or a view by one as `v1`. */
-const drop = (id: string, at: { clientX: number; clientY: number; ctrlKey?: boolean }) => {
-  const event = new MouseEvent('drop', { bubbles: true, cancelable: true, ...at });
-  const item = /^r\d/.test(id)
-    ? { id, kind: 'relationship', type: 'CompositionRelationship' }
-    : /^v\d/.test(id)
-      ? { id, kind: 'view', type: 'ArchimateDiagramModel' }
-      : { id, kind: 'element', type: 'BusinessService' };
-  Object.defineProperty(event, 'dataTransfer', {
-    value: {
-      types: [TREE_DRAG_FORMAT, treeDragModelFormat(fixtures.MODEL_ID)],
-      dropEffect: 'move',
-      getData: () => JSON.stringify({ modelId: fixtures.MODEL_ID, items: [item] }),
-    },
-  });
-  host().dispatchEvent(event);
-};
-/** Above and left of the view's origin, where no object is. */
-const OUTSIDE = { clientX: -50, clientY: -50 };
 /** What the answers about the test's own concepts share. */
 const concept = { version: '', documentation: '', properties: [], specializations: [] };
 /** Gives the model these services, which the view does not show. */

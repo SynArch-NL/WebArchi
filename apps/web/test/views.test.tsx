@@ -8501,23 +8501,28 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       clickComponent(componentShowing('1202').id);
       clickComponent(componentShowing('1214').id);
     };
-    /** An own edit, answered, whose Undo is held on its way, over a relationship that it deletes. */
-    const undoOfRelation = async (type: string, ends: readonly [string, string]) => {
+    /**
+     * The nesting of a service in another one, with a relationship of this type between the two, answered,
+     * whose Undo is held on its way: it deletes the relationship.
+     */
+    const undoOfRelation = async (type: string) => {
       const client = await openLayeredView();
       relationsHeld('')();
       const route = versionedRoute();
       route.release();
       readsHang();
-      dragComponent(componentShowing('1226').id, 8, 6);
+      nestService();
+      fireEvent.click(within(await newRelationship()).getByRole('button', { name: 'OK' }));
       await allMade(route, 1);
-      const readAnew = await relationUntilUndone(client, route, { id: 'undone', type }, ends);
+      const undone = { id: 'undone', type };
+      const readAnew = await relationUntilUndone(client, route, undone, ['1202', '1214']);
       return { route, readAnew, goOn: await undoHeld() };
     };
 
     it('a drop from the model tree while an Undo is under way brings no relationship that the Undo deletes', async () => {
-      const { route, goOn } = await undoOfRelation('AssociationRelationship', ['521', '1202']);
+      const { route, goOn } = await undoOfRelation('AssociationRelationship');
       readsAnswer();
-      dropFromTree([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
+      dropFromTree([{ id: '1214', kind: 'element', type: 'BusinessService' }]);
       await nextTask();
       goOn();
       await allMade(route, 3);
@@ -8555,7 +8560,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     });
 
     it('a connection drawn while an Undo is under way does not offer the relationship that the Undo deletes', async () => {
-      const { route, goOn } = await undoOfRelation('AssociationRelationship', ['1202', '1214']);
+      const { route, goOn } = await undoOfRelation('AssociationRelationship');
       fireEvent.click(
         within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', {
           name: 'Association relation',
@@ -8571,7 +8576,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     });
 
     it("the Magic Connector's menu opens once an Undo under way is stored, with what the model has then", async () => {
-      const { goOn, readAnew } = await undoOfRelation('AssociationRelationship', ['1202', '1214']);
+      const { goOn, readAnew } = await undoOfRelation('AssociationRelationship');
       drawMagic();
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(screen.queryByRole('menu', { name: 'Magic Connector' })).toBeNull();

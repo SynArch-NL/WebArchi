@@ -6,7 +6,9 @@
 // its place in the view's order from the moment it is made: a drag while it reads the
 // relationships is sent after its connection (#498). And its picker or question ends with the view
 // (#510): once nobody can answer it any more, the edits behind it go on without its connection; and
-// the questions of two gestures come one after the other.
+// the questions of two gestures come one after the other. And `⊕` goes by the relationships as an edit
+// just before it leaves them (#609), as the gestures of the classic shell do
+// (`relationshipsBefore.test.tsx`).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
@@ -21,6 +23,7 @@ import * as recorded from './fixtures/operations.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 import type * as ConnectTargetsModule from '../src/touch/connectTargets.ts';
+import { storedView, type StoredView } from './storedView.ts';
 
 /** Whether working out the targets of `⊕`'s picker throws, for a gesture that fails after its read. */
 const targetsThrow = vi.hoisted(() => ({ on: false }));
@@ -731,5 +734,106 @@ describe("the questions of two of `⊕`'s gestures in the touch shell (#510)", (
     } finally {
       held.releaseRelations();
     }
+  });
+});
+
+describe('`⊕` right after the relationship of its two ends was changed (#609)', () => {
+  const [CLIENT, ARCHISURANCE, BOARD] = ['1337', '275', '402'];
+  const QUESTION = 'Connect Client to Archisurance';
+  /** The Layered View, with an association from Client to another actor or without one. */
+  const shown = async (target?: string) => {
+    const stored = storedView();
+    stored.relate('r0', '1368', CLIENT, 'AssociationRelationship');
+    if (target !== undefined) {
+      stored.relate('r1', CLIENT, target, 'AssociationRelationship');
+    }
+    if (target === ARCHISURANCE) {
+      stored.byAnother.connect('c1', '4071', '4095', 'r1');
+    }
+    return { stored, svg: await showLayered() };
+  };
+  /** Chooses an entry of the menu of the connection, by the middle of its line. */
+  const chooseOf = async (svg: SVGSVGElement, entry: string) => {
+    const line = svg.querySelector('[data-id="c1"] polyline')?.getAttribute('points') ?? '';
+    const [x = 0, y = 0, toX = 0, toY = 0] = line.split(/[ ,]/).map(Number);
+    const at = windowPoint(svg, undefined, (x + toX) / 2, (y + toY) / 2);
+    act(() => {
+      const press = { bubbles: true, button: 2, pointerType: 'mouse', ...at };
+      svg.dispatchEvent(new PointerEvent('pointerdown', press));
+      svg.dispatchEvent(new MouseEvent('contextmenu', { cancelable: true, ...press }));
+    });
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: entry }));
+  };
+  const connect = async (svg: SVGSVGElement) => {
+    const client = onFigure(svg, 'Client');
+    dragMouse(svg, client, client);
+    await waitFor(() => {
+      expect(svg.querySelector('[data-connect-handle]')).not.toBeNull();
+    });
+    dragMouse(svg, onHandle(svg), onFigure(svg, 'Archisurance'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  };
+  const press = async (dialog: string, name: string | RegExp) => {
+    const found = await screen.findByRole('dialog', { name: dialog });
+    fireEvent.click(within(found).getByRole('button', { name }));
+  };
+  const stores = async (stored: StoredView, ...types: readonly string[]) => {
+    await waitFor(() => {
+      expect(stored.statuses).toEqual(types.map(() => 200));
+    });
+    expect(stored.sent.map(({ type }) => type)).toEqual(types);
+  };
+
+  it.each([
+    ['deleted', 'delete', 'Delete from Model'],
+    ['turned round', 'invertRelationships', 'Invert Connection Direction'],
+  ] as const)('makes a new one once it is %s', async (_name, type, entry) => {
+    const { stored, svg } = await shown(ARCHISURANCE);
+    const held = stored.holdStore(type);
+    await chooseOf(svg, entry);
+    if (type === 'delete') {
+      await press('Delete', 'Yes');
+    }
+    await connect(svg);
+    if (type === 'delete') {
+      expect(screen.queryByRole('dialog', { name: QUESTION })).toBeNull();
+    }
+    held.open();
+    await press(QUESTION, 'Associated to');
+    await stores(stored, type, 'compound');
+  });
+
+  it('offers the one that a `⊕` just before it made', async () => {
+    const { stored, svg } = await shown();
+    const held = stored.holdStore('compound');
+    await connect(svg);
+    await press(QUESTION, 'Associated to');
+    await connect(svg);
+    expect(screen.queryByRole('dialog', { name: QUESTION })).toBeNull();
+    held.open();
+    await press(QUESTION, 'Associated to');
+    await press('New Connection', /^Reference/);
+    await stores(stored, 'compound', 'addComponents');
+  });
+
+  it('makes a new one to an element that the view does not show, when the one chosen is gone by the answer', async () => {
+    const { stored, svg } = await shown(BOARD);
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+    );
+    const menu = within(await menuOf(svg, 'Client'));
+    fireEvent.click(menu.getByRole('menuitem', { name: 'Connect…' }));
+    const picker = await screen.findByRole('dialog', { name: 'Connect from Client' });
+    fireEvent.change(within(picker).getByRole('searchbox'), { target: { value: 'Board' } });
+    fireEvent.click(await within(picker).findByRole('button', { name: 'Board, Business Actor' }));
+    await press('Connect Client to Board', 'Associated to');
+    await screen.findByRole('dialog', { name: 'New Connection' });
+    stored.byAnother.unrelate('r1');
+    FakeEventSource.opened.at(-1)?.emit('change', { lastChange: null, operations: ['delete'] });
+    await press('New Connection', /^Reference/);
+    await stores(stored, 'compound');
+    expect(stored.related()).toContainEqual([CLIENT, BOARD]);
   });
 });
