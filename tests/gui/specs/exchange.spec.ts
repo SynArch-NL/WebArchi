@@ -13,6 +13,7 @@ import {
   deleteModel,
   exportPassesTheChecker,
   modelIdsNamed,
+  openSubmenu,
   treeRow,
 } from '../support.ts';
 
@@ -96,9 +97,8 @@ test(
     await page.goto(`/#/models/${DEMO_MODEL}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
     await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /^Export/ }).click();
-    await page
-      .getByRole('menu', { name: 'Export' })
+    const exportMenu = await openSubmenu(page, 'Export');
+    await exportMenu
       .getByRole('menuitem', { name: 'Model To Open Exchange File...' })
       // A click without moving the pointer, which would open the other submenu on its way.
       .dispatchEvent('click');
@@ -112,9 +112,8 @@ test(
 
     // The dialog opens again with the option as it was left, as Archi keeps its preferences.
     await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /^Export/ }).click();
-    await page
-      .getByRole('menu', { name: 'Export' })
+    const exportMenuAgain = await openSubmenu(page, 'Export');
+    await exportMenuAgain
       .getByRole('menuitem', { name: 'Model To Open Exchange File...' })
       // A click without moving the pointer, which would open the other submenu on its way.
       .dispatchEvent('click');

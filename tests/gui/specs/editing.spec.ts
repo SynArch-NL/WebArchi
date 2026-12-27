@@ -8,6 +8,7 @@ import {
   importArchisurance,
   openFolders,
   openModel,
+  openSubmenu,
   propertiesTab,
   treeRow,
 } from '../support.ts';
@@ -74,11 +75,8 @@ test('creates an element and a view from New ▸, renames them in place, and und
 }) => {
   await openFolders(page, ['Business', 2]);
   await treeRow(page, 'Actors', 3).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /^New/ }).click();
-  await page
-    .getByRole('menu', { name: 'New' })
-    .getByRole('menuitem', { name: 'Business Actor' })
-    .click();
+  const newMenu = await openSubmenu(page, 'New');
+  await newMenu.getByRole('menuitem', { name: 'Business Actor' }).click();
   const field = page.getByRole('textbox', { name: 'New name' });
   await expect(field).toHaveValue('Business Actor');
   await field.fill('Policyholder');
@@ -98,11 +96,8 @@ test('creates an element and a view from New ▸, renames them in place, and und
   // The tree is virtualised: with Business closed again, the Views folder is in sight.
   await treeRow(page, 'Business', 2).dblclick();
   await treeRow(page, 'Views', 2).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /^New/ }).click();
-  await page
-    .getByRole('menu', { name: 'New' })
-    .getByRole('menuitem', { name: 'ArchiMate View' })
-    .click();
+  const newInViews = await openSubmenu(page, 'New');
+  await newInViews.getByRole('menuitem', { name: 'ArchiMate View' }).click();
   await expect(field).toHaveValue('New ArchiMate View');
   await page.keyboard.press('Enter');
   await expect(treeRow(page, 'New ArchiMate View', 3)).toBeVisible();
