@@ -87,10 +87,10 @@ import {
   connectionsChangedBy,
   dropPlan,
   graphOf,
-  leavingConnections,
-  missingOperations,
   labelEditOf,
   labelEditOperation,
+  leavingConnections,
+  missingOperations,
   outcomeOf,
   ViewReads,
   type Addressable,
@@ -1761,6 +1761,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * parent and a child; or one between the parent and a relationship, as ARM connects the parent to the
    * connection of that one, which any own edit may have added.
    *
+   * A move out of an element (`arm` false) always reads the relationships anew: one of them may have been
+   * deleted just before, and the whole move would be refused with the connection of it (#604). ARM does
+   * so only as above, since its question opens at once, whatever is still under way.
+   *
    * The view is left out when it had to be read and could not be: which connections it lacks is then
    * not known. Nothing when the relationships cannot be read, or when a refusal dropped the edit.
    */
@@ -1768,7 +1772,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     { guard, scene, readInTurn = false }: FoundInTurn,
     parent: ArmObject,
     children: readonly ArmObject[],
-    conceptIds: readonly string[],
+    { conceptIds, arm }: { readonly conceptIds: readonly string[]; readonly arm: boolean },
   ): Promise<
     { readonly view: Scene | undefined; readonly graph: RelationshipGraph } | undefined
   > => {
@@ -1784,10 +1788,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           betweenThem(sourceId, targetId) || betweenThem(targetId, sourceId),
       );
     try {
-      if (changed) {
+      const anew = changed || !arm;
+      if (anew) {
         await answered();
       }
-      const fresh = changed ? { staleTime: 0 } : await afterSteps();
+      const fresh = anew ? { staleTime: 0 } : await afterSteps();
       await Promise.all(
         conceptIds.map((id) => readQuery(queries, { ...relationsQuery(modelId, id), ...fresh })),
       );
@@ -1800,7 +1805,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       ...[...graph.incoming(parent.concept.id)].map(({ source }) => source),
     ];
     const toChild = related.some(({ id }) => children.some(({ concept }) => concept.id === id));
-    const toRelationship = related.some(({ type }) => isRelationshipType(type));
+    const toRelationship = arm && related.some(({ type }) => isRelationshipType(type));
     const mayLack = changed
       ? toChild || toRelationship
       : toRelationship && unshownConnections().length > 0;
@@ -1843,7 +1848,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const conceptIds = [parent, ...children]
       .map((each) => each.concept.id)
       .filter((id) => input.created?.has(id) !== true);
-    const known = await knownInTurn(found, parent, children, conceptIds);
+    const known = await knownInTurn(found, parent, children, { conceptIds, arm: true });
     if (known === undefined) {
       return [];
     }
@@ -1901,7 +1906,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     if (parent === undefined || !settings.useNestedConnections) {
       return [];
     }
-    const known = await knownInTurn(found, parent, children, [parent.concept.id]);
+    const known = await knownInTurn(found, parent, children, {
+      conceptIds: [parent.concept.id],
+      arm: false,
+    });
     if (known?.view === undefined) {
       return [];
     }

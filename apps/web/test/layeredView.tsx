@@ -97,7 +97,10 @@ export const pointIn = (id: string) => {
   }
   return { clientX: Number(place[1]) + 12, clientY: Number(place[2]) + 12 };
 };
-export const point = (type: string, at: { clientX: number; clientY: number }) => {
+export const point = (
+  type: string,
+  at: { clientX: number; clientY: number; shiftKey?: boolean },
+) => {
   canvas()?.dispatchEvent(
     new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at }),
   );

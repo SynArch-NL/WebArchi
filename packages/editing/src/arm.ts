@@ -182,10 +182,10 @@ export function armOperations(
 /**
  * The connections that the view lacks when objects leave an element's object by a move (#604): of the
  * relationships between the elements that the nesting stood for, as the ones that ARM adds when they
- * are nested (`missingNestedConnections`). So a child that has a connection to the parent already gets
- * no other one: the view shows of their relationships what it showed. None when the settings do not let
- * a nesting stand for relationships. Whether ARM offers new relationships at a move does not matter:
- * these exist.
+ * are nested (`missingNestedConnections`): in each direction, none when the two have a connection of such
+ * a relationship already. A relationship of an element to itself, which runs both ways between two of its
+ * objects, gets one. None when the settings do not let a nesting stand for relationships. Whether ARM
+ * offers new relationships at a move does not matter: these exist.
  */
 export function leavingConnections(input: {
   readonly settings: ArmSettings;
@@ -198,9 +198,21 @@ export function leavingConnections(input: {
   readonly graph: RelationshipGraph;
 }): readonly MissingConnection[] {
   const { settings, parent, children, connections, graph } = input;
-  return settings.useNestedConnections
-    ? missingNestedConnections(graph, parent, children, [], connections, settings)
-    : [];
+  if (!settings.useNestedConnections) {
+    return [];
+  }
+  const missing = missingNestedConnections(graph, parent, children, [], connections, settings);
+  return missing.filter(
+    (one, index) =>
+      !missing
+        .slice(0, index)
+        .some(
+          (other) =>
+            other.relationship.id === one.relationship.id &&
+            other.sourceId === one.targetId &&
+            other.targetId === one.sourceId,
+        ),
+  );
 }
 
 /**

@@ -187,6 +187,20 @@ describe('the connections of what a move takes out of an element (#604)', () => 
     expect(missing).toEqual([]);
   });
 
+  it('are one for a relationship of an element to itself, between two objects of it', () => {
+    const again: ArmObject = { ...actor, objectId: 'o-again' };
+    const toItself: RelationshipRef = {
+      id: 'self',
+      type: 'AssociationRelationship',
+      source: actor.concept,
+      target: actor.concept,
+    };
+    const missing = leaving({ children: [again], relationships: [toItself] });
+    expect(missing.map(({ sourceId, targetId }) => [sourceId, targetId])).toEqual([
+      ['o-actor', 'o-again'],
+    ]);
+  });
+
   it('are none of a type that a nesting does not hide', () => {
     const settings: ArmSettings = {
       ...DEFAULT_ARM_SETTINGS,
