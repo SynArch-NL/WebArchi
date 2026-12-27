@@ -34,6 +34,19 @@ export async function stopAnswering(page: Page): Promise<() => Promise<void>> {
   return () => page.unroute(calls);
 }
 
+/** Holds the reads of the model's top-level folders back until the answer is called (#598). */
+export async function holdFolders(page: Page): Promise<() => void> {
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/api\/models\/[^/]+\/tree$/, async (route) => {
+    await released;
+    await route.continue();
+  });
+  return release;
+}
+
 /**
  * Returns to the page's window more than a minute later, which reads the session again, and what
  * the screens show: the clock is moved, and its timers run on.
