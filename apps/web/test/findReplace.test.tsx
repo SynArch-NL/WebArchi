@@ -14,7 +14,7 @@ import { keepContentOf } from '../src/browserStorage.ts';
 import { closeFindReplace } from '../src/model/findReplace.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 const LAYERED = '4056';
@@ -357,6 +357,56 @@ describe('a replace in a view while the view is read', () => {
       target: { kind: 'concept', id: conceptOf('4103') },
       name: 'Customer data change Service 2',
     });
+  });
+});
+
+describe('a replace in a view while an Undo is under way (#566)', () => {
+  it('reads the names and their versions once the Undo is stored', async () => {
+    await openLayeredView();
+    const sent = editRoutes();
+    fireEvent.keyDown(viewHost(), { key: 'f', ctrlKey: true });
+    await screen.findByRole('dialog', { name: 'Find/Replace' });
+    fill('Find:', 'mutation');
+    fill('Replace With:', 'change');
+    press('Find');
+    await waitFor(() => {
+      expect(layer(3)).toHaveLength(9);
+    });
+    press('Replace');
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    await readsSettled();
+    let begun = false;
+    let store: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      store = resolve;
+    });
+    server.use(
+      http.post(
+        '*/api/models/:modelId/operations',
+        async () => {
+          begun = true;
+          await held;
+          // The route has it from here.
+          return undefined;
+        },
+        { once: true },
+      ),
+    );
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    await waitFor(() => {
+      expect(begun).toBe(true);
+    });
+    order.length = 0;
+    press('Replace');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(order).not.toContain('versions');
+    store();
+    await waitFor(() => {
+      expect(sent).toHaveLength(3);
+    });
+    expect(order.indexOf('versions')).toBeGreaterThan(order.indexOf('operation'));
   });
 });
 

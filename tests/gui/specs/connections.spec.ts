@@ -306,7 +306,8 @@ test('moves the target of a connection after the warning for other views, and tu
   expect(await ends()).toEqual(['Accept', 'Pay']);
   await page.getByRole('button', { name: 'Undo Change Target Connection' }).click();
   await expect.poll(reachesPay).toBe(false);
-  expect(await ends()).toEqual(['Accept', 'Valuate']);
+  // The view shows it before it is stored (#566).
+  await expect.poll(ends).toEqual(['Accept', 'Valuate']);
 
   // Invert Connection Direction turns it round.
   await selectTriggering();

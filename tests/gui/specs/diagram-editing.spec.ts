@@ -1,5 +1,6 @@
-// Editing in a view (iteration 11): moving, resizing, nesting, creating, and dropping, on a copy of Archisurance that each test
-// imports and deletes again, never on the demo model.
+// Editing in a view (iteration 11): moving, resizing, nesting, creating, and dropping, and a drag right
+// after an Undo (#566), on a copy of Archisurance that each test imports and deletes again, never on
+// the demo model.
 
 import { expect, test, type Page } from '../test.ts';
 
@@ -261,6 +262,55 @@ test('deletes from the view, keeps the children of a group, and deletes from the
   await page.getByRole('button', { name: 'Undo Delete from Model' }).click();
   await expect(client).toBeVisible();
   await expect(treeRow(page, 'Client', 4)).toBeVisible();
+});
+
+test('stores a drag right after an Undo where it was dropped, before the view is read again (#566)', async ({
+  page,
+}) => {
+  const group = figure(page, LAYERED, 'External Business Services');
+  const service = viewCanvas(page, LAYERED)
+    .locator(':scope > g > g:first-child > g')
+    .filter({ hasText: 'Claims' })
+    .first();
+  const placeOfService = () => service.getAttribute('transform');
+  const before = await placeOfService();
+  const afterTheDelete = readsAfterEdits(page);
+  await group.click({ button: 'right', position: { x: 8, y: 8 } });
+  await page
+    .getByRole('menu', { name: 'View menu' })
+    .getByRole('menuitem', { name: /^Delete from View \(keep children\)/ })
+    .click();
+  await expect(group).toHaveCount(0);
+  await afterTheDelete();
+
+  // The reads of the view wait until the drag is made: only what the Undo shows at once is there.
+  let letRead: () => void = () => undefined;
+  const mayRead = new Promise<void>((resolve) => {
+    letRead = resolve;
+  });
+  await page.route(new RegExp(`/api/models/[^/]+/views/${LAYERED}$`), async (route) => {
+    await mayRead;
+    // The page gives a read up when a write follows it.
+    await route.continue().catch(() => undefined);
+  });
+  const afterTheDrag = readsAfterEdits(page);
+  await page.keyboard.press('Control+z');
+  await expect(group).toBeVisible();
+  expect(await placeOfService()).toBe(before);
+  const box = await boxOf(service);
+  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await drag(page, centre, { x: centre.x + 24, y: centre.y + 12 });
+  const dropped = await placeOfService();
+  expect(dropped).not.toBe(before);
+  await expect(page.getByRole('button', { name: 'Undo Move/Resize' })).toBeEnabled();
+  letRead();
+  await afterTheDrag();
+  // What is stored is what was dropped, in the group: also in the view as it opens again.
+  expect(await placeOfService()).toBe(dropped);
+  await expect(page.getByText(/was not done|was not made/)).toHaveCount(0);
+  await page.reload();
+  await expect(group).toBeVisible();
+  expect(await placeOfService()).toBe(dropped);
 });
 
 test('sends a figure to the back, aligns two figures, and restores a default size, each undone', async ({

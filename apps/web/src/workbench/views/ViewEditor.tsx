@@ -368,6 +368,12 @@ function ViewEditor({
     applySelection: (chosen) => {
       apply.current(chosen);
     },
+    selectionKnown: (chosen) => {
+      // The user may have selected something in another panel since, and be typing there.
+      if (selectedHere.current === keyOf(latest.current.workbench.selection)) {
+        apply.current(chosen);
+      }
+    },
     editName: (id) => {
       editLabel.current(id);
     },
@@ -603,6 +609,8 @@ function ViewEditor({
             view: content.data.view as unknown as AnyDiagramModel,
             source: findSourceOf(content.data, hiddenConnection),
           },
+    refusedForStep: () => edits.refusedForStep(),
+    afterSteps: () => edits.afterSteps(),
     // A read of its own, not one under way that began before the versions were read.
     readAgain: () => readView(modelId, viewId),
     hidden: hiddenConnection,

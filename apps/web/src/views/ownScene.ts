@@ -23,6 +23,7 @@
 //   way, with their bendpoints turned (InvertConnectionCommand).
 // The read of the view after the edit's answer replaces the scene, as it does after a drag.
 
+import type { Operation } from '@webarchi/app-api-client';
 import { circularConnectionBendpoints, invertedBendpoints } from '@webarchi/core';
 import { reparentObjects, withNested } from '@webarchi/diagram';
 import {
@@ -50,10 +51,43 @@ export interface OwnScene {
 }
 
 /**
+ * What the view stores by the own edits that its scene shows at once, before a read of the view
+ * shows them (#448): the size of each object that such an edit gave bounds, -1 for a default, and
+ * the view's connection router. A gesture after them reads these, not the view as read: a default
+ * size that an own Match Size changed is no default any more.
+ */
+export interface OwnStored {
+  readonly sizes: ReadonlyMap<string, { readonly width: number; readonly height: number }>;
+  readonly router?: number;
+}
+
+/** What `base` becomes once the app-api stored `operation`. */
+export function storedBy(operation: Operation, base: OwnStored): OwnStored {
+  switch (operation.type) {
+    case 'compound':
+      return operation.operations.reduce<OwnStored>((stored, each) => storedBy(each, stored), base);
+    case 'setBounds':
+    case 'reparentComponents': {
+      const sizes = new Map(base.sizes);
+      for (const { target, bounds } of operation.type === 'setBounds'
+        ? operation.changes
+        : operation.moves) {
+        sizes.set(target.id, { width: bounds.width, height: bounds.height });
+      }
+      return { ...base, sizes };
+    }
+    case 'setConnectionRouter':
+      return { ...base, router: operation.connectionRouterType };
+    default:
+      return base;
+  }
+}
+
+/**
  * The scene with these objects and connections, the hidden nested connections found again and
  * every connection routed again.
  */
-function routed(
+export function routed(
   scene: Scene,
   objects: readonly SceneObject[],
   connections: readonly SceneConnection[],

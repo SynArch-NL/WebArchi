@@ -73,6 +73,24 @@ describe('what the command stack hands to its executor', () => {
   });
 });
 
+describe('the key of an edit (#566)', () => {
+  it('goes with the edit and every step of it, and one is made for an edit without', async () => {
+    const keys: object[] = [];
+    const stack = new CommandStack<string, Result>((operation, _step, _group, edit) => {
+      keys.push(edit);
+      return Promise.resolve({ changed: true, inverse: `undo(${operation})`, of: operation });
+    });
+    const own = {};
+    await stack.run('Move', 'move', undefined, 'view-1', own);
+    await stack.undo();
+    await stack.redo();
+    await stack.run('Rename', 'rename');
+    await stack.undo();
+    expect(keys.map((key) => key === own)).toEqual([true, true, true, false, false]);
+    expect(keys[4]).toBe(keys[3]);
+  });
+});
+
 describe('the hooks of a command', () => {
   /** Hooks that record which was called, with the operation that the result answers. */
   function hooks(log: string[], name = '') {

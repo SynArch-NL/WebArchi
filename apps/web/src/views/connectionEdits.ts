@@ -383,7 +383,10 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       try {
         // A read that a gesture made meanwhile cancelled, as a selection that another figure's
         // drag changes, is read again (#498).
-        const relations = await readQuery(queries, relationsQuery(modelId, source.id));
+        const relations = await readQuery(queries, {
+          ...relationsQuery(modelId, source.id),
+          ...(await edits.afterSteps()),
+        });
         const labels = new Map(
           relations.items.map((item) => [item.relationship.id, item.relationship]),
         );
@@ -464,17 +467,23 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
   };
 
   /**
-   * Reads the relationships of concepts, those already read at once; a read that a gesture made
-   * meanwhile cancelled is read again (#498).
+   * Reads the relationships of concepts, those already read at once, but after an Undo or a Redo under
+   * way (`ViewEdits.afterSteps`); a read that a gesture made meanwhile cancelled is read again (#498).
    */
-  const readRelations = (conceptIds: readonly (string | undefined)[]) =>
-    Promise.all(
+  const readRelations = async (conceptIds: readonly (string | undefined)[]) => {
+    const fresh = await edits.afterSteps();
+    return Promise.all(
       [...new Set(conceptIds)].flatMap((conceptId) =>
         conceptId === undefined
           ? []
-          : [readQuery(queries, relationsQuery(modelId, conceptId)).then((answer) => answer.items)],
+          : [
+              readQuery(queries, { ...relationsQuery(modelId, conceptId), ...fresh }).then(
+                (answer) => answer.items,
+              ),
+            ],
       ),
     );
+  };
 
   /** The concepts at the Magic Connector's ends in a scene; nothing without one at its source. */
   const magicEndsIn = (scene: Scene, drawn: Pick<ConnectionDrawn, 'sourceId' | 'targetId'>) => {

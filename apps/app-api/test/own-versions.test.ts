@@ -645,15 +645,15 @@ describe('the objects that an operation changes without expecting their versions
         expect(renamedBack.statusCode, renamedBack.body).toBe(200);
       }
 
-      // The undo gives every object that it changes, so that the client forgets its own changes
-      // of them, and an edit built on a read after the undo is not moved on.
+      // The undo gives every object that it changes, so that the client follows them, or forgets its
+      // own changes of them, and an edit built on a read after the undo is not moved on.
       const undone = versionsOfEveryObject(healthyData);
       const undo = await operate(app, answer.inverse);
       expect(undo.statusCode, undo.body).toBe(200);
       const undoAnswer = undo.json<OperationResult>();
       const back = versionsOfEveryObject(healthyData);
       expect(unansweredChanges(undone, back, answer.inverse, undoAnswer)).toEqual([]);
-      own.forget(undoAnswer.versions);
+      own.followStep(answer.inverse as Operation, undoAnswer.versions);
       for (const key of changedObjects(undone, back)) {
         const { target, version } = back.get(key) ?? { target: { kind: 'model' }, version: '' };
         expect(own.rebase(independentEdit(target, version)), key).toEqual(
@@ -708,14 +708,14 @@ describe('the objects that an operation changes without expecting their versions
   });
 });
 
-describe('a gesture on a view built before an own change that the view shows only after a read', () => {
-  /** Operates, expecting it to be done, and gives the answer. */
-  const done = async (app: AppInstance, operation: ContractOperation) => {
-    const response = await operate(app, operation);
-    expect(response.statusCode, response.body).toBe(200);
-    return response.json<OperationResult>();
-  };
+/** Operates, expecting it to be done, and gives the answer. */
+const done = async (app: AppInstance, operation: ContractOperation) => {
+  const response = await operate(app, operation);
+  expect(response.statusCode, response.body).toBe(200);
+  return response.json<OperationResult>();
+};
 
+describe('a gesture on a view built before an own change that the view shows only after a read', () => {
   it('meets the conflict after an own turn of its relationship, and a change of its format does not', async () => {
     const { app } = await operationsApp([['m1', storedModel()]]);
     const connection = { kind: 'component', id: FLOW_CONNECTION } as const;
@@ -804,4 +804,167 @@ describe('a gesture on a view built before an own change that the view shows onl
     expect(format).toMatchObject({ expected: await versionOf(app, group) });
     await done(app, format as ContractOperation);
   });
+});
+
+describe('a gesture on a view right after an undo or a redo that the view shows at once (#566)', () => {
+  const component = (id: string) => ({ kind: 'component', id }) as const;
+  const inView = { kind: 'view', id: VIEW } as const;
+  /** The objects that the group holds, in their order. */
+  const IN_GROUP: string[] = [];
+  visitModel(archisurance, (object) => {
+    const item = object as { id?: string; children?: { id: string }[] };
+    if (item.id === GROUP) {
+      IN_GROUP.push(...(item.children ?? []).map(({ id }) => id));
+    }
+  });
+  const [CHILD = '', SIBLING = ''] = IN_GROUP;
+  const expecting = async (app: AppInstance, id: string) => ({
+    target: component(id),
+    expected: await versionOf(app, component(id)),
+  });
+  const bounds = { x: 900, y: 900, width: 120, height: 55 };
+
+  /** The edits that a view shows at once, each with a component that it changes, or takes away. */
+  const edits: readonly (readonly [
+    string,
+    string,
+    (app: AppInstance) => Promise<ContractOperation>,
+  ])[] = [
+    [
+      'a move of a group',
+      GROUP,
+      async (app) => ({
+        type: 'setBounds',
+        changes: [{ ...(await expecting(app, GROUP)), bounds }],
+      }),
+    ],
+    [
+      'a drag out of a group',
+      CHILD,
+      async (app) => ({
+        type: 'reparentComponents',
+        moves: [{ ...(await expecting(app, CHILD)), container: inView, bounds }],
+      }),
+    ],
+    [
+      'Delete from View (keep children)',
+      CHILD,
+      async (app) => ({
+        type: 'compound',
+        operations: [
+          {
+            type: 'reparentComponents',
+            moves: await Promise.all(
+              IN_GROUP.map(async (id) => ({
+                ...(await expecting(app, id)),
+                container: inView,
+                bounds,
+              })),
+            ),
+          },
+          { type: 'delete', targets: [await expecting(app, GROUP)] },
+        ],
+      }),
+    ],
+    [
+      'Order ▸',
+      SIBLING,
+      async (app) => ({
+        type: 'reorderComponents',
+        changes: await Promise.all(
+          [...IN_GROUP]
+            .reverse()
+            .map(async (id, position) => ({ ...(await expecting(app, id)), position })),
+        ),
+      }),
+    ],
+    [
+      'Delete from View',
+      CHILD,
+      async (app) => ({ type: 'delete', targets: [await expecting(app, CHILD)] }),
+    ],
+    [
+      'a bendpoint dragged',
+      FLOW_CONNECTION,
+      async (app) => ({
+        type: 'setBendpoints',
+        changes: [
+          {
+            ...(await expecting(app, FLOW_CONNECTION)),
+            bendpoints: [{ startX: 20, startY: -30, endX: -60, endY: 10 }],
+          },
+        ],
+      }),
+    ],
+    [
+      'a reconnect',
+      TRIGGERING_CONNECTION,
+      async (app) => ({
+        type: 'reconnect',
+        ...(await expecting(app, TRIGGERING_CONNECTION)),
+        end: 'target',
+        component: OTHER_END,
+      }),
+    ],
+    [
+      'a turn of a relationship',
+      FLOW_CONNECTION,
+      async (app) => ({
+        type: 'invertRelationships',
+        targets: [
+          {
+            target: { kind: 'concept', id: FLOW },
+            expected: await versionOf(app, { kind: 'concept', id: FLOW }),
+          },
+        ],
+      }),
+    ],
+  ];
+
+  it.each(edits)(
+    'after %s: it expects what is stored, whichever read it was made on',
+    async (_name, id, make) => {
+      const { app, healthyData } = await operationsApp([['m1', storedModel()]]);
+      const own = new OwnVersions();
+      const isObject = id !== FLOW_CONNECTION && id !== TRIGGERING_CONNECTION;
+      /** A drag of the object, or of a bendpoint of the connection, on a scene read at a version. */
+      const gesture = (expected: string): Operation =>
+        isObject
+          ? { type: 'setBounds', changes: [{ target: component(id), expected, bounds }] }
+          : {
+              type: 'setBendpoints',
+              changes: [{ target: component(id), expected, bendpoints: [] }],
+            };
+      /** Its version as stored, or nothing while the view does not have it. */
+      const versionNow = () =>
+        versionsOfEveryObject(healthyData).get(targetKey(component(id)))?.version;
+
+      const first = await versionOf(app, component(id));
+      const edit = await make(app);
+      let answer = await done(app, edit);
+      own.record(edit as Operation, answer.versions, [id]);
+      const seen = new Set([first, versionNow() ?? first]);
+      for (const step of ['undo', 'redo', 'undo']) {
+        const sent = answer.inverse;
+        answer = await done(app, sent);
+        own.followStep(sent as Operation, answer.versions, [id]);
+        const stored = versionNow();
+        if (stored === undefined) {
+          continue;
+        }
+        // Of the reads before the edit, after it, and after the steps, whichever the view shows.
+        for (const read of seen) {
+          expect(own.rebase(gesture(read)), step).toEqual(gesture(stored));
+        }
+      }
+      // The last undo leaves what was there before the edit, and the app-api takes the gesture.
+      expect(versionNow()).toBe(first);
+      for (const read of seen) {
+        const dry = await operate(app, own.rebase(gesture(read)) as ContractOperation, {
+          dryRun: true,
+        });
+        expect(dry.statusCode, dry.body).toBe(200);
+      }
+    },
+  );
 });

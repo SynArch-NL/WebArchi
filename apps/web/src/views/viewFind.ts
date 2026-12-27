@@ -125,6 +125,10 @@ export interface ViewFindHost {
   /** The view as shown, with the source of its search; nothing until it is read. */
   readonly shown: () =>
     { readonly view: AnyDiagramModel; readonly source: ViewFindSource } | undefined;
+  /** Whether a replace is not made, with a notice, as an Undo waits (`ViewEdits.refusedForStep`). */
+  readonly refusedForStep: () => boolean;
+  /** Waits for the Undos and Redos under way, before a replace reads (`ViewEdits.afterSteps`). */
+  readonly afterSteps: () => Promise<unknown>;
   /** The view read again, with the versions of its components. */
   readonly readAgain: () => Promise<ViewContent>;
   /** Whether a connection of the view is hidden, as a nested connection is. */
@@ -154,6 +158,10 @@ export function useViewFind(owner: string, host: ViewFindHost): void {
 
   /** Replaces the text of the components `ids`, as one edit, reading the view again first. */
   const replaceIn = async (parameters: FindParameters, ids: readonly string[]) => {
+    if (host.refusedForStep()) {
+      return;
+    }
+    await host.afterSteps();
     // The versions of the concepts and views that the components show are read first, the view
     // after them: a rename by someone else in between makes the edit conflict (409) instead of
     // being overwritten from a name read before it.

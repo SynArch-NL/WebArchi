@@ -15,7 +15,8 @@
 // right after it is built on it. Order ▸ and Delete from View (keep children) depend on every child
 // of a container, so while a container may hold objects that the view shows only after its read, of
 // an own edit or come by another way, they are made on the view as stored, which holds them, and so
-// count them among the children, as Archi does (`runOnChildren`, ADR-0014, #476, #506).
+// count them among the children, as Archi does; and so are they after every Undo and Redo, whatever it
+// did, until the view has read itself (`runOnChildren`, ADR-0014, #476, #506, #585).
 
 import { aspectRatioSize } from '@webarchi/core';
 import type { Diagram } from '@webarchi/diagram';

@@ -936,7 +936,7 @@ describe('reading again what an edit changed, once the hand is still', () => {
     );
   });
 
-  it('reads the view at once after an undo, which shows nothing before its read', async () => {
+  it('reads the view at once after an undo, without the quiet moment after a gesture', async () => {
     operationsRoute(HttpResponse.json(moveResult), HttpResponse.json(moveResult));
     const reads = countReads();
     renderHarness(<MoveHarness />);

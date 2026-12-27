@@ -1,7 +1,7 @@
 // The operations that bring objects into a container of a view that exists (`addsObjects` and
-// `bringsObjects` of the editing package, issue #506), with the inverses that the app-api answers for
-// them: a client sends these as the Undo and the Redo of an edit, and a view that is open has to know
-// which of them bring objects back. For each kind of edit that adds objects to a view, takes them from
+// `mayBringObjects` of the editing package, issue #506), with the inverses that the app-api answers for
+// them: a client sends these as the Undo and the Redo of an edit, and a view that is open in another tab
+// has to know, by their types, which of them may bring objects. For each kind of edit that adds objects to a view, takes them from
 // it, or nests them in another container, the edit, its Undo, and its Redo are held to what they do to
 // the views that the stored model has. The round trip of every operation (`round-trip.test.ts`) holds
 // the other types to the same, as far as its one run of each goes: that a type adds objects only in a
@@ -11,10 +11,11 @@ import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
 import { createObject, visitModel } from '@webarchi/core';
-import { addsObjects, bringsObjects } from '@webarchi/editing';
+import { addsObjects, mayBringObjects } from '@webarchi/editing';
 import { describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
+import { operationTypes } from '../src/models/changes.ts';
 import type {
   CopySnapshot,
   Operation,
@@ -201,15 +202,17 @@ describe('the operations that bring objects into a view, with their inverses', (
     const { app, healthyData } = await operationsApp([['m1', archisurance]]);
     let operation = await edit(app);
     const done = { adds: [] as boolean[], brings: [] as boolean[] };
-    const taken = { adds: [] as boolean[], brings: [] as boolean[] };
+    const taken: boolean[] = [];
     for (const step of ['the edit', 'its Undo', 'its Redo']) {
       const before = objectsOfViews(healthyData);
       const response = await operate(app, operation);
       expect(response.statusCode, `${step}: ${response.body}`).toBe(200);
-      const sent = operation as Parameters<typeof addsObjects>[0];
-      taken.adds.push(addsObjects(sent));
-      taken.brings.push(bringsObjects(sent));
+      taken.push(addsObjects(operation as Parameters<typeof addsObjects>[0]));
       const came = broughtIntoViews(before, objectsOfViews(healthyData));
+      // Another tab knows its types only, which may be those of one that brings nothing.
+      expect(mayBringObjects(operationTypes(operation)) || came.brought.length === 0, step).toBe(
+        true,
+      );
       done.adds.push(came.added.length > 0);
       done.brings.push(came.brought.length > 0);
       operation = response.json<OperationResult>().inverse;
@@ -217,10 +220,7 @@ describe('the operations that bring objects into a view, with their inverses', (
     expect(done).toEqual({ adds, brings });
     // The Undo of an import sets the whole content back, which does not tell what it brings: it is
     // taken for one that adds objects also when it only takes the import's away.
-    const all = [true, true, true];
-    expect(taken).toEqual(
-      operation.type === 'replaceModel' ? { adds: all, brings: all } : { adds, brings },
-    );
+    expect(taken).toEqual(operation.type === 'replaceModel' ? [true, true, true] : adds);
   });
 
   // The Undo of a CSV import is a `replaceModel` too, which counts although no view is changed.
@@ -235,9 +235,9 @@ describe('the operations that bring objects into a view, with their inverses', (
     };
     const response = await operate(app, importCsv);
     expect(response.statusCode, response.body).toBe(200);
-    expect(bringsObjects(importCsv)).toBe(false);
+    expect(addsObjects(importCsv)).toBe(false);
     const { inverse } = response.json<OperationResult>();
-    expect(bringsObjects(inverse as Parameters<typeof bringsObjects>[0])).toBe(true);
+    expect(addsObjects(inverse as Parameters<typeof addsObjects>[0])).toBe(true);
     expect((await operate(app, inverse)).statusCode).toBe(200);
     expect(broughtIntoViews(before, objectsOfViews(healthyData)).brought).toEqual([]);
   });

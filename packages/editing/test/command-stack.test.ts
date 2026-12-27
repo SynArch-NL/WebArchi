@@ -65,6 +65,16 @@ class FakeStore {
   }
 }
 
+/** A key per name, the same object for the same name. */
+function keysOf(): (name: string) => object {
+  const keys = new Map<string, object>();
+  return (name) => {
+    const key = keys.get(name) ?? { name };
+    keys.set(name, key);
+    return key;
+  };
+}
+
 const set = (store: FakeStore, key: string, value: string): SetOperation => ({
   key,
   value,
@@ -344,6 +354,182 @@ describe('the command stack', () => {
         }
       }),
       { numRuns: 300 },
+    );
+  });
+});
+
+describe('what an undo or redo applies to (#566)', () => {
+  /** What tells each edit apart, by its operation: a key of its own, which the stack hands back. */
+  const keyOf = keysOf();
+  /** An executor that holds every operation until `go`, and answers it as `answer` says. */
+  const held = (answer: (operation: string) => boolean | Error = () => true) => {
+    const waiting: (() => void)[] = [];
+    const stack = new CommandStack<string, { changed: boolean; inverse: string }>(
+      async (operation) => {
+        await new Promise<void>((resolve) => waiting.push(resolve));
+        const answered = answer(operation);
+        if (answered instanceof Error) {
+          throw answered;
+        }
+        return { changed: answered, inverse: `not ${operation}` };
+      },
+    );
+    const go = async () => {
+      while (waiting.length > 0 || stack.getState().busy) {
+        waiting.shift()?.();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    };
+    const run = (operation: string, group?: string) =>
+      stack.run(`Edit ${operation}`, operation, undefined, group, keyOf(operation));
+    return { stack, go, run };
+  };
+
+  it('is known when it is asked for, from what the history holds and what waits before it', async () => {
+    const { stack, go, run } = held();
+    expect(stack.next('undo')).toBeUndefined();
+    void run('a');
+    void run('b');
+    // Neither is answered: what an undo of B sends is not known yet.
+    expect(stack.next('undo')).toEqual({ edit: keyOf('b') });
+    void stack.undo();
+    expect(stack.next('undo')).toEqual({ edit: keyOf('a') });
+    expect(stack.next('redo')).toEqual({ edit: keyOf('b') });
+    await go();
+    expect(stack.next('undo')).toMatchObject({ edit: keyOf('a'), reverse: 'not a' });
+    expect(stack.next('redo')).toMatchObject({ edit: keyOf('b'), reverse: 'not not b' });
+    void stack.redo();
+    expect(stack.next('undo')).toEqual({ edit: keyOf('b') });
+    expect(stack.next('redo')).toBeUndefined();
+    void stack.undo();
+    void run('c');
+    // A new edit empties what there is to redo.
+    expect(stack.next('redo')).toBeUndefined();
+    expect(stack.next('undo')).toEqual({ edit: keyOf('c') });
+    await go();
+    expect(stack.next('undo')).toMatchObject({ edit: keyOf('c') });
+  });
+
+  it('is known while an undo or a redo is under way, and leaves out what was dropped', async () => {
+    const { stack, go, run } = held();
+    void run('a');
+    void run('b');
+    await go();
+    void stack.undo();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(stack.next('undo')).toMatchObject({ edit: keyOf('a') });
+    expect(stack.next('redo')).toEqual({ edit: keyOf('b') });
+    const dropped = run('c', 'view:1').catch((error: unknown) => error);
+    expect(stack.next('undo')).toEqual({ edit: keyOf('c') });
+    stack.drop('view:1');
+    expect(stack.next('undo')).toMatchObject({ edit: keyOf('a') });
+    expect(stack.next('redo')).toEqual({ edit: keyOf('b') });
+    await go();
+    expect(await dropped).toBeInstanceOf(DroppedEdit);
+  });
+
+  it('is told in its turn, before it is sent, when an edit before it was not made', async () => {
+    const { stack, go, run } = held((operation) =>
+      operation === 'b' ? new Error('refused') : operation !== 'c',
+    );
+    void run('a');
+    void run('b').catch(() => undefined);
+    const told: unknown[] = [];
+    expect(stack.next('undo')).toEqual({ edit: keyOf('b') });
+    const undone = stack.undo((entry) => {
+      told.push(entry);
+      return Promise.resolve();
+    });
+    await go();
+    await undone;
+    expect(told).toMatchObject([{ edit: keyOf('a'), reverse: 'not a' }]);
+    // An edit that changes nothing is not kept either.
+    void stack.redo();
+    void run('c');
+    expect(stack.next('undo')).toEqual({ edit: keyOf('c') });
+    await go();
+    expect(stack.next('undo')).toMatchObject({ edit: keyOf('a') });
+    // With nothing to undo, nothing is told.
+    void stack.undo();
+    const nothing = stack.undo((entry) => {
+      told.push(entry);
+      return Promise.resolve();
+    });
+    await go();
+    expect(await nothing).toBeUndefined();
+    expect(told).toHaveLength(1);
+  });
+
+  it('is told apart by its key alone: of two edits with the same operation each has its own', async () => {
+    const { stack, go } = held();
+    // One is made for an edit without a key, another one for each.
+    void stack.run('Edit', 'a');
+    const first = stack.next('undo')?.edit;
+    void stack.run('Edit', 'a');
+    const second = stack.next('undo')?.edit;
+    expect(first).toBeDefined();
+    expect(second).not.toBe(first);
+    await go();
+    void stack.undo();
+    expect(stack.next('undo')?.edit).toBe(first);
+    expect(stack.next('redo')?.edit).toBe(second);
+    await go();
+    expect(stack.next('undo')?.edit).toBe(first);
+    expect(stack.next('redo')?.edit).toBe(second);
+  });
+
+  it('the history holds no operation that was sent, such as the bytes of an image', async () => {
+    const bytes = 'the bytes of an image';
+    const stack = new CommandStack<string, { changed: boolean; inverse: string }>(() =>
+      Promise.resolve({ changed: true, inverse: 'its path' }),
+    );
+    const kept: unknown[] = [];
+    const turn = (entry: unknown) => {
+      kept.push(entry);
+      return Promise.resolve();
+    };
+    await stack.run('Add Image', bytes);
+    kept.push(stack.next('undo'));
+    await stack.undo(turn);
+    kept.push(stack.next('redo'));
+    await stack.redo(turn);
+    expect(kept).toHaveLength(4);
+    for (const entry of kept) {
+      expect(JSON.stringify(entry)).not.toContain(bytes);
+    }
+  });
+
+  it('is the same when it is asked for and in its turn, in every sequence of steps that are made', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.constantFrom('run', 'undo', 'redo', 'wait'), { maxLength: 25 }),
+        async (sequence) => {
+          const { stack, go, run } = held();
+          const expected: unknown[] = [];
+          const told: unknown[] = [];
+          const turn = (entry: { readonly edit: object }) => {
+            told.push(entry.edit);
+            return Promise.resolve();
+          };
+          for (const [index, step] of sequence.entries()) {
+            if (step === 'run') {
+              void run(`e${String(index)}`);
+            } else if (step === 'wait') {
+              await go();
+            } else {
+              const next = stack.next(step);
+              if (next !== undefined) {
+                expected.push(next.edit);
+              }
+              void (step === 'undo' ? stack.undo(turn) : stack.redo(turn));
+            }
+          }
+          await go();
+          expect(told).toEqual(expected);
+        },
+      ),
+      { numRuns: 60 },
     );
   });
 });

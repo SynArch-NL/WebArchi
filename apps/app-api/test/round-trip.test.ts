@@ -8,9 +8,9 @@
 // that changes objects only in a case that no operation here makes is held by the contract runs of
 // `own-versions.test.ts` where it has one, and by the review. And each operation here that adds an
 // object to a view that exists, or nests one in another container, is one that the editing package
-// takes for one (`addsObjects`, `bringsObjects`, issue #506). That holds what the operations here do
-// too: none of the restores and imports here brings an object into a view that exists, which
-// `adds-objects.test.ts` holds.
+// takes for one (`addsObjects`, and `mayBringObjects` for another tab, which knows only its types;
+// issue #506). That holds what the operations here do too: none of the restores and imports here brings
+// an object into a view that exists, which `adds-objects.test.ts` holds.
 
 import { readFileSync } from 'node:fs';
 
@@ -24,11 +24,12 @@ import {
   type ArchimateModel,
   type ModelObject,
 } from '@webarchi/core';
-import { addsObjects, bringsObjects } from '@webarchi/editing';
+import { addsObjects, mayBringObjects } from '@webarchi/editing';
 import { modelIri, triplesToModel } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
+import { operationTypes } from '../src/models/changes.ts';
 import {
   SingleOperation,
   type ConceptTarget,
@@ -649,7 +650,7 @@ describe('the round trip of every operation', { timeout: 60_000 }, () => {
         expect(addsObjects(sent), operation.type).toBe(true);
       }
       if (came.brought.length > 0) {
-        expect(bringsObjects(sent), operation.type).toBe(true);
+        expect(mayBringObjects(operationTypes(operation)), operation.type).toBe(true);
       }
       if (!inverse) {
         expect(unfollowedChanges(before, after, operation, answer), operation.type).toEqual([]);
