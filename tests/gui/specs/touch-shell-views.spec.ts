@@ -14,6 +14,7 @@ import {
   deleteModel,
   detailsRead,
   exportPassesTheChecker,
+  holdFolders,
   importArchisurance,
 } from '../support.ts';
 import { recordSheetAndHistory } from '../sheet-record.ts';
@@ -57,19 +58,6 @@ async function openModel(page: Page, view?: string) {
   await page.goto(
     `/#/models/${encodeURIComponent(modelId)}${view === undefined ? '' : `/views/${view}`}`,
   );
-}
-
-/** Holds the reads of the model's top-level folders back until the answer is called (#598). */
-async function holdFolders(page: Page): Promise<() => void> {
-  let release: () => void = () => undefined;
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route(/\/api\/models\/[^/]+\/tree$/, async (route) => {
-    await released;
-    await route.continue();
-  });
-  return release;
 }
 
 /** What attaches the record of the details sheet and the history to a failed flow (#262). */

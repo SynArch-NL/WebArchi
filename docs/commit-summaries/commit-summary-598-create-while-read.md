@@ -11,7 +11,7 @@ A new view and a new element go into a top-level folder of the model, whose ID t
 - **The wait** (`apps/web/src/touch/createWhenRead.ts`): `useCreateWhenRead` creates at once when the folders are read, as before. Otherwise it keeps what was asked for, waits for the read under way with `readQuery`, and creates in the render that has the folders. A read that fails gives its message.
 - **New View** (`NewView.tsx`): the sheet stays open while it waits and says so, with its fields read-only, so that what was asked for is what is made. Its fields are a component of their own now, for the limit on the length of a function.
 - **The picker of a new element** (`AddPicker.tsx`), in its three uses: `New Element` in the bar, `Add…` in a view, and `⊕`. It stays open while it waits and names what it is about to create.
-- **The texts** (`packages/texts/src/en.ts`): `notCreated` of a view and of an element says that the folders could not be read, and why. A model that has no folder for the view or the element, and a view that is not shown any more, have a text of their own, where they also got "still being read".
+- **The texts** (`packages/texts/src/en.ts`): `notCreated` of a view and of an element says that the folders could not be read, and why. A model that has no folder for the view or the element has a text of its own, where it also got "still being read".
 
 No Archi source was ported.
 
@@ -21,8 +21,8 @@ No Archi source was ported.
 - **What the user does while it waits:**
   - A second tap on Create makes no second view. Another type chosen in the picker takes the place of the first.
   - Closing the sheet or picker, by its buttons, Escape, a tap outside, or back, gives the creation up. So does leaving the view that a picker adds to, leaving the model, a switch to the classic shell, and the end of the session: nothing is created behind the user's back.
-  - An Undo by the keys takes back the edit before it. The creation is no edit until the folders come, and is asked for after the Undo.
-  - `⊕` holds its place in the view's order while its picker is open, as before.
+  - An Undo by the keys takes back the edit before it, with the New View sheet, `New Element`, and `Add…`. The creation is no edit until the folders come, and is asked for after the Undo.
+  - `⊕` holds its place in the view's order while its picker is open, as before. So an Undo waits for it, and takes back the new element with its relationship; the edit before it stays.
 - **The next request after a failure** reads the folders again.
 
 The decision is a row in `docs/adr/README.md`.

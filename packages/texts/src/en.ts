@@ -1627,11 +1627,10 @@ export const en = {
       add: 'Add',
       withoutConnections: 'Add without connections',
       named: '"{{name}}" as {{type}}',
-      waiting: 'Reading the folders of the model, then creating {{what}}…',
+      waiting: 'Reading the folders of the model, then creating {{what}}… Close to cancel.',
       notCreated:
         'The element was not created, as the folders of the model could not be read: {{message}}',
       noFolder: 'The element was not created: the model has no folder for its type.',
-      noView: 'Nothing was created: the view is not shown.',
     },
     object: {
       close: 'Close',

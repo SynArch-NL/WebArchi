@@ -1,10 +1,13 @@
-// The add picker's choice of layer (#227), in the projects of a phone, a tablet, and a PC with
-// touch, on a copy of Archisurance with an empty view of its own:
+// The add picker's choice of layer (#227), and its wait for the model's folders (#598), in the
+// projects of a phone, a tablet, and a PC with touch, on a copy of Archisurance with an empty view
+// of its own:
 // - Add to View has no row of chips: one choice beside the search field, at least 44 by 44 pixels,
 //   lists every layer, Relations, and Views; back closes the list and keeps the picker; a layer
 //   chosen by a finger shows in the choice, leaves the search field unfocused, and narrows the
 //   types to create;
-// - New Element offers Relations but not Views, and the picker of `⊕` neither.
+// - New Element offers Relations but not Views, and the picker of `⊕` neither;
+// - a new element asked for by two taps at one point, while the folders of the model are still being
+//   read, is what the first tap chose: no row moves under the finger, and no other row is taken.
 // The export passes Archi's checker after every flow.
 
 import { expect, test, type Locator, type Page } from '../test.ts';
@@ -14,6 +17,7 @@ import {
   deleteModel,
   exportPassesTheChecker,
   figure,
+  holdFolders,
   importArchisurance,
   MUTATION_HEADERS,
   viewCanvas,
@@ -148,4 +152,48 @@ test('offers New Element no views, and the picker of ⊕ neither relations nor v
   await tap(page, { x: plus.x + plus.width / 2, y: plus.y + plus.height / 2 });
   const connecting = page.getByRole('dialog', { name: 'Connect from Client' });
   expect(await layersOf(page, connecting)).toEqual(EVERY_LAYER);
+});
+
+test('keeps the first of two taps at one point while the folders of the model are read', async ({
+  page,
+  request,
+}) => {
+  const releaseFolders = await holdFolders(page);
+  await page.goto(`/#/models/${encodeURIComponent(modelId)}/views/${VIEW}`);
+  await expect(viewCanvas(page, VIEW)).toBeVisible();
+  const canvas = await boxOf(viewCanvas(page, VIEW));
+  await doubleTap(page, { x: canvas.x + 80, y: canvas.y + 80 });
+  const picker = page.getByRole('dialog', { name: 'Add to View' });
+  await picker.getByRole('searchbox').fill('Client');
+  // Client itself above the types to create, among which Grouping is the second.
+  const existing = picker.getByRole('button', { name: 'Client, Business Actor', exact: true });
+  await expect(existing).toBeVisible();
+  const grouping = picker.getByRole('button', { name: '"Client" as Grouping' });
+  // React Aria keeps an overlay that a touch opened transparent and out of reach for a moment, in
+  // which a tap at its place counts as one outside it. The trial waits until the row takes taps.
+  await grouping.tap({ trial: true });
+  const before = await boxOf(grouping);
+  await doubleTap(page, { x: before.x + before.width / 2, y: before.y + before.height / 2 });
+  const waits = picker.getByRole('status');
+  await expect(waits).toHaveText(
+    'Reading the folders of the model, then creating "Client" as Grouping… Close to cancel.',
+  );
+  expect(await boxOf(grouping)).toEqual(before);
+
+  // Nor is an element of the model taken meanwhile. The tap goes to its place, as Playwright would
+  // wait for a row that takes taps.
+  const row = await boxOf(existing);
+  await tap(page, { x: row.x + row.width / 2, y: row.y + row.height / 2 });
+  await expect(waits).toBeVisible();
+
+  releaseFolders();
+  await expect(picker).toBeHidden();
+  await expect(figure(page, VIEW, 'Client')).toBeVisible();
+  await expect
+    .poll(async () => {
+      const answer = await request.get(`/api/models/${modelId}/views/${VIEW}`);
+      const { concepts } = (await answer.json()) as { concepts: { type: string; name: string }[] };
+      return concepts.map(({ type, name }) => [type, name]);
+    })
+    .toEqual([['Grouping', 'Client']]);
 });

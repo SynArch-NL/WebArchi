@@ -1643,10 +1643,9 @@ export function TouchView({
               },
             );
             if (asked === 'unready') {
-              // The picker waited for the model's folders; a frozen view said why already.
-              editing.notice(
-                t(diagram.current === undefined ? 'touch.add.noView' : 'touch.add.noFolder'),
-              );
+              // The picker opened on the view's engine and waited for the model's folders, so the
+              // folder is what is missing; a frozen view said why already.
+              editing.notice(t('touch.add.noFolder'));
             }
             return asked === 'asked';
           }}
