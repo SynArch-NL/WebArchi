@@ -1,6 +1,7 @@
 // The smoke stack's Mailpit (ADR-0017): the one-time codes the app-api mails, read through
 // Mailpit's API on the loopback interface, as a person reads them from the mail. For the smoke
-// suite, the measurements, and the GUI tests; the preview has no Mailpit.
+// suite, the measurements, and the GUI tests; the preview has no Mailpit. Each function takes the
+// `fetch` to call with, and has no default (#322).
 
 /** Mailpit's API of the smoke stack (`WEBARCHI_SMOKE_MAILPIT_URL` points elsewhere). */
 export const SMOKE_MAILPIT_URL = process.env.WEBARCHI_SMOKE_MAILPIT_URL ?? 'http://127.0.0.1:8026';
@@ -17,15 +18,10 @@ export function codeIn(text) {
 /**
  * The mails to the address that came after `after` (milliseconds since the epoch, with a second's
  * allowance for the clocks), newest first, as Mailpit's search lists them.
- * @param {{ to: string, after?: number, mailpitUrl?: string, fetch?: typeof fetch }} options
+ * @param {{ to: string, after?: number, mailpitUrl?: string, fetch: typeof fetch }} options
  * @returns {Promise<Array<{ ID: string, Created: string }>>}
  */
-export async function mailsTo({
-  to,
-  after = 0,
-  mailpitUrl = SMOKE_MAILPIT_URL,
-  fetch: doFetch = globalThis.fetch,
-}) {
+export async function mailsTo({ to, after = 0, mailpitUrl = SMOKE_MAILPIT_URL, fetch: doFetch }) {
   const query = encodeURIComponent(`to:"${to.trim().toLowerCase()}"`);
   const response = await doFetch(`${mailpitUrl}/api/v1/search?query=${query}&limit=10`, {
     signal: AbortSignal.timeout(5_000),
@@ -45,21 +41,17 @@ export async function mailsTo({
  * The IDs of the mails the address holds now: given to `codeFor` as `except`, so that it waits for
  * a mail that comes after them. The app-api mails a requested code after its `202` answer, so a
  * mail of a step just before could otherwise still be the newest one within the clocks' allowance.
- * @param {{ to: string, mailpitUrl?: string, fetch?: typeof fetch }} options
+ * @param {{ to: string, mailpitUrl?: string, fetch: typeof fetch }} options
  * @returns {Promise<string[]>}
  */
-export async function mailMark({
-  to,
-  mailpitUrl = SMOKE_MAILPIT_URL,
-  fetch: doFetch = globalThis.fetch,
-}) {
+export async function mailMark({ to, mailpitUrl = SMOKE_MAILPIT_URL, fetch: doFetch }) {
   return (await mailsTo({ to, mailpitUrl, fetch: doFetch })).map((mail) => mail.ID);
 }
 
 /**
  * Waits for the newest mail to the address that came after `after` and is none of `except` (a
  * `mailMark`), and answers its code.
- * @param {{ to: string, after?: number, except?: readonly string[], mailpitUrl?: string, timeoutMs?: number, fetch?: typeof fetch }} options
+ * @param {{ to: string, after?: number, except?: readonly string[], mailpitUrl?: string, timeoutMs?: number, fetch: typeof fetch }} options
  * @returns {Promise<string>}
  */
 export async function codeFor({
@@ -68,7 +60,7 @@ export async function codeFor({
   except = [],
   mailpitUrl = SMOKE_MAILPIT_URL,
   timeoutMs = 20_000,
-  fetch: doFetch = globalThis.fetch,
+  fetch: doFetch,
 }) {
   const deadline = Date.now() + timeoutMs;
   const seen = new Set(except);

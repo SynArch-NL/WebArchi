@@ -22,8 +22,8 @@ export function anonymous(init = {}) {
 }
 
 /**
- * Signs in by e-mail address with the bearer form (ADR-0017) and answers the token, the user, and
- * the expiry. A `503 NoUsers` (the first admin is still being created after the app-api's start)
+ * Signs in by e-mail address with the bearer form (ADR-0017), through the `fetch` that it is given,
+ * and answers the token, the user, and the expiry. A `503 NoUsers` (the first admin is still being created after the app-api's start)
  * is retried until `waitForUsersMs` have passed; a `403 EmailNotVerified` (a user an admin made,
  * at the first sign-in) is completed with the code that `codeOf(email, after)` reads from the mail
  * (scripts/lib/mailpit.mjs), when given; anything else but `200` is an error.
@@ -33,7 +33,7 @@ export async function signIn({
   email = SMOKE_ADMIN_EMAIL,
   password = SMOKE_ADMIN_PASSWORD,
   codeOf,
-  fetch: doFetch = globalThis.fetch,
+  fetch: doFetch,
   waitForUsersMs = 90_000,
   retryMs = 5_000,
   timeoutMs = 10_000,

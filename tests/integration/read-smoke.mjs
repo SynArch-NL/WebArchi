@@ -27,7 +27,7 @@ import {
 import { modelToTriples } from '../../packages/model-rdf/src/index.ts';
 import { markdownText } from '../../apps/app-api/src/models/markdown-text.ts';
 import { withinBudget } from '../../scripts/lib/smoke-runner.mjs';
-import { openEventStream } from './model-events-smoke.mjs';
+import { openEventStream } from './smoke/model-events.mjs';
 
 /** The calls of the check of a read against the model's last change: before and after (ADR-0011). */
 const READ_CHECK_CALLS = 2;
@@ -432,7 +432,7 @@ export async function readSmoke({
     // it writes nothing: it is inside the fingerprint's window.
     await step(`the event stream of ${label} opens with its last change`, async () => {
       const { json: details } = await read(`/api/models/${id}`);
-      const stream = await openEventStream(`${appApiUrl}/api/models/${id}/events`);
+      const stream = await openEventStream({ fetch }, `${appApiUrl}/api/models/${id}/events`);
       try {
         assert(stream.status === 200, `the stream answered HTTP ${stream.status}`);
         const hello = await stream.next(readBudgetMs);

@@ -13,6 +13,8 @@ import { INVISIBLE } from './invisible-characters.mjs';
 /**
  * @typedef {import('eslint').Rule.RuleModule} RuleModule
  * @typedef {import('eslint').Rule.RuleContext} RuleContext
+ * @typedef {NonNullable<Parameters<import('eslint').SourceCode['getText']>[0]>} SyntaxNode any node
+ *   of the syntax tree, for which ESLint exports no name
  */
 
 /**
@@ -36,6 +38,61 @@ function syntaxRule(description, selectors, message) {
       );
     },
   };
+}
+
+/**
+ * Whether what a declaration holds is fixed where it stands, so that no step can give it something
+ * else: a literal, a function, what another name holds already, what an operator makes of such
+ * values, or a frozen object or array of them. The answer of a call is not, nor what `new` makes: a
+ * frozen Map still takes a value.
+ * @param {SyntaxNode | null | undefined} node
+ * @returns {boolean}
+ */
+function isFixed(node) {
+  switch (node?.type) {
+    case 'Literal':
+    case 'TemplateLiteral':
+    case 'ArrowFunctionExpression':
+    case 'FunctionExpression':
+    case 'Identifier':
+    case 'UnaryExpression':
+    case 'BinaryExpression':
+      return true;
+    case 'MemberExpression':
+      return isFixed(node.object);
+    case 'ChainExpression':
+      return isFixed(node.expression);
+    case 'LogicalExpression':
+      return isFixed(node.left) && isFixed(node.right);
+    case 'ConditionalExpression':
+      return isFixed(node.consequent) && isFixed(node.alternate);
+    case 'CallExpression': {
+      const { callee } = node;
+      const freezes =
+        callee.type === 'MemberExpression' &&
+        callee.object.type === 'Identifier' &&
+        callee.object.name === 'Object' &&
+        callee.property.type === 'Identifier' &&
+        callee.property.name === 'freeze';
+      return freezes && holdsFixed(node.arguments[0]);
+    }
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether every value of an object or an array that is written out is fixed (`isFixed`).
+ * @param {SyntaxNode | undefined} node
+ */
+function holdsFixed(node) {
+  const values =
+    node?.type === 'ObjectExpression'
+      ? node.properties.map((each) => (each.type === 'Property' ? each.value : each.argument))
+      : node?.type === 'ArrayExpression'
+        ? node.elements.map((each) => (each?.type === 'SpreadElement' ? each.argument : each))
+        : [undefined];
+  return values.every(isFixed);
 }
 
 /** The globals through which the browser's `fetch` is also called. */
@@ -83,6 +140,68 @@ export const rules = {
     ],
     'Do not cast the translate function: its keys are typed (ADR-0013); build a key with a typed helper (#318).',
   ),
+  // A module of the smoke suite keeps nothing for a later step in a variable of its own (#322): not
+  // at its top, and not in a function that runs steps, beside them. What a step does inside itself is
+  // free, and so is a function that runs no step.
+  'no-state-beside-steps': {
+    meta: {
+      type: 'problem',
+      docs: {
+        description:
+          'refuses a variable at the top of a module, or beside the steps that a function runs, that a step could write (#322)',
+      },
+      schema: [],
+      messages: {
+        refused:
+          'Give a value to a later step through `shared` of the context (tests/integration/smoke/context.mjs). What is declared beside the steps is a `const` with a literal, a function, a name for something else, or a frozen object or array of those (#322).',
+      },
+    },
+    create(context) {
+      /**
+       * The module and the functions around the node that is visited, each with what it declares
+       * itself and whether a step runs in it, also deeper in it.
+       * @type {{ declared: import('eslint').Rule.Node[], runsSteps: boolean }[]}
+       */
+      const around = [];
+      const enter = () => {
+        around.push({ declared: [], runsSteps: false });
+      };
+      const leave = () => {
+        const { declared = [], runsSteps = false } = around.pop() ?? {};
+        const outer = around.at(-1);
+        if (outer === undefined || runsSteps) {
+          for (const node of declared) {
+            context.report({ node, messageId: 'refused' });
+          }
+        }
+        if (outer !== undefined) {
+          outer.runsSteps ||= runsSteps;
+        }
+      };
+      return {
+        Program: enter,
+        'Program:exit': leave,
+        ':function': enter,
+        ':function:exit': leave,
+        CallExpression({ callee }) {
+          const name = callee.type === 'MemberExpression' ? callee.property : callee;
+          const inner = around.at(-1);
+          if (inner !== undefined && name.type === 'Identifier' && name.name === 'step') {
+            inner.runsSteps = true;
+          }
+        },
+        VariableDeclaration(node) {
+          // The variable of a loop is new in each round.
+          const ofLoop = /^For(?:In|Of)?Statement$/.test(node.parent.type);
+          const fixed =
+            node.kind === 'const' && node.declarations.every(({ init }) => isFixed(init));
+          if (!ofLoop && !fixed) {
+            around.at(-1)?.declared.push(node);
+          }
+        },
+      };
+    },
+  },
   // Raw invisible characters and non-characters (#330), in code, strings, and comments alike
   // (scripts/lib/invisible-characters.mjs, which `pnpm docs:check` applies to the other files).
   'no-invisible-characters': {
