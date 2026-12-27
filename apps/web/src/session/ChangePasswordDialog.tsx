@@ -15,8 +15,8 @@ import { useTranslation } from 'react-i18next';
 
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
+import { CurrentPasswordField, currentPasswordMessage } from './CurrentPassword.tsx';
 import { changePassword, type PasswordChange } from './session.ts';
-import { tooManyMessage } from './tooManyAttempts.ts';
 import styles from './Session.module.css';
 
 export interface ChangePasswordDialogProps {
@@ -30,17 +30,12 @@ export interface ChangePasswordDialogProps {
 }
 
 function changeMessage(error: unknown, t: TFunction): string {
-  const tooMany = tooManyMessage(error, t);
-  if (tooMany !== undefined) {
-    return tooMany;
+  const refused = currentPasswordMessage(error, t);
+  if (refused !== undefined) {
+    return refused;
   }
-  if (error instanceof AppApiError) {
-    if (error.status === 401) {
-      return t('session.password.wrongCurrent');
-    }
-    if (error.code === 'WeakPassword') {
-      return t('session.password.weak', { message: error.message });
-    }
+  if (error instanceof AppApiError && error.code === 'WeakPassword') {
+    return t('session.password.weak', { message: error.message });
   }
   return t('session.password.failed', {
     message: error instanceof Error ? error.message : String(error),
@@ -118,20 +113,7 @@ export function ChangePasswordDialog({
           </p>
         ) : null}
         {currentRequired ? (
-          <label className={styles.field}>
-            <span>{t('session.password.current')}</span>
-            <input
-              ref={first}
-              type="password"
-              name="currentPassword"
-              autoComplete="current-password"
-              required
-              value={current}
-              onChange={(event) => {
-                setCurrent(event.target.value);
-              }}
-            />
-          </label>
+          <CurrentPasswordField inputRef={first} value={current} onChange={setCurrent} />
         ) : (
           <p className={styles.hint}>
             {hasPassword ? t('session.password.byCode') : t('session.password.first')}

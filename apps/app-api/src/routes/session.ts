@@ -2,15 +2,17 @@
 // sign-in with an e-mail address and a password, which reads only unless the address still needs
 // its verification; the one-time code by mail and the sign-in with it (ADR-0017), which verifies
 // the address; the session of the caller; the logout; the change of one's own password, or a first
-// one; and signing out everywhere, which raises the credential version. A wrong current password at
+// one, which a session begun with a code sets without a current one, and no other session does; and
+// signing out everywhere, which raises the credential version. A wrong current password at
 // the change counts as a failed sign-in (#297), per pair of address and client under a ceiling per
-// client and per address (#296); the verification mail of a password sign-in has limits per address
-// of its own (#297).
+// client and per address (#296), in the check that the routes of the users share
+// (access/current-password.ts); the verification mail of a password sign-in has limits per address of
+// its own (#297).
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Type, type Static } from 'typebox';
 
-import { AccessError } from '../access/access-error.ts';
+import { endedMeanwhile } from '../access/access-error.ts';
 import { SESSION_HEADER, type Authentication } from '../access/authentication.ts';
 import {
   breakGlassHolds as breakGlassHeld,
@@ -27,6 +29,7 @@ import {
 } from '../access/password.ts';
 import { setActor } from '../access/actor-context.ts';
 import { IPV6_CLIENT_TEXT, clientOf } from '../access/client-address.ts';
+import type { CurrentPassword } from '../access/current-password.ts';
 import { CODE_TRIES, CODE_TRIES_PER_CLIENT, codeMail, type CodeStore } from '../access/codes.ts';
 import {
   CODE_REQUEST_LIMITS,
@@ -45,7 +48,9 @@ import {
   AccessErrorResponse,
   EmailAddress,
   accessFailure,
+  sessionEnded,
   sessionOf,
+  tooManyAttempts,
 } from '../access/route-guards.ts';
 import { issueToken, type SessionKeys } from '../access/session-token.ts';
 import type { AccessStore, Credential, User } from '../access/store.ts';
@@ -109,8 +114,9 @@ export const SessionUser = Type.Object({
   }),
   currentPasswordRequired: Type.Boolean({
     description:
-      'Whether a change of the password needs the current one: when the user has a password ' +
-      'and this session did not begin with a one-time code (ADR-0017).',
+      'Whether a change of the password needs the current one: always, unless this session began ' +
+      'with a one-time code (ADR-0017). True for a user without a password (hasPassword) means ' +
+      'that this session sets no first one.',
   }),
   displayName: Type.String(),
   level: Type.Union([Type.Literal('admin'), Type.Literal('model-admin'), Type.Literal('user')]),
@@ -151,7 +157,7 @@ export const PasswordChangeRequest = Type.Object({
       minLength: 1,
       maxLength: 1024,
       description:
-        'Required when the user has a password, unless the session began with a one-time code.',
+        'Required, unless the session began with a one-time code (currentPasswordRequired).',
     }),
   ),
   newPassword: Type.String({ minLength: 1, maxLength: 1024 }),
@@ -173,6 +179,8 @@ export interface SessionRouteDependencies {
   readonly keys: SessionKeys;
   /** The limits on failed sign-ins, per pair of address and client, per client, and per address. */
   readonly limiter: SignInLimiter;
+  /** The check of the current password, shared with the routes of the users. */
+  readonly currentPassword: CurrentPassword;
   /** The mail of the one-time codes (ADR-0017); NO_MAILER when the installation sends none. */
   readonly mailer: Mailer;
   /** The one-time codes (ADR-0017), in the app-api's memory. */
@@ -226,7 +234,7 @@ export function toSessionUser(
     ...(user.email === undefined ? {} : { email: user.email }),
     emailVerified: user.emailVerifiedAt !== undefined,
     hasPassword,
-    currentPasswordRequired: hasPassword && !byCode,
+    currentPasswordRequired: !byCode,
     displayName: user.displayName,
     level: user.level,
     mustChangePassword,
@@ -242,11 +250,6 @@ function canSignIn(user: User | undefined): user is User & { readonly email: str
   );
 }
 
-/** Whether the store refused a write of a user for no user or a tombstone (#385). */
-function userGone(error: unknown): boolean {
-  return error instanceof AccessError && error.code === 'UserNotFound';
-}
-
 export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDependencies): void {
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
   // The local login's reach (decision 10.2; access/local-login.ts): decided on the address alone
@@ -255,16 +258,12 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
   const localLoginTakes = (email: string): boolean => takesLocally(deps.methods, email);
   const breakGlassHolds = (found: User | undefined): boolean => breakGlassHeld(deps.methods, found);
   const localLoginOf = (user: User): boolean => localLoginOfUser(deps.methods, user);
-  // The wrong current passwords at the password change, per user and credential version apart
-  // from the limits on failed sign-ins (#297; ADR-0017), and from whatever clients they come: five
-  // in fifteen minutes end every session of the user. Failures at the sign-in, which anyone may
-  // cause, end none; the changes under way count towards it.
-  const wrongCurrentPasswords = createFailureCount(SESSIONS_END_LIMIT);
   // The codes that password sign-ins mail to verify an address, counted per address and apart from
   // the code requests (#297; ADR-0017).
   const verificationMails = createVerificationMailLimiter();
-  // The changes under way that need no current password, per user, as those that need it are
-  // counted above. None of these is a failure, so what is under way is all that it counts.
+  // The changes of a password under way that need no current one, in sessions begun with a code, per
+  // user, as those that need it are counted by its check (access/current-password.ts). None of these
+  // is a failure, so what is under way is all that it counts.
   const changesUnderWay = createFailureCount(SESSIONS_END_LIMIT);
   const localLoginOff = (request: FastifyRequest, reply: FastifyReply) =>
     reply
@@ -318,29 +317,6 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     });
   }
 
-  /**
-   * The answer to a write of the session's own user that the store refused because an admin
-   * deleted the user while the request ran, after the authentication had read it: the session has
-   * ended, as the deleted user's next request is told (ADR-0016; #385). The cookie is cleared as
-   * the authentication clears it.
-   */
-  function endedByDeletion(request: FastifyRequest, reply: FastifyReply, userId: string) {
-    deps.authentication.forget(userId);
-    deps.authentication.revoke(reply);
-    request.log.info({ userId }, 'the user was deleted during their request');
-    return reply
-      .code(401)
-      .header('www-authenticate', 'Bearer')
-      .send(errorBody(request, 401, 'The session has ended', 'Unauthenticated'));
-  }
-
-  function tooMany(request: FastifyRequest, reply: FastifyReply, retryAfter: number) {
-    return reply
-      .code(429)
-      .header('retry-after', String(retryAfter))
-      .send(errorBody(request, 429, 'Too many attempts; try again later', 'TooManyAttempts'));
-  }
-
   app.post(
     '/api/session',
     {
@@ -391,7 +367,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       // limits together; a 429 before it begins counts nothing.
       const retryAfter = deps.limiter.begin(attempt, at);
       if (retryAfter > 0) {
-        return tooMany(request, reply, retryAfter);
+        return tooManyAttempts(request, reply, retryAfter);
       }
       let signIn:
         | { readonly user: User; readonly credential: Credential }
@@ -569,7 +545,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       }
       const retryAfter = deps.codeRequests.take(email, clientOf(request.ip), at);
       if (retryAfter > 0) {
-        return tooMany(request, reply, retryAfter);
+        return tooManyAttempts(request, reply, retryAfter);
       }
       await reply.code(202).send({
         message:
@@ -627,7 +603,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       const at = now();
       const retryAfter = deps.limiter.begin(attempt, at);
       if (retryAfter > 0) {
-        return tooMany(request, reply, retryAfter);
+        return tooManyAttempts(request, reply, retryAfter);
       }
       let entered: User | 'localLoginOff' | 'refused';
       try {
@@ -664,8 +640,10 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         if (user.emailVerifiedAt === undefined) {
           // The user verifies their own address: the actor of the change is the user.
           setActor(user.iri);
-          user = await deps.store.markEmailVerified(user.id, user.iri);
-          deps.authentication.forget(user.id);
+          // The code counted for the address and the credentials that the user had: a change of
+          // either that was written meanwhile leaves it no longer valid.
+          user = await deps.store.markEmailVerified(user.id, user.iri, user.credentialVersion);
+          deps.authentication.forget(user);
         }
         const credential = await deps.store.credentialOf(user);
         request.log.info(
@@ -674,9 +652,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         );
         return await reply.code(200).send(signedIn(reply, user, credential, bearer, at, true));
       } catch (error: unknown) {
-        // An admin deleted the user after the code was checked: the address has no user now, and
-        // the answer is the one for an address without a user (ADR-0017; #385).
-        if (userGone(error)) {
+        // An admin deleted the user after the code was checked, or the user has another address by
+        // now: the answer is the one for an address without a user (ADR-0017; #385).
+        if (endedMeanwhile(error)) {
           return await reply
             .code(401)
             .send(errorBody(request, 401, 'The code is wrong or no longer valid', 'InvalidCode'));
@@ -739,16 +717,19 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         'x-access': { signedIn: true },
         summary: "Change one's own password, or set a first one",
         description:
-          'Needs the current password when the user has one, unless the session began with a ' +
-          'one-time code, which proves the address as a reset link by mail would: a user who ' +
-          'forgot the password, or never got a given one, signs in by code and sets a new one; a ' +
-          'user who signs in by code only sets a first one (ADR-0017). Raises the credential ' +
+          'Needs the current password, unless the session began with a one-time code, which proves ' +
+          'the address as a reset link by mail would: a user who forgot the password, or never got ' +
+          'a given one, signs in by code and sets a new one, and so does a user without a password ' +
+          'who sets a first one (ADR-0017). In any other session a user without a password is ' +
+          'refused with 403 PasswordNotSet. Raises the credential ' +
           'version, so every other session of the user ends; this one gets a new token. A wrong ' +
           'current password answers 401 InvalidCredentials and counts as a failed sign-in at the ' +
           "user's address from this client address, within the same limits (POST /api/session): " +
           'while they refuse, the change answers 429 with Retry-After before the password is ' +
           `verified; the wrong current password that makes ${limitText(SESSIONS_END_LIMIT)} of ` +
-          'the user, from whatever clients, ends every session of the user, this one included (401 ' +
+          'the user, from whatever clients and at whichever route that asks for it (also PATCH ' +
+          "/api/users/{userId} and POST /api/users/{userId}/identities on an admin's own account), " +
+          'ends every session of the user, this one included (401 ' +
           "Unauthenticated), and the user's changes under way count towards that limit (429 " +
           'while they would exceed it, and for the ones of the sessions that ended so). Of the ' +
           `changes that need no current password ${String(SESSIONS_END_LIMIT.times)} of a user ` +
@@ -781,138 +762,43 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       if (!localLoginOf(session.user)) {
         return localLoginOff(request, reply);
       }
-      const wrongCurrent = () =>
-        reply
-          .code(401)
-          .send(errorBody(request, 401, 'The current password is wrong', 'InvalidCredentials'));
+      const write = async () =>
+        deps.store.setPassword(
+          session.user.id,
+          await hashPassword(newPassword),
+          false,
+          session.user.iri,
+          // A session that ended meanwhile, as by a change of the address, writes nothing.
+          session.claims.credentialVersion,
+        );
       try {
-        const credential = await deps.store.credentialOf(session.user);
-        // The user's count whose attempt the right current password keeps under way until the
-        // password is written (below).
-        let proven: string | undefined;
-        if (credential !== undefined && !session.claims.byCode) {
-          if (currentPassword === undefined) {
-            return await wrongCurrent();
-          }
-          // A wrong current password counts as a failed sign-in at the user's address from this
-          // client (#297, #296), checked before it is verified, as the sign-in does; a user without
-          // an address by its IRI.
-          const attempt: SignInAttempt = {
-            address: session.user.email ?? session.user.iri,
-            client: clientOf(request.ip),
-            by: 'password',
-          };
-          const tried = now();
-          const retryAfter = deps.limiter.begin(attempt, tried);
-          if (retryAfter > 0) {
-            return await tooMany(request, reply, retryAfter);
-          }
-          // The user's own count is begun too, so that the changes under way never take it beyond
-          // five, also when they come from several clients, each with a count of its own. It is
-          // kept per credential version, the sessions' own: the fifth failure raises the version
-          // and leaves the count of the old one full, so that the changes of the ended sessions
-          // that were under way meanwhile, authenticated before it, are refused unverified, and
-          // the user's next sessions begin with an empty count. A right one raises the version
-          // too, by the password it sets, and leaves the old count's failures as they are (below).
-          const userKey = `${session.user.id} ${String(session.claims.credentialVersion)}`;
-          const verified = await duringAttempt(deps.limiter, attempt, tried, async (end) => {
-            const userWait = wrongCurrentPasswords.begin(userKey, tried);
-            if (userWait > 0) {
-              return userWait;
-            }
-            try {
-              const right = await verifyPassword(currentPassword, credential.passwordHash);
-              if (right) {
-                end.succeeded();
-              } else {
-                end.failed();
-              }
-              return right;
-            } catch (error: unknown) {
-              wrongCurrentPasswords.release(userKey);
-              throw error;
-            }
+        let user: User | undefined;
+        // The code proved the address: only a session that began with one sets a password without the
+        // current one. An account that has none is refused in any other, as at every change that
+        // the current password confirms (ADR-0017).
+        if (!session.claims.byCode) {
+          user = await deps.currentPassword.confirm(request, reply, {
+            credential: await deps.store.credentialOf(session.user),
+            given: currentPassword,
+            raisesVersion: true,
+            change: write,
           });
-          if (typeof verified === 'number') {
-            return await tooMany(request, reply, verified);
+          if (user === undefined) {
+            return await reply;
           }
-          if (!verified) {
-            if (wrongCurrentPasswords.failed(userKey, tried)) {
-              // Every session of the user ends, the one that guessed included: a token is
-              // stateless, so only the credential version ends a copy of it (ADR-0017). A write
-              // that fails answers 503 and leaves the failures counted: no further guess is
-              // verified while five are in the window, and the wrong one that again makes five
-              // tries the write again.
-              await deps.store.endSessions(session.user.id, session.user.iri);
-              deps.authentication.forget(session.user.id);
-              deps.authentication.revoke(reply);
-              request.log.warn(
-                { userId: session.user.id },
-                'wrong current passwords ended every session of the user',
-              );
-              return await reply
-                .code(401)
-                .header('www-authenticate', 'Bearer')
-                .send(
-                  errorBody(
-                    request,
-                    401,
-                    'Too many wrong passwords; every session has ended',
-                    'Unauthenticated',
-                  ),
-                );
-            }
-            return await wrongCurrent();
-          }
-          proven = userKey;
         } else {
           const wait = changesUnderWay.begin(session.user.id, now());
           if (wait > 0) {
-            return await tooMany(request, reply, wait);
+            return await tooManyAttempts(request, reply, wait);
           }
-        }
-        let user: User;
-        try {
-          user = await deps.store.setPassword(
-            session.user.id,
-            await hashPassword(newPassword),
-            false,
-            session.user.iri,
-          );
-        } catch (error: unknown) {
-          // The version stands, so the sessions keep this count: the right password forgets its
-          // failures, as a success at the sign-in forgets the address's.
-          if (proven !== undefined) {
-            wrongCurrentPasswords.succeeded(proven);
-          }
-          throw error;
-        } finally {
-          if (proven === undefined) {
+          try {
+            user = await write();
+          } finally {
             changesUnderWay.release(session.user.id);
           }
         }
-        // The write raised the version, ending the sessions of this count: its failures stay, so
-        // that their changes still under way, authenticated before the write, are not verified
-        // beyond the five either (the third review of pull request #341). Until the write, the
-        // right password's attempt counted as under way, so that none of them was verified
-        // beyond the five meanwhile.
-        if (proven !== undefined) {
-          wrongCurrentPasswords.release(proven);
-        }
-        deps.authentication.forget(user.id);
-        const at = now();
-        const { token, claims } = issueToken(
-          deps.keys,
-          {
-            userId: user.id,
-            credentialVersion: user.credentialVersion,
-            byProvider: session.claims.byProvider,
-          },
-          at,
-        );
-        if (session.carrier === 'cookie') {
-          deps.authentication.grant(reply, claims, token);
-        }
+        deps.authentication.forget(user);
+        const { token, claims } = deps.authentication.goOn(request, reply, user);
         request.log.info({ userId: user.id }, 'password changed');
         return await reply.code(200).send({
           user: toSessionUser(
@@ -927,10 +813,8 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           ...(session.carrier === 'bearer' ? { token } : {}),
         });
       } catch (error: unknown) {
-        // The password's write, or the end of the sessions after the fifth wrong current
-        // password, met the user's deletion.
-        if (userGone(error)) {
-          return await endedByDeletion(request, reply, session.user.id);
+        if (endedMeanwhile(error)) {
+          return await sessionEnded(request, reply, deps.authentication, error);
         }
         return await accessFailure(request, reply, error);
       }
@@ -952,14 +836,13 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     async (request, reply) => {
       const session = sessionOf(request);
       try {
-        await deps.store.endSessions(session.user.id, session.user.iri);
+        deps.authentication.forget(await deps.store.endSessions(session.user.id, session.user.iri));
       } catch (error: unknown) {
-        if (userGone(error)) {
-          return await endedByDeletion(request, reply, session.user.id);
+        if (endedMeanwhile(error)) {
+          return await sessionEnded(request, reply, deps.authentication, error);
         }
         return await accessFailure(request, reply, error);
       }
-      deps.authentication.forget(session.user.id);
       deps.authentication.revoke(reply);
       request.log.info({ userId: session.user.id }, 'signed out everywhere');
       return reply.code(204).send(null);

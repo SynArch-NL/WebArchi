@@ -3,7 +3,8 @@
 // (decision 10.6). An admin links one to a user, chosen from the users, or makes a new user from it
 // with the address and the name prefilled and the address verified as the claim gave it; the
 // attempt then leaves the list. Nothing links by itself, and no subject is typed (the plan's
-// section 10.3). Archi has no counterpart; the texts are the web's own.
+// section 10.3); a link to the admin's own account is confirmed with the current password (ADR-0017).
+// Archi has no counterpart; the texts are the web's own.
 
 import type { AttemptRecord, DirectoryEntry } from '@webarchi/app-api-client';
 import { useId, useRef, useState } from 'react';
@@ -13,7 +14,10 @@ import { messageOf } from '../api/queries.ts';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
 import styles from '../Screen.module.css';
+import { currentPasswordMessage } from '../session/CurrentPassword.tsx';
 import sessionStyles from '../session/Session.module.css';
+import { useSessionUser } from '../session/SessionGate.tsx';
+import { OwnAccountConfirmation } from './OwnAccountConfirmation.tsx';
 import { useAttempts, useLinkIdentity } from './usersApi.ts';
 
 /** The address of an attempt as the list shows it, with its verification. */
@@ -46,6 +50,8 @@ function LinkAttemptDialog({
   const select = useRef<HTMLSelectElement>(null);
   const titleId = useId();
   const [userId, setUserId] = useState(users[0]?.id ?? '');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const own = useSessionUser()?.id === userId;
   const link = useLinkIdentity();
   useModalDialog(dialog, select);
 
@@ -75,7 +81,15 @@ function LinkAttemptDialog({
             return;
           }
           link.mutate(
-            { userId, identity: { issuer: attempt.issuer, subject: attempt.subject } },
+            {
+              userId,
+              identity: {
+                issuer: attempt.issuer,
+                subject: attempt.subject,
+                // None for an account without a password: the app-api then says so.
+                ...(own && currentPassword !== '' ? { currentPassword } : {}),
+              },
+            },
             {
               onSuccess: () => {
                 onLinked(user);
@@ -111,9 +125,13 @@ function LinkAttemptDialog({
             ))}
           </select>
         </label>
+        {own ? (
+          <OwnAccountConfirmation value={currentPassword} onChange={setCurrentPassword} />
+        ) : null}
         {link.error === null ? null : (
           <p role="alert" className={sessionStyles.error}>
-            {t('admin.attempts.linkFailed', { message: messageOf(link.error) })}
+            {currentPasswordMessage(link.error, t) ??
+              t('admin.attempts.linkFailed', { message: messageOf(link.error) })}
           </p>
         )}
         <div className={dialogStyles.buttons}>

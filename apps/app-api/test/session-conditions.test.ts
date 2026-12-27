@@ -187,7 +187,7 @@ describe('a disabled user through the app (issue #323)', { timeout: 30_000 }, ()
   async function disable(user: User): Promise<User> {
     const { access } = appOf();
     const disabled = await access.store.updateUser(user.id, { enabled: false }, SYSTEM_ACTOR);
-    access.authentication.forget(user.id);
+    access.authentication.forget(disabled);
     expect(disabled.enabled).toBe(false);
     return disabled;
   }
@@ -285,8 +285,9 @@ describe('a disabled user through the app (issue #323)', { timeout: 30_000 }, ()
       });
     }
     // The same token once the user is enabled again: the control, as enabling raises no version.
-    await appOf().access.store.updateUser(user.id, { enabled: true }, SYSTEM_ACTOR);
-    appOf().access.authentication.forget(user.id);
+    appOf().access.authentication.forget(
+      await appOf().access.store.updateUser(user.id, { enabled: true }, SYSTEM_ACTOR),
+    );
     const again = await appOf().app.inject({
       method: 'GET',
       url: '/api/session',
@@ -311,8 +312,9 @@ describe('a disabled user through the app (issue #323)', { timeout: 30_000 }, ()
     });
     expect(response.statusCode).toBe(401);
     // Enabled again, the token of before stays ended: disabling raised the credential version.
-    await appOf().access.store.updateUser(user.id, { enabled: true }, SYSTEM_ACTOR);
-    appOf().access.authentication.forget(user.id);
+    appOf().access.authentication.forget(
+      await appOf().access.store.updateUser(user.id, { enabled: true }, SYSTEM_ACTOR),
+    );
     const again = await appOf().app.inject({
       method: 'GET',
       url: '/api/session',

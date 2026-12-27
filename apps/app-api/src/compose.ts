@@ -17,6 +17,7 @@ import { createAuthentication, type Authentication } from './access/authenticati
 import { createAuthorization, type Authorization } from './access/authorization.ts';
 import { bootstrapAccess, bootstrapUntilDone } from './access/bootstrap.ts';
 import { createCodeStore } from './access/codes.ts';
+import { createCurrentPassword } from './access/current-password.ts';
 import { clientSecretFrom, createOidcClient } from './access/oidc-client.ts';
 import {
   createCodeRequestLimiter,
@@ -305,6 +306,10 @@ function createEndUsers(foundation: Foundation): {
     methods,
     ...now,
   });
+  // The limits on failed sign-ins, and the check of the current password, which counts in them: one
+  // of each for every route that uses them.
+  const limiter = createSignInLimiter();
+  const currentPassword = createCurrentPassword({ store, authentication, limiter, ...now });
   // The sign-ins by identities that no user holds.
   const attempts = createAttemptStore();
   return {
@@ -320,7 +325,8 @@ function createEndUsers(foundation: Foundation): {
         store,
         authentication,
         keys,
-        limiter: createSignInLimiter(),
+        limiter,
+        currentPassword,
         mailer,
         codes: createCodeStore({ key: keys.current }),
         codeRequests: createCodeRequestLimiter(),
@@ -330,6 +336,7 @@ function createEndUsers(foundation: Foundation): {
       users: {
         store,
         authentication,
+        currentPassword,
         mailer,
         issuer: config.oidc?.issuer,
         allowHttp: config.oidc?.allowHttp ?? false,

@@ -228,6 +228,28 @@ describe('the access store', () => {
     expect(await store.userById(created.id)).toMatchObject({ credentialVersion: 3, enabled: true });
   });
 
+  it('writes a change asked under a credential version only while the user has it', async () => {
+    const { store } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    const kim = await store.createUser(NEW_USER, SYSTEM);
+    const asked = kim.credentialVersion;
+    const ended = await store.endSessions(kim.id, SYSTEM);
+    const identity = { issuer: 'https://login.example', subject: 'sub-kim' };
+    for (const [what, write] of [
+      ['the address', (v: number) => store.updateUser(kim.id, { email: 'k@x.example' }, SYSTEM, v)],
+      ['the password', (v: number) => store.setPassword(kim.id, 'hash', false, SYSTEM, v)],
+      ['the identity', (v: number) => store.linkIdentity(kim.id, identity, SYSTEM, v)],
+      ['the verification', (v: number) => store.markEmailVerified(kim.id, SYSTEM, v)],
+    ] as const) {
+      await expect(write(asked), what).rejects.toMatchObject({ code: 'CredentialsChanged' });
+    }
+    expect(await store.userById(kim.id)).toEqual(ended);
+    expect(await store.identitiesOf(kim.id)).toEqual([]);
+    expect(await store.markEmailVerified(kim.id, SYSTEM, ended.credentialVersion)).toMatchObject({
+      emailVerifiedAt: NOW.toISOString(),
+    });
+  });
+
   it('changes a user, deletes one as a tombstone that frees the address, and keeps the last enabled admin', async () => {
     const { store } = storeOver();
     await store.ensureRegistry(SYSTEM);
@@ -259,17 +281,24 @@ describe('the access store', () => {
     const moved = await store.updateUser(kim.id, { email: 'Kim.K@Example.org' }, root.iri);
     expect(moved.email).toBe('kim.k@example.org');
     expect(moved.emailVerifiedAt).toBeUndefined();
-    expect((await store.updateUser(kim.id, { email: 'kim.k@example.org' }, root.iri)).email).toBe(
-      'kim.k@example.org',
-    );
+    // A new address ends the sessions, the address as it is does not; nor does anything twice.
+    expect(moved.credentialVersion).toBe(1);
+    expect(await store.updateUser(kim.id, { email: 'kim.k@example.org' }, root.iri)).toMatchObject({
+      email: 'kim.k@example.org',
+      credentialVersion: 1,
+    });
     expect(await store.updateUser(kim.id, { enabled: false }, root.iri)).toMatchObject({
       enabled: false,
-      credentialVersion: 1,
+      credentialVersion: 2,
     });
     expect(await store.updateUser(kim.id, { enabled: true }, root.iri)).toMatchObject({
       enabled: true,
-      credentialVersion: 1,
+      credentialVersion: 2,
     });
+    expect(
+      await store.updateUser(kim.id, { email: 'kim@example.net', enabled: false }, root.iri),
+    ).toMatchObject({ credentialVersion: 3 });
+    await store.updateUser(kim.id, { email: 'kim.k@example.org', enabled: true }, root.iri);
 
     // The last enabled admin stays one, whatever takes the level or the state away.
     for (const attempt of [

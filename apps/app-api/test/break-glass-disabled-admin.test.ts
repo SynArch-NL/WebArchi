@@ -34,8 +34,7 @@ const post = (url: string, payload: Record<string, unknown>) =>
 
 async function setEnabled(enabled: boolean): Promise<void> {
   const { access } = appOf();
-  await access.store.updateUser(adminId, { enabled }, SYSTEM_ACTOR);
-  access.authentication.forget(adminId);
+  access.authentication.forget(await access.store.updateUser(adminId, { enabled }, SYSTEM_ACTOR));
 }
 
 beforeAll(async () => {

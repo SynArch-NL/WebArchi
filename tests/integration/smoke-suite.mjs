@@ -155,7 +155,7 @@ const READ_BUDGET_MS = 10_000;
  * The floor of passed steps (scripts/lib/smoke-runner.mjs): a run on the smoke stack skips no step
  * and passes every one, so a run below it left steps out. Raise it when the suite grows.
  */
-const MINIMUM_PASSED_STEPS = 157;
+const MINIMUM_PASSED_STEPS = 158;
 const { results, step } = createRunner();
 
 async function get(url, { accept = 'application/json', authorization, dispatcher } = {}) {
@@ -3620,6 +3620,155 @@ await step(
       `the delete of the admin's own account answered HTTP ${own.status} ${ownJson.code ?? ''}`,
     );
     return 'disabled (401), enabled, a generated password with the forced change (403), deleted (401, the tombstone), OwnAccount for the own password and the own delete';
+  },
+);
+
+// The confirmation of a change of a way to sign in to an admin's own account (ADR-0017), by an admin
+// of this step alone, as a new address of the suite's admin would lock the suite and the GUI tests
+// out: a first password that a session begun with a code sets, and none begun through the provider;
+// the refusals; and the sessions that a new address ends, but for the one that made it. A wrong
+// password is given twice, as the fifth ends every session of the user.
+await step(
+  "app-api asks for the current password before an admin's own address changes or an identity is linked to it",
+  async () => {
+    const stamp = Date.now().toString(36);
+    const email = `smoke-own-${stamp}@${SMOKE_MAIL_DOMAIN}`;
+    const moved = `smoke-own-moved-${stamp}@${SMOKE_MAIL_DOMAIN}`;
+    const password = 'a smoke password of their own';
+    const created = await fetch(`${APP_API_URL}/api/users`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ email, displayName: 'Smoke admin of one step', level: 'admin' }),
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    const createdJson = await created.json();
+    assert(
+      created.status === 201,
+      `the create of the admin answered HTTP ${created.status}: ${createdJson.code ?? ''}`,
+    );
+    const own = `${APP_API_URL}/api/users/${createdJson.user.id}`;
+    return withCleanUp(
+      async () => {
+        /** A call as this admin, whose token a new password and a new address replace. */
+        let token = '';
+        const call = async (method, url, body) => {
+          const response = await fetch(url, {
+            method,
+            headers: {
+              ...(body === undefined ? { accept: 'application/json' } : JSON_HEADERS),
+              authorization: `Bearer ${token}`,
+            },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+          });
+          const text = await response.text();
+          return {
+            status: response.status,
+            json: text === '' ? {} : JSON.parse(text),
+            reissued: response.headers.get('x-webarchi-session'),
+          };
+        };
+        const answers = (what, { status, json }, expected, code) => {
+          assert(
+            status === expected && (code === undefined || json.code === code),
+            `${what} answered HTTP ${status} ${json.code ?? ''}`,
+          );
+        };
+        const move = (more = {}) => call('PATCH', own, { email: moved, ...more });
+        const link = (more = {}) =>
+          call('POST', `${own}/identities`, {
+            issuer: SMOKE_OIDC_ISSUER,
+            subject: `smoke-own-${stamp}`,
+            ...more,
+          });
+
+        // Through the provider, by an identity that the suite's admin links: no first password.
+        const subject = `smoke-own-provided-${stamp}`;
+        const provided = await linkIdentity(createdJson.user.id, subject);
+        const { session } = await signInThroughProvider({ subject, claims: { email } });
+        assert(session !== undefined, 'the sign-in through the provider set no session cookie');
+        const through = await postSession(
+          `${WEB_URL}/api/session/password`,
+          { newPassword: password },
+          { cookie: `${SESSION_COOKIE}=${session}`, origin: new URL(WEB_URL).origin },
+        );
+        assert(
+          through.response.status === 403 && through.json.code === 'PasswordNotSet',
+          `a first password through the provider answered HTTP ${through.response.status} ${through.json.code ?? ''}`,
+        );
+        const taken = await provided.unlink();
+        assert(taken.status === 204, `the unlink answered HTTP ${taken.status}`);
+
+        // Without a password the admin signs in by a code: neither change is made.
+        const before = await mailMark({ to: email });
+        const asked = Date.now();
+        const requested = await postSession(`${APP_API_URL}/api/session/code`, { email });
+        assert(requested.response.status === 202, 'the request for a code was refused');
+        const code = await codeFor({ to: email, after: asked, except: before });
+        const login = await postSession(`${APP_API_URL}/api/session/code/verify`, {
+          email,
+          code,
+          bearer: true,
+        });
+        assert(login.response.status === 200, 'the sign-in with the code was refused');
+        token = login.json.token;
+        answers('an address without a password', await move(), 403, 'PasswordNotSet');
+        answers('a link without a password', await link(), 403, 'PasswordNotSet');
+
+        // The session begun with a code sets a first one, which both changes then ask for.
+        const set = await call('POST', `${APP_API_URL}/api/session/password`, {
+          newPassword: password,
+        });
+        answers('the first password', set, 200);
+        token = set.json.token;
+        answers('an address without the password', await move(), 401, 'InvalidCredentials');
+        answers('a link without the password', await link(), 401, 'InvalidCredentials');
+        const wrong = { currentPassword: 'not the password' };
+        answers('an address with a wrong password', await move(wrong), 401, 'InvalidCredentials');
+        answers('a link with a wrong password', await link(wrong), 401, 'InvalidCredentials');
+        const named = await call('PATCH', own, { displayName: 'Smoke admin, renamed' });
+        answers('the own display name', named, 200);
+        assert(named.json.email === email, 'the address changed without the password');
+
+        // The new address ends the other sessions; this one goes on with the token of the answer.
+        const elsewhere = await signInAs(email, password);
+        assert(elsewhere.response.status === 200, 'the second sign-in was refused');
+        const done = await move({ currentPassword: password });
+        answers('an address with the password', done, 200);
+        assert(
+          done.json.email === moved && done.json.emailVerified === false,
+          `the address is ${JSON.stringify(done.json.email)}, verified: ${done.json.emailVerified}`,
+        );
+        const me = () => call('GET', `${APP_API_URL}/api/session`);
+        for (const [what, before] of [
+          ['the token of before the new address', token],
+          ['the other session', elsewhere.json.token],
+        ]) {
+          token = before;
+          answers(what, await me(), 401, 'Unauthenticated');
+        }
+        assert(done.reissued !== null, 'the new address answered no new token');
+        token = done.reissued;
+        const goesOn = await me();
+        answers('the session that goes on', goesOn, 200);
+        assert(goesOn.json.user.email === moved, 'the session names another address');
+        const linked = await link({ currentPassword: password });
+        answers('a link with the password', linked, 201);
+        // The unlink gives no way to sign in: it asks for none, and ends the sessions.
+        const unlinked = await call('DELETE', `${own}/identities/${linked.json.index}`);
+        answers('the unlink', unlinked, 204);
+        answers('the session after the unlink', await me(), 401, 'Unauthenticated');
+        return '403 PasswordNotSet three times without a password; 401 InvalidCredentials without the current one and with a wrong one; 200 and 201 with it; the other session ended by the new address; the display name and the unlink without it';
+      },
+      async () => {
+        const deleted = await fetch(own, {
+          method: 'DELETE',
+          headers: { accept: 'application/json' },
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        assert(deleted.status === 204, `the delete of the admin answered HTTP ${deleted.status}`);
+      },
+    );
   },
 );
 

@@ -787,7 +787,7 @@ describe('a failure of the storage, with end users', () => {
       'the read of the user of a signed-in request fails: %s (authentication.ts)',
       async (_what, request) => {
         const stored = app.built.healthyData.stored().length;
-        app.built.access.authentication.forget(adminId);
+        app.built.access.authentication.forget({ id: adminId, credentialVersion: 0 });
 
         const answered = await failed(app, name, request());
 
@@ -922,7 +922,7 @@ describe('a failure of the storage, with end users', () => {
       expect(warm.statusCode, warm.body).toBe(200);
       memory.remove(isCreatedAt);
       memory.insert([{ ...original, object: { ...original.object, value: 'no date at all' } }]);
-      app.built.access.authentication.forget(user());
+      app.built.access.authentication.forget({ id: user(), credentialVersion: 0 });
       const from = app.lines.length;
       let response;
       try {
@@ -930,7 +930,7 @@ describe('a failure of the storage, with end users', () => {
       } finally {
         memory.remove(isCreatedAt);
         memory.insert([original]);
-        app.built.access.authentication.forget(user());
+        app.built.access.authentication.forget({ id: user(), credentialVersion: 0 });
       }
 
       await vi.waitFor(() => {

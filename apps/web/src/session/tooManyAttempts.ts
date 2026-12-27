@@ -1,7 +1,7 @@
 // What the web says when an attempt is refused for a while (429 TooManyAttempts), by the limits of
 // the app-api or by the rate of the web's nginx before them (ADR-0017, "The limits on signing in"):
 // the wait that its `Retry-After` names, up to a day (#296), and a minute for anything shorter. The
-// sign-in screen and the dialog for the password, the two places of such attempts, share it.
+// sign-in screen and every dialog that asks for the current password (`CurrentPassword.tsx`) share it.
 
 import { AppApiError } from '@webarchi/app-api-client';
 import type { TFunction } from 'i18next';

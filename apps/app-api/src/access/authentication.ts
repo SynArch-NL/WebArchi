@@ -82,14 +82,41 @@ export interface Authentication {
    * `confirm` once the body has come.
    */
   authenticate(request: FastifyRequest, reply: FastifyReply): Promise<void>;
-  /** Hands a reissued token to the client when its token is due, on the routes that reissue. */
+  /**
+   * Hands a reissued token to the client when its token is due, on the routes that reissue. Not when
+   * the credential version of its user was raised while the request ran, by the request itself or by
+   * another one: the session has ended, and the browser may have the token of the one that goes on
+   * (`goOn`) by now, which one of the version before would replace.
+   */
   reissue(request: FastifyRequest, reply: FastifyReply): void;
   /** Sets the cookie of a new session; a bearer client takes the token from the body instead. */
   grant(reply: FastifyReply, claims: SessionClaims, token: string): void;
+  /**
+   * Goes on with the request's session after a change of its own user that raised the credential
+   * version and so ended every session of the user (ADR-0017): a change of the password, or of the
+   * own address. The new token is of the version that `user` has now, as the write answered it. The
+   * web gets it as its cookie; a bearer client takes it from the answer, where the route puts it.
+   *
+   * The session that goes on began through the provider if it did before, and with a code no more:
+   * the user has a password from here on, and its changes ask for that. The route has forgotten the
+   * user as its write answered it (`forget`), so that the reissue after the answer (app.ts) adds no
+   * token of the version before.
+   *
+   * It keeps the login time: nobody signed in anew, so the 30 days after the login stay as they are
+   * (ADR-0016).
+   */
+  goOn(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    user: User,
+  ): { readonly token: string; readonly claims: SessionClaims };
   /** Ends the cookie session. */
   revoke(reply: FastifyReply): void;
-  /** Forgets a cached user, after a write that changed it or its credential. */
-  forget(userId: string): void;
+  /**
+   * Forgets a cached user, after a write that changed it or its credential, and notes the credential
+   * version that the write left it with (`reissue`).
+   */
+  forget(user: Pick<User, 'id' | 'credentialVersion'>): void;
   /**
    * Whether a session that a request authenticated still holds, for a response that outlives the
    * request (an event stream, ADR-0019): its token not expired, its user stored, enabled, of the
@@ -153,6 +180,11 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
    */
   let changes = 0;
   /**
+   * The credential version of each user that a write of this instance changed, one number per user:
+   * a token of a lower one is of a session that has ended (`reissue`).
+   */
+  const versions = new Map<string, number>();
+  /**
    * Per request authenticated at its headers: the counter as it was before its user was read and
    * until when that user is kept, or `afterBody` when its user is to be read once its body has
    * come. Within the time limit of a write that failed, no user is kept, as HealthyData may still
@@ -203,11 +235,19 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     return cookie === undefined ? undefined : { token: cookie, carrier: 'cookie' };
   }
 
-  async function unauthenticated(request: FastifyRequest, reply: FastifyReply, message: string) {
+  /** Refuses a token, and has the browser drop its cookie unless `leavesCookie`. */
+  async function unauthenticated(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    message: string,
+    leavesCookie = false,
+  ) {
+    if (!leavesCookie) {
+      void reply.header('set-cookie', clearedSessionCookie(options.cookie));
+    }
     await reply
       .code(401)
       .header('www-authenticate', 'Bearer')
-      .header('set-cookie', clearedSessionCookie(options.cookie))
       .send(errorBody(request, 401, message, 'Unauthenticated'));
   }
 
@@ -234,10 +274,9 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     }
     // A public route (the login, the health route, the OpenAPI document) takes a token it cannot
     // use for no token: a stale cookie must not keep a user from signing in again, and a route
-    // that needs no session refuses nobody for one that ended; the next route that needs the
-    // session clears the cookie. Nor does it refuse a session that must change its password
-    // first (#327): the sign-in screen reads the ways to sign in, and the user signs in as
-    // someone else, with that session's cookie still there.
+    // that needs no session refuses nobody for one that ended. Nor does it refuse a session that
+    // must change its password first (#327): the sign-in screen reads the ways to sign in, and the
+    // user signs in as someone else, with that session's cookie still there.
     const stale = isPublic(request);
     const verified = verifyToken(options.keys, found.token, now());
     if ('problem' in verified) {
@@ -270,14 +309,14 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
       seen.set(request, 'afterBody');
       return;
     }
-    if (
-      user === undefined ||
-      user.deletedAt !== undefined ||
-      !user.enabled ||
-      user.credentialVersion !== verified.claims.credentialVersion
-    ) {
+    const signsIn = user !== undefined && user.deletedAt === undefined && user.enabled;
+    if (!signsIn || user.credentialVersion !== verified.claims.credentialVersion) {
       if (!stale) {
-        await unauthenticated(request, reply, 'The session has ended');
+        // A token of another credential version leaves the cookie: the session may go on in the same
+        // browser with a new token (`goOn`), which another tab's request, sent before it came, would
+        // take away. A token that stays behind is refused at every request until the next sign-in
+        // replaces it.
+        await unauthenticated(request, reply, 'The session has ended', signsIn);
       }
       return;
     }
@@ -321,6 +360,10 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     }
   }
 
+  function grant(reply: FastifyReply, claims: SessionClaims, token: string): void {
+    void reply.header('set-cookie', sessionCookie(options.cookie, token, claims.expiresAt - now()));
+  }
+
   return {
     authenticate(request, reply) {
       return check(request, reply, true);
@@ -328,34 +371,53 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
 
     reissue(request, reply) {
       const session = request.session;
-      if (session === undefined || !isReissueDue(session.claims, now())) {
+      if (
+        session === undefined ||
+        !isReissueDue(session.claims, now()) ||
+        (versions.get(session.user.id) ?? 0) > session.claims.credentialVersion
+      ) {
         return;
       }
       const { token, claims } = reissueToken(options.keys, session.claims, now());
       if (session.carrier === 'cookie') {
-        void reply.header(
-          'set-cookie',
-          sessionCookie(options.cookie, token, claims.expiresAt - now()),
-        );
+        grant(reply, claims, token);
       } else {
         void reply.header(SESSION_HEADER, token);
       }
     },
 
-    grant(reply, claims, token) {
-      void reply.header(
-        'set-cookie',
-        sessionCookie(options.cookie, token, claims.expiresAt - now()),
+    grant,
+
+    goOn(request, reply, user) {
+      const { session } = request;
+      if (session === undefined) {
+        throw new Error('the request has no session to go on with');
+      }
+      const issued = reissueToken(
+        options.keys,
+        {
+          userId: user.id,
+          credentialVersion: user.credentialVersion,
+          authTime: session.claims.authTime,
+          byProvider: session.claims.byProvider,
+        },
+        now(),
       );
+      if (session.carrier === 'cookie') {
+        grant(reply, issued.claims, issued.token);
+      }
+      return issued;
     },
 
     revoke(reply) {
       void reply.header('set-cookie', clearedSessionCookie(options.cookie));
     },
 
-    forget(userId) {
+    forget({ id, credentialVersion }) {
       changes += 1;
-      users.forget(userId);
+      users.forget(id);
+      // The highest: a request whose session ended meanwhile forgets the user as it read it.
+      versions.set(id, Math.max(credentialVersion, versions.get(id) ?? 0));
     },
 
     async holds(session) {

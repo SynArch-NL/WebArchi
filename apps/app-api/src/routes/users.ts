@@ -6,13 +6,17 @@
 // deleted user with the admin's takeover of the models the user owned alone, the models a user
 // owns, and the orphan cleanup come with the grants (workset 6a).
 // An admin never changes the level or the state of their own account, sets its password (#561), or
-// deletes it (400 OwnAccount): another admin does, and the password has a route of its own.
+// deletes it (400 OwnAccount): another admin does, and the password has a route of its own. A new
+// address or a linked identity is another way to sign in, so on the own account the current
+// password confirms it, whatever way the session began (ADR-0017). A new address ends every session
+// of its user, but the one in which an admin changed their own.
 
 import { ACCESS_ID_PATTERN } from '@webarchi/core';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Type, type Static } from 'typebox';
 
 import type { AttemptStore } from '../access/attempts.ts';
-import type { Authentication } from '../access/authentication.ts';
+import { SESSION_HEADER, type Authentication } from '../access/authentication.ts';
 import type { GrantStore } from '../access/grants.ts';
 import {
   PASSWORD_PROBLEM_MESSAGES,
@@ -20,6 +24,8 @@ import {
   generatePassword,
   hashPassword,
 } from '../access/password.ts';
+import type { CurrentPassword } from '../access/current-password.ts';
+import { SESSIONS_END_LIMIT, limitText } from '../access/rate-limit.ts';
 import {
   AccessErrorResponse,
   EmailAddress,
@@ -142,6 +148,25 @@ const MustChangePassword = Type.Boolean({
   description: 'Whether the user must change the password at the first login; on by default.',
 });
 
+/** The current password of the admin who calls, on their own account. */
+const CurrentPasswordField = Type.String({
+  minLength: 1,
+  maxLength: 1024,
+  description:
+    "The current password of the admin who calls, which confirms this change of the admin's own " +
+    'account; ignored where none is needed.',
+});
+
+/** How the current password confirms a change, in the description of both routes that ask for it. */
+const CONFIRMED_BY_PASSWORD =
+  'is confirmed with the current password (currentPassword), however the session began: 401 ' +
+  'InvalidCredentials without it or with a wrong one, and 403 PasswordNotSet for an account ' +
+  'without a password, which sets one first, in a session begun with a one-time code (POST ' +
+  '/api/session/password), or asks another admin. A ' +
+  'wrong one counts as at that route, within the same limits (429 with Retry-After), and the one ' +
+  `that makes ${limitText(SESSIONS_END_LIMIT)} at the three routes together ends every session of the ` +
+  "admin (401 Unauthenticated). Another user's account needs no password, and one given is ignored.";
+
 export const NewIdentity = Type.Object(
   {
     issuer: Type.String({
@@ -159,6 +184,15 @@ export const NewIdentity = Type.Object(
     }),
   },
   { description: 'An identity to link to the user; unique among the users that are not deleted.' },
+);
+
+export const IdentityLinkRequest = Type.Object(
+  { ...NewIdentity.properties, currentPassword: Type.Optional(CurrentPasswordField) },
+  {
+    description:
+      'An identity to link to the user, unique among the users that are not deleted; to the ' +
+      "caller's own account with the current password.",
+  },
 );
 
 const DisplayName = Type.String({
@@ -205,6 +239,7 @@ export const UserPatch = Type.Object({
   email: Type.Optional(EmailAddress),
   level: Type.Optional(Level),
   enabled: Type.Optional(Type.Boolean()),
+  currentPassword: Type.Optional(CurrentPasswordField),
 });
 export type UserPatch = Static<typeof UserPatch>;
 
@@ -302,6 +337,7 @@ export interface UserRouteDependencies {
   readonly store: Pick<
     AccessStore,
     | 'userById'
+    | 'credentialOf'
     | 'listUsers'
     | 'createUser'
     | 'updateUser'
@@ -312,7 +348,9 @@ export interface UserRouteDependencies {
     | 'linkIdentity'
     | 'unlinkIdentity'
   >;
-  readonly authentication: Pick<Authentication, 'forget'>;
+  readonly authentication: Pick<Authentication, 'forget' | 'goOn' | 'revoke'>;
+  /** The check of the current password, shared with the route of the own password. */
+  readonly currentPassword: CurrentPassword;
   /** The configured provider's issuer (iteration 20b), which a linked identity must name. */
   readonly issuer?: string | undefined;
   /** Whether an issuer over plain HTTP is taken (`WEBARCHI_OIDC_ALLOW_HTTP`, the smoke stack's mock). */
@@ -392,6 +430,47 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
       throw new AccessError('UserNotFound', `No user ${userId} is stored`);
     }
     return user;
+  }
+
+  /** Whether the address is another one than the user has, by the user as stored now. */
+  async function movesAddress(userId: string, address: string): Promise<boolean> {
+    const stored = await storedUser(userId);
+    // A tombstone is refused as for no user before its missing address counts as a change (#385), as
+    // the store refuses it.
+    if (stored.deletedAt !== undefined) {
+      throw new AccessError('UserNotFound', `User ${userId} is deleted`);
+    }
+    return stored.email !== address.trim().toLowerCase();
+  }
+
+  /**
+   * Makes a change that gives the user another way to sign in: any other user's at once, and the
+   * caller's own once the current password confirms it, whatever way the session began. `undefined`
+   * when it did not: the request is answered then (ADR-0017). The change of the own account gets the
+   * credential version of the session, so that nothing is written for one that ended meanwhile.
+   */
+  async function givingWayIn<T extends object>(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    asked: {
+      readonly userId: string;
+      /** The current password as the request gives it. */
+      readonly given: string | undefined;
+      /** Whether the change ends the sessions of the user, by the credential version. */
+      readonly raisesVersion: boolean;
+      readonly change: (version?: number) => Promise<T>;
+    },
+  ): Promise<T | undefined> {
+    const { user, claims } = sessionOf(request);
+    if (asked.userId !== user.id) {
+      return asked.change();
+    }
+    return deps.currentPassword.confirm(request, reply, {
+      credential: await deps.store.credentialOf(user),
+      given: asked.given,
+      raisesVersion: asked.raisesVersion,
+      change: () => asked.change(claims.credentialVersion),
+    });
   }
 
   app.get(
@@ -623,9 +702,12 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
           'free among the users that are not deleted: 409 EmailTaken; without mail, 503 ' +
           'MailUnavailable), the level, or the state. A display name without a visible character ' +
           'is refused (400 ValidationFailed). ' +
-          'Disabling ends every session of the user. An admin never changes their own level or ' +
-          'disables their own account (400 OwnAccount); the last enabled admin is never demoted ' +
-          'or disabled (400 LastAdmin).',
+          'A new address and disabling end every session of the user; of a new address of the ' +
+          "admin's own, every session but the one that changed it, which gets a new token (the " +
+          `cookie, or ${SESSION_HEADER} for a bearer client). An admin never changes their own ` +
+          'level or disables their own account (400 OwnAccount); the last enabled admin is never demoted ' +
+          "or disabled (400 LastAdmin). A new address of the admin's own account " +
+          CONFIRMED_BY_PASSWORD,
         tags: ['users'],
         params: UserParams,
         body: UserPatch,
@@ -636,6 +718,7 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
           403: AccessErrorResponse,
           404: AccessErrorResponse,
           409: AccessErrorResponse,
+          429: AccessErrorResponse,
           503: AccessErrorResponse,
         },
       },
@@ -643,16 +726,16 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
     async (request, reply) => {
       const session = sessionOf(request);
       const { userId } = request.params;
-      const changes = request.body;
-      if (changes.displayName !== undefined && oneLineName(changes.displayName) === undefined) {
+      const { currentPassword, email, ...others } = request.body;
+      if (others.displayName !== undefined && oneLineName(others.displayName) === undefined) {
         return reply
           .code(400)
           .send(errorBody(request, 400, DISPLAY_NAME_PROBLEM, 'ValidationFailed'));
       }
       if (
         userId === session.user.id &&
-        ((changes.level !== undefined && changes.level !== session.user.level) ||
-          changes.enabled === false)
+        ((others.level !== undefined && others.level !== session.user.level) ||
+          others.enabled === false)
       ) {
         return reply
           .code(400)
@@ -666,23 +749,44 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
           );
       }
       try {
-        if (changes.email !== undefined && !deps.mailer.available) {
-          const stored = await storedUser(userId);
-          // A tombstone is refused as for no user before its missing address counts as a change
-          // (#385), as the store refuses it.
-          if (stored.deletedAt !== undefined) {
-            throw new AccessError('UserNotFound', `User ${userId} is deleted`);
-          }
-          if (stored.email !== changes.email.trim().toLowerCase()) {
-            return await sendFailure(request, reply, {
-              statusCode: 503,
-              code: 'MailUnavailable',
-              message: NO_MAIL_FOR_ADDRESSES,
-            });
+        // Whether the address changes, by the user as stored where that decides something: the mail
+        // that verifies it, and the current password on the own account. An address that the user
+        // has already is left out of the write there, which then never brings it back when another
+        // admin changes it meanwhile.
+        const moved =
+          email !== undefined &&
+          ((userId !== session.user.id && deps.mailer.available) ||
+            (await movesAddress(userId, email)));
+        if (moved && !deps.mailer.available) {
+          return await sendFailure(request, reply, {
+            statusCode: 503,
+            code: 'MailUnavailable',
+            message: NO_MAIL_FOR_ADDRESSES,
+          });
+        }
+        const changes = { ...others, ...(moved ? { email } : {}) };
+        const change = (version?: number) =>
+          deps.store.updateUser(userId, changes, session.user.iri, version);
+        const user = await (moved
+          ? givingWayIn(request, reply, {
+              userId,
+              given: currentPassword,
+              raisesVersion: true,
+              change,
+            })
+          : change());
+        if (user === undefined) {
+          return await reply;
+        }
+        deps.authentication.forget(user);
+        // The new address ended every session of the user. The one that changed its own, which the
+        // password has just confirmed, goes on, as after a change of the password.
+        if (moved && userId === session.user.id) {
+          const { token } = deps.authentication.goOn(request, reply, user);
+          if (session.carrier === 'bearer') {
+            void reply.header(SESSION_HEADER, token);
           }
         }
-        const user = await deps.store.updateUser(userId, changes, session.user.iri);
-        deps.authentication.forget(user.id);
         request.log.info(
           { userId: user.id, changes: Object.keys(changes), by: session.user.id },
           'user changed',
@@ -758,7 +862,7 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
           request.body.mustChangePassword ?? true,
           session.user.iri,
         );
-        deps.authentication.forget(user.id);
+        deps.authentication.forget(user);
         request.log.info({ userId: user.id, by: session.user.id }, 'password set by an admin');
         return await reply.code(200).send({
           user: toUserRecord(user),
@@ -794,7 +898,10 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
       const session = sessionOf(request);
       try {
         const user = await deps.store.endSessions(request.params.userId, session.user.iri);
-        deps.authentication.forget(user.id);
+        deps.authentication.forget(user);
+        if (user.id === session.user.id) {
+          deps.authentication.revoke(reply);
+        }
         request.log.info({ userId: user.id, by: session.user.id }, 'sessions ended by an admin');
         return await reply.code(204).send(null);
       } catch (error: unknown) {
@@ -843,10 +950,11 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
           'For admins: the user then signs in through the provider with it. An identity that a ' +
           'user that is not deleted holds already is refused (409 IdentityTaken); a tombstone ' +
           'takes none (404). Nothing links an identity by itself (decision 5.20); an admin may ' +
-          'link one to any user, an admin included (decision 10.13).',
+          'link one to any user, an admin included (decision 10.13). A link to the ' +
+          `admin's own account ${CONFIRMED_BY_PASSWORD}`,
         tags: ['users'],
         params: UserParams,
-        body: NewIdentity,
+        body: IdentityLinkRequest,
         response: {
           201: ExternalIdentityRecord,
           400: AccessErrorResponse,
@@ -854,25 +962,33 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
           403: AccessErrorResponse,
           404: AccessErrorResponse,
           409: AccessErrorResponse,
+          429: AccessErrorResponse,
           503: AccessErrorResponse,
         },
       },
     },
     async (request, reply) => {
       const session = sessionOf(request);
+      const { userId } = request.params;
       try {
-        const identity = await deps.store.linkIdentity(
-          request.params.userId,
-          {
-            issuer: checkedIssuer(request.body.issuer, deps.issuer, deps.allowHttp === true),
-            subject: checkedSubject(request.body.subject),
-          },
-          session.user.iri,
-        );
+        // An identity that could never be stored is refused before the password is looked at.
+        const named = {
+          issuer: checkedIssuer(request.body.issuer, deps.issuer, deps.allowHttp === true),
+          subject: checkedSubject(request.body.subject),
+        };
+        const identity = await givingWayIn(request, reply, {
+          userId,
+          given: request.body.currentPassword,
+          raisesVersion: false,
+          change: (version) => deps.store.linkIdentity(userId, named, session.user.iri, version),
+        });
+        if (identity === undefined) {
+          return await reply;
+        }
         deps.attempts?.take(identity.issuer, identity.subject);
         request.log.info(
           {
-            userId: request.params.userId,
+            userId,
             index: identity.index,
             issuer: identity.issuer,
             by: session.user.id,
@@ -895,8 +1011,10 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
         description:
           'For admins: the user no longer signs in through the provider with it, and every ' +
           "session of the user ends, as the user's credential version is raised in the same " +
-          'change: the sessions that began through the identity end with it. The index is a ' +
-          'non-negative integer (400 otherwise); 409 when every attempt met a competing write.',
+          'change: the sessions that began through the identity end with it. No password is asked, ' +
+          "also on the admin's own account: it takes a way to sign in away and gives none. The " +
+          'index is a non-negative integer (400 otherwise); 409 when every attempt met a competing ' +
+          'write.',
         tags: ['users'],
         params: IdentityParams,
         response: {
@@ -918,7 +1036,10 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
           request.params.index,
           session.user.iri,
         );
-        deps.authentication.forget(user.id);
+        deps.authentication.forget(user);
+        if (user.id === session.user.id) {
+          deps.authentication.revoke(reply);
+        }
         request.log.info(
           { userId: request.params.userId, index: request.params.index, by: session.user.id },
           'an external identity was unlinked by an admin',
@@ -965,7 +1086,7 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
       }
       try {
         const user = await deps.store.deleteUser(userId, session.user.iri);
-        deps.authentication.forget(user.id);
+        deps.authentication.forget(user);
         request.log.info({ userId: user.id, by: session.user.id }, 'user deleted (tombstone)');
         return await reply.code(204).send(null);
       } catch (error: unknown) {
