@@ -266,14 +266,13 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     ),
     closeViews: viewsGone,
   });
-  const createView = (choice: NewViewChoice) => {
+  const createView = (choice: NewViewChoice): string | undefined => {
     // In the model's folder of views, as the classic shell's New ▸ there creates.
     const folder = tree.data?.items.find(
       (item) => item.kind === 'folder' && item.folderType === 'diagrams',
     );
     if (folder === undefined) {
-      editing.notice(t('touch.views.notCreated'));
-      return;
+      return t('touch.views.noFolder');
     }
     const id = create(
       choice.viewType === 'SketchModel' ? 'new:view:SketchModel' : 'new:view:ArchimateDiagramModel',
@@ -284,6 +283,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       newViewpoints.current.set(id, choice.viewpoint);
     }
     setNewViewOpen(false);
+    return undefined;
   };
   const createIn = (what: NewId, folder: CreateIn, shown: Omit<ModelObject, 'id'>, name = '') => {
     const id = create(what, folder, name);
@@ -797,6 +797,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         client={undefined}
         viewpoint={undefined}
         profiles={profiles}
+        foldersRead={tree.data !== undefined}
         inView={NOTHING}
         withoutView={{ title: t('touch.search.newElement') }}
         onClose={() => {
@@ -818,7 +819,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             (item) => item.kind === 'folder' && item.folderType === folderType,
           );
           if (folder === undefined) {
-            editing.notice(t('touch.add.notCreated'));
+            editing.notice(t('touch.add.noFolder'));
             return false;
           }
           createIn(
@@ -918,6 +919,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         />
       )}
       <NewView
+        modelId={modelId}
+        foldersRead={tree.data !== undefined}
         open={newViewOpen}
         onCreate={createView}
         onClose={() => {

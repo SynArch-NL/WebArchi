@@ -1,13 +1,22 @@
 // The runner of the smoke suite (scripts/lib/smoke-runner.mjs, #320).
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { REPO_ROOT } from './healthydata.mjs';
-import { assert, createRunner, skip, verdict, withCleanUp, withinBudget } from './smoke-runner.mjs';
+import {
+  NotGiven,
+  assert,
+  createRunner,
+  createShared,
+  skip,
+  verdict,
+  withCleanUp,
+  withinBudget,
+} from './smoke-runner.mjs';
 
 function quietRunner() {
   /** @type {string[]} */
@@ -106,6 +115,52 @@ describe('a step', () => {
     });
     expect(results[0]?.status).toBe('failed');
     expect(results[0]?.error).toMatch(/a promise that was not awaited/);
+  });
+});
+
+describe('what a step gives to a later one', () => {
+  const described = { model: 'the model of the first step', count: 'the number of models' };
+  /** @returns {import('./smoke-runner.mjs').Shared<{ model: { id: string }, count: number }>} */
+  const newShared = () => createShared(described);
+
+  it('is there by its name until it is withdrawn, also when it is 0', () => {
+    const shared = newShared();
+    shared.give('model', { id: 'a' });
+    shared.give('count', 0);
+    expect(shared.need('model').id).toBe('a');
+    expect(shared.need('count')).toBe(0);
+    shared.withdraw('model');
+    expect(() => shared.need('model')).toThrow(NotGiven);
+    expect(shared.need('count')).toBe(0);
+  });
+
+  it('skips the step that needs it after a failed step, with what is missing as the reason', async () => {
+    const { step, results, lines } = quietRunner();
+    const shared = newShared();
+    await step('first', () => {
+      throw new Error('HTTP 500');
+    });
+    await step('second', () =>
+      withCleanUp(
+        async () => shared.need('model').id,
+        async () => {},
+      ),
+    );
+    await step('third', () => 'needs nothing');
+    expect(results.map(({ status }) => status)).toEqual(['failed', 'skipped', 'passed']);
+    expect(lines[1]).toBe(
+      'SKIP second - the model of the first step is not there: no step before this one gave it',
+    );
+    expect(verdict(results, 1).ok).toBe(false);
+  });
+
+  it('fails the step that needs it when no step failed, so that no run is green without it', async () => {
+    const { step, results } = quietRunner();
+    const shared = newShared();
+    await step('first', () => skip('not here'));
+    await step('second', () => shared.need('model').id);
+    expect(results.map(({ status }) => status)).toEqual(['skipped', 'failed']);
+    expect(results[1]?.error).toMatch(/^the model of the first step is not there/);
   });
 });
 
@@ -254,6 +309,9 @@ describe('the verdict', () => {
     expect(judged.line).toBe('20/21 smoke steps passed, 1 failed');
     expect(judged.problems).toEqual(['1 step failed']);
     expect(verdict(results(2, 1, 2), 10).problems).toHaveLength(2);
+    // With the number of steps as the floor, a step that failed is not told as one that is missing.
+    expect(verdict(results(9, 0, 1), 10)).toMatchObject({ ok: false, problems: ['1 step failed'] });
+    expect(verdict(results(8, 1, 1), 10).problems).toHaveLength(2);
   });
 
   it('refuses a floor that is none', () => {
@@ -271,10 +329,27 @@ describe('the smoke suite', () => {
     expect(suite).not.toMatch(/function (assert|step|skip)\(/);
   });
 
-  it('ends by the verdict, with a floor near the number of its steps', () => {
-    const floor = Number(/^const MINIMUM_PASSED_STEPS = (\d+);$/m.exec(suite)?.[1]);
-    expect(floor).toBeGreaterThanOrEqual(150);
+  it('ends by the verdict', () => {
     expect(suite).toContain('verdict(results, MINIMUM_PASSED_STEPS)');
     expect(suite).toMatch(/process\.exitCode = judged\.ok \? 0 : 1;\n$/);
+  });
+
+  it('has the number of its steps as the floor, so that no step leaves the run unnoticed', () => {
+    const folder = join(REPO_ROOT, 'tests/integration');
+    const sources = readdirSync(folder, { recursive: true, encoding: 'utf8' })
+      .filter((name) => name.endsWith('.mjs'))
+      .map((name) => readFileSync(join(folder, name), 'utf8'));
+    const calls = sources.flatMap((text) => text.match(/\bstep\(/g) ?? []);
+    const names = sources.flatMap((text) =>
+      [...text.matchAll(/\bstep\(\s*('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`[^`]*`)/g)].map(
+        ([, name = '']) => name,
+      ),
+    );
+    // Every step has its name at the call, so that none is missed here.
+    expect(names).toHaveLength(calls.length);
+    // A step that is written once and runs for two models or files has which one in its name.
+    const twice = names.filter((name) => /\$\{(?:label|file\.name)\}/.test(name));
+    const floor = Number(/^const MINIMUM_PASSED_STEPS = (\d+);$/m.exec(suite)?.[1]);
+    expect(floor).toBe(names.length + twice.length);
   });
 });
