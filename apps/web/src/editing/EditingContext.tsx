@@ -21,7 +21,9 @@
 // (`queueBehind`, #510), and the stack holds them in the order asked for, as Archi's does. The edits of
 // another open view take none: they come as they reach the stack. An Undo or a Redo takes its turn
 // wherever an edit still waits that it would else overtake, whichever edit that is and in whichever view
-// (`askedOrder.ts`, #566): so it never undoes an older edit than the last one that is not undone yet.
+// (`askedOrder.ts`, #566): so it never undoes an older edit than the last one that is not undone yet. An
+// edit that first reads the versions that it expects, such as a rename in place, counts only from then on
+// (ADR-0014, #567).
 //
 // The open views show what an Undo or a Redo leaves at once (`historySteps.ts`, #566): what the view of
 // an edit showed of it is kept with the edit (`ShownEdits`), and the versions of what the views show are

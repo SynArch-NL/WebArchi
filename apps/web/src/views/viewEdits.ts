@@ -524,6 +524,12 @@ export interface ViewEdits {
    */
   readonly afterSteps: () => Promise<{ readonly staleTime?: 0 }>;
   /**
+   * Whether an edit that is built on what the view shows is not made, with a notice, as an Undo or a
+   * Redo before it waits for its turn (#566). `afterSteps` does not wait for that one: an edit that
+   * reads in its own place in the order would then wait for a step that waits for it.
+   */
+  readonly refusedForStep: () => boolean;
+  /**
    * Whether a refusal since the preparation under `guard` began dropped it: its edit is not sent,
    * so it reads and asks nothing more either.
    */
@@ -2370,7 +2376,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         };
       },
     });
-    if (edit === undefined) {
+    if (edit === undefined || refusedForStep()) {
       return undefined;
     }
     current.cancel();
@@ -2451,7 +2457,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     deleted: readonly Addressable[],
     ask: (question: DeleteQuestion) => void,
   ) => {
-    if (deleted.length === 0) {
+    if (deleted.length === 0 || refusedForStep()) {
       return;
     }
     const label = t('editing.labels.deleteFromModel');
@@ -2754,6 +2760,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     settled,
     answered,
     afterSteps,
+    refusedForStep,
     dropped: (guard: Guard) => guard.generation !== generation.current,
     placeInOrder,
     versionOf,

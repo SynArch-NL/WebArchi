@@ -15,6 +15,7 @@ import { TREE_DRAG_FORMAT, treeDragModelFormat } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { closeFindReplace } from '../src/model/findReplace.ts';
 import { painterSourceOf, setPainterSource } from '../src/views/formatPainter.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import {
@@ -1392,6 +1393,18 @@ describe('a gesture while an Undo waits for its turn (#566)', () => {
     });
     host().dispatchEvent(event);
   };
+  /** Replaces a text that the view shows everywhere in it, and closes the dialog. */
+  const replaceAll = async () => {
+    fireEvent.keyDown(host(), { key: 'f', ctrlKey: true });
+    const dialog = within(await screen.findByRole('dialog', { name: 'Find/Replace' }));
+    fireEvent.change(dialog.getByLabelText('Find:'), { target: { value: 'mutation' } });
+    fireEvent.change(dialog.getByLabelText('Replace With:'), { target: { value: 'change' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Replace All' }));
+    await waitFor(() => {
+      expect(notices()).toHaveLength(1);
+    });
+    act(closeFindReplace);
+  };
   /** One gesture for each way in which an edit of a view is asked for. */
   const gestures: readonly (readonly [string, () => void | Promise<void>])[] = [
     [
@@ -1431,6 +1444,21 @@ describe('a gesture while an Undo waits for its turn (#566)', () => {
     ],
     ['a drop from the model tree', dropFromTree],
     ['Delete from View (keep children)', () => deleteKeeping(SERVICES)],
+    [
+      'Delete from Model',
+      () => {
+        click(THIRD);
+        fireEvent.keyDown(host(), { key: 'Delete', shiftKey: true });
+      },
+    ],
+    [
+      'a rename in place',
+      () => {
+        click(THIRD);
+        fireEvent.keyDown(host(), { key: 'F2' });
+      },
+    ],
+    ['a Replace All in the view', replaceAll],
     [
       'Invert Connection Direction',
       () => {
