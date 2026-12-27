@@ -36,9 +36,9 @@ const PROBE = 'https://synarch.nl/ns/smoke#ClientCertificateProbe';
  * that names another client (`401`, its `conflicting-credentials`; the made-up secret is not even
  * looked at).
  * @param {{ url: string, certificate: { dispatcher: () => unknown, subject?: string,
- *   validTo?: string }, fetch?: typeof fetch }} options
+ *   validTo?: string }, fetch: typeof fetch }} options
  */
-export async function checkClientCertificates({ url, certificate, fetch: doFetch = fetch }) {
+export async function checkClientCertificates({ url, certificate, fetch: doFetch }) {
   const read = `${url}/triples?limit=1`;
   const dispatcher = certificate.dispatcher();
   const expired =

@@ -98,6 +98,16 @@ const BROWSER_STORAGE = [
   ':matches(CallExpression, NewExpression)[arguments.0.type="TemplateLiteral"][arguments.0.quasis.0.value.cooked="storage"]',
 ].map((selector) => ({ selector, message: STORAGE_MESSAGE }));
 
+/**
+ * The setting of `no-restricted-globals` that refuses the `fetch` of the process, by its name and
+ * through the objects that hold it.
+ * @param {string} message
+ */
+const noGlobalFetch = (message) => [
+  'error',
+  ...['fetch', 'globalThis', 'global'].map((name) => ({ name, message })),
+];
+
 export default defineConfig(
   {
     ignores: [
@@ -166,21 +176,22 @@ export default defineConfig(
     // not moved into a module yet. And what a step gives to a later one goes through the context.
     files: ['tests/integration/smoke/**/*.mjs'],
     rules: {
-      'no-restricted-globals': [
-        'error',
-        ...['fetch', 'globalThis'].map((name) => ({
-          name,
-          message: 'Call through a client of the context (tests/integration/smoke/clients.mjs).',
-        })),
-      ],
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: 'Program > VariableDeclaration[kind!="const"]',
-          message:
-            'Give it to the later step through `shared` of the context (tests/integration/smoke/context.mjs).',
-        },
-      ],
+      'no-restricted-globals': noGlobalFetch(
+        'Call through a client of the context (tests/integration/smoke/clients.mjs).',
+      ),
+      'webarchi/no-state-beside-steps': 'error',
+    },
+  },
+  {
+    // A shared helper takes its `fetch` from who calls it and has no default, so that a step that
+    // leaves it out does not call with the admin's session after all (#322). Only the module that
+    // puts that session into the global `fetch` names it.
+    files: ['scripts/lib/**/*.mjs'],
+    ignores: ['scripts/lib/**/*.test.mjs', 'scripts/lib/app-api-session.mjs'],
+    rules: {
+      'no-restricted-globals': noGlobalFetch(
+        'Take `fetch` from the caller, without a default: the global one may carry a session (scripts/lib/app-api-session.mjs).',
+      ),
     },
   },
   {

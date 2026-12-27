@@ -158,10 +158,12 @@ const READ_BUDGET_MS = 10_000;
 const IMPORT_BUDGET_MS = 30_000;
 
 /**
- * The floor of passed steps (scripts/lib/smoke-runner.mjs): a run on the smoke stack skips no step
- * and passes every one, so a run below it left steps out. Raise it when the suite grows.
+ * The floor of passed steps (scripts/lib/smoke-runner.mjs): the number of steps of a run. A run on
+ * the smoke stack skips no step and passes every one, so a run below it left steps out.
+ * scripts/lib/smoke-runner.test.mjs counts the steps in the source, so a step that comes or goes
+ * changes this number too.
  */
-const MINIMUM_PASSED_STEPS = 158;
+const MINIMUM_PASSED_STEPS = 174;
 const { results, step } = createRunner();
 
 /** What the modules of the suite under smoke/ work with (#322). */
@@ -226,7 +228,7 @@ const EXPECTED = expectedEnforcement({
 });
 
 await step('Trilibre is healthy', async () => {
-  enforcement = await healthyDataEnforcement(HEALTHYDATA_URL);
+  enforcement = await healthyDataEnforcement(HEALTHYDATA_URL, { fetch });
   return (
     `authentication ${enforcement.authentication ?? 'not reported'}, ` +
     `TLS ${enforcement.tls ?? 'not reported'}` +
@@ -300,6 +302,7 @@ await step("Trilibre takes nothing but a client certificate of the stack's CA", 
       url: HEALTHYDATA_URL,
       dispatcher: scriptsDispatcher(),
       foreign: foreignCertificate.dispatcher(),
+      fetch,
     });
   } finally {
     await foreignCertificate.close();
@@ -317,7 +320,7 @@ await step("the app-api's client can change no shapes and audit nothing", async 
   // app-api's container, with its own configuration (containerCaller).
   return checkAppApiScopes({
     appApi: containerCaller('test', 'app-api'),
-    scripts: hostCaller(HEALTHYDATA_URL, { dispatcher: scriptsDispatcher() }),
+    scripts: hostCaller(HEALTHYDATA_URL, { dispatcher: scriptsDispatcher(), fetch }),
   });
 });
 
@@ -327,7 +330,11 @@ await step('Trilibre authenticates the test scripts by their client certificate'
     return skip(applies);
   }
   requireScriptsCertificate();
-  return checkClientCertificates({ url: HEALTHYDATA_URL, certificate: SCRIPTS_CERTIFICATE });
+  return checkClientCertificates({
+    url: HEALTHYDATA_URL,
+    certificate: SCRIPTS_CERTIFICATE,
+    fetch,
+  });
 });
 
 // WebArchi's own CA, whatever HealthyData does: its policy lists exactly the stack's names.
@@ -545,7 +552,7 @@ async function auditDataset() {
 await step('the dataset conforms to the shapes', auditDataset);
 
 await step('app-api has loaded the installed metamodel', async () => {
-  const readiness = await waitForMetamodel(APP_API_URL, { timeoutMs: 120_000 });
+  const readiness = await waitForMetamodel(APP_API_URL, { timeoutMs: 120_000, fetch });
   assert(
     readiness.ok,
     `metamodel status ${readiness.status}${readiness.detail ? ` (${readiness.detail})` : ''}`,

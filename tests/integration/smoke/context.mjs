@@ -40,11 +40,14 @@ export function createContext({
   adminSession,
   clientCertificatesApply,
 }) {
+  /** Where a credential of the suite may go. */
+  const origins = [appApiUrl, webUrl].map((url) => new URL(url).origin);
   /**
    * @param {string} who
    * @param {() => Record<string, string> | Promise<Record<string, string>>} credential
    */
-  const client = (who, credential) => createClient({ who, fetch, readBudgetMs, credential });
+  const client = (who, credential) =>
+    createClient({ who, fetch, origins, readBudgetMs, credential });
   /** A caller without a session, such as a person at the sign-in screen. */
   const anonymous = client('a caller without a session', () => ({}));
   /** The mails of the smoke stack's Mailpit. */

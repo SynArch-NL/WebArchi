@@ -191,7 +191,8 @@ export function createRunner({ log = console.log, logError = console.error } = {
 }
 
 /**
- * The verdict of a run: `ok` when no step failed and at least `minimum` steps passed.
+ * The verdict of a run: `ok` when no step failed and at least `minimum` steps passed. `minimum` is
+ * the number of steps of a whole run, so a failed step is not also told as one that is missing.
  * @param {StepResult[]} results
  * @param {number} minimum the floor of passed steps
  * @returns {{ ok: boolean, passed: number, skipped: number, failed: number, line: string, problems: string[] }}
@@ -210,7 +211,8 @@ export function verdict(results, minimum) {
   if (failed > 0) {
     problems.push(`${failed} ${failed === 1 ? 'step' : 'steps'} failed`);
   }
-  if (passed < minimum) {
+  // A step that failed is told above; what is missing beside it was not run to its end.
+  if (passed + failed < minimum) {
     problems.push(
       `${passed} steps passed, and the suite needs at least ${minimum}: steps were skipped, ` +
         'not reached, or removed',

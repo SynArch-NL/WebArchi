@@ -1,6 +1,6 @@
 // The runner of the smoke suite (scripts/lib/smoke-runner.mjs, #320).
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
@@ -309,6 +309,9 @@ describe('the verdict', () => {
     expect(judged.line).toBe('20/21 smoke steps passed, 1 failed');
     expect(judged.problems).toEqual(['1 step failed']);
     expect(verdict(results(2, 1, 2), 10).problems).toHaveLength(2);
+    // With the number of steps as the floor, a step that failed is not told as one that is missing.
+    expect(verdict(results(9, 0, 1), 10)).toMatchObject({ ok: false, problems: ['1 step failed'] });
+    expect(verdict(results(8, 1, 1), 10).problems).toHaveLength(2);
   });
 
   it('refuses a floor that is none', () => {
@@ -326,10 +329,27 @@ describe('the smoke suite', () => {
     expect(suite).not.toMatch(/function (assert|step|skip)\(/);
   });
 
-  it('ends by the verdict, with a floor near the number of its steps', () => {
-    const floor = Number(/^const MINIMUM_PASSED_STEPS = (\d+);$/m.exec(suite)?.[1]);
-    expect(floor).toBeGreaterThanOrEqual(150);
+  it('ends by the verdict', () => {
     expect(suite).toContain('verdict(results, MINIMUM_PASSED_STEPS)');
     expect(suite).toMatch(/process\.exitCode = judged\.ok \? 0 : 1;\n$/);
+  });
+
+  it('has the number of its steps as the floor, so that no step leaves the run unnoticed', () => {
+    const folder = join(REPO_ROOT, 'tests/integration');
+    const sources = readdirSync(folder, { recursive: true, encoding: 'utf8' })
+      .filter((name) => name.endsWith('.mjs'))
+      .map((name) => readFileSync(join(folder, name), 'utf8'));
+    const calls = sources.flatMap((text) => text.match(/\bstep\(/g) ?? []);
+    const names = sources.flatMap((text) =>
+      [...text.matchAll(/\bstep\(\s*('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`[^`]*`)/g)].map(
+        ([, name = '']) => name,
+      ),
+    );
+    // Every step has its name at the call, so that none is missed here.
+    expect(names).toHaveLength(calls.length);
+    // A step that is written once and runs for two models or files has which one in its name.
+    const twice = names.filter((name) => /\$\{(?:label|file\.name)\}/.test(name));
+    const floor = Number(/^const MINIMUM_PASSED_STEPS = (\d+);$/m.exec(suite)?.[1]);
+    expect(floor).toBe(names.length + twice.length);
   });
 });

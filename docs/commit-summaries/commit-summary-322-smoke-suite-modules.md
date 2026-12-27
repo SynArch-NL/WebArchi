@@ -15,7 +15,7 @@ Refs #322: the second of its pull requests, and the first of the split of `tests
 - **What a step gives to a later one** goes through `shared` by name (`createShared` of `scripts/lib/smoke-runner.mjs`). A step that needs a value or a role that is not there throws `NotGiven`, which says what is missing. The runner skips that step when a step before it failed, and fails it when none did. Eight checks at the head of steps (`skip('no reader')` and the like) are gone for it.
 - **The steps,** `tests/integration/smoke/single-sign-on.mjs`, `tests/integration/smoke/sessions.mjs`, `tests/integration/smoke/users.mjs`, and `tests/integration/smoke/sign-in-limits.mjs`: moved with their texts, their limits, and their asserts. The run has the same order.
 - **What stays in** `tests/integration/smoke-suite.mjs`: the order of the run, the floor, the verdict, and the steps that have not moved. They, the read smoke, and the operations smoke still use the patched `fetch`.
-- **Two lint rules** for the modules (`eslint.config.mjs`): no global `fetch`, and no variable of the module that a step could write.
+- **Two lint rules** for the modules (`eslint.config.mjs`): no global `fetch`, and no `let` or `var` at the top of a module. A `const` that holds an object or a `Map` passed the second one, which the review fixes widen.
 - **Types:** the seven new files are type-checked, and none is added to `scripts/typecheck-pending.json`. The JSDoc type of `parseAuditLines` names `onBehalfOf`, which the lines had already.
 - `docs/testing.md` says how the suite is built, and `scripts/lib/smoke-context.test.mjs` and `scripts/lib/smoke-runner.test.mjs` hold it.
 
