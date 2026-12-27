@@ -128,7 +128,6 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
           </tbody>
         </table>
       ) : null}
-      <NotReadAgain dialog unanswered={unanswered} />
 
       <div className={styles.find}>
         <label htmlFor={findId}>{t('access.find')}</label>
@@ -175,7 +174,6 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
             </ul>
           )
         ) : null}
-        <NotReadAgain dialog unanswered={found.unanswered} />
         {chosen === undefined ? null : (
           <div className={styles.give}>
             <select
@@ -213,6 +211,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
         )}
       </div>
 
+      <NotReadAgain dialog unanswered={[...unanswered, ...found.unanswered]} />
       {failure === null ? null : (
         <p role="alert" className={styles.error}>
           {t('access.changeFailed', { message: messageOf(failure) })}

@@ -9,12 +9,12 @@ A panel that has read its content reads it again after an edit, after a change b
 ## Main changes
 
 - `apps/web/src/api/panelReads.ts`, new: the rule, once for both shells. A later read that gets no answer about its object (no connection, a `5xx`, a `429`, a page of a proxy) keeps the content. A `403`, a `404`, and the failure of a first read show in its place. After a `403` or a `404`, a read without an answer does not bring the content back.
-- `apps/web/src/KeptContent.tsx`, new: the note "This may be out of date. It could not be read again: …", in the words of #580. It lies below the content, at the lower edge of what scrolls, so nothing moves under a finger or the caret. A panel has it once, also when several of its reads fail, and none for the open model's read, which the shell tells of (`model/OpenModel.tsx`).
+- `apps/web/src/KeptContent.tsx`, new: the note "This may be out of date. It could not be read again: …", in the words of #580. It lies below the content, at the lower edge of what scrolls, so nothing in a panel moves under a finger or the caret. A dialog in the middle of the window grows by it, so its content goes up by half the height of the note. A panel has it once, also when several of its reads fail, and none for the open model's read, which the shell tells of (`model/OpenModel.tsx`).
 - The places in the table below use both.
 - `apps/web/src/users/IdentitiesDialog.tsx`: Unlink waits while the list could not be read again. It goes by a number that another identity of the user can have by then.
 - `apps/web/src/touch/ValidatorSheet.tsx`: the issues stay while the model is validated again, as in the classic panel. Else they would go as soon as the read that failed is made again.
 - The two managers no longer start from an older read when the read of their opening fails.
-- [ADR-0016](../adr/0016-end-user-authentication-and-https.md) has the rule, with what was not chosen. `docs/touch-shell-plan.md`, the index of decisions, `model/leaving.ts`, and two summaries of #571 said that a field goes when a read fails, and are corrected.
+- [ADR-0016](../adr/0016-end-user-authentication-and-https.md) has the rule, with what was not chosen. `docs/touch-shell-plan.md`, the index of decisions, and `model/leaving.ts` said that a field goes when a read fails, and are corrected.
 
 No Archi source was ported: Archi reads no model from a server.
 
@@ -49,7 +49,7 @@ The answer takes the note away.
 | The model tree, the open model, the session | unchanged: #580 |
 | A first read that fails and shows an empty list | unchanged: #562 |
 
-An edit on content that may be old carries the versions that it shows, which the app-api compares. The other actions name their object by its ID. So only Unlink is held back.
+An edit on content that may be old carries the versions that it shows, which the app-api compares, so it conflicts with a change by someone else. The review fixes add what holds after the user's own edit. The change of property keys in the Properties Manager carries no versions: it names keys, and changes them wherever the model has them by then. The other actions name their object by its ID. So only Unlink is held back.
 
 ## Tests
 
@@ -65,7 +65,7 @@ An edit on content that may be old carries the versions that it shows, which the
 
 - `pnpm check` passes: 7,712 unit and component tests (2 skipped) and the 32 of the performance suite.
 - The smoke suite on a fresh smoke stack with Trilibre `main` at `337f3a1`: 174 of 174 steps. The GUI specs `properties` and `touch-shell-sheet`: 9 of 9 flows, on the desktop and the three touch projects.
-- Looked at in Chromium with recorded answers: the Properties, in the light and the dark theme; the sheets and lists of the touch shell on a phone and a tablet; and the library, the administration, Access..., and the Properties Manager. The field, its caret, and the scroll of a list stayed at their places.
+- Looked at in Chromium with recorded answers: the Properties, in the light and the dark theme; the sheets and lists of the touch shell on a phone and a tablet; and the library, the administration, Access..., and the Properties Manager. In the panels, the field, its caret, and the scroll of a list stayed at their places; in the two dialogs the field moved by half the height of the note.
 - Not run: the other GUI specs, which run in the pull request's CI; WebKit; a screen reader; and the comparison with Archi's images, as nothing is drawn in another way.
 - After these runs only this summary changed.
 

@@ -2,10 +2,10 @@
 // the text fields of both shells (#305, #573).
 // - What is typed or chosen and not applied yet never gives way to a stored value.
 // - What was applied stays shown until the editing is at rest (`useEditingRest`), so that the value
-//   from before the edit does not come back until the read that brings the new one. The control then
-//   shows the stored value: the new one, or another when the edit was not made, was undone, or was
-//   followed by someone else's. After a refusal it does so at once, before the reads that follow it,
-//   unless an edit made before is not read yet.
+//   from before the edit does not come back until the read that brings the new one, also while that read
+//   gets no answer (#596). The control then shows the stored value: the new one, or another when the
+//   edit was not made, was undone, or was followed by someone else's. After a refusal it does so at once,
+//   before the reads that follow it, unless an edit made before is not read yet.
 // - Another stored value shows at once when no edit is under way, and another object shows its own at
 //   once, whatever is under way; what was being typed or chosen for the one before applies to that
 //   one first (`model/leaving.ts`, #571).
@@ -17,7 +17,9 @@
 // - A typing goes on from what the control shows, and so does the version that its edit expects: that of
 //   the stored value as read, or that of the typing before when the value applied then still shows and
 //   another is stored (`begin`). So a change by someone else that the control did not show conflicts, and
-//   is not overwritten.
+//   is not overwritten. The edit also tells the value that it went on from (`EditingActions.builtOn`), so
+//   that a control which shows an older one, as after its tab was away, does not take an own edit back
+//   whose read got no answer (#596).
 // The text fields add what a text needs (`model/draft.ts`): one that was refused stays (`stays`).
 
 import { useEffect, useMemo, useRef } from 'react';
@@ -55,14 +57,18 @@ export function useAppliedValue<T>(
   { of, stays = () => false }: AppliedValueOptions = {},
 ): AppliedValue<T> {
   const rested = useEditingRest();
-  const { underWay: editUnderWay, asked, atRest } = useEditingActions();
+  const { underWay: editUnderWay, asked, atRest, builtOn } = useEditingActions();
   const latest = useRef({ stored, show, stays });
   latest.current = { stored, show, stays };
   /** The value applied last, or the stored one that came after it. */
   const applied = useRef(stored);
   /** What was asked of the editing when `applied` was the value for certain; nothing when it was not. */
   const certainAt = useRef<number | undefined>(undefined);
+  /** Whether `applied` was applied here, and not read. */
+  const appliedHere = useRef(false);
   const underWay = useRef(false);
+  /** The value from which what is typed or chosen went on. */
+  const base = useRef(stored);
   const shownOf = useRef(of);
   useEffect(() => {
     if (shownOf.current !== of) {
@@ -73,6 +79,7 @@ export function useAppliedValue<T>(
       return;
     }
     applied.current = latest.current.stored;
+    appliedHere.current = false;
     certainAt.current = atRest() ? asked() : undefined;
     if (!underWay.current && !latest.current.stays()) {
       latest.current.show(latest.current.stored);
@@ -83,15 +90,28 @@ export function useAppliedValue<T>(
       begin: () => {
         const began = !underWay.current;
         underWay.current = true;
+        if (began) {
+          base.current = applied.current;
+        }
         return began && applied.current === latest.current.stored;
       },
       underWay: () => underWay.current,
       apply: (value, send) => {
+        const wasUnderWay = underWay.current;
+        const from = wasUnderWay ? base.current : applied.current;
         underWay.current = false;
         latest.current.show(value);
-        if (value !== applied.current || asked() !== certainAt.current) {
+        if (
+          value !== applied.current ||
+          asked() !== certainAt.current ||
+          // The value read last, while a read got no answer: another one may be stored by now.
+          (wasUnderWay && !appliedHere.current && !atRest())
+        ) {
           applied.current = value;
-          send(value);
+          appliedHere.current = true;
+          builtOn(from, () => {
+            send(value);
+          });
           certainAt.current = asked();
         }
       },
@@ -100,6 +120,6 @@ export function useAppliedValue<T>(
         latest.current.show(applied.current);
       },
     }),
-    [asked],
+    [asked, atRest, builtOn],
   );
 }

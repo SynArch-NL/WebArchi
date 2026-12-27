@@ -20,7 +20,8 @@
 //   the object shows (IconSection, ImageChooserSection), and its position (IconSection); an image
 //   object's own image (DiagramModelImageSection).
 // - Legend (LegendSection): the concepts and specializations that a legend lists, its sort method
-//   and colour scheme, its rows per column, and its width offset, each edit with every option.
+//   and colour scheme, its rows per column, and its width offset, each edit with every option. The
+//   others are those applied last, until the reads after them are in (`useLegendOptions`).
 // - Label (LabelRendererSection): the label expression of every selected component.
 // As Archi's sections (AbstractECorePropertySection, AbstractMultiControlSection): a control shows
 // when every selected component has its format (`hasFormat` of core: the sections' filters and the
@@ -58,11 +59,12 @@ import {
   type LineConnectionType,
 } from '@webarchi/notation';
 import type { TFunction } from 'i18next';
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { imageEdit, type ImageChoice } from '../editing/imageChoice.ts';
+import { useAppliedValue } from '../model/appliedValue.ts';
 import {
   useFormatDraft,
   useFormatEdit,
@@ -828,6 +830,43 @@ export function useImageStyle(
   return controls;
 }
 
+type Versions = FormatSelection['versions'];
+
+/**
+ * The options of the first legend as its controls show them, by the rule of `model/appliedValue.ts`: those
+ * applied last until the reads after them are in, with the versions that an edit of them expects. So an
+ * edit, which sets every option, does not take back another one that is not read yet (#570, #596).
+ */
+function useLegendOptions({ components: [first], versions }: FormatSelection): {
+  readonly options: LegendOptions | null;
+  readonly shownAt: Versions;
+  /** Applies options at these versions. */
+  readonly apply: (
+    options: LegendOptions,
+    at: Versions,
+    send: (options: LegendOptions) => void,
+  ) => void;
+} {
+  const read =
+    first?.kind.legend === true ? readFormat(first.component, first.kind, 'legend') : null;
+  // One object for the same options, as each read makes another.
+  const text = JSON.stringify(read);
+  const stored = useMemo(() => JSON.parse(text) as LegendOptions | null, [text]);
+  const [options, show] = useState(stored);
+  const appliedAt = useRef(versions);
+  const { apply } = useAppliedValue(stored, show, { of: first?.id });
+  return {
+    options,
+    shownAt: options === stored ? versions : appliedAt.current,
+    apply: (chosen, at, send) => {
+      appliedAt.current = at;
+      apply(chosen, () => {
+        send(chosen);
+      });
+    },
+  };
+}
+
 /**
  * The Legend of the selected legends: as Archi's section, an edit takes every option from the
  * controls, which show the first legend's, and sets them on every selected legend under the
@@ -838,23 +877,18 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
   const translate = translator(t);
   const c = (key: string) => translate(`properties.component.${key}`);
   const edit = useFormatEdit(selection);
+  const { options, shownAt, apply } = useLegendOptions(selection);
   // A typed number applies at the versions shown when the typing began, each at its own.
-  const rowsDraft = useFormatDraft(selection);
-  const offsetDraft = useFormatDraft(selection);
-  const [first] = selection.components;
-  if (first?.kind.legend !== true) {
-    return [];
-  }
-  const options = readFormat(first.component, first.kind, 'legend');
+  const shown = { ...selection, versions: shownAt };
+  const rowsDraft = useFormatDraft(shown);
+  const offsetDraft = useFormatDraft(shown);
   if (options === null) {
     return [];
   }
-  const set = (
-    command: string,
-    changes: Partial<LegendOptions>,
-    versions: FormatSelection['versions'] = selection.versions,
-  ) => {
-    edit(translate(`editing.labels.${command}`), { legend: { ...options, ...changes } }, versions);
+  const set = (command: string, changes: Partial<LegendOptions>, at = shownAt) => {
+    apply({ ...options, ...changes }, at, (legend) => {
+      edit(translate(`editing.labels.${command}`), { legend }, at);
+    });
   };
   const checks = (
     id: string,

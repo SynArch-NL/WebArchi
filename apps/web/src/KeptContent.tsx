@@ -1,32 +1,46 @@
 // The note of a panel, a list, or a dialog of either shell while a later read of it gets no answer
 // (#596): what it shows was read before, stays (`api/panelReads.ts`), and may be out of date. The
-// note comes below the content, at the lower edge of what scrolls, so that nothing of the content
-// moves under a finger or the caret as it comes and goes.
+// note comes below the content, at the lower edge of what scrolls. A panel does not move for it. A
+// dialog that lies in the middle of the window grows by the note, so what is above it goes up by half
+// the note's height, and back as the note goes.
 //
-// It is said once. What lies in a panel that has the note, such as the user properties in the
-// Properties, adds none; nor does what shows a read that the shell tells of above the panels, the
-// open model's (`model/OpenModel.tsx`). A dialog is a place of its own, also when a panel opened it.
+// It never covers the control with the focus: what scrolls keeps the room of the note free
+// (`useRoomForNote`), also when the note comes over a control that has the focus.
+//
+// It is said once, at one place: what lies in a panel, such as the user properties in the Properties,
+// hands its failures over to the panel. So a second one, or another one in its place, does not have the
+// note announced again. Nor does a panel tell of a read that the shell tells of above the panels, the
+// open model's (`model/OpenModel.tsx`). A dialog is a place of its own, also when a panel opened it, and
+// has one note.
 
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { messageOf } from './api/queries.ts';
 import styles from './KeptContent.module.css';
 
-/** What is told already around a place. */
+/** What is told around a place. */
 interface Told {
   /** The failure that the shell tells of. */
   readonly byShell?: Error | undefined;
-  /** Whether the panel around the place has the note. */
-  readonly byPanel?: boolean;
+  /** Hands the failures of a place in a panel over to the panel; none when it has none. */
+  readonly byPanel?: (place: string, unanswered: readonly Error[]) => void;
 }
 
 const NOTHING: Told = {};
+const NONE: readonly Error[] = [];
 const ToldContext = createContext<Told>(NOTHING);
-
-/** The failure that a place has to tell of, after what is told around it. */
-const untold = (unanswered: readonly Error[], told: Told): Error | undefined =>
-  told.byPanel === true ? undefined : unanswered.find((error) => error !== told.byShell);
 
 /** Around what a shell shows: the failure that it tells of itself, if any. */
 export function ToldByShell({
@@ -40,6 +54,59 @@ export function ToldByShell({
   return <ToldContext.Provider value={told}>{children}</ToldContext.Provider>;
 }
 
+/** The nearest box around an element that scrolls. */
+function scrollerOf(element: Element): HTMLElement | undefined {
+  for (let box = element.parentElement; box !== null; box = box.parentElement) {
+    if (/auto|scroll/.test(window.getComputedStyle(box).overflowY)) {
+      return box;
+    }
+  }
+  return undefined;
+}
+
+/** Keeps the room of a note at the lower edge of what scrolls free for the control with the focus. */
+function useRoomForNote(note: RefObject<HTMLElement | null>, message: string | undefined): void {
+  useLayoutEffect(() => {
+    const element = note.current;
+    const scroller = element === null ? undefined : scrollerOf(element);
+    if (element === null || scroller === undefined) {
+      return;
+    }
+    const before = scroller.style.scrollPaddingBottom;
+    const makeRoom = () => {
+      const { top, height } = element.getBoundingClientRect();
+      scroller.style.scrollPaddingBottom = `${String(Math.ceil(height))}px`;
+      const focused = document.activeElement;
+      if (
+        focused !== null &&
+        focused !== scroller &&
+        scroller.contains(focused) &&
+        focused.getBoundingClientRect().bottom > top
+      ) {
+        focused.scrollIntoView({ block: 'nearest' });
+      }
+    };
+    makeRoom();
+    window.addEventListener('resize', makeRoom);
+    return () => {
+      window.removeEventListener('resize', makeRoom);
+      scroller.style.scrollPaddingBottom = before;
+    };
+  }, [note, message]);
+}
+
+function Note({ error }: { readonly error: Error | undefined }) {
+  const { t } = useTranslation();
+  const note = useRef<HTMLParagraphElement>(null);
+  const message = error === undefined ? undefined : messageOf(error);
+  useRoomForNote(note, message);
+  return message === undefined ? null : (
+    <p ref={note} role="alert" className={styles.note}>
+      {t('app.notReadAgain', { message })}
+    </p>
+  );
+}
+
 /** The note, below the content of a list or a dialog; nothing while all of it could be read. */
 export function NotReadAgain({
   unanswered,
@@ -50,14 +117,30 @@ export function NotReadAgain({
   /** Whether the content is a dialog's. */
   readonly dialog?: boolean;
 }) {
-  const { t } = useTranslation();
-  const around = useContext(ToldContext);
-  const error = untold(unanswered, dialog ? NOTHING : around);
-  return error === undefined ? null : (
-    <p role="alert" className={styles.note}>
-      {t('app.notReadAgain', { message: messageOf(error) })}
-    </p>
+  const { byShell, byPanel } = useContext(ToldContext);
+  const place = useId();
+  const handOver = dialog ? undefined : byPanel;
+  // One value for the same failures, as each render makes another list.
+  const failures = useRef(NONE);
+  if (
+    failures.current.length !== unanswered.length ||
+    unanswered.some((error, at) => error !== failures.current[at])
+  ) {
+    failures.current = unanswered;
+  }
+  const { current } = failures;
+  useLayoutEffect(() => {
+    handOver?.(place, current);
+  }, [handOver, place, current]);
+  useLayoutEffect(
+    () => () => {
+      handOver?.(place, NONE);
+    },
+    [handOver, place],
   );
+  return handOver === undefined ? (
+    <Note error={current.find((error) => dialog || error !== byShell)} />
+  ) : null;
 }
 
 /** The content of a panel in which other parts read for themselves, with the note of them all. */
@@ -69,12 +152,17 @@ export function KeptContent({
   readonly children: ReactNode;
 }) {
   const told = useContext(ToldContext);
-  const byPanel = told.byPanel === true || untold(unanswered, told) !== undefined;
-  const within = useMemo(() => ({ ...told, byPanel }), [told, byPanel]);
+  const [within, setWithin] = useState<ReadonlyMap<string, readonly Error[]>>(new Map());
+  const byPanel = useCallback((place: string, failures: readonly Error[]) => {
+    setWithin((current) =>
+      (current.get(place) ?? NONE) === failures ? current : new Map(current).set(place, failures),
+    );
+  }, []);
+  const around = useMemo(() => ({ byPanel, ...told }), [byPanel, told]);
   return (
     <>
-      <ToldContext.Provider value={within}>{children}</ToldContext.Provider>
-      <NotReadAgain unanswered={unanswered} />
+      <ToldContext.Provider value={around}>{children}</ToldContext.Provider>
+      <NotReadAgain unanswered={[...unanswered, ...[...within.values()].flat()]} />
     </>
   );
 }

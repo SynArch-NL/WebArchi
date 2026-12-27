@@ -57,7 +57,7 @@ export function useEditSelection(input: EditSelectionInput) {
   const { t } = useTranslation();
   const { modelId, selection, canEdit } = input;
   const client = useQueryClient();
-  const { run, report, notice, leaving, fieldGoes } = useEditingActions();
+  const { run, report, notice, fieldGoes, asNow } = useEditingActions();
   return useCallback(
     (label: string, version: string, build: BuildEdit) => {
       if (!canEdit) {
@@ -81,16 +81,12 @@ export function useEditSelection(input: EditSelectionInput) {
       const shown = first !== undefined && first === selection[0] ? firstTarget : undefined;
       // A field that goes gives its edit to the objects that are left (`model/leaving.ts`, #571); any
       // other edit is refused as a whole when one is gone.
-      const goes = fieldGoes();
+      const later = asNow();
       const send = (operation: Operation) => {
-        if (goes) {
-          leaving(() => void run(label, operation));
-        } else {
-          void run(label, operation);
-        }
+        later(() => void run(label, operation));
       };
       readExpected(modelId, client, shown === undefined ? objects : objects.slice(1), {
-        leaveOutGone: goes,
+        leaveOutGone: fieldGoes(),
       }).then(
         (read) => {
           const expected =
@@ -115,7 +111,7 @@ export function useEditSelection(input: EditSelectionInput) {
         },
       );
     },
-    [modelId, client, selection, run, report, leaving, fieldGoes, canEdit, notice, t],
+    [modelId, client, selection, run, report, asNow, fieldGoes, canEdit, notice, t],
   );
 }
 

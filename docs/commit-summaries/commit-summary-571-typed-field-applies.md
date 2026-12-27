@@ -22,7 +22,7 @@ The issue names the touch shell's fields and the colour picker of the classic sh
 
 - **Escape** discards in the touch shell's fields only. On the sheet beside the view it did nothing before, and what was typed was lost at the next tap. The classic panel keeps ignoring it, as Archi's text fields do (`PropertySectionTextControl`).
 - **No message for an object that is gone,** as it went from the screen by itself. An edit that the user entered still tells of it.
-- **A field that goes because its read failed** applies what was typed so far, rather than losing it. The first review changed that: such a field sends nothing (`commit-summary-571-typed-field-applies-review-fixes.md`). Since #596 the panel stays with its field when the read gets no answer.
+- **A field that goes because its read failed** applies what was typed so far, rather than losing it. That the panels stay at such a failure is #596.
 
 ## Archi
 

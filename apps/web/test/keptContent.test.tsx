@@ -10,6 +10,7 @@ import { focusManager, useQuery } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { READ_AGAIN_MS } from '../src/api/answeredAgain.ts';
@@ -31,6 +32,7 @@ import { failReads, failures, NO_ANSWERS, notes, readAgain, settled } from './fa
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
+import { gate } from './gate.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { refused } from './mocks/handlers.ts';
 import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
@@ -187,6 +189,29 @@ async function typing({ open, documentation }: (typeof SHELLS)[number]) {
 
 const ofClient = new RegExp(`/concepts/${CLIENT}(/|$)`);
 
+/** Watches the page for alerts that are inserted, each of which a screen reader reads out. */
+function alertsAdded(): () => string[] {
+  const added: string[] = [];
+  const take = (records: readonly MutationRecord[]) => {
+    for (const node of records.flatMap(({ addedNodes }) => [...addedNodes])) {
+      if (node instanceof Element) {
+        const alerts = [...node.querySelectorAll('[role="alert"]')];
+        added.push(
+          ...[...(node.matches('[role="alert"]') ? [node] : []), ...alerts].map(
+            ({ textContent }) => textContent,
+          ),
+        );
+      }
+    }
+  };
+  const observer = new MutationObserver(take);
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => {
+    take(observer.takeRecords());
+    return added;
+  };
+}
+
 describe.each(SHELLS)('a concept in $shell whose later read fails (#596)', (shell) => {
   it('keeps a text that is typed, says once that it may be out of date, and applies the text when the user goes on', async () => {
     const sent = operations();
@@ -199,9 +224,13 @@ describe.each(SHELLS)('a concept in $shell whose later read fails (#596)', (shel
     expect(alerts).toHaveLength(1);
     expect(failures()).toEqual([]);
 
-    // The next read that fails says nothing more, and the answer after it takes the note away.
+    // The next read that fails says nothing more: the same element stays, as a new one is announced
+    // again. The answer after it takes the note away.
+    const watched = alertsAdded();
     await returnToWindow();
     expect(notes()).toEqual([STARTING]);
+    expect(alerts[0]?.isConnected).toBe(true);
+    expect(watched()).toEqual([]);
     answer();
     await returnToWindow();
     goesOn();
@@ -257,15 +286,23 @@ describe.each(SHELLS)('a concept in $shell whose later read fails (#596)', (shel
     const dialog = await screen.findByRole('dialog', { name: 'Add Multiple Properties' });
     const key = await within(dialog).findByRole<HTMLInputElement>('checkbox', { name: 'owner' });
     fireEvent.click(key);
-    const answer = failReads(/./);
-    await returnToWindow();
-    expect(key.isConnected).toBe(true);
-    expect(key.checked).toBe(true);
-    answer();
-    await returnToWindow();
-    expect(notes()).toEqual([]);
-    expect(key.isConnected).toBe(true);
-    expect(key.checked).toBe(true);
+    const kept = () => {
+      expect(key.isConnected).toBe(true);
+      expect(key.checked).toBe(true);
+      return [...dialog.querySelectorAll('[role="alert"]')].map((each) => each.textContent);
+    };
+    expect(kept()).toEqual([]);
+    const said = `This may be out of date. It could not be read again: ${STARTING}`;
+    // The dialog says it itself, also when the panel under it says it too, which nobody sees then.
+    for (const which of [/\/property-keys$/, /./]) {
+      const answer = failReads(which);
+      await returnToWindow();
+      expect(kept()).toEqual([said]);
+      answer();
+      await returnToWindow();
+      expect(kept()).toEqual([]);
+      expect(notes()).toEqual([]);
+    }
   });
 
   it('gives way to an answer that the concept is gone, and nothing of the text is sent', async () => {
@@ -330,6 +367,12 @@ const touch = () =>
 describe('what a later read gets (#596)', () => {
   it.each([
     ...NO_ANSWERS,
+    // Another refusal does not say that the object is gone, or not for the user.
+    ...[400, 409, 414, 422].map((status) => ({
+      answer: `a ${String(status)}`,
+      fails: () => refused(status, 'Refused', 'Not like this'),
+      message: 'Not like this',
+    })),
     {
       // The session's own (session.ts), which takes the screens away where there is one.
       answer: 'a 401',
@@ -378,6 +421,80 @@ describe('what a later read gets (#596)', () => {
     },
   );
 
+  it('shows the 404 of one of several objects also after its tab was away', async () => {
+    const { client } = classic(conceptOf(CLIENT, 'Client'), conceptOf(CUSTOMER, 'Customer'));
+    const open = async (name: string) => {
+      fireEvent.click(await screen.findByRole('tab', { name }));
+      await settled();
+    };
+    await open('Properties');
+    expect(screen.getByRole('table')).toBeTruthy();
+    const ofCustomer = new RegExp(`/concepts/${CUSTOMER}$`);
+    const answer = failReads(ofCustomer, () => refused(404, 'ConceptNotFound', 'No concept 521'));
+    await readAgain(client);
+    answer();
+    failReads(ofCustomer);
+    await readAgain(client);
+    const gone = () => {
+      expect(failures()).toEqual(['The properties could not be read: No concept 521']);
+      expect(screen.queryByRole('table')).toBeNull();
+      expect(notes()).toEqual([]);
+    };
+    gone();
+    await open('Main');
+    await open('Properties');
+    gone();
+  });
+
+  it('shows a 403 that another part of the screen was told while the panel did not show', async () => {
+    /** The head of a sheet, which reads the concept whichever tab shows. */
+    function Sheet() {
+      const { data } = useQuery(conceptQuery(MODEL, CLIENT));
+      const [details, setDetails] = useState(false);
+      return (
+        <>
+          <h2>{data?.name}</h2>
+          <button
+            type="button"
+            onClick={() => {
+              setDetails(true);
+            }}
+          >
+            Details
+          </button>
+          {details ? (
+            <ConceptDetails
+              modelId={MODEL}
+              conceptId={CLIENT}
+              canEdit
+              onChoose={() => undefined}
+              onOpenView={() => undefined}
+            />
+          ) : null}
+        </>
+      );
+    }
+    const { client } = renderWithProviders(
+      <EditingProvider modelId={MODEL} canEdit>
+        <Sheet />
+      </EditingProvider>,
+    );
+    await screen.findByRole('heading', { name: 'Client' });
+    const answer = failReads(ofClient, () => refused(403, 'Forbidden', 'Not for you'));
+    await readAgain(client);
+    answer();
+    const later = failReads(ofClient);
+    await readAgain(client);
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    await settled();
+    expect(failures()).toEqual(['The details could not be read: Not for you']);
+    expect(notes()).toEqual([]);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    later();
+    await readAgain(client);
+    expect(screen.getAllByRole('textbox').length).toBeGreaterThan(0);
+  });
+
   it.each([
     { shell: 'the classic panel', show: () => classic(conceptOf(CLIENT, 'Client')) },
     { shell: "the touch shell's details", show: touch },
@@ -403,7 +520,8 @@ describe('what a later read gets (#596)', () => {
 describe('the note of a panel (#596)', () => {
   it.each([
     { fails: 'every read', which: /./ },
-    { fails: 'only a read in it', which: /\/relations$/ },
+    { fails: 'only the read of the relations', which: /\/relations$/ },
+    { fails: 'only the read of the views', which: /\/concepts\/\d+\/views$/ },
   ])('stands once in a panel of several reads when $fails fails', async ({ which }) => {
     const { client } = classic(conceptOf(CLIENT, 'Client'));
     fireEvent.click(await screen.findByRole('tab', { name: 'Analysis' }));
@@ -433,6 +551,86 @@ describe('the note of a panel (#596)', () => {
     await readAgain(client);
     expect(table.isConnected).toBe(true);
     expect(notes()).toEqual([STARTING]);
+  });
+
+  it.each([
+    { tab: 'Analysis', objects: [conceptOf(CLIENT, 'Client')] },
+    {
+      tab: 'Properties',
+      objects: [conceptOf(CLIENT, 'Client'), conceptOf(CUSTOMER, 'Customer')],
+    },
+  ])(
+    'is announced once in the tab $tab when the object shown fails last',
+    async ({ tab, objects }) => {
+      const { client } = classic(...objects);
+      fireEvent.click(await screen.findByRole('tab', { name: tab }));
+      await settled();
+      const watched = alertsAdded();
+      const last = gate();
+      failReads(/\/concepts\//);
+      server.use(
+        http.get(`*/api/models/${MODEL}/concepts/${CLIENT}`, async () => {
+          await last.passed;
+          return undefined;
+        }),
+      );
+      const reads = act(() => client.refetchQueries({ type: 'active' }));
+      await waitFor(() => {
+        expect(notes()).toEqual([STARTING]);
+      });
+      last.open();
+      await reads;
+      await settled();
+      expect(notes()).toEqual([STARTING]);
+      expect(watched()).toHaveLength(1);
+    },
+  );
+
+  it('keeps its room free where the content scrolls, for the control with the focus', async () => {
+    const box = (top: number, height: number) => () => new DOMRect(0, top, 100, height);
+    const seen: Element[] = [];
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      seen.push(this);
+    });
+    vi.spyOn(HTMLParagraphElement.prototype, 'getBoundingClientRect').mockImplementation(
+      box(700, 55),
+    );
+    const { client } = renderWithProviders(
+      <div data-testid="scrolls" style={{ overflowY: 'auto' }}>
+        <EditingProvider modelId={MODEL} canEdit>
+          <ConceptDetails
+            modelId={MODEL}
+            conceptId={CLIENT}
+            canEdit
+            onChoose={() => undefined}
+            onOpenView={() => undefined}
+          />
+        </EditingProvider>
+      </div>,
+    );
+    const field = await screen.findByRole('textbox', { name: 'Documentation' });
+    await settled();
+    const { style } = screen.getByTestId('scrolls');
+    /** The note comes and goes while the field has the focus at a height. */
+    const through = async (top: number) => {
+      field.getBoundingClientRect = box(top, 44);
+      field.focus();
+      seen.length = 0;
+      const answer = failReads(ofClient);
+      await readAgain(client);
+      expect(style.scrollPaddingBottom).toBe('55px');
+      answer();
+      await readAgain(client);
+      expect(style.scrollPaddingBottom).toBe('');
+      return [...seen];
+    };
+    try {
+      // Above the note, and under it.
+      expect(await through(600)).toEqual([]);
+      expect(await through(690)).toEqual([field]);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it.each([

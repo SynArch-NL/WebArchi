@@ -27,7 +27,7 @@ import { AddPicker } from '../src/touch/AddPicker.tsx';
 import { Browse } from '../src/touch/Browse.tsx';
 import { ModelSearch } from '../src/touch/ModelSearch.tsx';
 import { MoveTo } from '../src/touch/MoveTo.tsx';
-import { FolderDetails } from '../src/touch/ObjectDetails.tsx';
+import { ConceptDetails, FolderDetails } from '../src/touch/ObjectDetails.tsx';
 import { TouchAdmin } from '../src/touch/TouchAdmin.tsx';
 import { TouchLibrary } from '../src/touch/TouchLibrary.tsx';
 import { ValidatorSheet } from '../src/touch/ValidatorSheet.tsx';
@@ -279,6 +279,17 @@ const PLACES: readonly Place[] = [
     gone: /^The properties could not be read/,
   },
   {
+    name: 'the Analysis of a concept, whose views alone are not read',
+    show: properties({ id: '1337', kind: 'element', type: 'BusinessActor', label: 'Client' }),
+    use: async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
+      fireEvent.click(await screen.findByRole('tab', { name: 'Analysis' }));
+      return { content: await screen.findByText('Layered View') };
+    },
+    reads: /\/concepts\/1337\/views$/,
+    gone: /^The properties could not be read/,
+  },
+  {
     name: 'the filtered model tree',
     show: inWorkbench(<TreePanel />),
     use: async () => {
@@ -367,6 +378,21 @@ const PLACES: readonly Place[] = [
     gone: /^The details could not be read/,
   },
   {
+    name: 'the details of a concept in the touch shell, whose views alone are not read',
+    show: editing(
+      <ConceptDetails
+        modelId={MODEL}
+        conceptId="1337"
+        canEdit
+        onChoose={nothing}
+        onOpenView={nothing}
+      />,
+    ),
+    use: typedIn('Documentation'),
+    reads: /\/concepts\/1337\/views$/,
+    gone: /^The details could not be read/,
+  },
+  {
     name: 'the folder view of the touch shell',
     show: editing(
       <Browse modelId={MODEL} canEdit onChoose={nothing} onNew={nothing} onMoveTo={nothing} />,
@@ -378,8 +404,13 @@ const PLACES: readonly Place[] = [
     reads: /\/tree/,
     gone: /^The folder could not be read/,
   },
-  {
-    name: 'Move To… of the touch shell',
+  ...[
+    { which: '', reads: /\/tree/ },
+    { which: ', whose top-level folders alone are not read', reads: /\/tree$/ },
+    { which: ', where the place of the item alone is not read', reads: /\/tree-path\// },
+    { which: ', where the open folder alone is not read', reads: /\/tree\// },
+  ].map(({ which, reads }): Place => ({
+    name: `Move To… of the touch shell${which}`,
     show: editing(
       <MoveTo
         modelId={MODEL}
@@ -398,9 +429,9 @@ const PLACES: readonly Place[] = [
       await openFolders('Functions');
       return button('Move to Functions')();
     },
-    reads: /\/tree/,
+    reads,
     gone: /^The folders could not be read/,
-  },
+  })),
   {
     name: 'the search of the touch shell',
     show: editing(<ModelSearch modelId={MODEL} open onClose={nothing} onChoose={nothing} />),
@@ -653,6 +684,42 @@ describe('what a place shows when a later read of it fails (#596)', () => {
   });
 });
 
+describe('the note of a dialog (#596)', () => {
+  it('stands once in Access..., below all of it, when both of its reads fail', async () => {
+    const { client } = renderWithProviders(
+      <AccessDialog modelId={MODEL} name="Archisurance" onClose={nothing} />,
+    );
+    const field = await screen.findByRole('searchbox');
+    fireEvent.change(field, { target: { value: 'noor' } });
+    await screen.findByRole('option', { name: 'Choose Noor de Vries' });
+    failReads(/\/access$|\/api\/users\?query/);
+    await readAgain(client);
+    expect(notes()).toEqual(['The app-api is starting']);
+    const note = screen.getByRole('alert');
+    expect(field.compareDocumentPosition(note)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('stands in the gallery that the Properties opened, also when the Properties have one', async () => {
+    const show = properties({
+      id: GROUP,
+      kind: 'component',
+      type: 'DiagramModelGroup',
+      label: 'External Business Services',
+      component: { viewId: VIEW, id: GROUP },
+    });
+    const { client } = renderWithProviders(show());
+    fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Image' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose an image' }));
+    const gallery = await screen.findByRole('dialog');
+    await within(gallery).findByRole('option', { name: 'images/a.png' });
+    failReads(new RegExp(`/images$|/views/${VIEW}$`));
+    await readAgain(client);
+    expect(within(gallery).getAllByRole('alert')).toHaveLength(1);
+    expect(notes()).toHaveLength(2);
+  });
+});
+
 describe('a manager that opens while its read fails (#596)', () => {
   function Opens({ children }: { children: ReactElement }) {
     const [open, setOpen] = useState(false);
@@ -738,6 +805,46 @@ describe("the issues of the touch shell's Validator (#596)", () => {
     expect(screen.queryByText('Validating the model…')).toBeNull();
     expect(issue?.isConnected).toBe(true);
     expect(notes()).toEqual([]);
+  });
+});
+
+describe("the IDs to repair in the touch shell's Validator (#596)", () => {
+  it('wait while the model is validated again, as their list is from before', async () => {
+    const invalidIds = [
+      {
+        kind: 'concept',
+        id: 'a b',
+        type: 'BusinessActor',
+        name: 'Broker',
+        problem: 'WhiteSpace',
+        version: 'v-a',
+      },
+    ];
+    const held = gate();
+    let validations = 0;
+    server.use(
+      http.get('*/api/models/:modelId/validation', async () => {
+        validations += 1;
+        if (validations > 1) {
+          await held.passed;
+        }
+        return HttpResponse.json({ ...validation, invalidIds });
+      }),
+    );
+    renderWithProviders(
+      <EditingProvider modelId={MODEL} canEdit>
+        <ValidatorSheet modelId={MODEL} open onClose={nothing} onReveal={nothing} />
+      </EditingProvider>,
+    );
+    const repair = await screen.findByRole<HTMLButtonElement>('button', { name: /^New ID for/ });
+    expect(repair.disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Validate' }));
+    await screen.findByText('Validating the model…');
+    expect(repair.isConnected).toBe(true);
+    expect(repair.disabled).toBe(true);
+    held.open();
+    await settled();
+    expect(repair.disabled).toBe(false);
   });
 });
 

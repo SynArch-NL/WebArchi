@@ -23,7 +23,7 @@ The first version applied what a field held whenever the field went. So it also 
 4. **The error screen said that a text was lost, but it was stored.** A screen that fails gives the typing up, as #328 decided, also when it fails on what the user went to. Its texts and the decision are unchanged.
 5. **A classic property cell outlived its row.** Its typing ends as the row goes. Nothing is sent, then or later.
 6. **A name typed for several objects was not applied when one was gone.** Those that are left get it when the user goes to something else (`leaveOutGone`, `packages/editing/src/operations.ts`). A name that is entered is still refused as a whole, with its message. So is any edit of several objects of which only the app-api finds that one is gone. The first summary now limits its statement to the figures of a view, for which it held.
-7. **A read that failed stored an unfinished text.** Such a panel sends nothing. The text was then lost; since #596 the panel stays when the read gets no answer, and the text with it.
+7. **A read that failed stored an unfinished text.** Such a panel sends nothing. The text is then lost, until #596 keeps the panel.
 8. **In the Colours tab, a picker that stayed open made a second edit.** What it reports for the item before is no choice for the item shown. A click opens it for that one.
 9. **The change did more than its issue said.** The issue now names the classic fields, the fields that stay, Escape, and deleted objects. Taken out: the classic label expression that a refusal gave back is sent again at a blur, as on `main`.
 10. **The choices were in no table of decisions.** They are a row in the index (`docs/adr/README.md`) and decision 20 of `docs/touch-shell-plan.md`. ADR-0016 has the rule for the session.
@@ -34,7 +34,7 @@ The first version applied what a field held whenever the field went. So it also 
 
 None. Two limits stay:
 
-- A text in a view that someone else deletes is lost, as before #571. So was one in a panel whose read fails; since #596 the panel stays when the read gets no answer.
+- A text in a panel that fails, or in a view that someone else deletes, is lost, as before #571. #596 is to keep the panels.
 - In the classic shell, an opacity typed for several figures is lost when the one shown is deleted.
 
 ## Tests

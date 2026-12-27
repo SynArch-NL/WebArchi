@@ -30,9 +30,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
+import { laterFailures } from '../api/panelReads.ts';
 import { propertyKeysQuery, propertyValuesQuery } from '../api/queries.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
-import { KeptContent } from '../KeptContent.tsx';
+import { KeptContent, NotReadAgain } from '../KeptContent.tsx';
 import { useDraft } from '../model/draft.ts';
 import { useOwners } from '../model/owners.ts';
 import type { SelectedObject } from '../model/selected.ts';
@@ -310,6 +311,7 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
       <AddKeys
         open={adding}
         keys={keys.data?.keys ?? []}
+        notReadAgain={laterFailures(keys)}
         onAdd={(chosen, unique) => {
           setAdding(false);
           apply(t('editing.labels.addProperties'), addKeys(owners, chosen, unique));
@@ -372,11 +374,14 @@ function Cell({
 function AddKeys({
   open,
   keys,
+  notReadAgain,
   onAdd,
   onCancel,
 }: {
   open: boolean;
   keys: readonly string[];
+  /** Why the keys that show could not be read again. */
+  notReadAgain: readonly Error[];
   onAdd: (keys: readonly string[], unique: boolean) => void;
   onCancel: () => void;
 }) {
@@ -429,6 +434,7 @@ function AddKeys({
                 />
               ))
             )}
+            <NotReadAgain dialog unanswered={notReadAgain} />
           </div>
           <div className={cls('objectActions', 'dialogActions')}>
             <button

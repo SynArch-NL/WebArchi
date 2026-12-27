@@ -43,10 +43,11 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { laterFailures } from '../../api/panelReads.ts';
 import { propertyKeysQuery, propertyValuesQuery } from '../../api/queries.ts';
 import { useModalDialog } from '../../dialog/useModalDialog.ts';
 import { useEditingActions } from '../../editing/EditingContext.tsx';
-import { KeptContent } from '../../KeptContent.tsx';
+import { KeptContent, NotReadAgain } from '../../KeptContent.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useLeaving } from '../../model/leaving.ts';
 import { openPropertiesManager } from '../../model/managers.ts';
@@ -571,6 +572,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       {adding ? (
         <AddMultipleDialog
           keys={keys.data?.keys ?? []}
+          notReadAgain={laterFailures(keys)}
           onAdd={(chosenKeys, unique) => {
             setAdding(false);
             apply(t('editing.labels.addProperties'), addKeys(owners, chosenKeys, unique));
@@ -591,10 +593,13 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
  */
 export function AddMultipleDialog({
   keys,
+  notReadAgain,
   onAdd,
   onCancel,
 }: {
   keys: readonly string[];
+  /** Why the keys that show could not be read again. */
+  notReadAgain: readonly Error[];
   onAdd: (keys: readonly string[], unique: boolean) => void;
   onCancel: () => void;
 }) {
@@ -635,6 +640,7 @@ export function AddMultipleDialog({
           ))}
         </ul>
       )}
+      <NotReadAgain dialog unanswered={notReadAgain} />
       <div className={styles.dialogButtons}>
         <button
           type="button"

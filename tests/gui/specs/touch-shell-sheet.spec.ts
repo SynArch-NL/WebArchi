@@ -8,7 +8,9 @@
 //   it from full (#229);
 // - from 1024 pixels, the panel beside the view does not follow a swipe;
 // - a text that is typed in it stays, at its place on the screen, while the relations of its concept
-//   cannot be read again, and applies as the user goes to the other tab (#596).
+//   cannot be read again, and applies as the user goes to the other tab; and while the concept itself
+//   cannot be read, a text goes on from the one applied before it, and the note about that covers no
+//   control with the focus (#596).
 // The export passes Archi's checker after every flow.
 
 import { expect, test, type Locator, type Page } from '../test.ts';
@@ -194,4 +196,51 @@ test('keeps a text that is typed while the relations cannot be read again, and a
   });
   // Stored, before the copy is exported.
   await expect(page.getByRole('button', { name: 'Undo Change Documentation' })).toBeEnabled();
+});
+
+test('goes on from an applied text while the concept cannot be read again, and hides no focus (#596)', async ({
+  page,
+}) => {
+  const details = page.getByRole('complementary', { name: 'Details' });
+  await details.getByRole('button', { name: 'Show the details' }).tap();
+  await detailsRead(details);
+  const field = details.getByRole('textbox', { name: 'Documentation' });
+  const stored = await field.inputValue();
+  /** Types at the end of the text, and applies it. */
+  const apply = async (text: string) => {
+    const answered = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && response.url().endsWith('/operations'),
+    );
+    await field.press('ControlOrMeta+End');
+    await field.pressSequentially(text);
+    await field.press('ControlOrMeta+Enter');
+    expect((await answered).status()).toBe(200);
+  };
+
+  const answerAgain = await stopAnswering(page, '**/api/models/*/concepts/**');
+  await apply(' One.');
+  const note = notReadAgain(details);
+  await expect(note).toBeVisible();
+  await expect(field).toHaveValue(`${stored} One.`);
+  await apply(' Two.');
+  await expect(field).toHaveValue(`${stored} One. Two.`);
+
+  // Through the whole sheet by the keyboard: the note lies over the lower edge of what scrolls.
+  await details.getByRole('textbox', { name: 'Name' }).focus();
+  const focused = details.locator(':focus');
+  let controls = 0;
+  while (controls < 100 && (await focused.count()) > 0) {
+    controls += 1;
+    const control = await boxOf(focused);
+    // A field that is taller than its room shows its upper part.
+    expect(control.y + Math.min(control.height, 24)).toBeLessThanOrEqual((await boxOf(note)).y);
+    await page.keyboard.press('Tab');
+  }
+  expect(controls).toBeGreaterThan(5);
+
+  await answerAgain();
+  await returnAfterAMinute(page);
+  await expect(note).toHaveCount(0);
+  await expect(field).toHaveValue(`${stored} One. Two.`);
 });
