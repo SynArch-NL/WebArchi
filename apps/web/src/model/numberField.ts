@@ -2,13 +2,14 @@
 // while it is typed, which whole number it applies (`model/wholeNumber.ts`), and what it shows around
 // an edit (`model/appliedValue.ts`). Each shell draws the field and says when its text applies: the
 // classic shell's `SpinnerControl` on the field's change event, so that its arrows apply at once, and
-// the touch shell's `NumberInput` on Enter and when the field is left. In the touch shell, back
-// during a typing ends it without applying it (#220).
+// the touch shell's `NumberInput` on Enter and when the field is left. A field that goes during a
+// typing applies its number first (`model/leaving.ts`, #571). In the touch shell, back and Escape
+// during a typing end it without applying it (#220).
 
 import { useState } from 'react';
 
-import { useBackLayer } from '../shells/backLayers.tsx';
 import { useAppliedValue } from './appliedValue.ts';
+import { useTyping } from './leaving.ts';
 import { wholeNumberWithin } from './wholeNumber.ts';
 
 /** The text of a number field, and what applies it. */
@@ -21,6 +22,8 @@ export interface NumberField {
   readonly commit: (text: string) => void;
   /** Applies the text when the field is left during a typing, as a blur does. */
   readonly leave: (text: string) => void;
+  /** Ends a typing under way without applying it, and shows the value again. */
+  readonly giveUp: () => void;
 }
 
 /** The number field of a stored `value`; `onValue` applies another number. */
@@ -46,7 +49,6 @@ export function useNumberField(
     setTyped(false);
     setText(String(shown));
   });
-  useBackLayer(typed, giveUp);
   const commit = (entered: string) => {
     const number = wholeNumberWithin(entered, min, max);
     if (number === undefined) {
@@ -55,6 +57,22 @@ export function useNumberField(
       apply(number, onValue);
     }
   };
+  const leave = (entered: string) => {
+    if (underWay()) {
+      commit(entered);
+    }
+  };
+  const giveUpTyping = () => {
+    if (underWay()) {
+      giveUp();
+    }
+  };
+  useTyping(typed, {
+    leave: () => {
+      leave(text);
+    },
+    giveUp: giveUpTyping,
+  });
   return {
     text,
     change: (entered) => {
@@ -65,10 +83,7 @@ export function useNumberField(
       setText(entered);
     },
     commit,
-    leave: (entered) => {
-      if (underWay()) {
-        commit(entered);
-      }
-    },
+    leave,
+    giveUp: giveUpTyping,
   };
 }

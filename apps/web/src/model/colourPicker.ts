@@ -4,6 +4,8 @@
 //   every move. Closed on the colour that it was opened with, as on Escape, it reports nothing, but
 //   an `input` event has brought that colour back, which ends the choice. The colour is the one held
 //   at the click that opened the picker, so whoever opens one from a program clicks it.
+// - A picker that goes, or shows another object, while it is open applies the colour that it moved
+//   to (`model/leaving.ts`, #571): the press that closes it may take its object away first.
 // - It is not a controlled input: React would set a controlled value back on every input event
 //   while the picker is open, before its change event reports the choice. What it shows around an
 //   edit, and which choice applies, is the rule of `model/appliedValue.ts`.
@@ -11,6 +13,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 
 import { useAppliedValue } from './appliedValue.ts';
+import { useLeaving } from './leaving.ts';
 
 /** What a swatch shows without a colour; the shell marks it as blank. */
 export const NO_COLOUR = '#000000';
@@ -26,7 +29,7 @@ export function useColourPicker(
   of?: string,
 ): RefObject<HTMLInputElement | null> {
   const picker = useRef<HTMLInputElement>(null);
-  const { begin, apply, giveUp } = useAppliedValue(
+  const { begin, underWay, apply, giveUp } = useAppliedValue(
     colour?.toLowerCase(),
     (shown) => {
       if (picker.current !== null) {
@@ -37,6 +40,16 @@ export function useColourPicker(
   );
   const latest = useRef(onColour);
   latest.current = onColour;
+  /** The colour that the open picker moved to last. */
+  const moving = useRef(NO_COLOUR);
+  useLeaving(() => {
+    if (underWay()) {
+      const chosen = moving.current;
+      apply(chosen, () => {
+        onColour(chosen);
+      });
+    }
+  }, of);
   useEffect(() => {
     const element = picker.current;
     if (element === null) {
@@ -50,6 +63,7 @@ export function useColourPicker(
       if (element.value === opened) {
         giveUp();
       } else {
+        moving.current = element.value.toLowerCase();
         begin();
       }
     };

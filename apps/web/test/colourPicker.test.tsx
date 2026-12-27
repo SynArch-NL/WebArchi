@@ -131,15 +131,16 @@ describe('the colour picker behind a swatch (#305)', () => {
     expect(chosen).toEqual(['first #222222']);
   });
 
-  it('shows another object its own colour, also over a choice that is not made yet', () => {
+  it('shows another object its own colour, and leaves the one before what was chosen for it (#571)', () => {
     const { chosen, picker, move, close, showOther } = showSwatch('#ff8080');
     move('#222222');
     close();
     move('#333333');
     showOther();
     expect(picker.value).toBe('#ff8080');
+    expect(chosen).toEqual(['first #222222', 'first #333333']);
     move('#222222');
     close();
-    expect(chosen).toEqual(['first #222222', 'second #222222']);
+    expect(chosen).toEqual(['first #222222', 'first #333333', 'second #222222']);
   });
 });

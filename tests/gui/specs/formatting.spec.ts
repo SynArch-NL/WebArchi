@@ -1,7 +1,8 @@
 // Formatting in a view (iteration 13): the Appearance tab of the properties formats the selected
 // objects as Archi's property sections do, one command per edit, which the view draws at once and
-// Undo takes back; a selection of several objects is formatted as one; the direct editor shows a
-// label in its figure's font. On a copy of Archisurance that each test imports and deletes again,
+// Undo takes back; a selection of several objects is formatted as one; what is typed in a field of the
+// panel applies to its object at a press on another figure (#571); the direct editor shows a label in
+// its figure's font. On a copy of Archisurance that each test imports and deletes again,
 // never on the demo model; the export of the formatted model passes Archi's checker.
 
 import { readFileSync } from 'node:fs';
@@ -154,6 +155,37 @@ test('formats an object in the Appearance tab, drawn at once and undone', async 
   expect(undone.fillColor).toBe('#ff8080');
   expect(undone.font).toBeUndefined();
   expect(featureOf(undone, 'gradient')).toBeUndefined();
+});
+
+test('applies what is typed in the panel to its object at a press on another figure (#571)', async ({
+  page,
+  request,
+}) => {
+  // The press changes the selection, and with it the panel, before the field loses the focus.
+  await figure(page, LAYERED, 'Client').click();
+  const properties = await appearance(page);
+  const opacity = properties.getByRole('spinbutton', { name: 'Fill Opacity' });
+  await opacity.fill('100');
+  await figure(page, LAYERED, 'Insurant').click();
+  await expect(page.getByRole('heading', { name: 'Insurant (Business Role)' })).toBeVisible();
+  await expect(opacity).toHaveValue('255');
+  await expect(page.getByRole('button', { name: 'Undo Change Opacity' })).toBeVisible();
+  expect((await stored(request, CLIENT)).alpha).toBe(100);
+  expect((await stored(request, INSURANT)).alpha ?? 255).toBe(255);
+
+  await properties.getByRole('tab', { name: 'Main' }).click();
+  const name = properties.getByRole('textbox', { name: 'Name:' });
+  await expect(name).toHaveValue('Insurant');
+  await name.fill('Policyholder');
+  await figure(page, LAYERED, 'Client').click();
+  await expect(name).toHaveValue('Client');
+  await expect(figure(page, LAYERED, 'Policyholder')).toBeVisible();
+
+  // Each was made once: one undo takes each back.
+  await page.getByRole('button', { name: 'Undo Rename' }).click();
+  await expect(figure(page, LAYERED, 'Insurant')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo Change Opacity' }).click();
+  await expect.poll(async () => (await stored(request, CLIENT)).alpha ?? 255).toBe(255);
 });
 
 test('formats every selected object as one command', async ({ page, request }) => {

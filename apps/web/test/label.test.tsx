@@ -231,6 +231,8 @@ describe('the Label tab', () => {
     await waitFor(() => {
       expect(preview().textContent).toBe('(the folder holds no concepts or views of its own)');
     });
+    // Typed back, as a field that goes at the end of the test applies what is typed in it (#571).
+    fireEvent.change(field, { target: { value: '' } });
   });
 
   it('sets the expression of a folder, with a preview of its first item', async () => {

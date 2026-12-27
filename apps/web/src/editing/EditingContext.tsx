@@ -103,7 +103,8 @@ import {
   type HistoryView,
   type ShownEdit,
 } from './historySteps.ts';
-import { applyOperation, OperationFailure } from './operations.ts';
+import { isMissing, withoutGone } from './goneObjects.ts';
+import { applyOperation } from './operations.ts';
 
 /** A message about an edit that was not made. */
 export interface Notice {
@@ -171,6 +172,12 @@ export interface EditingActions {
     /** The edit as its view asked for it before (`askedIn`); without it, it is asked for now. */
     asked?: AskedEdit,
   ) => Promise<OperationResult | undefined>;
+  /**
+   * Calls `apply`, in which a field that goes applies what it held (`model/leaving.ts`, #571). A field
+   * goes also when what it edits was deleted: of such an object, no edit that `apply` makes is sent
+   * once the web read that it is gone, and when only the app-api finds it, no notice shows.
+   */
+  readonly leaving: (apply: () => void) => void;
   /**
    * Checks an edit with the app-api's dry run before it runs, as a question that asks first needs
    * (the views that a reconnect changes, what a delete takes along): once the edits handed over so
@@ -412,33 +419,6 @@ export function invalidateModel(
         (queryKey.length === 1 || (queryKey[1] === modelId && queryKey[2] !== 'images')),
     },
     how,
-  );
-}
-
-/**
- * The codes with which the app-api answers 404 for a model, or an object of it, that it does not
- * have: a read of what an edit changes answers them as an operation does (#455).
- */
-const MISSING_CODES: ReadonlySet<string> = new Set([
-  'ModelNotFound',
-  'FolderNotFound',
-  'ConceptNotFound',
-  'ViewNotFound',
-  'ImageNotFound',
-  'ObjectNotFound',
-]);
-
-/**
- * Whether a refusal says that what an edit changes no longer exists: an operation's 404, or a 404
- * of the app-api with one of its codes for a missing object, such as a read of a concept before
- * its rename (#455). A 404 without such a code, such as a route that does not exist, is not one.
- */
-function isMissing(error: unknown): boolean {
-  return (
-    error instanceof AppApiError &&
-    error.status === 404 &&
-    (error instanceof OperationFailure ||
-      (error.code !== undefined && MISSING_CODES.has(error.code)))
   );
 }
 
@@ -1129,18 +1109,39 @@ export function EditingProvider({
     [life],
   );
 
+  /**
+   * Whether the user may change the model now: an edit may come from a render of before, as that of a
+   * field that goes with the access.
+   */
+  const mayEdit = useRef(canEdit);
+  mayEdit.current = canEdit;
+  /** Whether an edit asked for now is that of a field that goes (`leaving`). */
+  const fieldGoes = useRef(false);
+  const leaving = useCallback((apply: () => void) => {
+    fieldGoes.current = true;
+    try {
+      apply();
+    } finally {
+      fieldGoes.current = false;
+    }
+  }, []);
   const run = useCallback(
     async (
       label: string,
-      operation: Operation,
+      given: Operation,
       hooks?: CommandHooks<OperationResult>,
       refused?: (error: unknown) => boolean,
       group?: string,
       shown?: ShownEdit,
       asked?: AskedEdit,
     ) => {
-      if (!canEdit) {
+      const goes = fieldGoes.current;
+      if (!mayEdit.current) {
         notify(translate.current('workbench.readOnly'));
+        return undefined;
+      }
+      const operation = goes ? withoutGone(client, modelId, given) : given;
+      if (operation === undefined) {
         return undefined;
       }
       // It waits in every view where something waits, wherever the last edit was made: else, of two
@@ -1160,13 +1161,15 @@ export function EditingProvider({
         };
         return await inTurn(start, behind);
       } catch (error: unknown) {
-        if (refused?.(error) !== true) {
+        // Of several objects, the others did not get the edit either, which the notice then says.
+        const objectGone = goes && operation.type !== 'compound' && isMissing(error);
+        if (refused?.(error) !== true && !objectGone) {
           notify(failureText(label, error, translate.current));
         }
         return undefined;
       }
     },
-    [stack, notify, canEdit, inTurn, waitsNow, askedOrder, objects, shownEdits],
+    [stack, client, modelId, notify, inTurn, waitsNow, askedOrder, objects, shownEdits],
   );
   const step = useCallback(
     async (which: 'undo' | 'redo') => {
@@ -1237,6 +1240,7 @@ export function EditingProvider({
       underWay: life.underWay,
       atRest: life.atRest,
       run,
+      leaving,
       dryRun: check,
       takeDropped,
       lastAnswerAt,
@@ -1259,6 +1263,7 @@ export function EditingProvider({
       current,
       life,
       run,
+      leaving,
       check,
       takeDropped,
       lastAnswerAt,

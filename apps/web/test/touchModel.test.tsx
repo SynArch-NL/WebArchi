@@ -804,6 +804,8 @@ describe('Browse in the touch shell', () => {
     expect(await within(folder).findByText('{${name}!}')).toBeTruthy();
     expect(within(folder).getByText('Preview of Client')).toBeTruthy();
     expect(within(folder).getByRole('button', { name: 'Move To…' })).toBeTruthy();
+    // Typed back, as a field that goes at the end of the test applies what is typed in it (#571).
+    fireEvent.change(expression, { target: { value: '' } });
   });
 
   it("shows the model's properties from ⋯", async () => {

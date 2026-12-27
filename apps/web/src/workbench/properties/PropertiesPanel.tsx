@@ -130,7 +130,9 @@ export function PropertiesPanel() {
         }
       : undefined;
   const props = {
-    key: `${selected.kind}:${selected.id}:${String(selection.length)}`,
+    // Another selection has fields of its own, so that what is typed in one applies to the objects
+    // that it was typed for (`model/leaving.ts`, #571).
+    key: `${selected.kind}:${selection.map(({ id }) => id).join(' ')}`,
     selected,
     tab,
     setTab,

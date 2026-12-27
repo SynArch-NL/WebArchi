@@ -7,7 +7,8 @@
 //   followed by someone else's. After a refusal it does so at once, before the reads that follow it,
 //   unless an edit made before is not read yet.
 // - Another stored value shows at once when no edit is under way, and another object shows its own at
-//   once, whatever is under way or being typed.
+//   once, whatever is under way; what was being typed or chosen for the one before applies to that
+//   one first (`model/leaving.ts`, #571).
 // - A value typed or chosen is an edit unless it is the one applied last, or else the one stored, and
 //   nothing was asked of the editing since. So the value from before an edit can be chosen again
 //   before that edit is read, and the same value again after Default, Undo, or a refusal; and Enter

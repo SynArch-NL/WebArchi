@@ -22,7 +22,7 @@ import { ImageGalleryDialog } from '../dialog/ImageGalleryDialog.tsx';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { NO_COLOUR, useColourPicker } from '../model/colourPicker.ts';
 import { expressionOf } from '../model/labelPreview.ts';
-import { formatSelection } from '../views/componentEdits.ts';
+import { formatSelection, selectionKey } from '../views/componentEdits.ts';
 import { figurePreview } from '../views/figurePreview.ts';
 import {
   labelExpressionEdit,
@@ -360,6 +360,7 @@ export function StyleDetails({
       {sections.label ? (
         <Section heading={t('touch.style.label')}>
           <LabelExpression
+            key={selectionKey(selection)}
             modelId={modelId}
             id={`${first.id}-label`}
             expression={expressionOf(first.component)}

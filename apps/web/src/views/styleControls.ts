@@ -63,6 +63,7 @@ import { useTranslation } from 'react-i18next';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { imageEdit, type ImageChoice } from '../editing/imageChoice.ts';
 import {
+  selectionKey,
   useFormatDraft,
   useFormatEdit,
   type FormatSelection,
@@ -76,7 +77,7 @@ export interface StyleOption {
 }
 
 interface StyleBase {
-  /** The control's key: the component shown and the format, or a part of it (`controlsOf`). */
+  /** The control's key: the selected components and the format, or a part of it (`controlsOf`). */
   readonly id: string;
   /** The label of Archi's section, with its colon. */
   readonly label: string;
@@ -248,15 +249,17 @@ const numbered = (t: TFunction, key: string, values: readonly number[]): StyleOp
   }));
 
 /**
- * The controls of the component shown. Their keys name it, so that another component shown has
+ * The controls of the selected components. Their keys name them, so that another selection has
  * controls of its own in both shells: one that shows a value before the read that brings it, or
- * holds one that is being typed, does not take it along (#305).
+ * holds one that is being typed, does not take it along (#305, #571).
  */
 const controlsOf = (
-  shown: FormattedComponent,
+  selection: FormatSelection,
   controls: readonly StyleControl[],
-): readonly StyleControl[] =>
-  controls.map((control) => ({ ...control, id: `${shown.id}:${control.id}` }));
+): readonly StyleControl[] => {
+  const key = selectionKey(selection);
+  return controls.map((control) => ({ ...control, id: `${key}:${control.id}` }));
+};
 
 /** The formats of objects in the order of Archi's Appearance tab (plugin.xml). */
 const OBJECT_ORDER: readonly FormatName[] = [
@@ -633,7 +636,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
   const order = connection ? CONNECTION_ORDER : OBJECT_ORDER;
   return {
     controls: controlsOf(
-      first,
+      selection,
       order.filter(has).flatMap((name) => controls[name] ?? []),
     ),
     fontDialog: fontOpen
@@ -834,7 +837,7 @@ export function useImageStyle(
       },
     });
   }
-  return controlsOf(first, controls);
+  return controlsOf(selection, controls);
 }
 
 /**
@@ -887,7 +890,7 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
     })),
   });
   const choices = (key: string, values: readonly number[]) => numbered(t, key, values);
-  return controlsOf(first, [
+  return controlsOf(selection, [
     checks('legendConcepts', 'elements', 'relations'),
     checks('legendSpecializations', 'specializationElements', 'specializationRelations'),
     {
