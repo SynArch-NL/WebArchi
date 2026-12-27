@@ -1,0 +1,322 @@
+// The context of the smoke suite (tests/integration/smoke/, #322): a client per caller, the roles, and
+// the rule that a module of the suite calls through them and never through the global `fetch`.
+
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { ESLint } from 'eslint';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createClient } from '../../tests/integration/smoke/clients.mjs';
+import { createContext } from '../../tests/integration/smoke/context.mjs';
+import { roleSteps } from '../../tests/integration/smoke/roles.mjs';
+import { SMOKE_ROLE_USERS, smokeRoleEmail } from './app-api-secrets.mjs';
+import { REPO_ROOT } from './healthydata.mjs';
+import { NotGiven, createRunner } from './smoke-runner.mjs';
+
+const APP = 'http://app.test';
+const MODULES = 'tests/integration/smoke';
+
+/** @typedef {{ method: string, path: string, headers: Headers, body: any }} Call */
+
+/**
+ * A `fetch` that keeps every call and answers what `answer` says: a status and JSON.
+ * @param {(call: Call) => { status?: number, json?: unknown }} answer
+ */
+function fakeFetch(answer) {
+  /** @type {Call[]} */
+  const calls = [];
+  /** @type {typeof fetch} */
+  const send = async (input, init) => {
+    const url = new URL(String(input));
+    const call = {
+      method: init?.method ?? 'GET',
+      path: `${url.pathname}${url.search}`,
+      headers: new Headers(init?.headers),
+      body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+    };
+    calls.push(call);
+    const { status = 200, json = {} } = answer(call);
+    return status === 204 ? new Response(null, { status }) : Response.json(json, { status });
+  };
+  return { send, calls };
+}
+
+/** @param {Call | undefined} call */
+const credentialOf = (call) => [call?.headers.get('authorization'), call?.headers.get('cookie')];
+
+describe('a client of the smoke suite', () => {
+  it('adds the credential of its caller, asked anew at every call, and keeps the rest', async () => {
+    const { send, calls } = fakeFetch(() => ({}));
+    let token = 'first';
+    const reader = createClient({
+      who: 'the reader',
+      fetch: send,
+      readBudgetMs: 1000,
+      credential: () => ({ authorization: `Bearer ${token}` }),
+    });
+    await reader.fetch(`${APP}/api/models`, { method: 'PUT', headers: { accept: 'text/plain' } });
+    token = 'second';
+    await reader.getJson(`${APP}/api/models`);
+    await reader.postJson(`${APP}/api/models`, { name: 'x' }, { origin: APP });
+    expect(calls.map((call) => [call.method, ...credentialOf(call)])).toEqual([
+      ['PUT', 'Bearer first', null],
+      ['GET', 'Bearer second', null],
+      ['POST', 'Bearer second', null],
+    ]);
+    expect(calls[0]?.headers.get('accept')).toBe('text/plain');
+    expect(calls[2]?.headers.get('origin')).toBe(APP);
+    expect(calls[2]?.body).toEqual({ name: 'x' });
+  });
+
+  it.each([{ authorization: 'Bearer other' }, { Cookie: 'session=other' }])(
+    'refuses a call that brings a credential of its own: %o',
+    async (headers) => {
+      const { send, calls } = fakeFetch(() => ({}));
+      const nobody = createClient({
+        who: 'a caller without a session',
+        fetch: send,
+        readBudgetMs: 1000,
+        credential: () => ({}),
+      });
+      await expect(nobody.fetch(`${APP}/api/models`, { headers })).rejects.toThrow(
+        /a call as a caller without a session brings its own (authorization|cookie)/,
+      );
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it('fails a read that is refused, and answers a POST whatever its status', async () => {
+    const { send } = fakeFetch(() => ({ status: 403, json: { code: 'Forbidden' } }));
+    const reader = createClient({
+      who: 'the reader',
+      fetch: send,
+      readBudgetMs: 1000,
+      credential: () => ({}),
+    });
+    await expect(reader.getJson(`${APP}/api/users`)).rejects.toThrow(
+      `GET ${APP}/api/users answered HTTP 403`,
+    );
+    const { response, json } = await reader.postJson(`${APP}/api/users`, {});
+    expect([response.status, json.code]).toEqual([403, 'Forbidden']);
+  });
+});
+
+/**
+ * A context over an app that knows the suite's users: a sign-in answers a new token each time, and
+ * `refuse` names an address whose sign-in answers 401.
+ * @param {{ refuse?: string }} [options]
+ */
+function suiteOver({ refuse } = {}) {
+  let signIns = 0;
+  const app = fakeFetch(({ method, path, body }) => {
+    if (path.startsWith('/api/v1/search')) {
+      return { json: { messages: [] } };
+    }
+    if (method === 'POST' && path === '/api/session') {
+      signIns += 1;
+      return body.email === refuse
+        ? { status: 401, json: { code: 'InvalidCredentials' } }
+        : {
+            json: {
+              token: `${body.email} ${signIns}`,
+              user: { id: `id of ${body.email}`, iri: `iri of ${body.email}` },
+            },
+          };
+    }
+    if (method === 'GET' && path === '/api/session') {
+      return { json: { user: { id: 'id of the admin', iri: 'iri of the admin' } } };
+    }
+    return { status: 201, json: {} };
+  });
+  /** @type {string[]} */
+  const lines = [];
+  const runner = createRunner({
+    log: (line) => lines.push(line),
+    logError: (line) => lines.push(line),
+  });
+  let admin = 1;
+  const context = createContext({
+    step: runner.step,
+    fetch: app.send,
+    appApiUrl: APP,
+    webUrl: 'https://web.test',
+    readBudgetMs: 1000,
+    writeBudgetMs: 1000,
+    adminSession: {
+      current: async () => ({ token: `admin ${admin}` }),
+      renew: async () => {
+        admin += 1;
+        return { token: `admin ${admin}` };
+      },
+    },
+    clientCertificatesApply: () => true,
+  });
+  return { ...runner, calls: app.calls, lines, context };
+}
+
+describe('the roles of the smoke suite', () => {
+  it('call as their own users once the step signed them in, by its latest token', async () => {
+    const { context, calls, results } = suiteOver();
+    const { reader, admin, anonymous } = context.clients;
+    await roleSteps(context);
+    expect(results.map(({ status }) => status)).toEqual(['passed']);
+    const email = smokeRoleEmail('smoke-reader');
+    expect([reader.id, reader.iri]).toEqual([`id of ${email}`, `iri of ${email}`]);
+
+    const before = reader.token;
+    await context.roles.signUserInAgain(reader.id);
+    expect(reader.token).not.toBe(before);
+    await context.roles.signInAgain('admin');
+    calls.length = 0;
+    await reader.fetch(`${APP}/api/models`);
+    await admin.fetch(`${APP}/api/models`);
+    await anonymous.fetch(`${APP}/api/models`);
+    await context.withToken('the reader of before', before).fetch(`${APP}/api/models`);
+    await context.withCookie('a browser', 'session=x').fetch(`${APP}/api/models`);
+    expect(calls.map(credentialOf)).toEqual([
+      [`Bearer ${reader.token}`, null],
+      ['Bearer admin 2', null],
+      [null, null],
+      [`Bearer ${before}`, null],
+      [null, 'session=x'],
+    ]);
+    expect(admin.token).toBe('admin 2');
+    // The parts of the suite that take the tokens by role see the same ones.
+    expect(context.roles.tokens).toMatchObject({ reader: reader.token, admin: 'admin 2' });
+    expect(Object.keys(context.roles.tokens)).toHaveLength(SMOKE_ROLE_USERS.length + 2);
+  });
+
+  it('leave a user who is no role of the suite signed out', async () => {
+    const { context, calls } = suiteOver();
+    await roleSteps(context);
+    calls.length = 0;
+    await context.roles.signUserInAgain('id of somebody else');
+    expect(calls).toEqual([]);
+  });
+
+  it('say so when they are not signed in, and a step that needs one is skipped after the failed one', async () => {
+    const { context, step, results, lines, calls } = suiteOver({
+      refuse: smokeRoleEmail('smoke-editor'),
+    });
+    const { reader, editor } = context.clients;
+    await expect(editor.fetch(`${APP}/api/models`)).rejects.toThrow(NotGiven);
+    expect(calls).toEqual([]);
+    await roleSteps(context);
+    await step('as the reader', async () => void (await reader.fetch(`${APP}/api/models`)));
+    await step('as the editor', async () => void (await editor.fetch(`${APP}/api/models`)));
+    await step('the ID of the editor', () => editor.id);
+    expect(results.map(({ status }) => status)).toEqual(['failed', 'passed', 'skipped', 'skipped']);
+    expect(lines.at(-1)).toBe(
+      'SKIP the ID of the editor - the editor of the suite is not signed in',
+    );
+  });
+});
+
+describe('the first sign-in of a user of the smoke suite', () => {
+  it('is completed with the code that is mailed after it, as nobody who is signed in', async () => {
+    // The address holds a mail of just before, and the new one comes only after the first look for
+    // it, as the app-api mails a code after its answer.
+    const mails = [{ ID: 'old', Created: new Date().toISOString() }];
+    let looks = 0;
+    const { send, calls } = fakeFetch(({ method, path }) => {
+      if (path.startsWith('/api/v1/search')) {
+        looks += 1;
+        if (looks === 3) {
+          mails.push({ ID: 'new', Created: new Date().toISOString() });
+        }
+        return { json: { messages: mails } };
+      }
+      if (path.startsWith('/api/v1/message/')) {
+        return {
+          json: { Text: `Uw code is ${path.endsWith('/new') ? '12345678' : '00000000'}.\n` },
+        };
+      }
+      if (method === 'POST' && path === '/api/session') {
+        return { status: 403, json: { code: 'EmailNotVerified' } };
+      }
+      return { json: { token: 'signed in' } };
+    });
+    const never = async () => {
+      throw new Error('the session of the admin has no part in it');
+    };
+    const context = createContext({
+      step: async () => {},
+      fetch: send,
+      appApiUrl: APP,
+      webUrl: 'https://web.test',
+      readBudgetMs: 1000,
+      writeBudgetMs: 1000,
+      adminSession: { current: never, renew: never },
+      clientCertificatesApply: () => true,
+    });
+    const { json } = await context.signIn('new@webarchi-smoke.test', 'a password');
+    expect(json.token).toBe('signed in');
+    expect(calls.at(-1)).toMatchObject({
+      path: '/api/session/code/verify',
+      body: { email: 'new@webarchi-smoke.test', code: '12345678', bearer: true },
+    });
+    expect(calls.map(credentialOf)).toEqual(calls.map(() => [null, null]));
+  });
+});
+
+describe('the modules of the smoke suite', () => {
+  const files = readdirSync(join(REPO_ROOT, MODULES)).map((name) => `${MODULES}/${name}`);
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('take their step and their assert from the runner', () => {
+    expect(files.length).toBeGreaterThanOrEqual(7);
+    for (const file of files) {
+      const text = readFileSync(join(REPO_ROOT, file), 'utf8');
+      expect(text, file).not.toMatch(/function (assert|step|skip)\(/);
+      expect(text, file).not.toContain('installSession');
+    }
+  });
+
+  it('never send through the global fetch, also not for a mail', async () => {
+    vi.stubGlobal('fetch', () => {
+      throw new Error('the global fetch, which may be patched, was called');
+    });
+    const { context, results } = suiteOver();
+    await roleSteps(context);
+    await context.mail.sentTo({ to: 'somebody@webarchi-smoke.test', after: 0 });
+    expect(results.map(({ status }) => status)).toEqual(['passed']);
+  });
+
+  it(
+    'are refused by the lint rules when they use the global fetch or a variable of the module',
+    { timeout: 120_000 },
+    async () => {
+      const eslint = new ESLint({ cwd: REPO_ROOT });
+      const text = [
+        'let model;',
+        "export const read = () => fetch('http://app.test');",
+        'export const other = () => globalThis.fetch;',
+        'export const keep = (value) => {',
+        '  let kept = value;',
+        '  kept += 1;',
+        '  model = kept;',
+        '  return model;',
+        '};',
+        '',
+      ].join('\n');
+      /** @param {string} file */
+      const refused = async (file) => {
+        const [result] = await eslint.lintText(text, { filePath: join(REPO_ROOT, file) });
+        return result?.messages
+          .filter(({ ruleId }) => ruleId?.startsWith('no-restricted-'))
+          .map(({ ruleId, line }) => [ruleId, line]);
+      };
+      const places = [
+        ['no-restricted-syntax', 1],
+        ['no-restricted-globals', 2],
+        ['no-restricted-globals', 3],
+      ];
+      expect(await refused(`${MODULES}/users.mjs`)).toEqual(places);
+      expect(await refused('tests/integration/smoke-suite.mjs')).toEqual([]);
+    },
+  );
+});

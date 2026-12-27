@@ -513,9 +513,30 @@ Its results say nothing about WebArchi's `main`, and commit summaries do not cou
 
 ## Smoke suite
 
-Every route of the app-api but `GET /api/health`, the sign-in routes (`POST /api/session` and the two code routes of ADR-0017), and `GET /api/docs/openapi.json` needs a session ([ADR-0016](adr/0016-end-user-authentication-and-https.md)): the suite signs in as the smoke stack's first admin with the bearer form through `scripts/lib/app-api-session.mjs`, whose `installSession` wraps the process's `fetch`, so that every call to the app-api, through the web's `/api` included, carries the token unless the step sends its own `authorization` or `cookie` header or marks the call `anonymous`. The read smoke, the operations smoke, and the measurements share it; the step that ends every session of the admin renews it.
+Every route of the app-api but `GET /api/health`, the sign-in routes (`POST /api/session` and the two code routes of ADR-0017), and `GET /api/docs/openapi.json` needs a session ([ADR-0016](adr/0016-end-user-authentication-and-https.md)). The suite signs in with the bearer form, as the smoke stack's first admin and as five role users.
 
-`tests/integration/smoke-suite.mjs` checks:
+### How the suite is built
+
+`tests/integration/smoke-suite.mjs` holds the order of the run, its floor of passed steps, and its verdict. The steps move out of it into modules under `tests/integration/smoke/` (#322). Each module exports functions that take the context and run their steps:
+
+| Module | What it holds |
+| --- | --- |
+| `context.mjs` | what every module is given: the addresses and time limits, a client per caller, `signIn` (with the code that is mailed at a first sign-in), the mails, and `shared` |
+| `clients.mjs` | the client of one caller |
+| `roles.mjs` | the five role users and the admin: the step that signs them in, and a new sign-in after a step ended their sessions |
+| `single-sign-on.mjs` | the ways to sign in, the external identities, and the sign-in through the mock provider |
+| `sessions.mjs` | the admin's session, the actor of a change, the refusals, and signing out everywhere |
+| `users.mjs` | the administration of users, the one-time codes, an admin's own account, and two creates at once |
+| `sign-in-limits.mjs` | the limits on signing in, and the command that clears them |
+
+- **Who calls is read at the call:** `anonymous.fetch(…)`, `admin.getJson(…)`, `reader.fetch(…)`. `withToken` gives the client of a user who is no role of the suite, or of an earlier token, and `withCookie` that of a browser. A client adds the credential of its caller, and refuses a call that brings its own. A lint rule refuses the global `fetch` in these modules.
+- **What one step gives to a later one** goes through `shared`, under a name that `SharedValues` of `context.mjs` describes, and never through a variable of a module, which a lint rule refuses too. A role's client holds what its sign-in gave. A step that needs something which is not there says what it misses: it is skipped when a step before it failed, and fails when none did.
+- **The order matters.** The roles sign in before every part that calls as one of them. An unlinked identity ends the sessions of its user, and signing out everywhere those of the admin; both sign in again at once, and their clients call with the new token. The first step of the users makes the user that the steps after it need, and the fourth deletes it. The codes and wrong passwords that the steps ask for count towards the limits of one client, which the last step of the limits clears.
+- **A new step** goes into the module of its subject, calls through the client of its caller, raises `MINIMUM_PASSED_STEPS`, and gets its row in the table below.
+
+The steps of Trilibre, the models, the access to them, the web, and the templates are still in `smoke-suite.mjs`. For them, for the read and the operations smoke, and for the measurements, `installSession` of `scripts/lib/app-api-session.mjs` wraps the process's `fetch`: every call to the app-api, through the web's `/api` included, carries the admin's token unless the step sends its own `authorization` or `cookie` header or marks the call `anonymous`. The step that ends every session of the admin renews it.
+
+### What the suite checks
 
 | Step | Check |
 | --- | --- |

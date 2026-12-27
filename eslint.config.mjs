@@ -161,6 +161,29 @@ export default defineConfig(
     },
   },
   {
+    // A step of the smoke suite calls the app-api through the client of its caller, so that the call
+    // says who makes it (#322): the global `fetch` holds the admin's session for the steps that have
+    // not moved into a module yet. And what a step gives to a later one goes through the context.
+    files: ['tests/integration/smoke/**/*.mjs'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...['fetch', 'globalThis'].map((name) => ({
+          name,
+          message: 'Call through a client of the context (tests/integration/smoke/clients.mjs).',
+        })),
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'Program > VariableDeclaration[kind!="const"]',
+          message:
+            'Give it to the later step through `shared` of the context (tests/integration/smoke/context.mjs).',
+        },
+      ],
+    },
+  },
+  {
     // The editing package runs in any shell: its own code names no browser global and no type of
     // the DOM (its tsconfig keeps the DOM library only for the fetch types that the app-api client
     // needs, as packages/app-api-client does), and a shell hands it what it reads from the browser.

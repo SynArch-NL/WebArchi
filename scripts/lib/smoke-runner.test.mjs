@@ -7,7 +7,16 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { REPO_ROOT } from './healthydata.mjs';
-import { assert, createRunner, skip, verdict, withCleanUp, withinBudget } from './smoke-runner.mjs';
+import {
+  NotGiven,
+  assert,
+  createRunner,
+  createShared,
+  skip,
+  verdict,
+  withCleanUp,
+  withinBudget,
+} from './smoke-runner.mjs';
 
 function quietRunner() {
   /** @type {string[]} */
@@ -106,6 +115,52 @@ describe('a step', () => {
     });
     expect(results[0]?.status).toBe('failed');
     expect(results[0]?.error).toMatch(/a promise that was not awaited/);
+  });
+});
+
+describe('what a step gives to a later one', () => {
+  const described = { model: 'the model of the first step', count: 'the number of models' };
+  /** @returns {import('./smoke-runner.mjs').Shared<{ model: { id: string }, count: number }>} */
+  const newShared = () => createShared(described);
+
+  it('is there by its name until it is withdrawn, also when it is 0', () => {
+    const shared = newShared();
+    shared.give('model', { id: 'a' });
+    shared.give('count', 0);
+    expect(shared.need('model').id).toBe('a');
+    expect(shared.need('count')).toBe(0);
+    shared.withdraw('model');
+    expect(() => shared.need('model')).toThrow(NotGiven);
+    expect(shared.need('count')).toBe(0);
+  });
+
+  it('skips the step that needs it after a failed step, with what is missing as the reason', async () => {
+    const { step, results, lines } = quietRunner();
+    const shared = newShared();
+    await step('first', () => {
+      throw new Error('HTTP 500');
+    });
+    await step('second', () =>
+      withCleanUp(
+        async () => shared.need('model').id,
+        async () => {},
+      ),
+    );
+    await step('third', () => 'needs nothing');
+    expect(results.map(({ status }) => status)).toEqual(['failed', 'skipped', 'passed']);
+    expect(lines[1]).toBe(
+      'SKIP second - the model of the first step is not there: no step before this one gave it',
+    );
+    expect(verdict(results, 1).ok).toBe(false);
+  });
+
+  it('fails the step that needs it when no step failed, so that no run is green without it', async () => {
+    const { step, results } = quietRunner();
+    const shared = newShared();
+    await step('first', () => skip('not here'));
+    await step('second', () => shared.need('model').id);
+    expect(results.map(({ status }) => status)).toEqual(['skipped', 'failed']);
+    expect(results[1]?.error).toMatch(/^the model of the first step is not there/);
   });
 });
 

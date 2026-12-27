@@ -165,7 +165,7 @@ const AUDIT_EVENTS = ['request', 'refused', 'certificate-ignored'];
  * under `optional`, per connection whose certificate the bearer credential stood in for
  * (`{"event":"certificate-ignored","reason":…,"client":…,"certificate":…}`, HealthyData #44).
  * @returns {Array<{ event: string, client?: string, credential?: string, method?: string,
- *   route?: string, status?: number, reason?: string,
+ *   route?: string, status?: number, reason?: string, onBehalfOf?: string,
  *   certificate?: { subject?: string, fingerprint?: string, error?: string }, time?: number }>}
  */
 export function parseAuditLines(log) {

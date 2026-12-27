@@ -58,6 +58,49 @@ export function assert(condition, message) {
 const textOf = (error) => (error instanceof Error ? error.message : String(error));
 
 /**
+ * What a step throws that needs something which no step before it gave (`createShared`, and a role
+ * that is not signed in). After a failed step it is skipped, as the run fails by that step already
+ * and a second error would only hide the first; with no failed step before it, it fails (#322).
+ */
+export class NotGiven extends Error {}
+
+/**
+ * What the steps of a suite give to later ones, by name (#322).
+ * @template {object} Values
+ * @typedef {object} Shared
+ * @property {<Name extends keyof Values>(name: Name, value: Values[Name]) => void} give
+ * @property {<Name extends keyof Values>(name: Name) => Values[Name]} need the value, or `NotGiven`
+ * @property {(name: keyof Values) => void} withdraw takes away what no longer holds, such as a
+ *   token whose session has ended
+ */
+
+/**
+ * An empty store of what steps give to later ones. `described` says what each name holds, so that a
+ * step without it says what it misses, and not that it cannot read a property of undefined.
+ * @template {object} Values
+ * @param {Readonly<Record<keyof NoInfer<Values>, string>>} described
+ * @returns {Shared<Values>}
+ */
+export function createShared(described) {
+  /** @type {Partial<Values>} */
+  const values = {};
+  return {
+    give(name, value) {
+      values[name] = value;
+    },
+    need(name) {
+      if (!Object.hasOwn(values, name)) {
+        throw new NotGiven(`${described[name]} is not there: no step before this one gave it`);
+      }
+      return /** @type {Values[typeof name]} */ (values[name]);
+    },
+    withdraw(name) {
+      delete values[name];
+    },
+  };
+}
+
+/**
  * Runs `work`, and then `cleanUp`, whatever became of the work, as a `finally` does. But where an
  * error in a `finally` takes the place of the error before it, the step here fails with the work's
  * own error, and names the clean-up's after it (#322).
@@ -122,17 +165,24 @@ export function createRunner({ log = console.log, logError = console.error } = {
   async function step(name, run) {
     const started = performance.now();
     const duration = () => Math.round(performance.now() - started);
+    const skipped = (/** @type {string} */ reason) => {
+      results.push({ name, status: 'skipped', durationMs: duration(), detail: reason });
+      log(`SKIP ${name} - ${reason}`);
+    };
     try {
       const detail = await run();
       if (isSkip(detail)) {
-        results.push({ name, status: 'skipped', durationMs: duration(), detail: detail.skipped });
-        log(`SKIP ${name} - ${detail.skipped}`);
+        skipped(detail.skipped);
         return;
       }
       results.push({ name, status: 'passed', durationMs: duration(), detail });
       log(`PASS ${name}${detail ? ` - ${String(detail)}` : ''}`);
     } catch (error) {
       const message = textOf(error);
+      if (error instanceof NotGiven && results.some(({ status }) => status === 'failed')) {
+        skipped(message);
+        return;
+      }
       results.push({ name, status: 'failed', durationMs: duration(), error: message });
       logError(`FAIL ${name} - ${message}`);
     }
