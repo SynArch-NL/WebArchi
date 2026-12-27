@@ -202,15 +202,24 @@ export function leavingConnections(input: {
     return [];
   }
   const missing = missingNestedConnections(graph, parent, children, [], connections, settings);
+  // The other way round between the same two is a connection of a relationship of an element to itself.
+  const shown = [
+    ...connections,
+    ...missing.map(({ relationship, sourceId, targetId }) => ({
+      relationshipId: relationship.id,
+      sourceId,
+      targetId,
+    })),
+  ];
   return missing.filter(
-    (one, index) =>
-      !missing
-        .slice(0, index)
+    ({ relationship, sourceId, targetId }, index) =>
+      !shown
+        .slice(0, connections.length + index)
         .some(
           (other) =>
-            other.relationship.id === one.relationship.id &&
-            other.sourceId === one.targetId &&
-            other.targetId === one.sourceId,
+            other.relationshipId === relationship.id &&
+            other.sourceId === targetId &&
+            other.targetId === sourceId,
         ),
   );
 }

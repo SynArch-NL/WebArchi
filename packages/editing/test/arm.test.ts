@@ -195,10 +195,19 @@ describe('the connections of what a move takes out of an element (#604)', () => 
       source: actor.concept,
       target: actor.concept,
     };
-    const missing = leaving({ children: [again], relationships: [toItself] });
-    expect(missing.map(({ sourceId, targetId }) => [sourceId, targetId])).toEqual([
-      ['o-actor', 'o-again'],
-    ]);
+    const ends = (connections: ArmInput['connections']) =>
+      leaving({ children: [again], relationships: [toItself], connections }).map(
+        ({ sourceId, targetId }) => [sourceId, targetId],
+      );
+    expect(ends([])).toEqual([['o-actor', 'o-again']]);
+    // None beside one that the view has, whichever way it runs.
+    const [one, other] = ['o-actor', 'o-again'];
+    for (const [sourceId = '', targetId = ''] of [
+      [one, other],
+      [other, one],
+    ]) {
+      expect(ends([{ id: 'c1', sourceId, targetId, relationshipId: 'self' }])).toEqual([]);
+    }
   });
 
   it('are none of a type that a nesting does not hide', () => {
