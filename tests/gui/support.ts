@@ -343,6 +343,40 @@ export async function rulesRead(page: Page, viewId: string, concept: string): Pr
   await expect(tool('Select')).toHaveAttribute('aria-pressed', 'true');
 }
 
+/**
+ * Opens a submenu of the classic shell's open menu, by its name, and returns it (#610). It opens it
+ * as the mouse does: the pointer comes to rest on the submenu's item. It makes no press. Where the
+ * window has no room beside the item, the submenu lies over it, and whether the press of a click
+ * then still reached the item, or met the open submenu until the test's limit, was a race. A
+ * submenu that is open already, by a press or a key, stays as it is.
+ *
+ * The pointer goes over the edge of the menu to the item, as a mouse crosses the menu, not in one
+ * jump from where it was. The page may have taken away what was under the pointer there, as the
+ * tree does with "Reading…" once it has read a folder. The browser then reports no leaving, and
+ * React passes over the first element that the pointer enters: here the edge, not the item.
+ *
+ * It goes to the item without Playwright's check that the item gets it (`force`), as the submenu
+ * that opens there may take its place at once. Whether the item got it shows by the submenu: when
+ * something else lies over the item, or the pointer opens nothing, the helper fails.
+ */
+export async function openSubmenu(page: Page, name: string): Promise<Locator> {
+  // The accessible name of the item ends in the mark of a submenu.
+  const item = page.getByRole('menuitem', { name: new RegExp(`^${name}\\W*$`) });
+  const submenu = page.getByRole('menu', { name, exact: true });
+  await expect(item).toBeVisible();
+  if ((await item.getAttribute('aria-expanded')) !== 'true') {
+    // Within the menu's padding, where there is no item.
+    const menu = await boxOf(page.getByRole('menu').filter({ has: item }));
+    await page.mouse.move(menu.x + 2, menu.y + 2);
+    await item.hover({ force: true });
+  }
+  await expect(
+    submenu,
+    `the submenu "${name}" opens when the pointer rests on its item`,
+  ).toBeVisible();
+  return submenu;
+}
+
 /** Drags a figure by its middle to a point, in steps. */
 export async function dragTo(
   page: Page,

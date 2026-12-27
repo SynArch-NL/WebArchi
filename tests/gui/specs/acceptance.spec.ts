@@ -22,6 +22,7 @@ import {
   MUTATION_HEADERS,
   openFolders,
   openModel,
+  openSubmenu,
   propertiesTab,
   quietOf,
   readsAfterEdits,
@@ -70,11 +71,8 @@ test('creates, renames, moves, undoes, redoes, and deletes in the model tree', a
 
   // Create: a business function in Functions, renamed in place.
   await treeRow(page, 'Functions', 3).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /^New/ }).click();
-  await page
-    .getByRole('menu', { name: 'New' })
-    .getByRole('menuitem', { name: 'Business Function' })
-    .click();
+  const newMenu = await openSubmenu(page, 'New');
+  await newMenu.getByRole('menuitem', { name: 'Business Function' }).click();
   const field = page.getByRole('textbox', { name: 'New name' });
   await expect(field).toHaveValue('Business Function');
   await field.fill('Accept Claims');
@@ -308,14 +306,8 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   // Order: Client to the back of its group; rename: Agent to Broker with F2.
   const client = figureIn(page, 'Client');
   await client.click({ button: 'right', position: { x: 8, y: 30 } });
-  await page
-    .getByRole('menu', { name: 'View menu' })
-    .getByRole('menuitem', { name: /^Order/ })
-    .click();
-  await page
-    .getByRole('menu', { name: 'Order' })
-    .getByRole('menuitem', { name: 'Send to Back' })
-    .click();
+  const orderMenu = await openSubmenu(page, 'Order');
+  await orderMenu.getByRole('menuitem', { name: 'Send to Back' }).click();
   await expect(undo('Send to Back')).toBeVisible();
   await agent.click({ position: { x: 8, y: 30 } });
   await page.keyboard.press('F2');
@@ -459,14 +451,8 @@ test('edits the connections of a view: draws, bends, reconnects, inverts, the Ma
   // The router: Manhattan.
   const empty = { x: box.x + 640, y: box.y + 150 };
   await page.mouse.click(empty.x, empty.y, { button: 'right' });
-  await page
-    .getByRole('menu', { name: 'View menu' })
-    .getByRole('menuitem', { name: /^Connection Router/ })
-    .click();
-  await page
-    .getByRole('menu', { name: 'Connection Router' })
-    .getByRole('menuitemradio', { name: 'Manhattan' })
-    .click();
+  const routerMenu = await openSubmenu(page, 'Connection Router');
+  await routerMenu.getByRole('menuitemradio', { name: 'Manhattan' }).click();
   await expect(undo('Connection Router')).toBeVisible();
   await settled();
 
