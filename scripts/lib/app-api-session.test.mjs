@@ -1,47 +1,35 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { SMOKE_ADMIN_EMAIL, SMOKE_ADMIN_PASSWORD } from './app-api-secrets.mjs';
-import {
-  ANONYMOUS_HEADER,
-  anonymous,
-  createSession,
-  installSession,
-  signIn,
-} from './app-api-session.mjs';
+import { createSession, signIn } from './app-api-session.mjs';
 
 const APP_API = 'http://localhost:3201';
-const WEB = 'https://localhost:5274';
 
-/** A fetch that records its calls and answers the login with a token per call, then 200. */
+/**
+ * A fetch that records its calls and answers each login with a token of its own.
+ * @param {{ noUsersFirst?: number }} [options] how many logins it refuses first, as an app-api does
+ *   that is still creating the first admin
+ */
 function fakeFetch({ noUsersFirst = 0 } = {}) {
+  /** @type {{ url: string, headers: Headers, body: any }[]} */
   const calls = [];
   let logins = 0;
   let refusals = noUsersFirst;
-  const doFetch = async (input, init = {}) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const headers = new Headers(
-      init.headers ?? (input instanceof Request ? input.headers : undefined),
-    );
-    calls.push({
-      url,
-      method: init.method ?? (input instanceof Request ? input.method : 'GET'),
-      headers: Object.fromEntries(headers),
-      body: init.body,
-    });
-    if (url.endsWith('/api/session') && init.method === 'POST' && init.body !== '{}') {
-      if (refusals > 0) {
-        refusals -= 1;
-        return Response.json({ code: 'NoUsers' }, { status: 503 });
-      }
-      logins += 1;
-      const body = JSON.parse(init.body);
-      return Response.json({
-        token: `v1.token${logins}`,
-        user: { email: body.email },
-        expiresAt: 'later',
-      });
+  /** @type {typeof fetch} */
+  const doFetch = async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const body = JSON.parse(String(init?.body));
+    calls.push({ url, headers: new Headers(init?.headers), body });
+    if (refusals > 0) {
+      refusals -= 1;
+      return Response.json({ code: 'NoUsers' }, { status: 503 });
     }
-    return Response.json({ ok: true });
+    logins += 1;
+    return Response.json({
+      token: `v1.token${logins}`,
+      user: { email: body.email },
+      expiresAt: 'later',
+    });
   };
   return { fetch: doFetch, calls, logins: () => logins };
 }
@@ -58,8 +46,8 @@ describe('signIn', () => {
     expect(session.token).toBe('v1.token1');
     expect(fake.calls).toHaveLength(3);
     expect(fake.calls.every((call) => call.url === `${APP_API}/api/session`)).toBe(true);
-    expect(fake.calls[0].headers['content-type']).toBe('application/json');
-    expect(JSON.parse(fake.calls[0].body)).toEqual({
+    expect(fake.calls[0]?.headers.get('content-type')).toBe('application/json');
+    expect(fake.calls[0]?.body).toEqual({
       email: SMOKE_ADMIN_EMAIL,
       password: SMOKE_ADMIN_PASSWORD,
       bearer: true,
@@ -67,9 +55,12 @@ describe('signIn', () => {
   });
 
   it('completes a first sign-in with an unverified address by the code that codeOf reads (ADR-0017)', async () => {
+    /** @type {{ url: string, body: unknown }[]} */
     const calls = [];
-    const doFetch = async (url, init) => {
-      calls.push({ url, body: JSON.parse(init.body) });
+    /** @type {typeof fetch} */
+    const doFetch = async (input, init) => {
+      const url = String(input);
+      calls.push({ url, body: JSON.parse(String(init?.body)) });
       return url.endsWith('/api/session/code/verify')
         ? Response.json({
             token: 'v1.coded',
@@ -78,6 +69,7 @@ describe('signIn', () => {
           })
         : Response.json({ code: 'EmailNotVerified' }, { status: 403 });
     };
+    /** @type {{ email: string, after: string }[]} */
     const asked = [];
     const session = await signIn({
       appApiUrl: APP_API,
@@ -104,7 +96,8 @@ describe('signIn', () => {
   it('has no fetch of its own, so that nobody signs in through the global one by accident (#322)', async () => {
     const fake = fakeFetch();
     globalThis.fetch = fake.fetch;
-    await expect(signIn({ appApiUrl: APP_API, retryMs: 1 })).rejects.toThrow(TypeError);
+    const options = /** @type {any} */ ({ appApiUrl: APP_API, retryMs: 1 });
+    await expect(signIn(options)).rejects.toThrow(TypeError);
     expect(fake.calls).toEqual([]);
   });
 
@@ -130,60 +123,6 @@ describe('createSession', () => {
     expect((await session.renew()).token).toBe('v1.token2');
     expect((await session.current()).token).toBe('v1.token2');
     expect(fake.logins()).toBe(2);
-    expect(globalThis.fetch).toBe(originalFetch);
-  });
-});
-
-describe('installSession', () => {
-  it('signs the calls to the app-api and to the web’s /api at the first call, once', async () => {
-    const fake = fakeFetch();
-    const handle = installSession({ appApiUrl: APP_API, webUrl: WEB, fetch: fake.fetch });
-    await fetch(`${APP_API}/api/models`);
-    await fetch(new URL(`${WEB}/api/models/x/image?path=a.png`), {
-      headers: { accept: 'image/png' },
-    });
-    await fetch(new Request(`${APP_API}/api/models`, { method: 'POST', body: '{}' }));
-    expect(fake.logins()).toBe(1);
-    const signed = fake.calls.filter((call) => call.headers.authorization === 'Bearer v1.token1');
-    expect(signed.map((call) => call.url)).toEqual([
-      `${APP_API}/api/models`,
-      `${WEB}/api/models/x/image?path=a.png`,
-      `${APP_API}/api/models`,
-    ]);
-    expect(signed[1].headers.accept).toBe('image/png');
-    expect((await handle.current()).token).toBe('v1.token1');
-  });
-
-  it('leaves the login, a call with its own credential, an anonymous call, and another host alone', async () => {
-    const fake = fakeFetch();
-    installSession({ appApiUrl: APP_API, fetch: fake.fetch });
-    await fetch(`${APP_API}/api/session`, { method: 'POST', body: '{}' });
-    await fetch(`${APP_API}/api/session`, { headers: { authorization: 'Bearer mine' } });
-    await fetch(`${APP_API}/api/session`, { method: 'DELETE', headers: { cookie: 'a=b' } });
-    await fetch(`${APP_API}/api/models`, anonymous({ headers: { accept: 'application/json' } }));
-    await fetch('https://localhost:3011/health');
-    expect(fake.logins()).toBe(0);
-    expect(fake.calls[0].body).toBe('{}');
-    expect(fake.calls.map((call) => call.headers.authorization)).toEqual([
-      undefined,
-      'Bearer mine',
-      undefined,
-      undefined,
-      undefined,
-    ]);
-    expect(fake.calls[3].headers[ANONYMOUS_HEADER]).toBeUndefined();
-    expect(fake.calls[3].headers.accept).toBe('application/json');
-  });
-
-  it('renews the session on request and restores fetch on uninstall', async () => {
-    const fake = fakeFetch();
-    const handle = installSession({ appApiUrl: APP_API, fetch: fake.fetch });
-    await fetch(`${APP_API}/api/models`);
-    await handle.renew();
-    await fetch(`${APP_API}/api/models`);
-    expect(fake.logins()).toBe(2);
-    expect(fake.calls.at(-1).headers.authorization).toBe('Bearer v1.token2');
-    handle.uninstall();
     expect(globalThis.fetch).toBe(originalFetch);
   });
 });

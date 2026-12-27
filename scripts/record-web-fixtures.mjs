@@ -17,32 +17,23 @@ import { join } from 'node:path';
 
 import { format, resolveConfig } from 'prettier';
 
+import { admin, answered } from '../tests/integration/measuring.mjs';
+import { MODEL_FILES } from '../tests/integration/smoke/models.mjs';
 import { REPO_ROOT } from './lib/healthydata.mjs';
-import { installSession } from './lib/app-api-session.mjs';
+import { withCleanUp } from './lib/smoke-runner.mjs';
 
-const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
-// Every call to the app-api carries the smoke stack's admin session (ADR-0016; the helper).
-installSession({ appApiUrl: APP_API_URL });
 const MODEL_ID = 'demo-archisurance';
 const TARGET = 'apps/web/test/fixtures/archisurance.ts';
 const OPERATIONS_TARGET = 'apps/web/test/fixtures/operations.ts';
 const METAMODEL_TARGET = 'apps/web/test/fixtures/metamodel.ts';
 const VALIDATION_TARGET = 'apps/web/test/fixtures/validation.ts';
 const EDITING_TARGET = 'packages/editing/test/fixtures/archisurance-views.ts';
-const ARCHISURANCE_FILE = join(
-  REPO_ROOT,
-  'archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
-);
 
-async function get(path) {
-  const response = await fetch(`${APP_API_URL}${path}`, {
-    headers: { accept: 'application/json' },
-  });
-  if (!response.ok) {
-    throw new Error(`${path}: ${String(response.status)} ${await response.text()}`);
-  }
-  return response.json();
-}
+/** @typedef {Record<string, any>} Answers what the app-api answered, by a name for what was asked */
+/** @typedef {import('../tests/integration/measuring.mjs').Operation} Operation */
+
+/** @param {string} path */
+const get = async (path) => (await admin.read(path)).json;
 
 const model = `/api/models/${MODEL_ID}`;
 const models = await get('/api/models');
@@ -50,18 +41,22 @@ const details = await get(model);
 const tree = await get(`${model}/tree`);
 
 // Every folder, down from the top-level folders.
+/** @type {Answers} */
 const folders = {};
-const pending = tree.items.filter((item) => item.kind === 'folder').map((item) => item.id);
-while (pending.length > 0) {
-  const id = pending.shift();
+/** @type {(content: { items: { kind: string, id: string }[] }) => string[]} */
+const foldersIn = ({ items }) =>
+  items.filter((item) => item.kind === 'folder').map((item) => item.id);
+const pending = foldersIn(tree);
+for (let id = pending.shift(); id !== undefined; id = pending.shift()) {
   const folder = await get(`${model}/tree/${encodeURIComponent(id)}`);
   folders[id] = folder;
-  pending.push(...folder.items.filter((item) => item.kind === 'folder').map((item) => item.id));
+  pending.push(...foldersIn(folder));
 }
 
 // A few concepts of every kind the properties panel shows, found by name and type.
+/** @type {Answers} */
 const searches = {};
-const search = async (query) => {
+const search = async (/** @type {string} */ query) => {
   const result = await get(`${model}/search?${query}`);
   searches[query] = result;
   return result;
@@ -74,13 +69,15 @@ await search('text=%5Ecust.*er%24&regex=true');
 await search('text=premium&in=name%2Cdocumentation');
 await search('types=BusinessActor%2CBusinessRole');
 await search('views=true');
-const picks = [
+const picks = /** @type {const} */ ([
   ['text=Client&types=BusinessActor', 'Client'],
   ['text=Customer&types=BusinessRole', 'Customer'],
   ['text=Handle%20Claim&types=BusinessProcess', 'Handle Claim'],
-];
+]);
+/** @type {string[]} */
 const conceptIds = [];
 for (const [query, name] of picks) {
+  /** @type {{ matches: { id: string, name: string }[] }} */
   const { matches } = await search(query);
   const match = matches.find((item) => item.name === name);
   if (match === undefined) {
@@ -93,8 +90,11 @@ const relationship = firstRelations.items[0]?.relationship.id;
 if (relationship !== undefined) {
   conceptIds.push(relationship);
 }
+/** @type {Answers} */
 const concepts = {};
+/** @type {Answers} */
 const relations = {};
+/** @type {Answers} */
 const conceptViews = {};
 for (const id of conceptIds) {
   concepts[id] = await get(`${model}/concepts/${id}`);
@@ -106,15 +106,23 @@ const propertyKeys = await get(`${model}/property-keys`);
 // Where the objects that the properties panel links to are in the tree.
 const located = new Set([...conceptIds, '4056']);
 for (const id of conceptIds) {
-  relations[id].items.forEach((item) => located.add(item.relationship.id));
-  conceptViews[id].items.forEach((view) => located.add(view.id));
+  for (const item of relations[id].items) {
+    located.add(item.relationship.id);
+  }
+  for (const view of conceptViews[id].items) {
+    located.add(view.id);
+  }
 }
+/** @type {Answers} */
 const treePaths = {};
 for (const id of located) {
   treePaths[id] = await get(`${model}/tree-path/${encodeURIComponent(id)}`);
 }
 
-const demoOnly = { items: models.items.filter((item) => item.id === MODEL_ID) };
+const demoOnly = {
+  items: models.items.filter((/** @type {{ id: string }} */ item) => item.id === MODEL_ID),
+};
+/** @type {(name: string, type: string, value: unknown) => string} */
 const constant = (name, type, value) =>
   `export const ${name}: ${type} = ${JSON.stringify(value)};\n`;
 const source = [
@@ -169,42 +177,34 @@ const editingFile = join(REPO_ROOT, EDITING_TARGET);
 writeFileSync(editingFile, await format(editingSource, { ...config, filepath: editingFile }));
 
 // The answers of operations, on a copy of Archisurance.
-async function send(method, path, body) {
-  const response = await fetch(`${APP_API_URL}${path}`, {
-    method,
-    headers: { 'content-type': 'application/json', accept: 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  return {
-    status: response.status,
-    json: response.status === 204 ? undefined : await response.json(),
-  };
-}
-const importedCopy = await fetch(
-  `${APP_API_URL}/api/models/import?fileName=Archisurance.archimate`,
-  {
-    method: 'POST',
-    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
-    body: readFileSync(ARCHISURANCE_FILE),
-  },
-);
-if (importedCopy.status !== 201) {
-  throw new Error(`The copy of Archisurance was not imported: ${String(importedCopy.status)}`);
-}
-const copy = `/api/models/${(await importedCopy.json()).id}`;
+/** @type {Answers} */
 const operations = {};
-try {
-  const client = conceptIds[0];
-  const business = tree.items.find((item) => item.folderType === 'business').id;
-  const operate = async (name, operation, options = {}) => {
-    const answer = await send('POST', `${copy}/operations`, { operation, ...options });
-    if (answer.status !== (options.status ?? 200)) {
-      throw new Error(`${name}: ${String(answer.status)} ${JSON.stringify(answer.json)}`);
-    }
-    operations[name] = answer.json;
-    return answer.json;
+/** @param {string} copy the ID of the copy */
+async function recordOperations(copy) {
+  const [client] = conceptIds;
+  /** @type {{ items: { id: string, folderType?: string }[] }} */
+  const { items: topLevel } = tree;
+  const business = topLevel.find((item) => item.folderType === 'business')?.id;
+  const actors = Object.values(folders).find(
+    ({ folder, items }) =>
+      folder.text === 'Actors' &&
+      items.some((/** @type {{ id: string }} */ item) => item.id === client),
+  );
+  if (client === undefined || business === undefined || actors === undefined) {
+    throw new Error('the demo model has no Client in a folder Actors, or no Business folder');
+  }
+  /** @type {(name: string, operation: Operation, options?: { dryRun: boolean }) => Promise<any>} */
+  const operate = async (name, operation, options) => {
+    const { json } = await admin.operate(copy, operation, options);
+    operations[name] = json;
+    return json;
   };
-  const version = (await get(`${copy}/concepts/${client}`)).version;
+  /** @type {(name: string, status: number, operation: Operation) => Promise<void>} */
+  const refused = async (name, status, operation) => {
+    const answer = await admin.request('POST', `/api/models/${copy}/operations`, { operation });
+    operations[name] = answered(answer, status, name).json;
+  };
+  const { version } = await get(`/api/models/${copy}/concepts/${client}`);
   const renamed = await operate('rename', {
     type: 'rename',
     target: { kind: 'concept', id: client },
@@ -212,47 +212,40 @@ try {
     expected: version,
   });
   await operate('renameUndo', renamed.inverse);
-  operations.conflict = (
-    await send('POST', `${copy}/operations`, {
-      operation: {
-        type: 'rename',
-        target: { kind: 'concept', id: client },
-        name: 'Lost',
-        expected: 'an outdated version',
-      },
-    })
-  ).json;
-  operations.fixedFolder = (
-    await send('POST', `${copy}/operations`, {
-      operation: {
-        type: 'rename',
-        target: { kind: 'folder', id: business },
-        name: 'Renamed',
-        expected: (await get(`${copy}/tree/${business}`)).version,
-      },
-    })
-  ).json;
+  await refused('conflict', 409, {
+    type: 'rename',
+    target: { kind: 'concept', id: client },
+    name: 'Lost',
+    expected: 'an outdated version',
+  });
+  await refused('fixedFolder', 400, {
+    type: 'rename',
+    target: { kind: 'folder', id: business },
+    name: 'Renamed',
+    expected: (await get(`/api/models/${copy}/tree/${business}`)).version,
+  });
   await operate(
     'deleteDryRun',
     { type: 'delete', targets: [{ target: { kind: 'concept', id: client }, expected: version }] },
     { dryRun: true },
   );
-  const actorsFolder = Object.values(folders).find(
-    (folder) => folder.folder.text === 'Actors' && folder.items.some((item) => item.id === client),
-  );
   const created = await operate('create', {
     type: 'createElement',
-    folder: actorsFolder.folder.id,
+    folder: actors.folder.id,
     elementType: 'BusinessActor',
     id: 'id-recorded-actor',
   });
   await operate('createUndo', created.inverse);
   operations.versions = await get(
-    `${copy}/versions?ids=${client}&ids=${encodeURIComponent(business)}&ids=missing`,
+    `/api/models/${copy}/versions?ids=${client}&ids=${encodeURIComponent(business)}&ids=missing`,
   );
-} finally {
-  await send('DELETE', copy);
 }
+const { archisurance } = MODEL_FILES;
+const imported = await admin.importFile(readFileSync(archisurance.path), archisurance.name);
+await withCleanUp(
+  () => recordOperations(imported.json.id),
+  () => admin.deleteModel(imported.json.id),
+);
 const operationsSource = [
   '// Recorded by scripts/record-web-fixtures.mjs from the app-api of the smoke stack: the answers of',
   "// operations on a copy of Archisurance, whose Archi IDs are the demo model's and whose versions",

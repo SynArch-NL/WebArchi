@@ -16,23 +16,15 @@
 import '../../scripts/lib/require-stack-lock.mjs';
 
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 
 import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
 import { MAX_IMAGE_BYTES } from '../../packages/core/src/index.ts';
-import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
-import { installSession } from '../../scripts/lib/app-api-session.mjs';
+import { withCleanUp } from '../../scripts/lib/smoke-runner.mjs';
+import { admin, log, runningTrilibre, summaryOf, trilibrePart } from './measuring.mjs';
+import { MODEL_FILES } from './smoke/models.mjs';
 
-const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
-// Every call to the app-api carries the smoke stack's admin session (ADR-0016; the helper).
-installSession(/** @type {Parameters<typeof installSession>[0]} */ ({ appApiUrl: APP_API_URL }));
 const TIMES = Number(process.env.WEBARCHI_IMAGE_TIMES ?? 5);
 const SIZES = [2 * 1024 * 1024, MAX_IMAGE_BYTES];
-
-/** @param {string} message */
-const log = (message) => {
-  console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
-};
 
 /** Pseudo-random bytes after a PNG signature: they do not compress, and storage takes them as they are.
  *
@@ -50,150 +42,56 @@ function imageOf(size) {
 }
 
 /**
- * One call to the app-api, with its duration and HealthyData's part of it (Server-Timing).
- *
- * @param {string} method
- * @param {string} path
- * @param {{ json: unknown } | { bytes: Uint8Array<ArrayBuffer> }} [body]
- */
-async function call(method, path, body) {
-  const started = performance.now();
-  const response = await fetch(`${APP_API_URL}${path}`, {
-    method,
-    headers: {
-      accept: 'application/json',
-      ...(body === undefined
-        ? {}
-        : { 'content-type': 'json' in body ? 'application/json' : 'application/octet-stream' }),
-    },
-    ...(body === undefined
-      ? {}
-      : { body: 'json' in body ? JSON.stringify(body.json) : body.bytes }),
-    signal: AbortSignal.timeout(330_000),
-  });
-  const text = await response.text();
-  const timing = /healthydata;dur=([\d.]+);desc="(\d+) calls"/.exec(
-    response.headers.get('server-timing') ?? '',
-  );
-  return {
-    status: response.status,
-    json: text === '' ? undefined : JSON.parse(text),
-    ms: Math.round(performance.now() - started),
-    healthyData:
-      timing === null ? '?' : `${Math.round(Number(timing[1]))} ms in ${timing[2]} calls`,
-  };
-}
-
-/** @param {number[]} values */
-const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
-/**
  * @param {string} label
- * @param {number[]} values
+ * @param {number[]} durations
  */
-const report = (label, values) => {
-  log(
-    `${label}: median ${median(values)} ms, min ${Math.min(...values)}, max ${Math.max(...values)} (${values.join(', ')})`,
-  );
+const report = (label, durations) => {
+  const values = durations.map(Math.round);
+  const { median, min, max } = summaryOf(values);
+  log(`${label}: median ${median} ms, min ${min}, max ${max} (${values.join(', ')})`);
 };
 
-/**
- * @param {Uint8Array<ArrayBuffer>} file
- * @param {string} fileName
- */
-async function importFile(file, fileName) {
-  const imported = await call(
-    'POST',
-    `/api/models/import?fileName=${encodeURIComponent(fileName)}`,
-    {
-      bytes: file,
-    },
-  );
-  if (imported.status !== 201) {
-    throw new Error(
-      `the import of ${fileName} answered HTTP ${imported.status}: ${imported.json?.code ?? ''}`,
-    );
-  }
-  return imported;
-}
+// Only on Trilibre at the current main (AGENTS.md), as the other measurements.
+log(runningTrilibre());
 
-/** @param {string} id */
-async function deleteModel(id) {
-  const deleted = await call('DELETE', `/api/models/${id}`);
-  if (deleted.status !== 204) {
-    throw new Error(`the delete of model ${id} answered HTTP ${deleted.status}`);
-  }
-}
-
-// Only on HealthyData at the current main (AGENTS.md), as the other measurements.
-const check = checkStack('test');
-if (!check.ok) {
-  throw new Error(check.message);
-}
-log(check.message);
-
-const original = loadArchimateFile(
-  readFileSync(
-    join(
-      REPO_ROOT,
-      'packages/archimate-io/test/fixtures/kitchen-sink/kitchen-sink.saved.archimate',
-    ),
-  ),
-);
+const original = loadArchimateFile(readFileSync(MODEL_FILES.kitchenSink.path));
 const [replaced] = [...original.images.keys()].sort();
 if (replaced === undefined) {
   throw new Error('the kitchen sink holds no image');
 }
 
 // The imports: the fixture as it is, then with its first image replaced by one of each size.
-/**
- * A model file of the fixture with these images, in a buffer of its own, as `fetch` takes it.
- *
- * @param {ReadonlyMap<string, Uint8Array>} images
- */
-const fileWith = (images) => new Uint8Array(writeArchimateFile(original.model, images));
-const asItIs = fileWith(original.images);
-/** @type {Array<[string, Uint8Array<ArrayBuffer>]>} */
+const asItIs = writeArchimateFile(original.model, original.images);
+/** @type {Array<[string, Uint8Array]>} */
 const files = [
   ['the kitchen sink as it is', asItIs],
   ...SIZES.map((size) => {
     const images = new Map(original.images);
     images.set(replaced, imageOf(size));
-    /** @type {[string, Uint8Array<ArrayBuffer>]} */
-    const file = [`the kitchen sink with an image of ${size} bytes`, fileWith(images)];
+    /** @type {[string, Uint8Array]} */
+    const file = [
+      `the kitchen sink with an image of ${size} bytes`,
+      writeArchimateFile(original.model, images),
+    ];
     return file;
   }),
 ];
 for (const [label, file] of files) {
   const durations = [];
   for (let run = 0; run < TIMES; run++) {
-    const imported = await importFile(file, 'measured-image.archimate');
+    const imported = await admin.importFile(file, 'measured-image.archimate');
     durations.push(imported.ms);
     log(
-      `import of ${label} (${file.length} bytes): ${imported.ms} ms (Trilibre ${imported.healthyData})`,
+      `import of ${label} (${file.length} bytes): ${Math.round(imported.ms)} ms (${trilibrePart(imported)})`,
     );
-    await deleteModel(imported.json.id);
+    await admin.deleteModel(imported.json.id);
   }
   report(`import of ${label}`, durations);
 }
 
 // The operations, on one copy of the fixture as it is.
-const { json: model } = await importFile(asItIs, 'measured-image-operations.archimate');
-/**
- * @param {{ type: string, [key: string]: unknown }} operation
- * @param {boolean} [dryRun]
- */
-const operate = async (operation, dryRun) => {
-  const answered = await call('POST', `/api/models/${model.id}/operations`, {
-    json: { operation, ...(dryRun === undefined ? {} : { dryRun }) },
-  });
-  if (answered.status !== 200) {
-    throw new Error(
-      `${operation.type} answered HTTP ${answered.status}: ${answered.json?.code ?? ''}`,
-    );
-  }
-  return answered;
-};
-try {
+/** @param {string} id */
+async function measureOperations(id) {
   for (const size of SIZES) {
     const data = Buffer.from(imageOf(size)).toString('base64');
     const added = [];
@@ -201,30 +99,34 @@ try {
     const deleted = [];
     for (let run = 0; run < TIMES; run++) {
       const path = 'images/_measuredImageMeasuredImag.png';
-      const add = await operate({ type: 'addImage', path, data });
+      const add = await admin.operate(id, { type: 'addImage', path, data });
       if (add.json.changed !== true || add.json.image !== path) {
         throw new Error(`addImage of ${size} bytes added nothing`);
       }
-      const again = await operate(
+      const again = await admin.operate(
+        id,
         { type: 'addImage', path: 'images/_measuredImageMeasuredImah.png', data },
-        true,
+        { dryRun: true },
       );
       if (again.json.changed !== false || again.json.image !== path) {
         throw new Error(`the dry run of the same ${size} bytes did not answer ${path}`);
       }
-      const undone = await operate(add.json.inverse);
+      const undone = await admin.operate(id, add.json.inverse);
       added.push(add.ms);
       searched.push(again.ms);
       deleted.push(undone.ms);
       log(
-        `addImage of ${size} bytes: ${add.ms} ms (Trilibre ${add.healthyData}); dry run of the same bytes ${again.ms} ms (Trilibre ${again.healthyData}); deleteImage ${undone.ms} ms (Trilibre ${undone.healthyData})`,
+        `addImage of ${size} bytes: ${Math.round(add.ms)} ms (${trilibrePart(add)}); dry run of the same bytes ${Math.round(again.ms)} ms (${trilibrePart(again)}); deleteImage ${Math.round(undone.ms)} ms (${trilibrePart(undone)})`,
       );
     }
     report(`addImage of ${size} bytes`, added);
     report(`dry run of addImage of the same ${size} bytes`, searched);
     report(`deleteImage of ${size} bytes`, deleted);
   }
-} finally {
-  await deleteModel(model.id);
-  log('deleted the model of the operations');
 }
+
+const { json: model } = await admin.importFile(asItIs, 'measured-image-operations.archimate');
+await withCleanUp(
+  () => measureOperations(model.id),
+  () => admin.deleteModel(model.id),
+);
