@@ -1099,19 +1099,34 @@ describe('a field that goes while the user stays (#571)', () => {
       expect(field.isConnected).toBe(false);
     });
 
-  it('sends nothing when the read of its panel fails', async () => {
-    const { sent, field, press, sheet } = await typedName();
+  /** What a read of its concept's relations answers from then on, which another tab's edit asks for. */
+  const relationsAnswer = (status: number, message: string) => {
     server.use(
       http.get(`*/api/models/${MODEL}/concepts/${client.id}/relations`, () =>
-        HttpResponse.json(
-          { statusCode: 503, message: 'Not now', code: 'Unavailable' },
-          { status: 503 },
-        ),
+        HttpResponse.json({ statusCode: status, message, code: 'Unread' }, { status }),
       ),
     );
     changedElsewhere('rename');
+  };
+
+  it('stays with its focus when a read of its panel gets no answer, and applies as the user goes on (#596)', async () => {
+    const { sent, field, press, sheet } = await typedName();
+    field.focus();
+    relationsAnswer(503, 'Not now');
+    await within(sheet()).findByText(/could not be read again: Not now$/);
+    expect(field.isConnected).toBe(true);
+    expect(document.activeElement).toBe(field);
+    expect(field).toHaveProperty('value', 'Cus');
+    await expectSent(sent);
+    press(INSURANT);
+    await expectSent(sent, { type: 'rename', name: 'Cus', ...onClient });
+  });
+
+  it('sends nothing when a read of its panel answers that its object is gone', async () => {
+    const { sent, field, press, sheet } = await typedName();
+    relationsAnswer(404, 'No concept 1337');
     await gone(field);
-    expect(within(sheet()).getByRole('alert').textContent).toContain('Not now');
+    expect(within(sheet()).getByRole('alert').textContent).toContain('No concept 1337');
     press(INSURANT);
     await expectSent(sent);
   });
@@ -1150,8 +1165,8 @@ describe('a field that goes while the user stays (#571)', () => {
       server.use(
         http.get(`*/api/models/${MODEL}/views/${LAYERED}`, () =>
           HttpResponse.json(
-            { statusCode: 503, message: 'Not now', code: 'Unavailable' },
-            { status: 503 },
+            { statusCode: 404, message: 'No view', code: 'ViewNotFound' },
+            { status: 404 },
           ),
         ),
       );

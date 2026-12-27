@@ -46,6 +46,7 @@ import { useTranslation } from 'react-i18next';
 import { propertyKeysQuery, propertyValuesQuery } from '../../api/queries.ts';
 import { useModalDialog } from '../../dialog/useModalDialog.ts';
 import { useEditingActions } from '../../editing/EditingContext.tsx';
+import { KeptContent } from '../../KeptContent.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useLeaving } from '../../model/leaving.ts';
 import { openPropertiesManager } from '../../model/managers.ts';
@@ -85,7 +86,11 @@ export function PropertiesTab() {
       </p>
     );
   }
-  return <PropertiesEditor owners={result.owners} />;
+  return (
+    <KeptContent unanswered={result.unanswered}>
+      <PropertiesEditor owners={result.owners} />
+    </KeptContent>
+  );
 }
 
 function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {

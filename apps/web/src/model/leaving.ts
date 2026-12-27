@@ -14,8 +14,9 @@
 //   takes what is gone out of the selection, follows a new ID, or selects a new object once it shows.
 //   That last one still takes the user's own selection away, and what is typed there with it (#602).
 // - A field that goes while its places are as they were, or together with them, sends nothing and
-//   says nothing. Its object was deleted, a read or a screen failed, the user may only read by now, or
-//   the session ended or is another user's.
+//   says nothing. Its object was deleted, a screen failed, the user may only read by now or not even
+//   that, or the session ended or is another user's. A panel whose later read gets no answer keeps its
+//   fields (`api/panelReads.ts`, #596).
 // - Whatever ended the typing before leaves nothing here: Enter, a blur, and Escape or back in the
 //   touch shell. A text that a refusal gave back is not being typed either.
 //

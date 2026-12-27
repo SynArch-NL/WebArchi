@@ -16,7 +16,9 @@ import type { SearchNode, SearchResponse } from '@webarchi/app-api-client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../../api/panelReads.ts';
 import { searchQuery, useModel } from '../../api/queries.ts';
+import { NotReadAgain } from '../../KeptContent.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import {
   LOADING_ITEM,
@@ -82,14 +84,15 @@ export function FilteredTree({
     [search.data, model.data],
   );
 
-  if (search.isError) {
+  const { failed, unanswered } = panelReads(search);
+  if (failed !== undefined) {
     return (
       <p role="alert" className={styles.message}>
-        {t('workbench.search.failed', { message: search.error.message })}
+        {t('workbench.search.failed', { message: failed.message })}
       </p>
     );
   }
-  if (!search.isSuccess || nodes === undefined) {
+  if (search.data === undefined || nodes === undefined) {
     return (
       <p role="status" className={styles.message}>
         {t('workbench.search.searching')}
@@ -98,9 +101,12 @@ export function FilteredTree({
   }
   if (search.data.total === 0) {
     return (
-      <p role="status" className={styles.message}>
-        {t('workbench.search.none')}
-      </p>
+      <>
+        <p role="status" className={styles.message}>
+          {t('workbench.search.none')}
+        </p>
+        <NotReadAgain unanswered={unanswered} />
+      </>
     );
   }
   return (
@@ -114,6 +120,7 @@ export function FilteredTree({
         </p>
       ) : null}
       <FilteredRows key={query} nodes={nodes} {...(onSelect === undefined ? {} : { onSelect })} />
+      <NotReadAgain unanswered={unanswered} />
     </>
   );
 }

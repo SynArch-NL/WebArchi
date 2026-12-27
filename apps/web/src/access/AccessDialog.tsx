@@ -7,8 +7,10 @@ import { AppApiError, type GrantRole } from '@webarchi/app-api-client';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
+import { NotReadAgain } from '../KeptContent.tsx';
 import styles from './Access.module.css';
 import { useDirectory, useGiveAccess, useGrants, useTakeAccess } from './accessApi.ts';
 
@@ -39,6 +41,9 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
   const [role, setRole] = useState<GrantRole>('reader');
   const query = search.trim();
   const directory = useDirectory(query, query.length > 0);
+  const { failed, unanswered } = panelReads(grants);
+  const items = failed === undefined ? grants.data?.items : undefined;
+  const found = panelReads(directory);
   const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
 
   useModalDialog(dialog);
@@ -69,13 +74,13 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
       </h2>
       <p className={dialogStyles.question}>{t('access.intro')}</p>
       {grants.isPending ? <p role="status">{t('access.loading')}</p> : null}
-      {grants.isError ? (
+      {failed === undefined ? null : (
         <p role="alert" className={styles.error}>
-          {t('access.failed', { message: messageOf(grants.error) })}
+          {t('access.failed', { message: messageOf(failed) })}
         </p>
-      ) : null}
-      {grants.isSuccess && grants.data.items.length === 0 ? <p>{t('access.empty')}</p> : null}
-      {grants.isSuccess && grants.data.items.length > 0 ? (
+      )}
+      {items?.length === 0 ? <p>{t('access.empty')}</p> : null}
+      {items !== undefined && items.length > 0 ? (
         <table className={styles.table} aria-label={t('access.title', { name })}>
           <thead>
             <tr>
@@ -88,7 +93,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
             </tr>
           </thead>
           <tbody>
-            {grants.data.items.map((grant) => (
+            {items.map((grant) => (
               <tr key={grant.user.id}>
                 <th scope="row">
                   {grant.user.displayName}
@@ -135,6 +140,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
           </tbody>
         </table>
       ) : null}
+      <NotReadAgain dialog unanswered={unanswered} />
 
       <div className={styles.find}>
         <label htmlFor={findId}>{t('access.find')}</label>
@@ -149,7 +155,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
             setChosen(undefined);
           }}
         />
-        {query.length > 0 && directory.isSuccess ? (
+        {query.length > 0 && found.failed === undefined && directory.data !== undefined ? (
           matches.length === 0 ? (
             <p className={styles.muted}>{t('access.noMatches')}</p>
           ) : (
@@ -181,6 +187,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
             </ul>
           )
         ) : null}
+        <NotReadAgain dialog unanswered={found.unanswered} />
         {chosen === undefined ? null : (
           <div className={styles.give}>
             <select

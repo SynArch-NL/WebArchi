@@ -15,8 +15,10 @@
 import { useId, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import styles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
+import { NotReadAgain } from '../KeptContent.tsx';
 import own from './TemplateDialogs.module.css';
 import { thumbnailUrl, useTemplates } from './templatesApi.ts';
 
@@ -46,6 +48,7 @@ export function NewModelFromTemplateDialog({
   const file = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const templates = useTemplates();
+  const { failed, unanswered } = panelReads(templates);
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [size, setSize] = useState(120);
   /** The thumbnail that the pointer shows of a template, and where it was last. */
@@ -165,7 +168,7 @@ export function NewModelFromTemplateDialog({
         <div>
           {templates.isPending ? (
             <p>{t('templates.newModel.loading')}</p>
-          ) : templates.isError ? (
+          ) : failed !== undefined ? (
             <p role="alert">{t('templates.newModel.failed')}</p>
           ) : items.length === 0 ? (
             <p>{t('templates.newModel.none')}</p>
@@ -215,6 +218,7 @@ export function NewModelFromTemplateDialog({
               })}
             </div>
           )}
+          <NotReadAgain dialog unanswered={unanswered} />
           <label className={styles.row}>
             <span>{t('templates.newModel.size')}</span>
             <input

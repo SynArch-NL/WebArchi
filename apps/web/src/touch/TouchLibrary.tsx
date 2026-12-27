@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 
 import { AccessDialog } from '../access/AccessDialog.tsx';
 import { useGiveAccess } from '../access/accessApi.ts';
+import { panelReads } from '../api/panelReads.ts';
 import { useDeleteModel, useModels } from '../api/queries.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
@@ -27,6 +28,7 @@ import {
   MODEL_EXPORTS,
   type ModelExport,
 } from '../exchange/modelExports.ts';
+import { NotReadAgain } from '../KeptContent.tsx';
 import { takeLostAccess } from '../model/lostAccess.ts';
 import { useNewModel } from '../model/newModel.ts';
 import { hrefOf } from '../routing.ts';
@@ -61,6 +63,7 @@ function errorMessage(error: unknown): string {
 export function TouchLibrary() {
   const { t } = useTranslation();
   const models = useModels();
+  const { failed, unanswered } = panelReads(models);
   const imports = useFileImport();
   const create = useNewModel();
   const deleteModel = useDeleteModel();
@@ -215,13 +218,13 @@ export function TouchLibrary() {
             </div>
           )}
         </div>
-        {models.isPending ? (
+        {failed !== undefined ? (
+          <p role="alert" className={cls('error')}>
+            {t('touch.library.failed', { message: failed.message })}
+          </p>
+        ) : models.data === undefined ? (
           <p role="status" className={cls('muted')}>
             {t('touch.library.loading')}
-          </p>
-        ) : models.isError ? (
-          <p role="alert" className={cls('error')}>
-            {t('touch.library.failed', { message: models.error.message })}
           </p>
         ) : models.data.items.length === 0 ? (
           <p className={cls('muted')}>{t('touch.library.empty')}</p>
@@ -275,6 +278,7 @@ export function TouchLibrary() {
             })}
           </ul>
         )}
+        <NotReadAgain unanswered={unanswered} />
         <StatusPanel />
       </main>
       <PointMenu

@@ -19,9 +19,11 @@ import { componentKindOf, getAllViewpoints, getViewpoint, isSubtypeOf } from '@w
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { viewQuery } from '../api/queries.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { ClassIcon } from '../icons.tsx';
+import { KeptContent } from '../KeptContent.tsx';
 import {
   connectionRouterEdit,
   CONNECTION_ROUTERS,
@@ -74,17 +76,18 @@ export function ViewDetails({
 }) {
   const { t } = useTranslation();
   const content = useQuery(viewQuery(modelId, viewId));
-  if (content.isError) {
-    return <Failed message={content.error.message} />;
+  const { failed, unanswered } = panelReads(content);
+  if (failed !== undefined) {
+    return <Failed message={failed.message} />;
   }
-  if (!content.isSuccess) {
+  if (content.data === undefined) {
     return <Reading />;
   }
   const { view, version } = content.data;
   const type = textOf(view, 'eClass');
   const object: SelectedObject = { id: viewId, kind: 'view', type, label: textOf(view, 'name') };
   return (
-    <>
+    <KeptContent unanswered={unanswered}>
       <ViewFields
         modelId={modelId}
         object={object}
@@ -105,7 +108,7 @@ export function ViewDetails({
           ...(type === 'ArchimateDiagramModel' ? { viewpoint: textOf(view, 'viewpoint') } : {}),
         }}
       />
-    </>
+    </KeptContent>
   );
 }
 
@@ -205,10 +208,11 @@ export function ComponentDetails({
   const { t } = useTranslation();
   const { run } = useEditingActions();
   const content = useQuery(viewQuery(modelId, viewId));
-  if (content.isError) {
-    return <Failed message={content.error.message} />;
+  const { failed, unanswered } = panelReads(content);
+  if (failed !== undefined) {
+    return <Failed message={failed.message} />;
   }
-  if (!content.isSuccess) {
+  if (content.data === undefined) {
     return <Reading />;
   }
   const component = findComponent(content.data.view, componentId);
@@ -243,7 +247,7 @@ export function ComponentDetails({
   // The view referred to, if the model has it; one that left it, or none, does not open.
   const referencedView = content.data.views.find((each) => each.id === referenced);
   return (
-    <>
+    <KeptContent unanswered={unanswered}>
       {eClass === 'DiagramModelNote' && !legend ? (
         <TextArea
           label={t('touch.fields.text')}
@@ -314,7 +318,7 @@ export function ComponentDetails({
         </Section>
       ) : null}
       <AboutType subject={{ kind: 'component', type: legend ? 'DiagramModelLegend' : eClass }} />
-    </>
+    </KeptContent>
   );
 }
 

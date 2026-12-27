@@ -15,9 +15,11 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { propertyKeyUsageQuery, useModel } from '../api/queries.ts';
 import dialogStyles from './ConfirmDialog.module.css';
 import { useEditingActions } from '../editing/EditingContext.tsx';
+import { NotReadAgain } from '../KeptContent.tsx';
 import styles from './Managers.module.css';
 import { useModalDialog } from './useModalDialog.ts';
 
@@ -49,6 +51,7 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
   const model = useModel(modelId);
   // The table starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...propertyKeyUsageQuery(modelId), refetchOnMount: 'always' });
+  const { failed, unanswered } = panelReads(read);
   const dialog = useRef<HTMLDialogElement>(null);
   useModalDialog(dialog);
   const titleId = useId();
@@ -66,10 +69,10 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
     );
 
   useEffect(() => {
-    if (rows === undefined && read.data !== undefined && read.isFetchedAfterMount) {
+    if (rows === undefined && read.isSuccess && read.isFetchedAfterMount) {
       setRows(read.data.items.map(({ key, count }) => ({ key, newName: key, count })));
     }
-  }, [rows, read.data, read.isFetchedAfterMount]);
+  }, [rows, read.data, read.isSuccess, read.isFetchedAfterMount]);
 
   const all = rows ?? [];
   const change = keyChange(all, deleted);
@@ -114,7 +117,8 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
         {c('title')}
       </h2>
       <p className={dialogStyles.question}>{c('message', { model: model.data?.name ?? '' })}</p>
-      {read.isError ? (
+      {/* Without the read of its opening, what was read before that is no start for the rows. */}
+      {read.isError && (rows === undefined || failed !== undefined) ? (
         <p role="alert">{c('failed')}</p>
       ) : rows === undefined ? (
         <p>{c('loading')}</p>
@@ -229,6 +233,7 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
           </div>
         </div>
       )}
+      {rows === undefined ? null : <NotReadAgain dialog unanswered={unanswered} />}
       <div className={dialogStyles.buttons}>
         <button
           type="button"

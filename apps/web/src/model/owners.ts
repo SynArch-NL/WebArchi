@@ -6,6 +6,7 @@
 import { queryOptions, useQueries, type UseQueryOptions } from '@tanstack/react-query';
 import { componentIn, targetOf, type Owner } from '@webarchi/editing';
 
+import { panelReads } from '../api/panelReads.ts';
 import { conceptQuery, folderQuery, modelQuery, viewQuery } from '../api/queries.ts';
 import type { SelectedObject } from './selected.ts';
 
@@ -82,29 +83,30 @@ export interface OwnersInput {
   readonly selection: readonly SelectedObject[];
 }
 
-/** The owners as they were read; or the first failure; or pending. */
+/**
+ * The owners as they were read, with why a later read of some got no answer; or the failure in
+ * their place; or pending.
+ */
 export type Owners =
   | { readonly status: 'pending' }
   | { readonly status: 'error'; readonly message: string }
-  | { readonly status: 'success'; readonly owners: Owner[] };
+  | {
+      readonly status: 'success';
+      readonly owners: Owner[];
+      readonly unanswered: readonly Error[];
+    };
 
-/**
- * The objects of the selection whose properties the table shows, as they were read. A later read of
- * the open model that fails leaves its properties, with what was typed there: the shell tells of it
- * above the panels (#580).
- */
+/** The objects of the selection whose properties the table shows, as they were read. */
 export function useOwners(input: OwnersInput): Owners {
   const { modelId, selection } = input;
   const objects = selection.filter((each) => targetOf(each) !== undefined);
   const results = useQueries({ queries: objects.map((each) => ownerQuery(modelId, each)) });
-  const failed = results.find((result, index) =>
-    objects[index]?.kind === 'model' ? result.isLoadingError : result.isError,
-  );
-  if (failed?.error != null) {
-    return { status: 'error', message: failed.error.message };
+  const { failed, unanswered } = panelReads(...results);
+  if (failed !== undefined) {
+    return { status: 'error', message: failed.message };
   }
   const owners = results.flatMap((result) => (result.data === undefined ? [] : [result.data]));
   return owners.length === objects.length && owners.length > 0
-    ? { status: 'success', owners }
+    ? { status: 'success', owners, unanswered }
     : { status: 'pending' };
 }

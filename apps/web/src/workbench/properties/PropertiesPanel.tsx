@@ -26,6 +26,7 @@ import { getAllViewpoints, getViewpoint } from '@webarchi/core';
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../../api/panelReads.ts';
 import {
   conceptQuery,
   conceptViewsQuery,
@@ -36,6 +37,7 @@ import {
 } from '../../api/queries.ts';
 import { conceptTitle } from '../../model/titles.ts';
 import { ClassIcon } from '../../icons.tsx';
+import { KeptContent } from '../../KeptContent.tsx';
 import { Place } from '../../model/leaving.ts';
 import { openSpecializationsManager } from '../../model/managers.ts';
 import {
@@ -189,58 +191,60 @@ function SheetView({
   }
   const result =
     multiple === undefined ? single : ofSeveral(single, multiple, t('workbench.multipleSelection'));
-  const { sheet } = result;
+  const { sheet, unanswered } = result;
   const tabs = TABS.filter((each) => sheet.tabs[each] !== undefined);
   const shown = tabs.includes(tab) ? tab : (tabs[0] ?? 'main');
   return (
     <div className={styles.panel}>
-      <div className={styles.title}>
-        {multiple === undefined || multiple.sameType ? <ClassIcon type={selected.type} /> : null}
-        <h2>{sheet.title}</h2>
-      </div>
-      <div className={styles.sheet}>
-        <div role="tablist" aria-orientation="vertical" className={styles.tabs}>
-          {tabs.map((each) => (
-            <button
-              key={each}
-              type="button"
-              role="tab"
-              id={`properties-tab-${each}`}
-              aria-selected={each === shown}
-              aria-controls={`properties-page-${each}`}
-              tabIndex={each === shown ? 0 : -1}
-              className={styles.tab}
-              onClick={() => {
-                setTab(each);
-              }}
-              onKeyDown={(event) => {
-                const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
-                if (step !== 0) {
-                  event.preventDefault();
-                  const next = tabs[(tabs.indexOf(each) + step + tabs.length) % tabs.length];
-                  if (next !== undefined) {
-                    setTab(next);
-                    document.getElementById(`properties-tab-${next}`)?.focus();
+      <KeptContent unanswered={unanswered}>
+        <div className={styles.title}>
+          {multiple === undefined || multiple.sameType ? <ClassIcon type={selected.type} /> : null}
+          <h2>{sheet.title}</h2>
+        </div>
+        <div className={styles.sheet}>
+          <div role="tablist" aria-orientation="vertical" className={styles.tabs}>
+            {tabs.map((each) => (
+              <button
+                key={each}
+                type="button"
+                role="tab"
+                id={`properties-tab-${each}`}
+                aria-selected={each === shown}
+                aria-controls={`properties-page-${each}`}
+                tabIndex={each === shown ? 0 : -1}
+                className={styles.tab}
+                onClick={() => {
+                  setTab(each);
+                }}
+                onKeyDown={(event) => {
+                  const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+                  if (step !== 0) {
+                    event.preventDefault();
+                    const next = tabs[(tabs.indexOf(each) + step + tabs.length) % tabs.length];
+                    if (next !== undefined) {
+                      setTab(next);
+                      document.getElementById(`properties-tab-${next}`)?.focus();
+                    }
                   }
-                }
-              }}
-            >
-              {t(`properties.tabs.${each}`)}
-            </button>
-          ))}
+                }}
+              >
+                {t(`properties.tabs.${each}`)}
+              </button>
+            ))}
+          </div>
+          <div
+            role="tabpanel"
+            id={`properties-page-${shown}`}
+            aria-labelledby={`properties-tab-${shown}`}
+            className={styles.page}
+          >
+            {/* A reader's fields are disabled, the Analysis tab's reads aside (ADR-0016). */}
+            <fieldset className={styles.fieldset} disabled={!canEdit && shown !== 'analysis'}>
+              {sheet.tabs[shown]}
+            </fieldset>
+          </div>
         </div>
-        <div
-          role="tabpanel"
-          id={`properties-page-${shown}`}
-          aria-labelledby={`properties-tab-${shown}`}
-          className={styles.page}
-        >
-          {/* A reader's fields are disabled, the Analysis tab's reads aside (ADR-0016). */}
-          <fieldset className={styles.fieldset} disabled={!canEdit && shown !== 'analysis'}>
-            {sheet.tabs[shown]}
-          </fieldset>
-        </div>
-      </div>
+      </KeptContent>
     </div>
   );
 }
@@ -256,7 +260,7 @@ function ofSeveral(
 ): SheetResult & { readonly status: 'success' } {
   const { tabs } = result.sheet;
   return {
-    status: 'success',
+    ...result,
     sheet: {
       title,
       tabs: multiple.sameKind
@@ -280,22 +284,25 @@ function ofSeveral(
 type SheetResult =
   | { readonly status: 'pending' }
   | { readonly status: 'error'; readonly message: string }
-  | { readonly status: 'success'; readonly sheet: Sheet };
+  | {
+      readonly status: 'success';
+      readonly sheet: Sheet;
+      /** The later reads of it that got no answer (`panelReads`). */
+      readonly unanswered: readonly Error[];
+    };
 
 type DataOf<Queries> = {
   [K in keyof Queries]: Queries[K] extends UseQueryResult<infer Data> ? Data : never;
 };
 
-/** The sheet once every query has its data; or the first failure; or pending. */
-function settled<const Queries extends readonly UseQueryResult[]>(
+/** The sheet once every query has its data; or the failure in its place; or pending. */
+function settled<const Queries extends readonly UseQueryResult<object>[]>(
   queries: Queries,
   sheet: (...data: DataOf<Queries>) => Sheet,
-  /** Whether the workbench tells of a later read that fails, so that the sheet stays (#580). */
-  toldAbove = false,
 ): SheetResult {
-  const failed = queries.find((query) => (toldAbove ? query.isLoadingError : query.isError));
-  if (failed?.error != null) {
-    return { status: 'error', message: failed.error.message };
+  const { failed, unanswered } = panelReads(...queries);
+  if (failed !== undefined) {
+    return { status: 'error', message: failed.message };
   }
   if (queries.some((query) => query.data === undefined)) {
     return { status: 'pending' };
@@ -303,6 +310,7 @@ function settled<const Queries extends readonly UseQueryResult[]>(
   return {
     status: 'success',
     sheet: sheet(...(queries.map((query) => query.data) as unknown as DataOf<Queries>)),
+    unanswered,
   };
 }
 
@@ -336,6 +344,7 @@ function ConceptProperties(props: SheetProps) {
                 image: component.sheet.tabs.image,
               },
             },
+            unanswered: [...concept.unanswered, ...component.unanswered],
           };
   return <SheetView {...props} result={result} />;
 }
@@ -389,28 +398,24 @@ function useModelSheet(): SheetResult {
   const { t } = useTranslation();
   const { modelId } = useWorkbench();
   const model = useModel(modelId);
-  return settled(
-    [model],
-    (data) => {
-      return {
-        title: data.name,
-        tabs: {
-          main: (
-            <>
-              <NameField value={data.name} version={data.version} />
-              <TextValue label={t('properties.file')} value={data.source ?? ''} />
-              <PurposeField text={data.purpose} version={data.version} />
-            </>
-          ),
-          properties: <PropertiesTab />,
-          arm: <ArmSettingsTab settings={data.arm} version={data.version} />,
-          colours: <ColoursTab defaults={data.appearance} version={data.version} />,
-          figures: <FiguresTab defaults={data.appearance} version={data.version} />,
-        },
-      };
-    },
-    true,
-  );
+  return settled([model], (data) => {
+    return {
+      title: data.name,
+      tabs: {
+        main: (
+          <>
+            <NameField value={data.name} version={data.version} />
+            <TextValue label={t('properties.file')} value={data.source ?? ''} />
+            <PurposeField text={data.purpose} version={data.version} />
+          </>
+        ),
+        properties: <PropertiesTab />,
+        arm: <ArmSettingsTab settings={data.arm} version={data.version} />,
+        colours: <ColoursTab defaults={data.appearance} version={data.version} />,
+        figures: <FiguresTab defaults={data.appearance} version={data.version} />,
+      },
+    };
+  });
 }
 
 function useFolderSheet(folderId: string): SheetResult {
@@ -451,22 +456,22 @@ function ConceptAnalysis({ conceptId }: { conceptId: string }) {
   const { modelId } = useWorkbench();
   const relations = useQuery(relationsQuery(modelId, conceptId));
   const views = useQuery(conceptViewsQuery(modelId, conceptId));
-  const failed = [relations, views].find((query) => query.isError);
-  if (failed?.error != null) {
+  const { failed, unanswered } = panelReads(relations, views);
+  if (failed !== undefined) {
     return (
       <p role="alert" className={styles.error}>
-        {t('properties.failed', { message: failed.error.message })}
+        {t('properties.failed', { message: failed.message })}
       </p>
     );
   }
-  if (!relations.isSuccess || !views.isSuccess) {
+  if (relations.data === undefined || views.data === undefined) {
     return <p className={styles.empty}>{t('workbench.tree.loading')}</p>;
   }
   return (
-    <>
+    <KeptContent unanswered={unanswered}>
       <ModelRelations relations={relations.data} />
       <UsedInViews views={views.data} conceptId={conceptId} />
-    </>
+    </KeptContent>
   );
 }
 

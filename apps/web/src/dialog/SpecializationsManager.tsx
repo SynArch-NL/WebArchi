@@ -31,12 +31,14 @@ import {
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { imageUrl, profilesQuery, useModel } from '../api/queries.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { ImageGalleryDialog } from './ImageGalleryDialog.tsx';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { imageEdit, imageSource, type AddImage } from '../editing/imageChoice.ts';
 import { ClassIcon } from '../icons.tsx';
+import { NotReadAgain } from '../KeptContent.tsx';
 import { MenuButton } from '../menu/MenuButton.tsx';
 import dialogStyles from './ConfirmDialog.module.css';
 import styles from './Managers.module.css';
@@ -162,6 +164,7 @@ export function SpecializationsManager({
   const model = useModel(modelId);
   // The working copy starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...profilesQuery(modelId), refetchOnMount: 'always' });
+  const { failed, unanswered } = panelReads(read);
   const dialog = useRef<HTMLDialogElement>(null);
   useModalDialog(dialog);
   const titleId = useId();
@@ -184,7 +187,7 @@ export function SpecializationsManager({
 
   // The working copy, made once from the model's specializations, sorted by name.
   useEffect(() => {
-    if (rows === undefined && read.data !== undefined && read.isFetchedAfterMount) {
+    if (rows === undefined && read.isSuccess && read.isFetchedAfterMount) {
       setStored(read.data.items.map(({ id, version }) => ({ id, version })));
       setRows(
         [...read.data.items]
@@ -204,7 +207,7 @@ export function SpecializationsManager({
           })),
       );
     }
-  }, [rows, read.data, read.isFetchedAfterMount]);
+  }, [rows, read.data, read.isSuccess, read.isFetchedAfterMount]);
 
   const all = rows ?? [];
   const chosen = all.filter((row) => selected.includes(row.id));
@@ -279,7 +282,8 @@ export function SpecializationsManager({
         {c('title')}
       </h2>
       <p className={dialogStyles.question}>{c('message', { model: model.data?.name ?? '' })}</p>
-      {read.isError ? (
+      {/* Without the read of its opening, what was read before that is no start for the rows. */}
+      {read.isError && (rows === undefined || failed !== undefined) ? (
         <p role="alert">{c('failed')}</p>
       ) : rows === undefined ? (
         <p>{c('loading')}</p>
@@ -433,6 +437,7 @@ export function SpecializationsManager({
           </div>
         </div>
       )}
+      {rows === undefined ? null : <NotReadAgain dialog unanswered={unanswered} />}
       <div className={dialogStyles.buttons}>
         <button
           type="button"

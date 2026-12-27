@@ -15,7 +15,9 @@ import type { DirectoryEntry } from '@webarchi/app-api-client';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
+import { NotReadAgain } from '../KeptContent.tsx';
 import { hrefOf } from '../routing.ts';
 import { AttemptsPanel } from '../users/AttemptsPanel.tsx';
 import { UsersDialogs, useUsersScreen } from '../users/usersScreen.tsx';
@@ -27,6 +29,7 @@ export function TouchAdmin() {
   const { t, i18n } = useTranslation();
   const screen = useUsersScreen();
   const { me, admin, showDeleted, setShowDeleted, users, items, providerName, setDialog } = screen;
+  const { failed, unanswered } = panelReads(users);
   /** The user whose `⋯` menu is open, and where. */
   const [menu, setMenu] = useState<
     { readonly at: { x: number; y: number }; readonly user: DirectoryEntry } | undefined
@@ -121,9 +124,9 @@ export function TouchAdmin() {
               <p role="status" className={cls('muted')}>
                 {t('admin.users.loading')}
               </p>
-            ) : users.isError ? (
+            ) : failed !== undefined ? (
               <p role="alert" className={cls('error')}>
-                {t('admin.users.failed', { message: messageOf(users.error) })}
+                {t('admin.users.failed', { message: messageOf(failed) })}
               </p>
             ) : items.length === 0 ? (
               <p className={cls('muted')}>{t('admin.users.empty')}</p>
@@ -167,6 +170,7 @@ export function TouchAdmin() {
                 })}
               </ul>
             )}
+            <NotReadAgain unanswered={unanswered} />
             {providerName === undefined ? null : (
               <AttemptsPanel
                 providerName={providerName}

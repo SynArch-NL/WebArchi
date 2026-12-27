@@ -7,24 +7,14 @@
 // The clock of the repeated reads is the test's, and the event stream a fake one, which the app-api
 // refuses in such a moment.
 
-import { focusManager, QueryClientProvider, type QueryKey } from '@tanstack/react-query';
-import {
-  act,
-  cleanup,
-  fireEvent,
-  renderHook,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { focusManager, type QueryKey } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { delay, http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { READ_AGAIN_MS } from '../src/api/answeredAgain.ts';
-import { conceptQuery, modelQuery, queryKeys, readQuery, viewQuery } from '../src/api/queries.ts';
+import { queryKeys, readQuery, viewQuery } from '../src/api/queries.ts';
 import { App } from '../src/App.tsx';
-import { useOwners } from '../src/model/owners.ts';
-import type { SelectedObject } from '../src/model/selected.ts';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
@@ -36,7 +26,6 @@ import { holdStaleReads, SERVICES, storedView } from './storedView.ts';
 
 const MODEL = fixtures.MODEL_ID;
 const LAYERED = '4056';
-const CONCEPT = Object.keys(fixtures.concepts)[0] ?? '';
 const SESSION = '/api/session';
 const MODEL_PATH = `/api/models/${MODEL}`;
 const VIEW_PATH = `${MODEL_PATH}/views/${LAYERED}`;
@@ -598,8 +587,7 @@ describe("the model's own fields while the model cannot be read (#580)", () => {
     const pass = holdClock();
     server.use(http.get('*/api/models/:modelId', unavailable));
     await returnToWindow();
-    expect(screen.getAllByText(/^The model could not be read again/)).toHaveLength(1);
-    expect(screen.queryByText(/^The (properties|details) could not be read/)).toBeNull();
+    expect(failures()).toEqual(['The model could not be read again: The app-api is starting']);
     expect(field.isConnected).toBe(true);
     expect(field.value).toBe('A purpose being typed');
 
@@ -631,29 +619,8 @@ describe("the model's own fields while the model cannot be read (#580)", () => {
     fireEvent.click(key);
     server.use(http.get('*/api/models/:modelId', unavailable));
     await returnToWindow();
-    expect(screen.getAllByText(/^The model could not be read again/)).toHaveLength(1);
-    expect(screen.queryByText(/^The properties could not be read/)).toBeNull();
+    expect(failures()).toEqual(['The model could not be read again: The app-api is starting']);
     expect(key.isConnected).toBe(true);
     expect(key.checked).toBe(true);
-  });
-});
-
-describe('the user properties of the selection when their later read fails (#580)', () => {
-  it.each([
-    { kind: 'model', id: MODEL, queryKey: modelQuery(MODEL).queryKey, does: 'stay' },
-    { kind: 'element', id: CONCEPT, queryKey: conceptQuery(MODEL, CONCEPT).queryKey, does: 'fail' },
-  ] as const)('$does for a $kind, as the shell tells of the model alone', async (each) => {
-    const { client } = renderWithProviders(<p />);
-    const selection: SelectedObject[] = [{ kind: each.kind, id: each.id, type: '', label: '' }];
-    const { result } = renderHook(() => useOwners({ modelId: MODEL, selection }), {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
-    });
-    await settled();
-    expect(result.current.status).toBe('success');
-    stopAnswering();
-    await readAlone(client, each.queryKey);
-    expect(result.current.status).toBe(each.does === 'stay' ? 'success' : 'error');
   });
 });

@@ -7,9 +7,11 @@ import type { DirectoryEntry } from '@webarchi/app-api-client';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
+import { NotReadAgain } from '../KeptContent.tsx';
 import styles from '../Screen.module.css';
 import sessionStyles from '../session/Session.module.css';
 import { useIdentities, useUnlinkIdentity } from './usersApi.ts';
@@ -29,6 +31,7 @@ export function IdentitiesDialog({
   const closeButton = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const identities = useIdentities(user.id);
+  const { failed, unanswered } = panelReads(identities);
   const unlink = useUnlinkIdentity();
   const [failure, setFailure] = useState<string | undefined>();
   const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
@@ -55,12 +58,12 @@ export function IdentitiesDialog({
         {t('admin.identities.title', { name: user.displayName })}
       </h2>
       <p className={sessionStyles.hint}>{t('admin.identities.intro')}</p>
-      {identities.isPending ? (
-        <p role="status">{t('admin.identities.loading')}</p>
-      ) : identities.isError ? (
+      {failed !== undefined ? (
         <p role="alert" className={sessionStyles.error}>
-          {t('admin.identities.failed', { message: messageOf(identities.error) })}
+          {t('admin.identities.failed', { message: messageOf(failed) })}
         </p>
+      ) : identities.data === undefined ? (
+        <p role="status">{t('admin.identities.loading')}</p>
       ) : identities.data.items.length === 0 ? (
         <p className={styles.state}>{t('admin.identities.empty')}</p>
       ) : (
@@ -86,7 +89,9 @@ export function IdentitiesDialog({
                     type="button"
                     className={styles.link}
                     aria-label={t('admin.identities.unlinkOf', { subject: identity.subject })}
-                    disabled={unlink.isPending}
+                    // Unlinked by its number, which another identity of the user can have by now
+                    // when the list could not be read again (`api/panelReads.ts`).
+                    disabled={unlink.isPending || unanswered.length > 0}
                     onClick={() => {
                       setFailure(undefined);
                       unlink.mutate(
@@ -109,6 +114,7 @@ export function IdentitiesDialog({
           </tbody>
         </table>
       )}
+      <NotReadAgain dialog unanswered={unanswered} />
       {failure === undefined ? null : (
         <p role="alert" className={sessionStyles.error}>
           {failure}

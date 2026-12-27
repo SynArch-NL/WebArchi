@@ -15,9 +15,11 @@ import { useQuery } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { imageUrl, modelImagesQuery, useModel, useModels } from '../api/queries.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import type { ImageChoice } from '../editing/imageChoice.ts';
+import { NotReadAgain } from '../KeptContent.tsx';
 import styles from './ConfirmDialog.module.css';
 import { useModalDialog } from './useModalDialog.ts';
 
@@ -51,6 +53,7 @@ export function ImageGalleryDialog({
   const model = useModel(modelId);
   const [source, setSource] = useState(modelId);
   const images = useQuery(modelImagesQuery(source));
+  const { failed, unanswered } = panelReads(images);
   const [chosen, setChosen] = useState<string | null>(current);
   const [size, setSize] = useState(120);
 
@@ -198,7 +201,7 @@ export function ImageGalleryDialog({
           </label>
           {images.isPending ? (
             <p>{c('loading')}</p>
-          ) : images.isError ? (
+          ) : failed !== undefined ? (
             <p role="alert">{c('failed')}</p>
           ) : items.length === 0 ? (
             <p>{c('noImages')}</p>
@@ -227,6 +230,7 @@ export function ImageGalleryDialog({
               ))}
             </div>
           )}
+          <NotReadAgain dialog unanswered={unanswered} />
         </div>
       </div>
       <div className={styles.buttons}>

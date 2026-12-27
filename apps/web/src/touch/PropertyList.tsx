@@ -32,6 +32,7 @@ import { useTranslation } from 'react-i18next';
 
 import { propertyKeysQuery, propertyValuesQuery } from '../api/queries.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
+import { KeptContent } from '../KeptContent.tsx';
 import { useDraft } from '../model/draft.ts';
 import { useOwners } from '../model/owners.ts';
 import type { SelectedObject } from '../model/selected.ts';
@@ -69,7 +70,11 @@ export function PropertyList({
     );
   }
   const [owner] = result.owners;
-  return owner === undefined ? null : <Rows modelId={modelId} owner={owner} canEdit={canEdit} />;
+  return owner === undefined ? null : (
+    <KeptContent unanswered={result.unanswered}>
+      <Rows modelId={modelId} owner={owner} canEdit={canEdit} />
+    </KeptContent>
+  );
 }
 
 /** What a field of a row applies to: the row and its owner, as they were when typing started. */

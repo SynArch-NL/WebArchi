@@ -1,12 +1,14 @@
-// The details sheet's swipe (#226), in the projects of a phone, a tablet, and a PC with touch, on a
-// copy of Archisurance in its Layered View with Client selected:
+// The details sheet, its swipe (#226) and what is typed in it, in the projects of a phone, a tablet,
+// and a PC with touch, on a copy of Archisurance in its Layered View with Client selected:
 // - below 1024 pixels, a swipe up on the sheet's head expands it and a swipe down folds it, a short
 //   swipe returns to the height it began at, folded or expanded, and a flick goes its way; the view
 //   under the head neither pans nor loses Client's selection; the head's button still toggles,
 //   and back folds a sheet that a swipe expanded; a swipe up from expanded fills the screen under
 //   the bar, which the action bar gives way to, a swipe down returns to expanded, and back folds
 //   it from full (#229);
-// - from 1024 pixels, the panel beside the view does not follow a swipe.
+// - from 1024 pixels, the panel beside the view does not follow a swipe;
+// - a text that is typed in it stays, at its place on the screen, while the relations of its concept
+//   cannot be read again, and applies as the user goes to the other tab (#596).
 // The export passes Archi's checker after every flow.
 
 import { expect, test, type Locator, type Page } from '../test.ts';
@@ -18,6 +20,9 @@ import {
   exportPassesTheChecker,
   figure,
   importArchisurance,
+  notReadAgain,
+  returnAfterAMinute,
+  stopAnswering,
 } from '../support.ts';
 import { drag, flick, tap, type ScreenPoint } from '../touch.ts';
 
@@ -153,4 +158,40 @@ test('follows a swipe on its head below 1024 pixels, and not beside the view', a
   // The view under the head neither panned nor lost the selection.
   expect(await viewport(page)).toBe(before);
   await expect(details.getByRole('heading', { name: /Client/ })).toBeVisible();
+});
+
+test('keeps a text that is typed while the relations cannot be read again, and applies it (#596)', async ({
+  page,
+}) => {
+  const details = page.getByRole('complementary', { name: 'Details' });
+  await details.getByRole('button', { name: 'Show the details' }).tap();
+  await detailsRead(details);
+  const field = details.getByRole('textbox', { name: 'Documentation' });
+  await field.fill('Half a text');
+  const place = await boxOf(field);
+  const goesOn = async () => {
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('Half a text');
+    expect(await boxOf(field)).toEqual(place);
+  };
+
+  const answerAgain = await stopAnswering(page, '**/api/models/*/concepts/*/relations');
+  await returnAfterAMinute(page);
+  await expect(notReadAgain(details)).toBeVisible();
+  await goesOn();
+
+  await answerAgain();
+  await returnAfterAMinute(page);
+  await expect(notReadAgain(details)).toHaveCount(0);
+  await goesOn();
+
+  const sent = page.waitForRequest(
+    (request) => request.method() === 'POST' && request.url().endsWith('/operations'),
+  );
+  await details.getByRole('button', { name: 'Style', exact: true }).tap();
+  expect((await sent).postDataJSON()).toMatchObject({
+    operation: { type: 'setDocumentation', documentation: 'Half a text' },
+  });
+  // Stored, before the copy is exported.
+  await expect(page.getByRole('button', { name: 'Undo Change Documentation' })).toBeEnabled();
 });

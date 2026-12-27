@@ -13,6 +13,7 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { useDeleteModel, useModels } from '../api/queries.ts';
 import { AccessDialog } from '../access/AccessDialog.tsx';
 import { useGiveAccess } from '../access/accessApi.ts';
@@ -21,6 +22,7 @@ import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
 import { useFileImport } from '../exchange/fileImport.ts';
 import { ImportReports } from '../exchange/ImportReport.tsx';
 import { exportModel, isModelExport, MODEL_EXPORTS } from '../exchange/modelExports.ts';
+import { NotReadAgain } from '../KeptContent.tsx';
 import { ContextMenu } from '../menu/ContextMenu.tsx';
 import { hrefOf } from '../routing.ts';
 import { useSessionUser } from '../session/SessionGate.tsx';
@@ -40,6 +42,8 @@ function errorMessage(error: unknown): string {
 export function ModelLibrary() {
   const { t, i18n } = useTranslation();
   const models = useModels();
+  const { failed, unanswered } = panelReads(models);
+  const items = failed === undefined ? models.data?.items : undefined;
   const imports = useFileImport();
   const create = useNewModel();
   const deleteModel = useDeleteModel();
@@ -195,15 +199,13 @@ export function ModelLibrary() {
           </div>
 
           {models.isPending ? <p className={screenStyles.state}>{t('library.loading')}</p> : null}
-          {models.isError ? (
+          {failed === undefined ? null : (
             <p className={screenStyles.error} role="alert">
-              {t('library.failed', { message: errorMessage(models.error) })}
+              {t('library.failed', { message: errorMessage(failed) })}
             </p>
-          ) : null}
-          {models.isSuccess && models.data.items.length === 0 ? (
-            <p className={screenStyles.state}>{t('library.empty')}</p>
-          ) : null}
-          {models.isSuccess && models.data.items.length > 0 ? (
+          )}
+          {items?.length === 0 ? <p className={screenStyles.state}>{t('library.empty')}</p> : null}
+          {items !== undefined && items.length > 0 ? (
             <table className={screenStyles.table}>
               <thead>
                 <tr>
@@ -217,7 +219,7 @@ export function ModelLibrary() {
                 </tr>
               </thead>
               <tbody>
-                {models.data.items.map((model) => {
+                {items.map((model) => {
                   // What the row offers follows `access` alone: the web decides nothing (ADR-0016).
                   const role = model.access.role;
                   const reads = role !== null;
@@ -315,6 +317,7 @@ export function ModelLibrary() {
               </tbody>
             </table>
           ) : null}
+          <NotReadAgain unanswered={unanswered} />
         </section>
         <StatusPanel />
       </main>

@@ -52,6 +52,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon, IMAGE_ICON, MenuIcon } from '../icons.tsx';
+import { NotReadAgain } from '../KeptContent.tsx';
 import { focusIsFree, focusNow } from '../focusMoves.ts';
 import { useRowKeys } from '../model/rowKeys.ts';
 import { BackLayer } from './BackLayer.tsx';
@@ -268,7 +269,7 @@ function PickerContent({
     ? RELATIONSHIP_TYPES
     : (LAYERS.find((each) => each.id === layer)?.types ?? ELEMENT_TYPES);
   const base = useMemo(() => (views ? VIEW_BASE : { types: [...types] }), [types, views]);
-  const { search, shown, limited, more, next, readingMore, busy, moreFailed, wanted } =
+  const { search, reads, shown, limited, more, next, readingMore, busy, moreFailed, wanted } =
     useModelSearch(
       modelId,
       base,
@@ -309,13 +310,13 @@ function PickerContent({
     if (search.isPending) {
       return [heading, { kind: 'note', key: 'n:loading', text: t('touch.add.loading') }];
     }
-    if (search.isError && moreFailed === undefined) {
+    if (reads.failed !== undefined) {
       return [
         heading,
         {
           kind: 'note',
           key: 'n:failed',
-          text: t('touch.add.failed', { message: search.error.message }),
+          text: t('touch.add.failed', { message: reads.failed.message }),
         },
       ];
     }
@@ -700,6 +701,7 @@ function PickerContent({
             );
           })}
         </div>
+        <NotReadAgain unanswered={reads.unanswered} />
       </div>
     </>
   );

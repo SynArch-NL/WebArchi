@@ -1,0 +1,759 @@
+// @vitest-environment happy-dom
+
+// Every panel, list, and dialog that reads something of the app-api keeps what it shows when a later
+// read of it gets no answer, with what was typed, chosen, or opened there, and has one note about it
+// (#596). An answer that what it shows is gone takes its place, and a read after that with no answer
+// does not bring it back. The rule itself is held by `keptContent.test.tsx`.
+
+import type { QueryClient } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { TemplateList } from '@webarchi/app-api-client';
+import { http, HttpResponse } from 'msw';
+import { useState, type ReactElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { AccessDialog } from '../src/access/AccessDialog.tsx';
+import { AdminUsers } from '../src/admin/AdminUsers.tsx';
+import { profilesQuery, propertyKeyUsageQuery, readQuery } from '../src/api/queries.ts';
+import { ImageGalleryDialog } from '../src/dialog/ImageGalleryDialog.tsx';
+import { PropertiesManager } from '../src/dialog/PropertiesManager.tsx';
+import { SpecializationsManager } from '../src/dialog/SpecializationsManager.tsx';
+import { EditingProvider } from '../src/editing/EditingContext.tsx';
+import { ModelLibrary } from '../src/library/ModelLibrary.tsx';
+import { resetShell } from '../src/shells/shell.ts';
+import { NewModelFromTemplateDialog } from '../src/templates/NewModelFromTemplateDialog.tsx';
+import { TemplateManagerDialog } from '../src/templates/TemplateManagerDialog.tsx';
+import { AddPicker } from '../src/touch/AddPicker.tsx';
+import { Browse } from '../src/touch/Browse.tsx';
+import { ModelSearch } from '../src/touch/ModelSearch.tsx';
+import { MoveTo } from '../src/touch/MoveTo.tsx';
+import { FolderDetails } from '../src/touch/ObjectDetails.tsx';
+import { TouchAdmin } from '../src/touch/TouchAdmin.tsx';
+import { TouchLibrary } from '../src/touch/TouchLibrary.tsx';
+import { ValidatorSheet } from '../src/touch/ValidatorSheet.tsx';
+import { ComponentDetails, ViewDetails } from '../src/touch/ViewDetails.tsx';
+import { ViewPicker } from '../src/touch/ViewPicker.tsx';
+import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
+import { TreePanel } from '../src/workbench/tree/TreePanel.tsx';
+import { ValidatorPanel } from '../src/workbench/validator/ValidatorPanel.tsx';
+import {
+  useWorkbench,
+  WorkbenchProvider,
+  type Selected,
+} from '../src/workbench/WorkbenchContext.tsx';
+import { failReads, failures, notes, readAgain, settled } from './failingReads.ts';
+import { FakeEventSource } from './fakeEventSource.ts';
+import { MILA_ID } from './fixtures/access.ts';
+import * as fixtures from './fixtures/archisurance.ts';
+import { providerMethods } from './fixtures/sso.ts';
+import { validation } from './fixtures/validation.ts';
+import { gate } from './gate.ts';
+import { useLayoutHeight } from './layoutHeight.ts';
+import { refused } from './mocks/handlers.ts';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
+
+const MODEL = fixtures.MODEL_ID;
+const VIEW = '4056';
+const GROUP = '4073';
+const ACTORS = 'fa63373b';
+const HALF = 'Half a sentence';
+const nothing = () => undefined;
+
+const TEMPLATES: TemplateList = {
+  items: ['Alpha', 'Beta'].map((name) => ({
+    id: name.toLowerCase(),
+    iri: `https://synarch.nl/id/model/${name.toLowerCase()}`,
+    name,
+    description: `The template ${name}`,
+    modelName: name,
+    thumbnails: [],
+    access: { owner: true, manage: true },
+  })),
+};
+
+useLayoutHeight(4000);
+useFixtureServer();
+beforeEach(() => {
+  window.localStorage.clear();
+  window.location.hash = '#/';
+  resetShell();
+  vi.stubGlobal('EventSource', FakeEventSource);
+  server.use(
+    http.get('*/api/session/methods', () => HttpResponse.json(providerMethods)),
+    http.get('*/api/templates', () => HttpResponse.json(TEMPLATES)),
+    http.get('*/api/models/:modelId/property-key-usage', () =>
+      HttpResponse.json({ items: [{ key: 'owner', count: 4 }] }),
+    ),
+    http.get('*/api/models/:modelId/profiles', () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: 'p-partner',
+            name: 'Partner',
+            conceptType: 'BusinessActor',
+            specialization: true,
+            usage: 0,
+            version: 'v-partner',
+          },
+        ],
+      }),
+    ),
+    http.get('*/api/models/:modelId/images', () =>
+      HttpResponse.json({
+        items: [
+          { path: 'images/a.png', bytes: 10, used: true },
+          { path: 'images/b.png', bytes: 20, used: false },
+        ],
+      }),
+    ),
+    http.get('*/api/models/:modelId/property-keys', () => HttpResponse.json({ keys: [] })),
+    // The picker of Add… asks for every type of element, which the fixtures did not record.
+    http.get('*/api/models/:modelId/search', ({ request }) => {
+      const asked = new URL(request.url).searchParams;
+      return asked.has('limit') && asked.has('types')
+        ? HttpResponse.json(fixtures.searches['types=BusinessActor'])
+        : undefined;
+    }),
+    http.get('*/api/models/:modelId/tree/:folderId/label-preview', () =>
+      HttpResponse.json({ text: null }),
+    ),
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.location.hash = '';
+  resetShell();
+});
+
+/** What a test looks at in a place: something of its content, and what has to hold of it. */
+interface Shown {
+  readonly content: HTMLElement;
+  readonly holds?: () => void;
+}
+
+interface Place {
+  readonly name: string;
+  readonly show: () => ReactElement;
+  /** Types, chooses, or opens something in the place. */
+  readonly use: () => Promise<Shown>;
+  /** The reads of the place, by their path and query. */
+  readonly reads: RegExp;
+  /**
+   * What the place says when its content is gone: nothing for the matches of Access..., as at a first
+   * read of them that fails; `false` where nothing can be gone.
+   */
+  readonly gone?: RegExp | false;
+}
+
+function Choose({ selection }: { selection: Selected }) {
+  const { select } = useWorkbench();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        select(selection);
+      }}
+    >
+      Choose
+    </button>
+  );
+}
+const properties = (selection: Selected) => () => (
+  <WorkbenchProvider access={OWNER} modelId={MODEL}>
+    <Choose selection={selection} />
+    <PropertiesPanel />
+  </WorkbenchProvider>
+);
+const inWorkbench = (panel: ReactElement) => () => (
+  <WorkbenchProvider access={OWNER} modelId={MODEL}>
+    {panel}
+  </WorkbenchProvider>
+);
+const editing = (panel: ReactElement) => () => (
+  <EditingProvider modelId={MODEL} canEdit>
+    {panel}
+  </EditingProvider>
+);
+
+/** Types a text in a field, which keeps it with the focus. */
+async function typed(name: string): Promise<Shown> {
+  const field = await screen.findByRole<HTMLInputElement>('textbox', { name });
+  field.focus();
+  fireEvent.input(field, { target: { value: HALF } });
+  return {
+    content: field,
+    holds: () => {
+      expect(field.value).toBe(HALF);
+      expect(document.activeElement).toBe(field);
+    },
+  };
+}
+const typedIn = (name: string, tab?: string) => async () => {
+  const choose = screen.queryByRole('button', { name: 'Choose' });
+  if (choose !== null) {
+    fireEvent.click(choose);
+  }
+  if (tab !== undefined) {
+    fireEvent.click(await screen.findByRole('tab', { name: tab }));
+  }
+  return typed(name);
+};
+/** An option of a list, chosen by a click. */
+const chosen = (name: string, list?: string) => async () => {
+  const options =
+    list === undefined ? screen : within(await screen.findByRole('listbox', { name: list }));
+  const option = await options.findByRole('option', { name });
+  fireEvent.click(option);
+  return {
+    content: option,
+    holds: () => {
+      expect(option.getAttribute('aria-selected')).toBe('true');
+    },
+  };
+};
+const button = (name: string | RegExp) => async () => ({
+  content: await screen.findByRole('button', { name }),
+});
+const openFolders = async (...names: readonly string[]) => {
+  for (const name of names) {
+    fireEvent.click(await screen.findByRole('button', { name }));
+  }
+};
+const search = async (field: string, text: string, row: string | RegExp) => {
+  const input = await screen.findByRole<HTMLInputElement>('searchbox', { name: field });
+  fireEvent.change(input, { target: { value: text } });
+  const content = await screen.findByRole('button', { name: row });
+  return {
+    content,
+    holds: () => {
+      expect(input.value).toBe(text);
+    },
+  };
+};
+
+const PLACES: readonly Place[] = [
+  {
+    name: 'the Properties of a folder',
+    show: properties({ id: ACTORS, kind: 'folder', type: 'Folder', label: 'Actors' }),
+    use: typedIn('Documentation:'),
+    reads: new RegExp(`/tree/${ACTORS}`),
+    gone: /^The properties could not be read/,
+  },
+  {
+    name: 'the Properties of a view',
+    show: properties({
+      id: VIEW,
+      kind: 'view',
+      type: 'ArchimateDiagramModel',
+      label: 'Layered View',
+    }),
+    use: typedIn('Documentation:'),
+    reads: new RegExp(`/views/${VIEW}$`),
+    gone: /^The properties could not be read/,
+  },
+  {
+    name: 'the Properties of a group',
+    show: properties({
+      id: GROUP,
+      kind: 'component',
+      type: 'DiagramModelGroup',
+      label: 'External Business Services',
+      component: { viewId: VIEW, id: GROUP },
+    }),
+    use: typedIn('Documentation:', 'Main'),
+    reads: new RegExp(`/views/${VIEW}$`),
+    gone: /^The properties could not be read/,
+  },
+  {
+    name: 'the Properties of the figure of an element, whose view alone is not read',
+    show: properties({
+      id: '1337',
+      kind: 'element',
+      type: 'BusinessActor',
+      label: 'Client',
+      component: { viewId: VIEW, id: '4071' },
+    }),
+    use: typedIn('Documentation:', 'Main'),
+    reads: new RegExp(`/views/${VIEW}$`),
+    gone: /^The properties could not be read/,
+  },
+  {
+    name: 'the filtered model tree',
+    show: inWorkbench(<TreePanel />),
+    use: async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      const field = screen.getByRole<HTMLInputElement>('searchbox');
+      fireEvent.change(field, { target: { value: 'customer' } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+      const find = () =>
+        screen
+          .queryAllByRole('treeitem')
+          .find((row) => row.closest('[hidden]') === null && row.title === 'Customer');
+      await waitFor(() => {
+        expect(find()).toBeDefined();
+      });
+      const content = find() ?? document.body;
+      fireEvent.click(content);
+      return {
+        content,
+        holds: () => {
+          expect(content.getAttribute('aria-selected')).toBe('true');
+          expect(field.value).toBe('customer');
+        },
+      };
+    },
+    reads: /\/search\?/,
+    gone: /^The search failed/,
+  },
+  {
+    name: 'the filtered model tree without a match',
+    show: inWorkbench(<TreePanel />),
+    use: async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      const field = screen.getByRole('searchbox');
+      fireEvent.change(field, { target: { value: 'nothing at all' } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+      return { content: await screen.findByText('Nothing matches the filter.') };
+    },
+    reads: /\/search\?/,
+    gone: /^The search failed/,
+  },
+  {
+    name: 'the Validator of the classic shell',
+    show: inWorkbench(<ValidatorPanel />),
+    use: async () => {
+      const rows = await screen.findAllByRole('row', { name: /Possible duplicate/ });
+      const content = rows[1] ?? document.body;
+      fireEvent.click(content);
+      return {
+        content,
+        holds: () => {
+          expect(content.getAttribute('aria-selected')).toBe('true');
+          expect(document.activeElement).toBe(content);
+        },
+      };
+    },
+    reads: /\/validation/,
+    gone: /^The model could not be validated/,
+  },
+  {
+    name: 'the details of a folder in the touch shell',
+    show: editing(<FolderDetails modelId={MODEL} folderId={ACTORS} canEdit />),
+    use: typedIn('Documentation'),
+    reads: new RegExp(`/tree/${ACTORS}`),
+    gone: /^The details could not be read/,
+  },
+  {
+    name: 'the details of a view in the touch shell',
+    show: editing(<ViewDetails modelId={MODEL} viewId={VIEW} canEdit />),
+    use: typedIn('Documentation'),
+    reads: new RegExp(`/views/${VIEW}$`),
+    gone: /^The details could not be read/,
+  },
+  {
+    name: 'the details of a group in the touch shell',
+    show: editing(
+      <ComponentDetails
+        modelId={MODEL}
+        viewId={VIEW}
+        componentId={GROUP}
+        canEdit
+        onOpenView={nothing}
+      />,
+    ),
+    use: typedIn('Documentation'),
+    reads: new RegExp(`/views/${VIEW}$`),
+    gone: /^The details could not be read/,
+  },
+  {
+    name: 'the folder view of the touch shell',
+    show: editing(
+      <Browse modelId={MODEL} canEdit onChoose={nothing} onNew={nothing} onMoveTo={nothing} />,
+    ),
+    use: async () => {
+      await openFolders('Business', 'Actors');
+      return button(/^Client/)();
+    },
+    reads: /\/tree/,
+    gone: /^The folder could not be read/,
+  },
+  {
+    name: 'Move To… of the touch shell',
+    show: editing(
+      <MoveTo
+        modelId={MODEL}
+        item={{
+          id: '1337',
+          kind: 'element',
+          type: 'BusinessActor',
+          name: 'Client',
+          label: 'Client',
+          text: 'Client',
+        }}
+        onClose={nothing}
+      />,
+    ),
+    use: async () => {
+      await openFolders('Functions');
+      return button('Move to Functions')();
+    },
+    reads: /\/tree/,
+    gone: /^The folders could not be read/,
+  },
+  {
+    name: 'the search of the touch shell',
+    show: editing(<ModelSearch modelId={MODEL} open onClose={nothing} onChoose={nothing} />),
+    use: () => search('Search the model', 'customer', /^Customer(?! )/),
+    reads: /\/search\?/,
+    gone: /^The search failed/,
+  },
+  {
+    name: 'the Validator of the touch shell',
+    show: editing(<ValidatorSheet modelId={MODEL} open onClose={nothing} onReveal={nothing} />),
+    use: async () => {
+      const buttons = await screen.findAllByRole('button', { name: 'Explanation' });
+      const content = buttons[1] ?? document.body;
+      fireEvent.click(content);
+      return {
+        content,
+        holds: () => {
+          expect(content.getAttribute('aria-expanded')).toBe('true');
+        },
+      };
+    },
+    reads: /\/validation/,
+    gone: /^The model could not be validated/,
+  },
+  {
+    name: 'the view picker of the touch shell',
+    show: () => (
+      <ViewPicker
+        modelId={MODEL}
+        open
+        overView
+        canEdit
+        onClose={nothing}
+        onChoose={nothing}
+        onDetails={nothing}
+        onNew={nothing}
+      />
+    ),
+    use: () => search('Search the views', 'Layered', 'Layered View'),
+    reads: /\/search\?/,
+    gone: /^The views could not be read/,
+  },
+  {
+    name: 'the picker of Add… in the touch shell',
+    show: editing(
+      <AddPicker
+        modelId={MODEL}
+        open
+        client={undefined}
+        viewpoint={undefined}
+        profiles={[]}
+        foldersRead
+        inView={new Set()}
+        onClose={nothing}
+        onAdd={nothing}
+        onCreate={() => false}
+      />,
+    ),
+    use: () => search('Find or name an element', 'client', 'Client, Business Actor'),
+    reads: /\/search\?/,
+    gone: /^The elements could not be read/,
+  },
+  {
+    name: 'the model library',
+    show: () => <ModelLibrary />,
+    use: button('Access to Archisurance'),
+    reads: /\/api\/models$/,
+    gone: /^The models could not be read/,
+  },
+  {
+    name: 'the models in the touch shell',
+    show: () => <TouchLibrary />,
+    use: button('Actions of Archisurance'),
+    reads: /\/api\/models$/,
+    gone: /^The models could not be read/,
+  },
+  {
+    name: 'the administration of users',
+    show: () => <AdminUsers />,
+    use: button('Edit Mila Jansen'),
+    reads: /\/api\/users\?includeDeleted/,
+    gone: /^The users could not be read/,
+  },
+  {
+    name: 'the administration of users in the touch shell',
+    show: () => <TouchAdmin />,
+    use: button('Actions of Mila Jansen'),
+    reads: /\/api\/users\?includeDeleted/,
+    gone: /^The users could not be read/,
+  },
+  {
+    name: 'the sign-in attempts',
+    show: () => <AdminUsers />,
+    use: async () => {
+      const content = await screen.findByRole('button', { name: 'Link sub-bare to a user' });
+      fireEvent.click(content);
+      const user = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'User' });
+      fireEvent.change(user, { target: { value: MILA_ID } });
+      return {
+        content,
+        holds: () => {
+          expect(user.isConnected).toBe(true);
+          expect(user.value).toBe(MILA_ID);
+        },
+      };
+    },
+    reads: /\/oidc\/attempts/,
+    gone: /^The attempts could not be read/,
+  },
+  {
+    name: 'the identities of a user',
+    show: () => <AdminUsers />,
+    use: async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Identities of Mila Jansen' }));
+      return { content: await screen.findByRole('rowheader', { name: 'sub-mila' }) };
+    },
+    reads: /\/identities/,
+    gone: /^The identities could not be read/,
+  },
+  {
+    name: 'the models of a user that is deleted',
+    show: () => <AdminUsers />,
+    use: async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete Mila Jansen' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Delete User' });
+      return { content: await within(dialog).findByRole('listitem') };
+    },
+    reads: new RegExp(`/users/${MILA_ID}$`),
+    gone: /^The users could not be read/,
+  },
+  {
+    name: 'the access to a model',
+    show: () => <AccessDialog modelId={MODEL} name="Archisurance" onClose={nothing} />,
+    use: async () => ({
+      content: await screen.findByRole('combobox', { name: 'Role of Mila Jansen' }),
+    }),
+    reads: /\/access$/,
+    gone: /^The grants could not be read/,
+  },
+  {
+    name: 'the users that Access... found',
+    show: () => <AccessDialog modelId={MODEL} name="Archisurance" onClose={nothing} />,
+    use: async () => {
+      const field = await screen.findByRole<HTMLInputElement>('searchbox');
+      fireEvent.change(field, { target: { value: 'noor' } });
+      const shown = await chosen('Choose Noor de Vries')();
+      return {
+        content: shown.content,
+        holds: () => {
+          shown.holds();
+          expect(field.value).toBe('noor');
+          expect(
+            screen.getByRole('combobox', { name: 'Give Noor de Vries the role' }),
+          ).toBeTruthy();
+        },
+      };
+    },
+    reads: /\/api\/users\?query/,
+  },
+  {
+    name: 'the Properties Manager',
+    show: editing(<PropertiesManager modelId={MODEL} onClose={nothing} />),
+    use: typedIn('New Name of owner'),
+    reads: /\/property-key-usage/,
+    gone: /^The properties could not be read/,
+  },
+  {
+    name: 'the Specializations Manager',
+    show: editing(
+      <SpecializationsManager modelId={MODEL} conceptType="BusinessActor" onClose={nothing} />,
+    ),
+    use: typedIn('Name of Partner'),
+    reads: /\/profiles/,
+    gone: /^The specializations could not be read/,
+  },
+  {
+    name: 'the gallery of images',
+    show: editing(
+      <ImageGalleryDialog modelId={MODEL} current={null} onChoose={nothing} onCancel={nothing} />,
+    ),
+    use: chosen('images/a.png'),
+    reads: /\/images$/,
+    gone: /^The images could not be read/,
+  },
+  {
+    name: 'New Model From Template',
+    show: () => (
+      <NewModelFromTemplateDialog
+        busy={false}
+        onCreate={nothing}
+        onOpenFile={nothing}
+        onManage={nothing}
+        onCancel={nothing}
+      />
+    ),
+    use: chosen('Beta', 'Templates'),
+    reads: /\/api\/templates$/,
+    gone: false,
+  },
+  {
+    name: 'Manage Templates',
+    show: () => <TemplateManagerDialog onClose={nothing} />,
+    use: async () => {
+      await chosen('Beta')();
+      return typed('Name:');
+    },
+    reads: /\/api\/templates$/,
+    gone: false,
+  },
+];
+
+describe('what a place shows when a later read of it fails (#596)', () => {
+  it.each(PLACES)('stays in $name', async ({ show, use, reads, gone }) => {
+    const { client } = renderWithProviders(show());
+    const { content, holds = nothing } = await use();
+    const { textContent } = content;
+    await settled();
+    const kept = (expected: readonly string[]) => {
+      expect(content.isConnected).toBe(true);
+      holds();
+      expect(notes()).toEqual(expected);
+      expect(failures()).toEqual([]);
+    };
+    kept([]);
+    const answer = failReads(reads);
+    await readAgain(client);
+    kept(['The app-api is starting']);
+    await readAgain(client);
+    kept(['The app-api is starting']);
+    answer();
+    await readAgain(client);
+    kept([]);
+    if (gone === false) {
+      return;
+    }
+
+    const found = failReads(reads, () => refused(404, 'NotFound', 'It is gone'));
+    await readAgain(client);
+    const instead = () => {
+      // React can use the element of a message for the next one.
+      expect(content.isConnected && content.textContent === textContent).toBe(false);
+      expect(notes()).toEqual([]);
+      expect(failures()).toEqual(gone === undefined ? [] : [expect.stringMatching(gone)]);
+    };
+    instead();
+    found();
+    failReads(reads);
+    await readAgain(client);
+    instead();
+  });
+});
+
+describe('a manager that opens while its read fails (#596)', () => {
+  function Opens({ children }: { children: ReactElement }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <EditingProvider modelId={MODEL} canEdit>
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(true);
+          }}
+        >
+          Open
+        </button>
+        {open ? children : null}
+      </EditingProvider>
+    );
+  }
+  it.each([
+    {
+      name: 'the Properties Manager',
+      read: async (client: QueryClient) => {
+        await readQuery(client, propertyKeyUsageQuery(MODEL));
+      },
+      dialog: <PropertiesManager modelId={MODEL} onClose={nothing} />,
+      reads: /\/property-key-usage/,
+      field: 'New Name of owner',
+      says: 'The properties could not be read.',
+    },
+    {
+      name: 'the Specializations Manager',
+      read: async (client: QueryClient) => {
+        await readQuery(client, profilesQuery(MODEL));
+      },
+      dialog: (
+        <SpecializationsManager modelId={MODEL} conceptType="BusinessActor" onClose={nothing} />
+      ),
+      reads: /\/profiles/,
+      field: 'Name of Partner',
+      says: 'The specializations could not be read.',
+    },
+  ])(
+    'does not start $name from what was read before',
+    async ({ read, dialog, reads, field, says }) => {
+      const { client } = renderWithProviders(<Opens>{dialog}</Opens>);
+      await act(() => read(client));
+      const answer = failReads(reads);
+      fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+      await settled();
+      expect(failures()).toEqual([says]);
+      expect(notes()).toEqual([]);
+      expect(screen.queryByRole('textbox')).toBeNull();
+      answer();
+      await readAgain(client);
+      expect(screen.getByRole('textbox', { name: field })).toBeTruthy();
+      expect(failures()).toEqual([]);
+    },
+  );
+});
+
+describe("the issues of the touch shell's Validator (#596)", () => {
+  it('stay while it validates again, as those of the classic one do', async () => {
+    const { client } = renderWithProviders(
+      <EditingProvider modelId={MODEL} canEdit>
+        <ValidatorSheet modelId={MODEL} open onClose={nothing} onReveal={nothing} />
+      </EditingProvider>,
+    );
+    const [issue] = await screen.findAllByRole('button', { name: 'Explanation' });
+    failReads(/\/validation/);
+    await readAgain(client);
+    const held = gate();
+    server.use(
+      http.get('*/api/models/:modelId/validation', async () => {
+        await held.passed;
+        return HttpResponse.json(validation);
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Validate' }));
+    await screen.findByText('Validating the model…');
+    expect(issue?.isConnected).toBe(true);
+    expect(notes()).toEqual(['The app-api is starting']);
+    held.open();
+    await settled();
+    expect(screen.queryByText('Validating the model…')).toBeNull();
+    expect(issue?.isConnected).toBe(true);
+    expect(notes()).toEqual([]);
+  });
+});
+
+describe('an old list of identities (#596)', () => {
+  it('offers no Unlink, as the number of an identity can be of another by then', async () => {
+    const { client } = renderWithProviders(<AdminUsers />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Identities of Mila Jansen' }));
+    const unlink = await screen.findByRole<HTMLButtonElement>('button', {
+      name: 'Unlink sub-mila',
+    });
+    expect(unlink.disabled).toBe(false);
+    const answer = failReads(/\/identities/);
+    await readAgain(client);
+    expect(unlink.disabled).toBe(true);
+    answer();
+    await readAgain(client);
+    expect(unlink.disabled).toBe(false);
+  });
+});

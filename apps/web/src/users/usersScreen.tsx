@@ -17,10 +17,12 @@ import type { AttemptRecord, DirectoryEntry, UserWithPassword } from '@webarchi/
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
+import { NotReadAgain } from '../KeptContent.tsx';
 import styles from '../Screen.module.css';
 import { methodsOptions } from '../session/session.ts';
 import { useSessionUser } from '../session/SessionGate.tsx';
@@ -52,6 +54,7 @@ function DeleteUserDialog({
 }) {
   const { t } = useTranslation();
   const owned = useUser(user.id);
+  const { failed, unanswered } = panelReads(owned);
   const remove = useDeleteUser();
   const models = owned.data?.ownedModels ?? [];
   return (
@@ -65,12 +68,12 @@ function DeleteUserDialog({
       onCancel={onCancel}
     >
       {owned.isPending ? <p role="status">{t('admin.users.deleteReading')}</p> : null}
-      {owned.isError ? (
+      {failed === undefined ? null : (
         <p role="alert" className={styles.error}>
-          {t('admin.users.failed', { message: messageOf(owned.error) })}
+          {t('admin.users.failed', { message: messageOf(failed) })}
         </p>
-      ) : null}
-      {owned.isSuccess ? (
+      )}
+      {failed === undefined && owned.data !== undefined ? (
         models.length === 0 ? (
           <p>{t('admin.users.deleteOwnedNone')}</p>
         ) : (
@@ -88,6 +91,7 @@ function DeleteUserDialog({
           </>
         )
       ) : null}
+      <NotReadAgain dialog unanswered={unanswered} />
       {remove.isError ? (
         <p role="alert" className={styles.error}>
           {t('admin.users.deleteFailed', {

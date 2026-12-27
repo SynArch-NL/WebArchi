@@ -19,11 +19,13 @@ export { MUTATION_HEADERS } from './auth.ts';
 export const DEMO_MODEL = 'demo-archisurance';
 
 /**
- * Gives every call of the page a proxy's 503 in place of the app-api's answer, as during an update
- * of the installation (#580). Returns the way to have the app-api answer again.
+ * Gives every call of the page, or those given, a proxy's 503 in place of the app-api's answer, as
+ * during an update of the installation (#580). Returns the way to have the app-api answer again.
  */
-export async function stopAnswering(page: Page): Promise<() => Promise<void>> {
-  const calls = '**/api/**';
+export async function stopAnswering(
+  page: Page,
+  calls: string | RegExp = '**/api/**',
+): Promise<() => Promise<void>> {
   await page.route(calls, (route) =>
     route.fulfill({
       status: 503,
@@ -55,6 +57,12 @@ export async function returnAfterAMinute(page: Page): Promise<void> {
   await page.clock.setFixedTime((await page.evaluate(() => Date.now())) + 61_000);
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
 }
+
+/** The note of a panel whose content could not be read again, and stays (#596). */
+export const notReadAgain = (within: Page | Locator): Locator =>
+  within
+    .getByRole('alert')
+    .filter({ hasText: 'This may be out of date. It could not be read again:' });
 
 /** A row of the model tree, by its text and, where names repeat, its level. */
 export function treeRow(page: Page, text: string, level?: number): Locator {

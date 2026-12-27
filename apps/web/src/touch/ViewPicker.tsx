@@ -15,6 +15,7 @@ import { Dialog, Heading, Input, Modal, ModalOverlay, SearchField } from 'react-
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../icons.tsx';
+import { NotReadAgain } from '../KeptContent.tsx';
 import { useRowKeys } from '../model/rowKeys.ts';
 import { BackLayer } from './BackLayer.tsx';
 import { useModelSearch } from './modelSearch.ts';
@@ -169,7 +170,7 @@ export function ViewPicker({
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
-  const { search, all, shown, limited, more, next, readingMore, busy, moreFailed, wanted } =
+  const { search, reads, all, shown, limited, more, next, readingMore, busy, moreFailed, wanted } =
     useModelSearch(modelId, VIEWS, VIEW_KINDS, text, open);
   const views = useMemo<readonly ViewItem[]>(
     () => all.map((match) => ({ id: match.id, label: match.label, type: match.type })),
@@ -269,9 +270,9 @@ export function ViewPicker({
                   <p role="status" className={cls('muted')}>
                     {t('touch.views.loading')}
                   </p>
-                ) : search.isError && moreFailed === undefined ? (
+                ) : reads.failed !== undefined ? (
                   <p role="alert" className={cls('error')}>
-                    {t('touch.views.failed', { message: search.error.message })}
+                    {t('touch.views.failed', { message: reads.failed.message })}
                   </p>
                 ) : (
                   <>
@@ -332,6 +333,7 @@ export function ViewPicker({
                         </button>
                       </div>
                     )}
+                    <NotReadAgain unanswered={reads.unanswered} />
                   </>
                 )}
               </div>

@@ -710,8 +710,11 @@
 }
 
 .sheetBody {
+  --scroll-end: 12px;
+
   overflow: auto;
-  padding: 0 max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
+  padding: 0 max(12px, env(safe-area-inset-right)) var(--scroll-end)
+    max(12px, env(safe-area-inset-left));
 }
 
 .section {

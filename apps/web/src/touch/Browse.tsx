@@ -35,8 +35,10 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { folderQuery, readQuery, treePathQuery, treeQuery, useModel } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
+import { NotReadAgain } from '../KeptContent.tsx';
 import { menuProfiles } from '../model/profiles.ts';
 import { isOutsideViewpoint } from '../model/treeItems.ts';
 import { newEntries, type NewId } from '../model/treeActions.ts';
@@ -193,6 +195,7 @@ export function Browse({
   });
   const model = useModel(modelId);
   const read = folder === undefined ? top : inside;
+  const { failed, unanswered } = panelReads(read);
   const items: readonly TreeNode[] | undefined = read.data?.items;
   const topType = path[0]?.folderType;
   // New ▸ of the folder's layer, without the views, which the view picker creates.
@@ -316,14 +319,14 @@ export function Browse({
   };
   // A press under way ends with the folder view, before its long press would swallow a later tap.
   useEffect(() => clearPress, []);
-  /** The items whose rows the folder view shows: none while its read failed, which it shows. */
-  const shown = read.isError ? undefined : items;
+  /** The items whose rows the folder view shows: none while a failure is in their place. */
+  const shown = failed === undefined ? items : undefined;
   /** Whether an item's row shows its drag handle. */
   const hasHandle = useCallback((item: TreeNode) => canEdit && canMove(item), [canEdit]);
   // A drag whose handle went ends without a move, its label and marker with it (#413), however
   // the handle went: the item left the list, as a read after someone else's edit makes it go;
-  // the folder's read failed, as after someone else deleted the folder, so the list gave way to
-  // the error; or the user may no longer move it, as when the role became reader during the
+  // the folder is gone, as after someone else deleted it, so the list gave way to what its read
+  // says; or the user may no longer move it, as when the role became reader during the
   // drag. A browser sends the loss of the capture of a removed handle to the document, so the
   // handle's own events never end the drag; the condition is the one that renders the handle.
   useEffect(() => {
@@ -433,9 +436,9 @@ export function Browse({
           {t('touch.browse.revealFailed')}
         </p>
       ) : null}
-      {read.isError ? (
+      {failed !== undefined ? (
         <p role="alert" className={cls('error', 'pickerNote')}>
-          {t('touch.browse.failed', { message: read.error.message })}
+          {t('touch.browse.failed', { message: failed.message })}
         </p>
       ) : shown === undefined ? (
         <p role="status" className={cls('muted', 'pickerNote')}>
@@ -552,6 +555,7 @@ export function Browse({
           ))}
         </ul>
       )}
+      <NotReadAgain unanswered={unanswered} />
       {dragging === undefined ? null : (
         <div
           ref={ghost}

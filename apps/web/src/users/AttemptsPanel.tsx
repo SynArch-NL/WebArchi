@@ -10,9 +10,11 @@ import type { AttemptRecord, DirectoryEntry } from '@webarchi/app-api-client';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
+import { NotReadAgain } from '../KeptContent.tsx';
 import styles from '../Screen.module.css';
 import { currentPasswordMessage } from '../session/CurrentPassword.tsx';
 import sessionStyles from '../session/Session.module.css';
@@ -166,6 +168,8 @@ export function AttemptsPanel({
 }) {
   const { t, i18n } = useTranslation();
   const attempts = useAttempts();
+  const { failed, unanswered } = panelReads(attempts);
+  const read = failed === undefined && attempts.data !== undefined;
   const [linking, setLinking] = useState<AttemptRecord | undefined>();
   const dateFormat = new Intl.DateTimeFormat(i18n.language, {
     dateStyle: 'medium',
@@ -180,15 +184,15 @@ export function AttemptsPanel({
       </div>
       <p className={styles.intro}>{t('admin.attempts.intro', { name: providerName })}</p>
       {attempts.isPending ? <p role="status">{t('admin.attempts.loading')}</p> : null}
-      {attempts.isError ? (
+      {failed === undefined ? null : (
         <p role="alert" className={styles.error}>
-          {t('admin.attempts.failed', { message: messageOf(attempts.error) })}
+          {t('admin.attempts.failed', { message: messageOf(failed) })}
         </p>
-      ) : null}
-      {attempts.isSuccess && items.length === 0 ? (
+      )}
+      {read && items.length === 0 ? (
         <p className={styles.state}>{t('admin.attempts.empty')}</p>
       ) : null}
-      {attempts.isSuccess && items.length > 0 ? (
+      {read && items.length > 0 ? (
         <table className={styles.table}>
           <thead>
             <tr>
@@ -235,6 +239,7 @@ export function AttemptsPanel({
           </tbody>
         </table>
       ) : null}
+      <NotReadAgain unanswered={unanswered} />
       {linking === undefined ? null : (
         <LinkAttemptDialog
           attempt={linking}

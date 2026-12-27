@@ -19,6 +19,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { AppearanceDefaults, ArmSettings } from '@webarchi/core';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import {
   conceptQuery,
   conceptViewsQuery,
@@ -27,6 +28,7 @@ import {
   useModel,
 } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
+import { KeptContent } from '../KeptContent.tsx';
 import { useDraft } from '../model/draft.ts';
 import { PREVIEW_MAX_LENGTH, useLabelPreview, type PreviewScope } from '../model/labelPreview.ts';
 import {
@@ -117,11 +119,11 @@ export function ConceptDetails({
   const concept = useQuery(conceptQuery(modelId, conceptId));
   const relations = useQuery(relationsQuery(modelId, conceptId));
   const views = useQuery(conceptViewsQuery(modelId, conceptId));
-  const failed = [concept, relations, views].find((query) => query.isError);
-  if (failed?.error != null) {
-    return <Failed message={failed.error.message} />;
+  const { failed, unanswered } = panelReads(concept, relations, views);
+  if (failed !== undefined) {
+    return <Failed message={failed.message} />;
   }
-  if (!concept.isSuccess || !relations.isSuccess || !views.isSuccess) {
+  if (concept.data === undefined || relations.data === undefined || views.data === undefined) {
     return <Reading />;
   }
   const data = concept.data;
@@ -132,7 +134,7 @@ export function ConceptDetails({
     label: data.name,
   };
   return (
-    <>
+    <KeptContent unanswered={unanswered}>
       <ConceptFields modelId={modelId} object={object} concept={data} canEdit={canEdit} />
       <Section heading={t('touch.details.properties')}>
         <PropertyList modelId={modelId} object={object} canEdit={canEdit} />
@@ -187,7 +189,7 @@ export function ConceptDetails({
           </ul>
         )}
       </Section>
-    </>
+    </KeptContent>
   );
 }
 
@@ -326,10 +328,11 @@ export function FolderDetails({
 }) {
   const { t } = useTranslation();
   const folder = useQuery(folderQuery(modelId, folderId));
-  if (folder.isError) {
-    return <Failed message={folder.error.message} />;
+  const { failed, unanswered } = panelReads(folder);
+  if (failed !== undefined) {
+    return <Failed message={failed.message} />;
   }
-  if (!folder.isSuccess) {
+  if (folder.data === undefined) {
     return <Reading />;
   }
   const { data } = folder;
@@ -341,7 +344,7 @@ export function FolderDetails({
     ...(data.folder.folderType === undefined ? {} : { folderType: data.folder.folderType }),
   };
   return (
-    <>
+    <KeptContent unanswered={unanswered}>
       <FolderFields
         modelId={modelId}
         object={object}
@@ -355,7 +358,7 @@ export function FolderDetails({
         <PropertyList modelId={modelId} object={object} canEdit={canEdit} />
       </Section>
       <AboutType subject={{ kind: 'folder', type: 'Folder' }} />
-    </>
+    </KeptContent>
   );
 }
 
@@ -496,9 +499,9 @@ export function ModelDetails({ modelId, canEdit }: { modelId: string; canEdit: b
       forgetCreated(modelId);
     }
   }, [naming, modelId]);
-  // A later read that fails leaves the fields with what was typed: the shell says so above (#580).
-  if (model.isLoadingError) {
-    return <Failed message={model.error.message} />;
+  const { failed, unanswered } = panelReads(model);
+  if (failed !== undefined) {
+    return <Failed message={failed.message} />;
   }
   if (model.data === undefined) {
     return <Reading />;
@@ -511,7 +514,7 @@ export function ModelDetails({ modelId, canEdit }: { modelId: string; canEdit: b
     label: data.name,
   };
   return (
-    <>
+    <KeptContent unanswered={unanswered}>
       <ModelFields
         modelId={modelId}
         object={object}
@@ -534,7 +537,7 @@ export function ModelDetails({ modelId, canEdit }: { modelId: string; canEdit: b
         canEdit={canEdit}
       />
       <AboutType subject={{ kind: 'model', type: 'ArchimateModel' }} />
-    </>
+    </KeptContent>
   );
 }
 

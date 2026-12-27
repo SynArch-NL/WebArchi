@@ -15,9 +15,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
 import styles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
+import { NotReadAgain } from '../KeptContent.tsx';
 import own from './TemplateDialogs.module.css';
 import {
   addTemplateFile,
@@ -227,6 +229,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
               </li>
             ))}
           </ul>
+          <NotReadAgain dialog unanswered={panelReads(templates).unanswered} />
           <div className={own.managerButtons}>
             <button
               type="button"

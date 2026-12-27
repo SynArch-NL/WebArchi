@@ -23,6 +23,9 @@ export const en = {
     // readers show after their own "could not be read", as the views say it (ADR-0007, choice 11).
     unaddressableId:
       'No address can name the ID {{id}}. New ID in the Validator gives the object an ID that one can.',
+    // Below what a panel, a list, or a dialog of either shell shows, when a later read of it gets no
+    // answer (#596). The open model's own read has its text at `workbench.notReadAgain`.
+    notReadAgain: 'This may be out of date. It could not be read again: {{message}}',
   },
   library: {
     heading: 'Models',
