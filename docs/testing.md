@@ -713,6 +713,8 @@ What a view shows of an Undo or a Redo at once (issue #566) is held in these pla
 - `apps/web/test/touchMenus.test.tsx` makes a drag, an Order ▸, and a Delete from View (keep children) right after an Undo in the touch shell.
 - `tests/gui/specs/diagram-editing.spec.ts` drags an object right after an Undo in a browser, with the reads of the view held.
 
+What a gesture counts of the edits before it that the view does not show yet is held in `apps/web/test/addedObjects.test.tsx` and `views.test.tsx` for the children of a container (issues #476 and #506), and in `apps/web/test/nestedConnections.test.tsx` for the connections of a nesting and of a drop from the model tree (issue #603).
+
 ## Local development
 
 `pnpm dev` starts:

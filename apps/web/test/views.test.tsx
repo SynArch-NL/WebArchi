@@ -5502,6 +5502,17 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       http.get('*/api/models/:modelId/views/:viewId', () => new Promise<never>(() => undefined)),
     );
   };
+  /**
+   * The reads of the view come back again, as stored without an edit of the test: for a gesture that
+   * reads the view itself in its turn, as after an Undo (#603).
+   */
+  const readsAnswer = () => {
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId', ({ params }) =>
+        HttpResponse.json(fixtures.views[params.viewId as string]),
+      ),
+    );
+  };
   /** The bounds that an edit sent for a component, with the version it expected. */
   const boundsSent = (body: OperationRequest | undefined, id: string) =>
     expectationsOf(body?.operation).find(({ target }) => target.id === id) as
@@ -8378,6 +8389,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       const composed = { id: 'composed', type: 'CompositionRelationship' };
       await relationUntilUndone(client, route, composed, ['1202', '1214']);
       const goOn = await undoHeld();
+      readsAnswer();
       nestService();
       await nextTask();
       return { route, goOn };
@@ -8443,6 +8455,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
 
     it('a drop from the model tree while an Undo is under way brings no relationship that the Undo deletes', async () => {
       const { route, goOn } = await undoOfRelation('AssociationRelationship', ['521', '1202']);
+      readsAnswer();
       dropFromTree([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
       await nextTask();
       goOn();
@@ -8465,6 +8478,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       const read = await client.query({ ...conceptQuery(fixtures.MODEL_ID, '657'), staleTime: 0 });
       expect(read.source?.id).toBe('572');
       const goOn = await undoHeld();
+      readsAnswer();
       dropFromTree([{ id: '657', kind: 'relationship', type: 'TriggeringRelationship' }]);
       // It waits for the drop.
       dragComponent(componentShowing('1226').id, 8, 6);
