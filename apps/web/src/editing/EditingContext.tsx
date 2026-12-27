@@ -224,7 +224,8 @@ export interface EditingActions {
    * at `began`, in the order of events that the reads of views share: since an Undo or a Redo, from when
    * it is asked for, whatever it does (#585), an edit that adds objects, from when the stack gets it, or
    * another tab's change that brings an object into a container (#506). The view itself counts the new
-   * objects of its own edits from when they are asked for (#476), and shows its own nestings at once.
+   * objects of its own edits from when they are asked for (#476), and shows its own nestings at once. The
+   * connections of a nesting and of a drop from the model tree go by this too (#603).
    */
   readonly childrenMayDiffer: (began: number | undefined) => boolean;
   /**

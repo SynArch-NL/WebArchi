@@ -105,7 +105,13 @@ export interface KnownRelationship {
 export interface DropInput {
   readonly dragged: DraggedObjects;
   readonly viewId: string;
+  /** The view that the drop is made on: its objects and connections are what is connected. */
   readonly scene: Scene;
+  /**
+   * The view as it was shown at the drop, when `scene` is a later read of it: the drop point lies on the
+   * container as shown.
+   */
+  readonly shown?: Scene;
   /** The container under the pointer: a diagram object, or the view (`undefined`). */
   readonly containerId: string | undefined;
   /** The drop point, absolute, in units of the model: a fraction of a unit is rounded. */
@@ -132,7 +138,9 @@ export function dropPlan(
   const { dragged, scene, relationships, copy } = input;
   const newId = input.newId ?? createArchiId;
   const defaults = input.defaults ?? DEFAULT_APPEARANCE_DEFAULTS;
-  const container = scene.objects.find((object) => object.id === input.containerId);
+  const container = (input.shown ?? scene).objects.find(
+    (object) => object.id === input.containerId,
+  );
   // The drop point in whole units, as Archi's draw2d points are (AbstractDNDEditPolicy
   // .getDropLocation): a point of the window is a fraction of a unit at most zooms and pans, and
   // the model stores whole bounds only (the app-api refuses others as InvalidObject).

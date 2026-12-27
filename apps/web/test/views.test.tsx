@@ -5502,6 +5502,17 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       http.get('*/api/models/:modelId/views/:viewId', () => new Promise<never>(() => undefined)),
     );
   };
+  /**
+   * The reads of the view come back again, as stored without an edit of the test: for a gesture that
+   * reads the view itself in its turn, as after an Undo (#603).
+   */
+  const readsAnswer = () => {
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId', ({ params }) =>
+        HttpResponse.json(fixtures.views[params.viewId as string]),
+      ),
+    );
+  };
   /** The bounds that an edit sent for a component, with the version it expected. */
   const boundsSent = (body: OperationRequest | undefined, id: string) =>
     expectationsOf(body?.operation).find(({ target }) => target.id === id) as
@@ -8311,6 +8322,67 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       });
     });
 
+    it('a nesting right after a turn of the relationship between the two adds no connection beside the turned one (#603)', async () => {
+      await openLayeredView();
+      const route = versionedRoute({ '657': 'v-657' });
+      route.release();
+      turnsStored(route);
+      const [accept, register] = ['564', '572'].map((id) => ({
+        id,
+        kind: 'element',
+        type: 'BusinessProcess',
+        name: id,
+        label: id,
+      }));
+      const relationship = {
+        ...fixtures.concepts['1381'],
+        id: '657',
+        type: 'TriggeringRelationship',
+      };
+      // The turn is stored once it is sent: the relationship, and its connection in the view.
+      const turned = () => route.sent.length > 0;
+      // The turn reads the ends of the relationship first, so it is not on the scene of the nesting.
+      let read: () => void = () => undefined;
+      const ends = new Promise<void>((resolve) => {
+        read = resolve;
+      });
+      server.use(
+        http.get('*/api/models/:modelId/concepts/657', async () => {
+          await ends;
+          // The answer that `turnsStored` gives.
+          return undefined;
+        }),
+        // Read by ARM while the turn is under way, and answered once it is stored.
+        http.get('*/api/models/:modelId/concepts/:conceptId/relations', async () => {
+          while (!turned()) {
+            await nextTask();
+          }
+          return HttpResponse.json({ items: [{ relationship, source: register, target: accept }] });
+        }),
+        http.get('*/api/models/:modelId/views/:viewId', () => {
+          const stored = JSON.stringify(fixtures.views[LAYERED]);
+          const now = turned()
+            ? stored.replace('"source":"4090","target":"4091"', '"source":"4091","target":"4090"')
+            : stored;
+          return new HttpResponse(now, { headers: { 'content-type': 'application/json' } });
+        }),
+      );
+      await turn();
+      const [from, to] = [drawnAt('4091'), drawnAt('4090')];
+      dragComponent('4091', (to?.x ?? 0) - (from?.x ?? 0) + 15, 5);
+      read();
+      fireEvent.click(
+        within(await screen.findByRole('dialog', { name: 'New Relationship' })).getByRole(
+          'button',
+          {
+            name: 'None',
+          },
+        ),
+      );
+      await allMade(route, 2);
+      expect(types(route.sent)).toEqual(['invertRelationships', 'reparentComponents']);
+    });
+
     /** What is read stays fresh, as in the app, so that a gesture takes it from the cache. */
     const answersStayFresh = (client: QueryClient) => {
       client.setDefaultOptions({ queries: { retry: false, staleTime: FRESH_FOR_MS } });
@@ -8378,6 +8450,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       const composed = { id: 'composed', type: 'CompositionRelationship' };
       await relationUntilUndone(client, route, composed, ['1202', '1214']);
       const goOn = await undoHeld();
+      readsAnswer();
       nestService();
       await nextTask();
       return { route, goOn };
@@ -8443,6 +8516,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
 
     it('a drop from the model tree while an Undo is under way brings no relationship that the Undo deletes', async () => {
       const { route, goOn } = await undoOfRelation('AssociationRelationship', ['521', '1202']);
+      readsAnswer();
       dropFromTree([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
       await nextTask();
       goOn();
@@ -8465,6 +8539,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       const read = await client.query({ ...conceptQuery(fixtures.MODEL_ID, '657'), staleTime: 0 });
       expect(read.source?.id).toBe('572');
       const goOn = await undoHeld();
+      readsAnswer();
       dropFromTree([{ id: '657', kind: 'relationship', type: 'TriggeringRelationship' }]);
       // It waits for the drop.
       dragComponent(componentShowing('1226').id, 8, 6);

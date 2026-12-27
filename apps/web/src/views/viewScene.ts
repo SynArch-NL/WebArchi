@@ -8,7 +8,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import type { ViewContent } from '@webarchi/app-api-client';
-import { DEFAULT_ARM_SETTINGS } from '@webarchi/core';
+import { DEFAULT_ARM_SETTINGS, type ArmSettings } from '@webarchi/core';
 import {
   buildScene,
   viewImagePaths,
@@ -68,10 +68,15 @@ const sceneWith = (
 /**
  * The scene of a view as read, for an edit that is made on what the model stores and not on what the
  * screen shows (#510): the objects in their containers and their order, at their places. It is not
- * for drawing: its images are not loaded, and it hides no connection by the model's ARM settings.
+ * for drawing: its images are not loaded. It hides the nested connections that the model's ARM settings
+ * hide (`arm`), Archi's defaults without them.
  */
-export const storedScene = (content: ViewContent): Scene =>
-  sceneWith(content, conceptsOf(content), { images: NO_IMAGES, views: viewsOf(content) });
+export const storedScene = (content: ViewContent, arm?: ArmSettings): Scene =>
+  sceneWith(content, conceptsOf(content), {
+    images: NO_IMAGES,
+    views: viewsOf(content),
+    ...(arm === undefined ? {} : { arm }),
+  });
 
 /**
  * A view of a model, read, with what its drawing needs: the read of the view and of the model,

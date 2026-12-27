@@ -7,7 +7,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 
-import { queryKeys } from '../src/api/queries.ts';
+import { FRESH_FOR_MS, queryKeys } from '../src/api/queries.ts';
 import { closeExchangeDialog } from '../src/exchange/exchangeDialogs.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import { FakeEventSource } from './fakeEventSource.ts';
@@ -172,6 +172,10 @@ export const openAgain = async () => {
 export const reopenView = async () => {
   await closeView();
   await openAgain();
+};
+/** What is read stays fresh, as in the app, so that a gesture takes it from the cache. */
+export const answersStayFresh = () => {
+  client.setDefaultOptions({ queries: { retry: false, staleTime: FRESH_FOR_MS } });
 };
 /** Lets the client forget what it read of the view, as it does a while after the view closed. */
 export const forgetRead = () => {

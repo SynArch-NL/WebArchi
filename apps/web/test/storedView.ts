@@ -79,10 +79,14 @@ export interface StoredView {
   readonly holdReads: () => Gate;
   /** Calls `tell` as each read of the view begins, until the function that it gives is called. */
   readonly onRead: (tell: () => void) => () => void;
+  /** Adds a concept that a read of the view names, for the objects and connections that show it. */
+  readonly addConcept: (id: string, kind: 'element' | 'relationship', type: string) => void;
   /** What someone else stores in the view, which no operation of the test's own tells. */
   readonly byAnother: {
     /** A note at the end of a container. */
     readonly addNote: (id: string, container: string) => void;
+    /** A connection of a relationship from one object to another. */
+    readonly connect: (id: string, source: string, target: string, relationship: string) => void;
     /** New bounds of an object, and with a container a place at the end of it. */
     readonly place: (id: string, bounds: Bounds, container?: string) => void;
     /** Other values of an object itself, such as its image. */
@@ -154,7 +158,7 @@ export function storedView(): StoredView {
     view: Record<string, unknown>;
     version: string;
     versions: Record<string, string>;
-    concepts: { id: string }[];
+    concepts: Record<string, unknown>[];
   };
   let router: 0 | 1 | 2 = 0;
   /** The version of the view itself, of which only the router changes here. */
@@ -176,14 +180,28 @@ export function storedView(): StoredView {
   const otherVersions = Object.fromEntries(
     Object.entries(read.versions).filter(([id]) => !objects.has(id)),
   );
+  const addConcept: StoredView['addConcept'] = (id, kind, type) => {
+    read.concepts.push({ id, kind, type, name: id, label: id });
+  };
   const childrenOf = (container: string): string[] =>
     [...objects]
       .filter(([, object]) => object.container === container)
       .sort(([, one], [, other]) => one.position - other.position)
       .map(([id]) => id);
+  const isConnection = (id: string) => String(objects.get(id)?.own.eClass).endsWith('Connection');
   const treeOf = (id: string): Record<string, unknown> => {
-    const children = childrenOf(id).map(treeOf);
-    return { ...objects.get(id)?.own, ...(children.length === 0 ? {} : { children }) };
+    const own = objects.get(id)?.own;
+    const within = childrenOf(id);
+    const children = within.filter((each) => !isConnection(each)).map(treeOf);
+    // The connections that an edit added; those of the fixture stay in the object itself.
+    const added = within.filter(isConnection).map(treeOf);
+    return {
+      ...own,
+      ...(children.length === 0 ? {} : { children }),
+      ...(added.length === 0
+        ? {}
+        : { sourceConnections: [...((own?.sourceConnections ?? []) as unknown[]), ...added] }),
+    };
   };
   const versionOf = (id: string) => {
     const { own, container, position } = objects.get(id) ?? {};
@@ -287,6 +305,13 @@ export function storedView(): StoredView {
           })),
         };
       }
+      case 'createRelationship':
+        // What relationships a concept has is the test's own to answer; the view knows of this one.
+        addConcept(operation.id ?? '', 'relationship', operation.relationshipType);
+        return {
+          type: 'delete',
+          targets: [{ target: { kind: 'concept', id: operation.id ?? '' }, expected: '' }],
+        };
       case 'reorderComponents': {
         const before = operation.changes.map(({ target, expected, position }) => {
           const object = expecting(target.id, expected);
@@ -372,6 +397,14 @@ export function storedView(): StoredView {
       },
       container,
       placeAtEnd(container),
+    );
+  };
+  const connect = (id: string, source: string, target: string, relationship: string) => {
+    const eClass = 'DiagramModelArchimateConnection';
+    store(
+      { eClass, id, source, target, archimateRelationship: relationship },
+      source,
+      placeAtEnd(source),
     );
   };
   const place = (id: string, bounds: Bounds, container?: string) => {
@@ -555,6 +588,7 @@ export function storedView(): StoredView {
         tellRead.delete(tell);
       };
     },
-    byAnother: { addNote, place, change, remove: forget },
+    addConcept,
+    byAnother: { addNote, connect, place, change, remove: forget },
   };
 }
