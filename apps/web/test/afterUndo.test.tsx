@@ -1358,8 +1358,6 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     expect(name.isConnected).toBe(true);
     expect(name.value).toBe('Applications');
     expect(document.activeElement).toBe(name);
-    // Typed back, as a field that goes at the end of the test applies what is typed in it (#571).
-    fireEvent.change(name, { target: { value: 'Application' } });
   });
 });
 

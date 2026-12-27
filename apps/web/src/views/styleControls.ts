@@ -63,7 +63,6 @@ import { useTranslation } from 'react-i18next';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { imageEdit, type ImageChoice } from '../editing/imageChoice.ts';
 import {
-  selectionKey,
   useFormatDraft,
   useFormatEdit,
   type FormatSelection,
@@ -77,7 +76,12 @@ export interface StyleOption {
 }
 
 interface StyleBase {
-  /** The control's key: the selected components and the format, or a part of it (`controlsOf`). */
+  /**
+   * The control's key: the format, or a part of it. Each shell keys what holds the controls by the
+   * selection as the user made it, so that another one has controls of its own: one that shows a value
+   * before the read that brings it, or holds one that is being typed, does not take it along (#305,
+   * #571).
+   */
   readonly id: string;
   /** The label of Archi's section, with its colon. */
   readonly label: string;
@@ -247,19 +251,6 @@ const numbered = (t: TFunction, key: string, values: readonly number[]): StyleOp
     value,
     label: translator(t)(`properties.component.${key}.${String(value)}`),
   }));
-
-/**
- * The controls of the selected components. Their keys name them, so that another selection has
- * controls of its own in both shells: one that shows a value before the read that brings it, or
- * holds one that is being typed, does not take it along (#305, #571).
- */
-const controlsOf = (
-  selection: FormatSelection,
-  controls: readonly StyleControl[],
-): readonly StyleControl[] => {
-  const key = selectionKey(selection);
-  return controls.map((control) => ({ ...control, id: `${key}:${control.id}` }));
-};
 
 /** The formats of objects in the order of Archi's Appearance tab (plugin.xml). */
 const OBJECT_ORDER: readonly FormatName[] = [
@@ -635,10 +626,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
   };
   const order = connection ? CONNECTION_ORDER : OBJECT_ORDER;
   return {
-    controls: controlsOf(
-      selection,
-      order.filter(has).flatMap((name) => controls[name] ?? []),
-    ),
+    controls: order.filter(has).flatMap((name) => controls[name] ?? []),
     fontDialog: fontOpen
       ? {
           font: {
@@ -837,7 +825,7 @@ export function useImageStyle(
       },
     });
   }
-  return controlsOf(selection, controls);
+  return controls;
 }
 
 /**
@@ -890,7 +878,7 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
     })),
   });
   const choices = (key: string, values: readonly number[]) => numbered(t, key, values);
-  return controlsOf(selection, [
+  return [
     checks('legendConcepts', 'elements', 'relations'),
     checks('legendSpecializations', 'specializationElements', 'specializationRelations'),
     {
@@ -943,7 +931,7 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
         set('legendOffset', { widthOffset }, draft.versions());
       },
     },
-  ]);
+  ];
 }
 
 type SetLabelExpression = Extract<Operation, { type: 'setLabelExpression' }>;

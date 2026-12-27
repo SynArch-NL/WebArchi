@@ -14,7 +14,7 @@
 // share (`views/styleControls.ts`) with these; the rules of the colour picker and of the number
 // field are both shells' too (`model/colourPicker.ts`, `model/numberField.ts`, #305).
 
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { MenuAction, MenuEntry } from '../../menu/ContextMenu.tsx';
@@ -137,8 +137,10 @@ export function SpinnerControl({
   const latest = useRef(commit);
   latest.current = commit;
   // A value applies on the field's change event: from the arrows, on Enter, and when it loses the
-  // focus after typing; React's onChange reports every key.
-  useEffect(() => {
+  // focus after typing; React's onChange reports every key. The browser also reports one of a focused
+  // field that is taken off the page, which is not heard: a field that goes applies its number only
+  // when the user went to something else (`model/leaving.ts`, #571).
+  useLayoutEffect(() => {
     const element = field.current;
     if (element === null) {
       return;

@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 
 import { conceptQuery } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
+import { Place } from '../model/leaving.ts';
 import { conceptTitle } from '../model/titles.ts';
 import { navigate } from '../routing.ts';
 import type { ViewConcept } from '../views/viewScene.ts';
@@ -45,6 +46,7 @@ export function DetailsSheet({
   scene,
   concepts,
   selection,
+  selectionMade,
   canEdit,
   open,
   onOpenChange,
@@ -61,6 +63,8 @@ export function DetailsSheet({
   scene: Scene;
   concepts: ReadonlyMap<string, ViewConcept>;
   selection: readonly string[];
+  /** The key of the selection as the user made it, which has style fields of its own. */
+  selectionMade: string;
   canEdit: boolean;
   /** Whether the sheet shows its body, as `Details` of the menus asks too. */
   open: boolean;
@@ -220,11 +224,18 @@ export function DetailsSheet({
             ))}
           </div>
         ) : null}
-        {shown === 'style' ? (
-          <StyleDetails modelId={modelId} content={content} ids={components} />
-        ) : (
-          body
-        )}
+        <Place at={`${tab} ${selectionMade}`}>
+          {shown === 'style' ? (
+            <StyleDetails
+              key={selectionMade}
+              modelId={modelId}
+              content={content}
+              ids={components}
+            />
+          ) : (
+            body
+          )}
+        </Place>
       </div>
     </aside>
   );

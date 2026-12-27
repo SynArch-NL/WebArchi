@@ -163,6 +163,7 @@ export function TouchView({
   viewId,
   canEdit,
   selection,
+  selectionMade,
   onSelect,
   detailsOpen,
   onDetailsOpenChange,
@@ -180,7 +181,10 @@ export function TouchView({
   canEdit: boolean;
   /** The components selected in the view. */
   selection: readonly string[];
-  onSelect: (selection: readonly string[]) => void;
+  /** The key of the selection as the user made it, for the fields of the details sheet. */
+  selectionMade: string;
+  /** Another selection; `kept` for what is left of the user's, as when another tab deletes one. */
+  onSelect: (selection: readonly string[], kept?: boolean) => void;
   /**
    * Whether the details sheet is expanded: the open model's, which also places the message after
    * an edit, which outlives a view (#186).
@@ -360,8 +364,8 @@ export function TouchView({
             tapped.current = next;
             select.current(next);
           },
-          onSelectionChange: (chosen) => {
-            select.current(chosen.ids);
+          onSelectionChange: (chosen, kept) => {
+            select.current(chosen.ids, kept);
             // A selected connection's ends may move: their rules want the relations read.
             const shownScene = diagram.current?.scene();
             for (const id of chosen.ids) {
@@ -1710,7 +1714,9 @@ export function TouchView({
           }}
         />
       )}
-      {scene === undefined || content.data === undefined ? null : (
+      {/* The sheet of a view that left the model goes before the address does, so that what is typed
+          in it is given up: the user did not go (#571). */}
+      {scene === undefined || content.data === undefined || gone ? null : (
         <DetailsSheet
           modelId={modelId}
           content={content.data}
@@ -1719,6 +1725,7 @@ export function TouchView({
           scene={scene}
           concepts={concepts}
           selection={selection}
+          selectionMade={selectionMade}
           canEdit={canEdit}
           open={detailsOpen}
           onOpenChange={setDetailsOpen}

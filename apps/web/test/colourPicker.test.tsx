@@ -143,4 +143,22 @@ describe('the colour picker behind a swatch (#305)', () => {
     close();
     expect(chosen).toEqual(['first #222222', 'first #333333', 'second #222222']);
   });
+
+  it('makes no choice for another object while it is open for the one before (#571)', () => {
+    const { chosen, picker, open, move, close, showOther } = showSwatch('#ff8080');
+    open();
+    move('#333333');
+    // A picker with a window of its own stays open, and goes on reporting.
+    showOther();
+    move('#444444');
+    expect(picker.value).toBe('#ff8080');
+    move('#555555');
+    close();
+    expect(picker.value).toBe('#ff8080');
+    expect(chosen).toEqual(['first #333333']);
+    open();
+    move('#444444');
+    close();
+    expect(chosen).toEqual(['first #333333', 'second #444444']);
+  });
 });

@@ -3,8 +3,8 @@
 // an edit (`model/appliedValue.ts`). Each shell draws the field and says when its text applies: the
 // classic shell's `SpinnerControl` on the field's change event, so that its arrows apply at once, and
 // the touch shell's `NumberInput` on Enter and when the field is left. A field that goes during a
-// typing applies its number first (`model/leaving.ts`, #571). In the touch shell, back and Escape
-// during a typing end it without applying it (#220).
+// typing applies its number when the user went to something else (`model/leaving.ts`, #571). In the
+// touch shell, back and Escape during a typing end it without applying it (#220).
 
 import { useState } from 'react';
 

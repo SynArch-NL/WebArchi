@@ -1295,9 +1295,14 @@ describe('the own engine, editing: the selection', () => {
     Object.defineProperty(host, 'clientHeight', { value: 600 });
     document.body.append(host);
     const selections: Selection[] = [];
+    /** Of each, whether it is what is left of the selection before. */
+    const kept: boolean[] = [];
     mounted = mountDiagram(host, scene, {
       ...options,
-      onSelectionChange: (selection) => selections.push(selection),
+      onSelectionChange: (selection, left) => {
+        selections.push(selection);
+        kept.push(left);
+      },
       grid: { size: 12, snap: false, visible: false, guides: false },
     });
     const layers = [...(mounted.svg.firstElementChild?.children ?? [])];
@@ -1307,6 +1312,7 @@ describe('the own engine, editing: the selection', () => {
       feedback: layers[2],
       selection: layers[3],
       selections,
+      kept,
       host,
     };
   }
@@ -1382,7 +1388,7 @@ describe('the own engine, editing: the selection', () => {
   });
 
   it('keeps the selection and the viewport when a scene comes from outside, without what is gone', () => {
-    const { diagram } = mountEditing();
+    const { diagram, selections, kept } = mountEditing();
     diagram.select(['r2', 's'], 'r2');
     diagram.zoomTo(2);
     diagram.update(moveObject(scene, 's', 0, 10));
@@ -1395,6 +1401,11 @@ describe('the own engine, editing: the selection', () => {
     );
     diagram.update(without);
     expect(diagram.selection()).toEqual({ ids: ['r2'], primary: 'r2' });
+    // It tells what is left as the selection that is kept, and a press as another one (#571).
+    fire(diagram.svg, 'pointerdown', 700, 500);
+    fire(diagram.svg, 'pointerup', 700, 500);
+    expect(selections.map(({ ids }) => ids)).toEqual([['r2'], []]);
+    expect(kept).toEqual([true, false]);
   });
 
   it('selects everything, and names what lies at a point of the window', () => {

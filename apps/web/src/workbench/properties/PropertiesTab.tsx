@@ -113,6 +113,12 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     enabled: editing?.column === 'value',
   });
 
+  // A cell goes with its row, as when another tab removes the property, and its typing ends with it:
+  // nothing is sent, now or when the panel goes (`model/leaving.ts`, #571).
+  if (editing !== undefined && rows[editing.row] === undefined) {
+    setEditing(undefined);
+  }
+
   // The rows that stay selected when the table changes.
   const chosen = rows.filter((_row, index) => selected.has(index));
 
@@ -180,7 +186,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     }
   };
 
-  // A cell that goes with the panel, as at a press on another object, applies like one that is left.
+  // A cell that goes with the panel at a press on another object applies like one that is left.
   useLeaving(() => {
     commitCell();
   });

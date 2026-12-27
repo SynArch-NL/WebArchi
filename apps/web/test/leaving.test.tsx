@@ -1,21 +1,30 @@
 // @vitest-environment happy-dom
 
 // What was typed or chosen in a field and is not applied yet when the field goes (#571), in both
-// shells: it applies once, to what it was typed for (`model/leaving.ts`). A press on another object
-// changes the selection before the field loses the focus, so no test here lets the field be left
-// first, as `fireEvent.blur` would: the touch shell gets the press on the figure itself, and the
-// classic panel the selection that such a press makes. The order of a real browser is held by the
-// GUI flows of `touch-shell-style.spec.ts` and `formatting.spec.ts`.
+// shells: it applies once, to what it was typed for, when the user went to something else, and not
+// when the field goes for another reason (`model/leaving.ts`). A press on another object changes the
+// selection before the field loses the focus, so no test here lets the field be left first, as
+// `fireEvent.blur` would: the touch shell gets the press on the figure itself, and the classic panel
+// the selection that such a press makes. The order of a real browser is held by the GUI flows of
+// `touch-shell-style.spec.ts` and `formatting.spec.ts`.
 
-import { focusManager, useQuery } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
+import { StrictMode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { conceptQuery } from '../src/api/queries.ts';
 import { App } from '../src/App.tsx';
-import { EditingProvider, useEditingActions } from '../src/editing/EditingContext.tsx';
+import {
+  EditingProvider,
+  useEditingActions,
+  useEditingStatus,
+} from '../src/editing/EditingContext.tsx';
+import { ErrorBoundary } from '../src/ErrorBoundary.tsx';
+import { Place, useLeaving } from '../src/model/leaving.ts';
+import { signOut, signOutEverywhere } from '../src/session/session.ts';
+import { SessionGate } from '../src/session/SessionGate.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
 import {
@@ -26,7 +35,7 @@ import {
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { gate } from './gate.ts';
+import { session } from './fixtures/session.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { OWNER, readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
@@ -92,6 +101,7 @@ afterEach(async () => {
   // What a field that went with the test sent is answered before the next test begins.
   await readsSettled();
   focusManager.setFocused(undefined);
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   resetShell();
 });
@@ -152,10 +162,10 @@ function absolute(id: string): { x: number; y: number } {
 }
 
 /** The touch shell at the Layered View, as an editor. */
-async function showTouch() {
+async function showTouch(page = <App />) {
   window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
   switchShell('touch');
-  const { client: queries } = renderWithProviders(<App />);
+  const { client: queries } = renderWithProviders(page);
   const svg = await waitFor(() => {
     const found = document.querySelector<SVGSVGElement>(`[data-view="${LAYERED}"] > div > svg`);
     if (found === null) {
@@ -197,13 +207,36 @@ async function showTouch() {
   };
 }
 
-function Choose({ name, selection }: { name: string; selection: readonly Selected[] }) {
+/**
+ * Another view opens by its address. A browser tells of it by `popstate` first, as for back, which
+ * happy-dom leaves out, and then by `hashchange`.
+ */
+function openOtherView() {
+  window.history.replaceState(null, '', `#/models/${MODEL}/views/${OTHER_VIEW}`);
+  act(() => {
+    window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+  });
+  act(() => {
+    window.dispatchEvent(new Event('hashchange'));
+  });
+}
+
+function Choose({
+  name,
+  selection,
+  kept = false,
+}: {
+  name: string;
+  selection: readonly Selected[];
+  /** As a view or the model tree tells what is left of the selection, once an object is gone. */
+  kept?: boolean;
+}) {
   const { select } = useWorkbench();
   return (
     <button
       type="button"
       onClick={() => {
-        select(selection);
+        select(selection, kept);
       }}
     >
       {name}
@@ -221,18 +254,37 @@ const figureOf = (conceptId: string, label: string, id: string): Selected => ({
 const clientFigure = figureOf(client.id, 'Client', CLIENT);
 const insurantFigure = figureOf('1368', 'Insurant', INSURANT);
 
+/** The messages of the edits that were not made. */
+function Notices() {
+  const { notices: all } = useEditingStatus();
+  return (
+    <ul aria-label="Messages">
+      {all.map(({ id, text }) => (
+        <li key={id}>{text}</li>
+      ))}
+    </ul>
+  );
+}
+const notices = () =>
+  within(screen.getByRole('list', { name: 'Messages' }))
+    .queryAllByRole('listitem')
+    .map((each) => each.textContent);
+
 /** The classic panel at a tab of the first selection, with a button that makes the other one. */
 async function showClassic(
   tab: string,
   first: readonly Selected[] = [clientFigure],
   other: readonly Selected[] = [insurantFigure],
+  left: readonly Selected[] = [],
 ) {
   renderWithProviders(
     <WorkbenchProvider access={OWNER} modelId={MODEL}>
       <Choose name="Choose" selection={first} />
       <Choose name="Choose another" selection={other} />
       <Choose name="Choose nothing" selection={[]} />
+      <Choose name="Keep what is left" selection={left} kept />
       <PropertiesPanel />
+      <Notices />
     </WorkbenchProvider>,
   );
   const press = (name: string) => {
@@ -337,15 +389,7 @@ describe.each(FIELDS)('$name that is typed when its field goes (#571)', (each) =
     const { sent, field } = await typedInTouch();
     // The typing takes its entry of back in the history in a later task.
     await act(() => Promise.resolve());
-    // What a browser tells of a new address: `popstate` first, as for back, which happy-dom leaves
-    // out, and then `hashchange`.
-    window.history.replaceState(null, '', `#/models/${MODEL}/views/${OTHER_VIEW}`);
-    act(() => {
-      window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
-    });
-    act(() => {
-      window.dispatchEvent(new Event('hashchange'));
-    });
+    openOtherView();
     await waitFor(() => {
       expect(field.isConnected).toBe(false);
     });
@@ -390,6 +434,21 @@ describe.each(FIELDS)('$name that is typed when its field goes (#571)', (each) =
     },
   );
 
+  it('applies once to its object at another tab, in both shells', async () => {
+    const { sent, field } = await typedInTouch();
+    const other = each.touch.tab === 'Style' ? 'Details' : 'Style';
+    const sheet = screen.getByRole('complementary', { name: 'Details' });
+    fireEvent.click(within(sheet).getByRole('button', { name: other }));
+    expect(field.isConnected).toBe(false);
+    await expectSent(sent, each.operation);
+    cleanup();
+
+    const classic = await typedInClassic();
+    fireEvent.click(screen.getByRole('tab', { name: 'Analysis' }));
+    expect(classic.field.isConnected).toBe(false);
+    await expectSent(classic.sent, each.operation);
+  });
+
   it('applies once when its field is left in the render in which it goes, in the classic shell', async () => {
     const { sent, press, field } = await typedInClassic();
     act(() => {
@@ -400,6 +459,18 @@ describe.each(FIELDS)('$name that is typed when its field goes (#571)', (each) =
     await expectSent(sent, each.operation);
   });
 });
+
+/** The user may only read the model from now on, which the event stream tells. */
+function mayOnlyRead() {
+  server.use(
+    http.get(`*/api/models/${MODEL}`, () =>
+      HttpResponse.json({ ...fixtures.model, access: { role: 'reader', manage: false } }),
+    ),
+  );
+  act(() => {
+    FakeEventSource.opened.at(-1)?.emit('access', {});
+  });
+}
 
 describe('what leaves nothing behind when a field goes (#571)', () => {
   /** A field of Client's sheet in the touch shell. */
@@ -487,22 +558,6 @@ describe('what leaves nothing behind when a field goes (#571)', () => {
     await expectSent(sent, { type: 'rename', name: 'Customer' });
   });
 
-  it('a label expression that a refusal gave back is not sent again in the classic shell either', async () => {
-    const sent = operations(recorded.fixedFolderError);
-    const press = await showClassic('Label');
-    const field = await screen.findByLabelText<HTMLTextAreaElement>('Label Expression');
-    type(field, '${type}');
-    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
-    await waitFor(() => {
-      expect(sent).toHaveLength(1);
-    });
-    await settled();
-    expect(field.value).toBe('${type}');
-    fireEvent.blur(field);
-    press('Choose another');
-    await expectSent(sent, { type: 'setLabelExpression' });
-  });
-
   it.each([
     { way: 'the button of a sheet over the page', applies: true },
     { way: 'Escape in a sheet over the page', applies: false },
@@ -525,23 +580,52 @@ describe('what leaves nothing behind when a field goes (#571)', () => {
     await expectSent(sent, ...(applies ? [{ type: 'rename', name: 'Another model' }] : []));
   });
 
-  it('a user who may only read now changes nothing, and is told so', async () => {
+  it('a user who may only read by the time of going changes nothing, and is told so', async () => {
     const sent = operations();
-    const { field } = await fieldOfClient('Details', 'Name');
-    type(field, 'Customer');
-    server.use(
-      http.get(`*/api/models/${MODEL}`, () =>
-        HttpResponse.json({ ...fixtures.model, access: { role: 'reader', manage: false } }),
-      ),
-    );
-    act(() => {
-      FakeEventSource.opened.at(-1)?.emit('access', {});
+    await showTouch();
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Model Properties' }));
+    const sheet = await screen.findByRole('dialog', { name: fixtures.model.name });
+    const field = await within(sheet).findByLabelText<HTMLInputElement>('Name');
+    type(field, 'Another model');
+    mayOnlyRead();
+    await waitFor(() => {
+      expect(field.readOnly).toBe(true);
     });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
     expect((await screen.findByRole('alert')).textContent).toContain(
       'You may read this model, not change it.',
     );
-    expect(field.isConnected).toBe(false);
     await expectSent(sent);
+  });
+
+  it('the access of that moment decides, also when it changes in the render in which the user goes', async () => {
+    const sent = operations();
+    const rename = { type: 'rename', ...onClient, name: 'Customer' } as Operation;
+    function Field() {
+      const { run } = useEditingActions();
+      useLeaving(() => void run('Rename', rename));
+      return <p>A field</p>;
+    }
+    const queries = new QueryClient();
+    const at = (place: string, canEdit: boolean) => (
+      // As the app runs while it is developed: every effect ends once and begins again.
+      <StrictMode>
+        <QueryClientProvider client={queries}>
+          <EditingProvider modelId={MODEL} canEdit={canEdit}>
+            <Notices />
+            <Place at={place}>{place === 'here' ? <Field /> : null}</Place>
+          </EditingProvider>
+        </QueryClientProvider>
+      </StrictMode>
+    );
+    const { rerender } = render(at('here', true));
+    rerender(at('there', false));
+    expect(notices()).toEqual(['You may read this model, not change it.']);
+    await expectSent(sent);
+    rerender(at('here', true));
+    rerender(at('there', true));
+    await expectSent(sent, rename);
   });
 });
 
@@ -554,8 +638,7 @@ describe('what is typed for several objects (#571)', () => {
       expected: versions[id],
     })),
   });
-
-  it.each([
+  const KINDS = [
     {
       name: 'Fill Opacity',
       text: '100',
@@ -571,22 +654,134 @@ describe('what is typed for several objects (#571)', () => {
       text: '${type}',
       operation: { type: 'setLabelExpression', expression: '${type}' },
     },
-  ])(
+  ];
+
+  /** Types it for Client and Insurant in the Style tab of the touch shell. */
+  async function typedForBoth(name: string, text: string) {
+    const shown = await showTouch();
+    shown.press(CLIENT);
+    await shown.openSheet('Style');
+    shown.press(INSURANT, { ctrlKey: true });
+    await within(shown.sheet()).findByRole('heading', { name: '2 selected objects' });
+    const field = await within(shown.sheet()).findByLabelText<HTMLInputElement>(name);
+    field.focus();
+    type(field, text);
+    return { ...shown, field };
+  }
+
+  it.each(KINDS)(
     'applies $name to them, and not to one that is selected as well since',
     async ({ name, text, operation }) => {
       const sent = operations();
-      const { press, openSheet, sheet } = await showTouch();
-      press(CLIENT);
-      await openSheet('Style');
-      press(INSURANT, { ctrlKey: true });
-      await within(sheet()).findByRole('heading', { name: '2 selected objects' });
-      type(await within(sheet()).findByLabelText(name), text);
+      const { press, sheet } = await typedForBoth(name, text);
       press(REGISTRATION, { ctrlKey: true });
       await within(sheet()).findByRole('heading', { name: '3 selected objects' });
       expect(within(sheet()).getByLabelText(name)).not.toHaveProperty('value', text);
       await expectSent(sent, both(operation));
     },
   );
+
+  it.each(
+    KINDS.flatMap((kind) => [
+      { ...kind, gone: 'another one', deletes: INSURANT, stays: CLIENT },
+      { ...kind, gone: 'the one shown', deletes: CLIENT, stays: INSURANT },
+    ]),
+  )(
+    'keeps $name with its focus when another tab deletes $gone, and applies it to the one that is left',
+    async ({ name, text, operation, deletes, stays }) => {
+      const sent = operations();
+      const { press, sheet, field } = await typedForBoth(name, text);
+      deleted({ figures: [deletes] });
+      await waitFor(() => {
+        expect(within(sheet()).queryByRole('heading', { name: '2 selected objects' })).toBeNull();
+      });
+      await settled();
+      expect(field.isConnected).toBe(true);
+      expect(document.activeElement).toBe(field);
+      expect(field.value).toBe(text);
+      expect(sent).toEqual([]);
+
+      press(REGISTRATION);
+      expect(field.isConnected).toBe(false);
+      await expectSent(sent, {
+        ...operation,
+        target: { kind: 'component', id: stays },
+        expected: versions[stays],
+      });
+      expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
+
+  it.each([
+    { tab: 'Appearance', name: 'Fill Opacity', text: '100', operation: KINDS[0]?.operation },
+    { tab: 'Label', name: 'Label Expression', text: '${type}', operation: KINDS[2]?.operation },
+    {
+      tab: 'Main',
+      name: 'Name:',
+      text: 'Customer',
+      operation: { type: 'rename', name: 'Customer', ...onClient },
+    },
+  ])(
+    'keeps the $tab field of the classic shell too, but with the object that it shows',
+    async ({ tab, name, text, operation }) => {
+      const sent = operations();
+      const pair = [clientFigure, insurantFigure];
+      const press = await showClassic(tab, pair, [], [clientFigure]);
+      const field = await screen.findByLabelText<HTMLInputElement>(name);
+      field.focus();
+      type(field, text);
+      press('Keep what is left');
+      await settled();
+      expect(field.isConnected).toBe(true);
+      expect(document.activeElement).toBe(field);
+      expect(field.value).toBe(text);
+      expect(sent).toEqual([]);
+      press('Choose another');
+      await expectSent(sent, { ...onFigure, ...operation });
+      cleanup();
+
+      // The panel is that of the first object, and goes with it.
+      const again = operations();
+      const choose = await showClassic(tab, pair, [], [insurantFigure]);
+      const first = await screen.findByLabelText<HTMLInputElement>(name);
+      type(first, text);
+      choose('Keep what is left');
+      expect(first.isConnected).toBe(false);
+      await screen.findByLabelText(name);
+      choose('Choose another');
+      await expectSent(again);
+    },
+  );
+
+  it('gives a name up with the object shown, also when what was read of the next one shows at once', async () => {
+    const sent = operations();
+    const pair = [clientFigure, insurantFigure];
+    const press = await showClassic('Main', pair, [insurantFigure], [insurantFigure]);
+    press('Choose another');
+    const name = () => screen.findByLabelText('Name:');
+    await waitFor(async () => {
+      expect(await name()).toHaveProperty('value', 'Another');
+    });
+    press('Choose');
+    await waitFor(async () => {
+      expect(await name()).toHaveProperty('value', client.name);
+    });
+    type(await name(), 'Cus');
+    press('Keep what is left');
+    // Its version is not the one that the name was typed at.
+    expect(screen.getByLabelText('Name:')).toHaveProperty('value', 'Another');
+    press('Choose nothing');
+    await expectSent(sent);
+  });
+
+  it('leaves the same objects too when the user selects them again after one of them was gone', async () => {
+    const sent = operations();
+    const press = await showClassic('Main', [clientFigure], [insurantFigure], [insurantFigure]);
+    press('Keep what is left');
+    type(await screen.findByLabelText('Name:'), 'Payer');
+    press('Choose');
+    await expectSent(sent, { type: 'rename', name: 'Payer', target: { id: insurantFigure.id } });
+  });
 
   it('applies a label expression to the figure of a concept, and not to another figure of it', async () => {
     const sent = operations();
@@ -601,91 +796,131 @@ describe('what is typed for several objects (#571)', () => {
     await expectSent(sent, { type: 'setLabelExpression', expression: '${type}', ...onFigure });
   });
 
+  /** The versions of concepts as they are now, of which some are gone. */
+  function versionsWithout(...gone: readonly string[]) {
+    server.use(
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids
+            .filter((id) => !gone.includes(id))
+            .map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+          missing: ids.filter((id) => gone.includes(id)),
+        });
+      }),
+    );
+  }
+  const registrationFigure = figureOf('521', 'Claim Registration Service', REGISTRATION);
+  const renames = (...ids: readonly string[]) =>
+    ids.map((id) => ({
+      type: 'rename',
+      target: { kind: 'concept', id },
+      name: 'Customer',
+      expected: id === client.id ? client.version : `v-${id}`,
+    }));
+
   it('applies a name to the concepts that it was typed for, also when as many others follow', async () => {
     const sent = operations();
-    const other = fixtures.concepts['521'];
-    server.use(
-      http.get('*/api/models/:modelId/versions', ({ request }) =>
-        HttpResponse.json({
-          items: new URL(request.url).searchParams
-            .getAll('ids')
-            .map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
-          missing: [],
-        }),
-      ),
-    );
+    versionsWithout();
     const press = await showClassic(
       'Main',
-      [clientFigure, figureOf('521', other?.label ?? '', REGISTRATION)],
+      [clientFigure, registrationFigure],
       [clientFigure, insurantFigure],
     );
     type(await screen.findByLabelText('Name:'), 'Customer');
     press('Choose another');
-    await expectSent(sent, {
-      type: 'compound',
-      operations: [
-        { type: 'rename', target: { id: client.id }, name: 'Customer' },
-        { type: 'rename', target: { id: '521' }, name: 'Customer' },
-      ],
-    });
+    await expectSent(sent, { type: 'compound', operations: renames(client.id, '521') });
   });
+
+  it.each([
+    {
+      gone: ['521'],
+      sends: { type: 'compound', operations: renames(client.id, insurantFigure.id) },
+    },
+    { gone: ['521', insurantFigure.id], sends: renames(client.id)[0] ?? {} },
+  ])(
+    'applies a name to the concepts that are left when some are gone (%#), but not one that is entered',
+    async ({ gone, sends }) => {
+      const sent = operations();
+      versionsWithout(...gone);
+      const all = [clientFigure, registrationFigure, insurantFigure];
+      const press = await showClassic('Main', all, []);
+      type(await screen.findByLabelText('Name:'), 'Customer');
+      press('Choose another');
+      await expectSent(sent, sends);
+      expect(screen.queryByRole('alert')).toBeNull();
+
+      press('Choose');
+      const field = await screen.findByLabelText('Name:');
+      type(field, 'Customer');
+      fireEvent.keyDown(field, { key: 'Enter' });
+      await expectSent(sent, sends);
+      expect(notices()).toEqual([expect.stringContaining('no longer exists')]);
+    },
+  );
 });
 
-describe('what is typed for an object that is deleted meanwhile (#571)', () => {
-  /** Another tab deletes objects: the next reads do not find them. */
-  function deleted({
-    concept = false,
-    figures,
-    after,
-  }: {
-    concept?: boolean;
-    figures?: readonly string[];
-    /** What the read of the view waits for. */
-    after?: Promise<void>;
-  }) {
-    if (concept) {
-      server.use(
-        http.get(`*/api/models/${MODEL}/concepts/${client.id}`, () =>
-          HttpResponse.json(CONCEPT_GONE, { status: 404 }),
-        ),
-      );
-    }
-    if (figures !== undefined) {
-      const without = (value: unknown): unknown =>
-        Array.isArray(value)
-          ? value
-              .filter((child: { id?: string }) => !figures.includes(child.id ?? ''))
-              .map((child: Record<string, unknown>) => ({
-                ...child,
-                children: without(child.children),
-              }))
-          : value;
-      const read = fixtures.views[LAYERED];
-      server.use(
-        http.get(`*/api/models/${MODEL}/views/${LAYERED}`, async () => {
-          await after;
-          return HttpResponse.json({
-            ...read,
-            view: { ...read?.view, children: without(read?.view.children) },
-          });
-        }),
-      );
-    }
-    act(() => {
-      FakeEventSource.opened.at(-1)?.emit('change', {
-        lastChange: {
-          by: 'https://example.org/user/other',
-          at: '2026-12-13T10:00:00.000Z',
-          operation: 'delete',
-        },
-        operations: ['delete'],
-      });
-    });
+/** Another tab deletes objects: the next reads do not find them. */
+function deleted({
+  concept = false,
+  figures,
+  after,
+}: {
+  concept?: boolean;
+  figures?: readonly string[];
+  /** What the read of the view waits for. */
+  after?: Promise<void>;
+}) {
+  if (concept) {
+    server.use(
+      http.get(`*/api/models/${MODEL}/concepts/${client.id}`, () =>
+        HttpResponse.json(CONCEPT_GONE, { status: 404 }),
+      ),
+    );
   }
+  if (figures !== undefined) {
+    const without = (value: unknown): unknown =>
+      Array.isArray(value)
+        ? value
+            .filter((child: { id?: string }) => !figures.includes(child.id ?? ''))
+            .map((child: Record<string, unknown>) => ({
+              ...child,
+              children: without(child.children),
+            }))
+        : value;
+    const read = fixtures.views[LAYERED];
+    server.use(
+      http.get(`*/api/models/${MODEL}/views/${LAYERED}`, async () => {
+        await after;
+        return HttpResponse.json({
+          ...read,
+          view: { ...read?.view, children: without(read?.view.children) },
+        });
+      }),
+    );
+  }
+  changedElsewhere('delete');
+}
 
+/** Tells of a change that another tab made, after which its objects are read again. */
+function changedElsewhere(operation: string) {
+  act(() => {
+    FakeEventSource.opened.at(-1)?.emit('change', {
+      lastChange: {
+        by: 'https://example.org/user/other',
+        at: '2026-12-13T10:00:00.000Z',
+        operation,
+      },
+      operations: [operation],
+    });
+  });
+}
+
+describe('what is typed for an object that is deleted meanwhile (#571)', () => {
   it.each([
     { read: 'its own read', gone: { concept: true } },
     { read: 'its own read and that of its view', gone: { concept: true, figures: [CLIENT] } },
+    { read: 'the read of its view', gone: { figures: [CLIENT] } },
   ])('sends nothing and says nothing once $read did not find it', async ({ gone }) => {
     const sent = operations(OBJECT_GONE);
     const { press, openSheet } = await showTouch();
@@ -698,75 +933,92 @@ describe('what is typed for an object that is deleted meanwhile (#571)', () => {
     });
     await expectSent(sent);
     expect(screen.queryByRole('alert')?.textContent ?? '').not.toContain('Rename');
-  });
-
-  it('sends nothing once the read of its relations did not find it, before its own answers', async () => {
-    const sent = operations(OBJECT_GONE);
-    const { press, openSheet } = await showTouch();
-    press(CLIENT);
-    const field = await within(await openSheet('Details')).findByLabelText('Name');
-    type(field, 'Customer');
-    server.use(
-      http.get(`*/api/models/${MODEL}/concepts/${client.id}`, async () => {
-        await waitFor(() => {
-          expect(field.isConnected).toBe(false);
-        });
-        return HttpResponse.json(CONCEPT_GONE, { status: 404 });
-      }),
-      http.get(`*/api/models/${MODEL}/concepts/${client.id}/relations`, () =>
-        HttpResponse.json(CONCEPT_GONE, { status: 404 }),
-      ),
-    );
-    deleted({});
-    await waitFor(() => {
-      expect(field.isConnected).toBe(false);
-    });
+    // Nor when the user goes on after that.
+    press(INSURANT);
     await expectSent(sent);
   });
 
-  it('sends nothing while the read that did not find it is tried again', async () => {
+  it.each([
+    { kind: 'folder', id: fixtures.tree.items[0]?.id ?? '', code: 'FolderNotFound' },
+    { kind: 'view', id: LAYERED, code: 'ViewNotFound' },
+  ] as const)('sends nothing for a $kind that a read did not find', async ({ kind, id, code }) => {
     const sent = operations(OBJECT_GONE);
-    const { press, openSheet, sheet, queries } = await showTouch();
-    // As the app does (`main.tsx`): a failed read is tried once more, after a while.
-    queries.setDefaultOptions({ queries: { retry: 1, retryDelay: 60_000 } });
-    press(CLIENT);
-    type(await within(await openSheet('Details')).findByLabelText('Name'), 'Customer');
-    const concept = conceptQuery(MODEL, client.id).queryKey;
-    const view = gate();
-    deleted({ concept: true, figures: [CLIENT], after: view.passed });
+    const selected = { id, kind, type: '', label: '' };
+    const press = await showClassic('Main', [selected]);
+    const field = await screen.findByLabelText('Documentation:');
+    type(field, 'What it holds.');
+    const path = kind === 'folder' ? `tree/${id}` : `views/${id}`;
+    server.use(
+      http.get(`*/api/models/${MODEL}/${path}`, () =>
+        HttpResponse.json({ statusCode: 404, message: `No ${kind}`, code }, { status: 404 }),
+      ),
+    );
+    changedElsewhere('delete');
     await waitFor(() => {
-      expect(queries.getQueryState(concept)?.fetchFailureReason).toBeTruthy();
+      expect(field.isConnected).toBe(false);
     });
-    expect(queries.getQueryState(concept)?.error).toBeNull();
-    view.open();
-    await within(sheet()).findByRole('heading', { name: 'Layered View' });
-    await act(() => Promise.resolve());
-    expect(sent).toEqual([]);
+    press('Choose another');
+    await expectSent(sent);
   });
 
-  it('sends nothing for a figure that left the view, and the edit of the others for several', async () => {
+  it('sends nothing for a figure that left the view', async () => {
     const sent = operations();
     const { press, openSheet, sheet } = await showTouch();
     press(CLIENT);
     type(await within(await openSheet('Style')).findByLabelText('Fill Opacity'), '100');
     deleted({ figures: [CLIENT] });
     await within(sheet()).findByRole('heading', { name: 'Layered View' });
-    await expectSent(sent);
-
     press(INSURANT);
-    press(REGISTRATION, { ctrlKey: true });
-    await within(sheet()).findByRole('heading', { name: '2 selected objects' });
-    type(await within(sheet()).findByLabelText('Fill Opacity'), '50');
-    deleted({ figures: [CLIENT, REGISTRATION] });
+    await expectSent(sent);
+  });
+
+  it('applies to an object that was brought back, whatever an older read of it answered', async () => {
+    const sent = operations();
+    const lists = { gone: true };
+    server.use(
+      http.get(`*/api/models/${MODEL}/concepts/${client.id}/:list`, () =>
+        lists.gone
+          ? HttpResponse.json(CONCEPT_GONE, { status: 404 })
+          : HttpResponse.json({ items: [] }),
+      ),
+    );
+    // Its relations and views are read by the Analysis tab alone, and keep their error.
+    const press = await showClassic('Analysis');
+    await screen.findByRole('alert');
+    lists.gone = false;
+    press('Choose another');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Main' }));
+    press('Choose');
     await waitFor(() => {
-      expect(sent).toHaveLength(1);
+      expect(screen.getByLabelText('Name:')).toHaveProperty('value', client.name);
     });
-    await expectSent(sent, {
-      type: 'compound',
-      operations: [{ target: { kind: 'component', id: INSURANT }, formats: { alpha: 50 } }],
-    });
-    expect((sent[0] as { operations: unknown[] }).operations).toHaveLength(1);
+    type(screen.getByLabelText('Name:'), 'Customer');
+    press('Choose another');
+    await expectSent(sent, { type: 'rename', name: 'Customer', ...onClient });
+  });
+
+  it('says nothing either when another view opens, or when it is the last one left of several', async () => {
+    const sent = operations(OBJECT_GONE);
+    const { press, openSheet } = await showTouch();
+    press(CLIENT);
+    type(await within(await openSheet('Details')).findByLabelText('Name'), 'Customer');
+    await act(() => Promise.resolve());
+    openOtherView();
+    await expectSent(sent, { type: 'rename', name: 'Customer' });
     expect(screen.queryByRole('alert')).toBeNull();
+    cleanup();
+
+    server.use(
+      http.get('*/api/models/:modelId/versions', () =>
+        HttpResponse.json({ items: [], missing: [insurantFigure.id] }),
+      ),
+    );
+    const again = operations(OBJECT_GONE);
+    const choose = await showClassic('Main', [clientFigure, insurantFigure], []);
+    type(await screen.findByLabelText('Name:'), 'Customer');
+    choose('Choose another');
+    await expectSent(again, { type: 'rename', name: 'Customer', ...onClient });
+    expect(notices()).toEqual([]);
   });
 
   it('tells of it for several, which get no edit when the app-api finds that one is gone', async () => {
@@ -780,45 +1032,6 @@ describe('what is typed for an object that is deleted meanwhile (#571)', () => {
     press(REGISTRATION);
     await expectSent(sent, { type: 'compound' });
     expect(screen.getByRole('alert').textContent).toContain('no longer exists');
-  });
-
-  it('sends every other edit, also of an object that a read did not find, as one that Undo brought back', async () => {
-    const sent = operations();
-    server.use(
-      http.get(`*/api/models/${MODEL}/concepts/${client.id}`, () =>
-        HttpResponse.json(CONCEPT_GONE, { status: 404 }),
-      ),
-    );
-    const rename = { type: 'rename', ...onClient, name: 'Customer' } as Operation;
-    function Edits() {
-      const { run, leaving } = useEditingActions();
-      const { isError } = useQuery(conceptQuery(MODEL, client.id));
-      const edit = () => void run('Rename', rename);
-      return isError ? (
-        <>
-          <button type="button" onClick={edit}>
-            Edit
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              leaving(edit);
-            }}
-          >
-            Leave
-          </button>
-        </>
-      ) : null;
-    }
-    renderWithProviders(
-      <EditingProvider modelId={MODEL} canEdit>
-        <Edits />
-      </EditingProvider>,
-    );
-    fireEvent.click(await screen.findByRole('button', { name: 'Leave' }));
-    await expectSent(sent);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    await expectSent(sent, rename);
   });
 
   it('says nothing when only the app-api finds that it is gone, and tells of any other refusal', async () => {
@@ -842,5 +1055,319 @@ describe('what is typed for an object that is deleted meanwhile (#571)', () => {
     press(CLIENT);
     await expectSent(refused, { type: 'rename', name: 'Holder' });
     expect(screen.getByRole('alert').textContent).toContain('Rename was not done');
+  });
+});
+
+describe('a field that goes while the user stays (#571)', () => {
+  /** A name typed for Client in the touch shell. */
+  async function typedName() {
+    const sent = operations();
+    const shown = await showTouch();
+    shown.press(CLIENT);
+    const field = await within(await shown.openSheet('Details')).findByLabelText('Name');
+    type(field, 'Cus');
+    return { ...shown, sent, field };
+  }
+  const gone = (field: HTMLElement) =>
+    waitFor(() => {
+      expect(field.isConnected).toBe(false);
+    });
+
+  it('sends nothing when the read of its panel fails', async () => {
+    const { sent, field, press, sheet } = await typedName();
+    server.use(
+      http.get(`*/api/models/${MODEL}/concepts/${client.id}/relations`, () =>
+        HttpResponse.json(
+          { statusCode: 503, message: 'Not now', code: 'Unavailable' },
+          { status: 503 },
+        ),
+      ),
+    );
+    changedElsewhere('rename');
+    await gone(field);
+    expect(within(sheet()).getByRole('alert').textContent).toContain('Not now');
+    press(INSURANT);
+    await expectSent(sent);
+  });
+
+  it.each(FIELDS.filter(({ classic }) => classic.tab === 'Appearance'))(
+    'does not hear $name that the browser reports as it takes the field off the page',
+    async ({ classic, text, operation }) => {
+      // As Chromium does for the field that holds the focus.
+      const remove = Object.getOwnPropertyDescriptor(Node.prototype, 'removeChild')?.value as (
+        this: Node,
+        child: Node,
+      ) => Node;
+      const reports = vi.spyOn(Node.prototype, 'removeChild').mockImplementation(function (
+        this: Node,
+        child: Node,
+      ) {
+        document.activeElement?.dispatchEvent(new Event('change', { bubbles: true }));
+        return remove.call(this, child);
+      });
+      const sent = operations();
+      const press = await showClassic(classic.tab);
+      const typed = async () => {
+        const field = await screen.findByLabelText(classic.field);
+        field.focus();
+        type(field, text);
+        reports.mockClear();
+        return field;
+      };
+      await typed();
+      press('Choose another');
+      expect(reports).toHaveBeenCalled();
+      await expectSent(sent, operation);
+
+      press('Choose');
+      const field = await typed();
+      server.use(
+        http.get(`*/api/models/${MODEL}/views/${LAYERED}`, () =>
+          HttpResponse.json(
+            { statusCode: 503, message: 'Not now', code: 'Unavailable' },
+            { status: 503 },
+          ),
+        ),
+      );
+      changedElsewhere('setFormat');
+      await gone(field);
+      expect(reports).toHaveBeenCalled();
+      await expectSent(sent, operation);
+    },
+  );
+
+  it('sends nothing, and says nothing, when the user may only read from then on', async () => {
+    const { sent, field, press } = await typedName();
+    mayOnlyRead();
+    await gone(field);
+    press(INSURANT);
+    await expectSent(sent);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('sends nothing when the view that it lies over leaves the model', async () => {
+    const { sent, field } = await typedName();
+    server.use(
+      http.get(`*/api/models/${MODEL}/views/${LAYERED}`, () =>
+        HttpResponse.json(
+          { statusCode: 404, message: 'No view', code: 'ViewNotFound' },
+          { status: 404 },
+        ),
+      ),
+    );
+    changedElsewhere('delete');
+    await gone(field);
+    await waitFor(() => {
+      expect(window.location.hash).toBe(`#/models/${MODEL}`);
+    });
+    await expectSent(sent);
+  });
+
+  it('sends nothing when the user loses the access to the model', async () => {
+    const { sent, field } = await typedName();
+    server.use(
+      http.get(`*/api/models/${MODEL}`, () =>
+        HttpResponse.json(
+          { statusCode: 403, message: 'No access', code: 'Forbidden' },
+          { status: 403 },
+        ),
+      ),
+    );
+    act(() => {
+      FakeEventSource.opened.at(-1)?.emit('access', {});
+    });
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/');
+    });
+    await gone(field);
+    await expectSent(sent);
+  });
+
+  describe('as a screen fails (#328)', () => {
+    beforeEach(() => {
+      // React and the boundary report the error; the test keeps the output clean.
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+    /** Fails once the selection holds Insurant, or once it is told to. */
+    function Breaks() {
+      const { selection } = useWorkbench();
+      const [broken, setBroken] = useState(false);
+      if (broken || selection.some(({ id }) => id === insurantFigure.id)) {
+        throw new Error('The screen broke');
+      }
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            setBroken(true);
+          }}
+        >
+          Break
+        </button>
+      );
+    }
+
+    it.each([
+      { when: 'by itself', button: 'Break' },
+      { when: 'as it shows what the user went to', button: 'Choose another' },
+    ])('sends nothing when it fails $when, as its text says', async ({ button }) => {
+      const sent = operations();
+      renderWithProviders(
+        <ErrorBoundary>
+          <WorkbenchProvider access={OWNER} modelId={MODEL}>
+            <Choose name="Choose" selection={[clientFigure]} />
+            <Choose name="Choose another" selection={[insurantFigure]} />
+            <PropertiesPanel />
+            <Breaks />
+          </WorkbenchProvider>
+        </ErrorBoundary>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
+      const field = await screen.findByLabelText('Name:');
+      type(field, 'Cus');
+      fireEvent.click(screen.getByRole('button', { name: button }));
+      expect(field.isConnected).toBe(false);
+      expect(screen.getByRole('alert').textContent).toContain(
+        'A text that you were still typing is lost',
+      );
+      await expectSent(sent);
+    });
+  });
+
+  it('ends a property cell of the classic shell with its row, now and when the panel goes', async () => {
+    const sent = operations();
+    const rows = { value: [{ key: 'Owner', value: 'Sales' }] };
+    server.use(
+      http.get(`*/api/models/${MODEL}/concepts/${client.id}`, () =>
+        HttpResponse.json({ ...client, properties: rows.value }),
+      ),
+    );
+    const press = await showClassic('Properties');
+    fireEvent.doubleClick(await screen.findByRole('cell', { name: 'Sales' }));
+    const field = await screen.findByLabelText('Property value');
+    type(field, 'Marketing');
+    rows.value = [];
+    changedElsewhere('removeProperty');
+    await gone(field);
+    // Nor does the cell come back with a row there.
+    rows.value = [{ key: 'Owner', value: 'Finance' }];
+    changedElsewhere('addProperty');
+    await screen.findByRole('cell', { name: 'Finance' });
+    expect(screen.queryByLabelText('Property value')).toBeNull();
+    press('Choose another');
+    await expectSent(sent);
+  });
+});
+
+describe('a field that goes as the session ends or changes (#571)', () => {
+  const USER = 'webarchi.session.user';
+  const other = { ...session, user: { ...session.user, id: 'other', displayName: 'Another user' } };
+  /** Whose the browser's session is, as the app-api answers it: another user's, or nobody's. */
+  const sessionIs = (now: typeof session | undefined) => {
+    server.use(
+      http.get('*/api/session', () =>
+        now === undefined
+          ? HttpResponse.json(
+              { statusCode: 401, message: 'Sign in first', code: 'Unauthenticated' },
+              { status: 401 },
+            )
+          : HttpResponse.json(now),
+      ),
+    );
+  };
+  /** Another tab of the browser names whose the browser is from here on. */
+  const toldElsewhere = (userId: string | undefined) => {
+    act(() => {
+      if (userId === undefined) {
+        window.localStorage.removeItem(USER);
+      } else {
+        window.localStorage.setItem(USER, userId);
+      }
+      window.dispatchEvent(new StorageEvent('storage', { key: USER }));
+    });
+  };
+
+  /** A name and an open picker's colour, typed and chosen within the gate, in each its own shell. */
+  async function typedWithin() {
+    const calls: string[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { operation } = (await request.json()) as OperationRequest;
+        calls.push(operation.type);
+        return HttpResponse.json({ ...recorded.renameResult, versions: [], inverse: operation });
+      }),
+      http.delete('*/api/session', () => {
+        calls.push('sign-out');
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const shown = await showTouch(
+      <SessionGate>
+        <App />
+      </SessionGate>,
+    );
+    shown.press(CLIENT);
+    const field = await within(await shown.openSheet('Details')).findByLabelText('Name');
+    field.focus();
+    type(field, 'Cus');
+    return { ...shown, calls, field };
+  }
+
+  it.each([
+    {
+      what: 'nobody’s, as another tab tells',
+      now: undefined,
+      tell: () => {
+        toldElsewhere(undefined);
+      },
+    },
+    {
+      what: 'another user’s, as another tab tells',
+      now: other,
+      tell: () => {
+        toldElsewhere('other');
+      },
+    },
+    {
+      what: 'another user’s, as the page reads by itself',
+      now: other,
+      tell: () => {
+        act(() => {
+          focusManager.setFocused(false);
+          focusManager.setFocused(true);
+        });
+      },
+    },
+  ])('sends nothing when the session is $what', async ({ now, tell }) => {
+    const { calls, field } = await typedWithin();
+    sessionIs(now);
+    tell();
+    await waitFor(() => {
+      expect(field.isConnected).toBe(false);
+    });
+    await settled();
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    { what: 'here', leave: signOut },
+    { what: 'everywhere', leave: signOutEverywhere },
+  ])('applies what the field holds first when the user signs out $what', async ({ leave }) => {
+    const { calls, field, queries } = await typedWithin();
+    server.use(
+      http.post('*/api/session/end-all', () => {
+        calls.push('sign-out');
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    act(() => {
+      leave(queries);
+    });
+    await screen.findByRole('heading', { name: 'Sign in' });
+    expect(field.isConnected).toBe(false);
+    await settled();
+    expect(calls[0]).toBe('rename');
+    expect(calls.filter((call) => call === 'rename')).toHaveLength(1);
+    expect(calls).toContain('sign-out');
   });
 });

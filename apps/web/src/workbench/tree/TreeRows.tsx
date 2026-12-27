@@ -125,6 +125,8 @@ export interface TreeState {
   readonly focus: string | null;
   readonly selected: readonly string[];
   readonly serial: number;
+  /** Whether the user did not make the last change of the selection, as `select` has it. */
+  readonly kept?: boolean | undefined;
 }
 
 /** How the focus moved last: by a key without Shift, Ctrl, or Meta, which selects, or not. */
@@ -157,7 +159,7 @@ export function useTreeState(initial: string | null, selectInitial: boolean) {
   }, []);
   const setSelectedItems = useCallback((update: SetStateAction<string[]>) => {
     setState((current) => ({
-      ...current,
+      focus: current.focus,
       selected: typeof update === 'function' ? update([...current.selected]) : update,
       serial: current.serial + 1,
     }));
@@ -170,8 +172,8 @@ export function useTreeState(initial: string | null, selectInitial: boolean) {
     }
   }, []);
   /** Selects and focuses one item, as a reveal and a right click on an unselected item do. */
-  const selectOnly = useCallback((id: string) => {
-    setState((current) => ({ focus: id, selected: [id], serial: current.serial + 1 }));
+  const selectOnly = useCallback((id: string, kept?: boolean) => {
+    setState((current) => ({ focus: id, selected: [id], serial: current.serial + 1, kept }));
   }, []);
   /**
    * Takes items that left the model out of the selection. When nothing stays selected, the item
@@ -190,11 +192,11 @@ export function useTreeState(initial: string | null, selectInitial: boolean) {
             current.focus !== null && kept.includes(current.focus)
               ? current.focus
               : (kept[0] ?? null);
-          return { focus, selected: kept, serial: current.serial + 1 };
+          return { focus, selected: kept, serial: current.serial + 1, kept: true };
         }
         const [first] = current.selected;
         const parent = (first === undefined ? undefined : fallback(first)) ?? MODEL_ITEM;
-        return { focus: parent, selected: [parent], serial: current.serial + 1 };
+        return { focus: parent, selected: [parent], serial: current.serial + 1, kept: true };
       });
     },
     [],
@@ -260,7 +262,7 @@ export function useSelection(
       return;
     }
     handled.current = state.serial;
-    select(selection);
+    select(selection, state.kept);
     const [first] = data;
     if (first !== undefined) {
       onSelect?.(first);
@@ -351,7 +353,7 @@ export function useReveal(
     readonly inSight: boolean;
     readonly holds: (id: string) => boolean;
     readonly setExpandedItems: Dispatch<SetStateAction<string[]>>;
-    readonly selectOnly: (id: string) => void;
+    readonly selectOnly: (id: string, kept?: boolean) => void;
     /** Selects several items, the first in focus; a reveal of more than one item takes it. */
     readonly selectItems?: (ids: readonly string[]) => void;
     readonly virtualizer: RefObject<RowVirtualizer | undefined>;
@@ -380,7 +382,7 @@ export function useReveal(
     if (others.length > 0 && options.selectItems !== undefined) {
       options.selectItems([revealed.id, ...others.map((other) => other.id)]);
     } else {
-      options.selectOnly(revealed.id);
+      options.selectOnly(revealed.id, revealed.kept);
     }
     pendingScroll.current = revealed.id;
     // A new request has a new serial.

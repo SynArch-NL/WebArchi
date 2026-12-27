@@ -337,8 +337,11 @@ export interface DiagramOptions {
    * the diagram's own selection tool, with its modifiers and its marquee, is off meanwhile.
    */
   readonly onSelect?: (target: DiagramTarget | undefined) => void;
-  /** Called when the user changed the selection, with a press or a marquee. */
-  readonly onSelectionChange?: (selection: Selection) => void;
+  /**
+   * Called when the user changed the selection, with a press or a marquee; and with `kept` when a
+   * scene from outside lacks some of it, so that what is left of the user's selection is kept.
+   */
+  readonly onSelectionChange?: (selection: Selection, kept: boolean) => void;
   /** Called when a creation gesture ended, in the create mode. */
   readonly onCreate?: (creation: Creation) => void;
   /**
@@ -1282,7 +1285,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     scene = nextScene;
     render();
     showFeedback();
-    changeSelection(keptSelection(scene, selected));
+    changeSelection(keptSelection(scene, selected), true);
     measuredSince(UPDATE_MEASURE, start);
     options.onSceneShown?.(scene);
   };
@@ -1319,13 +1322,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     gestureOver();
   };
 
-  const changeSelection = (next: Selection) => {
+  const changeSelection = (next: Selection, kept = false) => {
     if (sameSelection(selected, next)) {
       return;
     }
     selected = next;
     showSelection();
-    options.onSelectionChange?.(selected);
+    options.onSelectionChange?.(selected, kept);
   };
 
   /** Reports the moves by the keys so far, as one change. */

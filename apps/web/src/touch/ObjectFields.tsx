@@ -3,10 +3,9 @@
 // applies on Enter or when the field is left, a text of several lines that applies when it is left
 // (with the Markdown preview of documentation), a choice, and a check box. A typed text applies at
 // the version that the field showed when the typing started (`model/draft.ts`), so that a change by
-// someone else read meanwhile conflicts rather than being overwritten. A field that goes during a
-// typing, as at a tap on another object, applies it first (`model/leaving.ts`, #571), and Escape gives
-// the typing up, as back does. Their text is at least 16 pixels, so that a phone does not zoom into
-// the field.
+// someone else read meanwhile conflicts rather than being overwritten. It also applies at a tap on
+// another object, which takes the field away (`model/leaving.ts`, #571), and Escape gives the typing
+// up, as back does. Their text is at least 16 pixels, so that a phone does not zoom into the field.
 
 import { useQuery } from '@tanstack/react-query';
 import { nameText, xmlText } from '@webarchi/editing';

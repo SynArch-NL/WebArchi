@@ -3,8 +3,8 @@
 // it is being typed; so does a reading again after an edit that was not made (the editing's
 // `revision`). The text applies at the version that the field showed when the typing started, so
 // that a change by someone else read meanwhile conflicts rather than being overwritten. A field that
-// goes during a typing applies the text first (`model/leaving.ts`, #571). In the touch shell, back
-// and Escape during a typing end it without applying it (#220).
+// goes during a typing applies the text when the user went to something else (`model/leaving.ts`,
+// #571). In the touch shell, back and Escape during a typing end it without applying it (#220).
 
 import { useEffect, useRef, useState } from 'react';
 

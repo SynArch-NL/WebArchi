@@ -34,6 +34,7 @@ import {
 } from '../exchange/exchangeDialogs.ts';
 import { canEditWith, isOwnerWith } from '../model/access.ts';
 import { closeFindReplace, openFindReplace } from '../model/findReplace.ts';
+import { useUserSelection } from '../model/leaving.ts';
 import { requestValidation } from '../model/validation.ts';
 import {
   closeManager,
@@ -87,7 +88,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
    */
   const [handover] = useState(() => peekHandover(modelId));
   const applied = useRef(false);
-  const [selection, setSelection] = useState<readonly string[]>([]);
+  const { selection, made: selectionMade, select: setSelection } = useUserSelection(componentKey);
   const [picking, setPicking] = useState(false);
   /** The search over the model (`🔍`), the object it chose, and an element to add to the view. */
   const [searching, setSearching] = useState(false);
@@ -343,7 +344,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     if (viewId !== undefined) {
       rememberView(modelId, viewId);
     }
-  }, [modelId, viewId, handover]);
+  }, [modelId, viewId, handover, setSelection]);
   // Without a view, and without one still coming from a switch, the picker opens: at the start,
   // and when the view left the model.
   useEffect(() => {
@@ -729,6 +730,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             onDetailsOpenChange={setDetailsOpen}
             onChoose={setObject}
             selection={selection}
+            selectionMade={selectionMade}
             onSelect={setSelection}
             validatorCount={validatorCount}
             onValidator={() => {
@@ -925,6 +927,9 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     </div>
   );
 }
+
+/** The key of a selected component: its ID. */
+const componentKey = (id: string) => id;
 
 /** No elements: the picker without a view marks none as shown. */
 const NOTHING: ReadonlySet<string> = new Set();

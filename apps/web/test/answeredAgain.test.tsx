@@ -608,8 +608,6 @@ describe("the model's own fields while the model cannot be read (#580)", () => {
     expect(failures()).toEqual([]);
     expect(field.isConnected).toBe(true);
     expect(field.value).toBe('A purpose being typed');
-    // Typed back, as a field that goes at the end of the test applies what is typed in it (#571).
-    fireEvent.change(field, { target: { value: fixtures.model.purpose } });
   });
 
   it("keep the table of the model's user properties, and the dialog that it opened", async () => {

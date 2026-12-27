@@ -4,13 +4,15 @@
 //   every move. Closed on the colour that it was opened with, as on Escape, it reports nothing, but
 //   an `input` event has brought that colour back, which ends the choice. The colour is the one held
 //   at the click that opened the picker, so whoever opens one from a program clicks it.
-// - A picker that goes, or shows another object, while it is open applies the colour that it moved
-//   to (`model/leaving.ts`, #571): the press that closes it may take its object away first.
+// - A picker that goes, or shows another object, while it is open applies the colour that it moved to
+//   when the user went to something else (`model/leaving.ts`, #571): the press that closes it may take
+//   its object away first. One that stays open after that, as a window of its own, was opened for the
+//   object before: what it reports is no choice for the object shown since, until a click opens it.
 // - It is not a controlled input: React would set a controlled value back on every input event
 //   while the picker is open, before its change event reports the choice. What it shows around an
 //   edit, and which choice applies, is the rule of `model/appliedValue.ts`.
 
-import { useEffect, useRef, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 import { useAppliedValue } from './appliedValue.ts';
 import { useLeaving } from './leaving.ts';
@@ -40,6 +42,10 @@ export function useColourPicker(
   );
   const latest = useRef(onColour);
   latest.current = onColour;
+  /** The object shown, and the one that the picker was opened for last, if it was. */
+  const shownOf = useRef(of);
+  shownOf.current = of;
+  const openedOf = useRef<{ readonly of: string | undefined } | undefined>(undefined);
   /** The colour that the open picker moved to last. */
   const moving = useRef(NO_COLOUR);
   useLeaving(() => {
@@ -50,7 +56,8 @@ export function useColourPicker(
       });
     }
   }, of);
-  useEffect(() => {
+  // Not heard any more as the input goes, which may report a change of its own then (`useLeaving`).
+  useLayoutEffect(() => {
     const element = picker.current;
     if (element === null) {
       return;
@@ -58,9 +65,13 @@ export function useColourPicker(
     let opened: string | undefined;
     const clicked = () => {
       opened = element.value;
+      openedOf.current = { of: shownOf.current };
     };
+    /** Whether the picker is still open for another object than the one shown. */
+    const outlived = () =>
+      openedOf.current !== undefined && openedOf.current.of !== shownOf.current;
     const moved = () => {
-      if (element.value === opened) {
+      if (outlived() || element.value === opened) {
         giveUp();
       } else {
         moving.current = element.value.toLowerCase();
@@ -68,6 +79,10 @@ export function useColourPicker(
       }
     };
     const changed = () => {
+      if (outlived()) {
+        giveUp();
+        return;
+      }
       const chosen = element.value.toLowerCase();
       apply(chosen, () => {
         latest.current(chosen);

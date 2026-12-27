@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next';
 
 import { loaded } from './ErrorBoundary.tsx';
 import { ModelLibrary } from './library/ModelLibrary.tsx';
+import { Place } from './model/leaving.ts';
 import { OpenModel } from './model/OpenModel.tsx';
-import { useRoute } from './routing.ts';
+import { hrefOf, useRoute } from './routing.ts';
 import { forgetHandoverOutside, useShell } from './shells/shell.ts';
 
 // The workbench and its docking layout load only when a model opens.
@@ -60,10 +61,15 @@ export function App() {
   } else {
     screen = <ModelLibrary />;
   }
-  // The same element in both shells, so that a switch keeps the open model.
-  return route.screen === 'workbench' ? (
-    <OpenModel modelId={route.modelId}>{screen}</OpenModel>
-  ) : (
-    screen
+  // The same element in both shells, so that a switch keeps the open model. The address and the shell
+  // are a place of the user, whose change leaves the fields before (`model/leaving.ts`).
+  return (
+    <Place at={`${shell} ${hrefOf(route)}`}>
+      {route.screen === 'workbench' ? (
+        <OpenModel modelId={route.modelId}>{screen}</OpenModel>
+      ) : (
+        screen
+      )}
+    </Place>
   );
 }

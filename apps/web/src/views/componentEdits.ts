@@ -83,14 +83,6 @@ export function formatSelection(content: ViewContent, ids: readonly string[]): F
   };
 }
 
-/**
- * A key that names the selected components, for the controls of their formats and texts: another
- * selection has controls of its own, so that what is typed in one applies to the components that it
- * was typed for (`model/leaving.ts`, #571), and to no component selected since.
- */
-export const selectionKey = (selection: FormatSelection): string =>
-  selection.components.map(({ id }) => id).join(' ');
-
 type SetFormat = Extract<Operation, { type: 'setFormat' }>;
 /** One operation of a compound. */
 type SingleOperation = Extract<Operation, { type: 'compound' }>['operations'][number];

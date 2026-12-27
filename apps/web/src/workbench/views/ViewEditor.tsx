@@ -328,8 +328,8 @@ function ViewEditor({
           onConnect: (drawn) => {
             void connect.current(drawn);
           },
-          onSelectionChange: (chosen) => {
-            apply.current(chosen);
+          onSelectionChange: (chosen, kept) => {
+            apply.current(chosen, kept);
           },
           // A move, a resize, and bendpoints; the scene shown; a gesture under way; and `readOnly`
           // for a reader, whose engine keeps the selection tool and changes nothing (#300).
@@ -371,7 +371,7 @@ function ViewEditor({
     selectionKnown: (chosen) => {
       // The user may have selected something in another panel since, and be typing there.
       if (selectedHere.current === keyOf(latest.current.workbench.selection)) {
-        apply.current(chosen);
+        apply.current(chosen, true);
       }
     },
     editName: (id) => {
@@ -528,9 +528,10 @@ function ViewEditor({
 
   /**
    * The workbench's selection for the engine's: the concept of each object or connection that
-   * shows one, the component itself otherwise, and the view when nothing is selected.
+   * shows one, the component itself otherwise, and the view when nothing is selected. `kept` when the
+   * user did not make another one: components left it, or their concepts are known by now.
    */
-  const applySelection = (chosenIds: Selection) => {
+  const applySelection = (chosenIds: Selection, kept = false) => {
     const current = diagram.current;
     if (current === undefined) {
       return;
@@ -583,15 +584,15 @@ function ViewEditor({
     if (first === undefined) {
       if (own !== undefined) {
         selectedHere.current = keyOf([own]);
-        now.select(own);
+        now.select(own, kept);
       }
       return;
     }
     selectedHere.current = keyOf(chosen);
-    now.select(chosen.length === 1 ? first : chosen);
+    now.select(chosen.length === 1 ? first : chosen, kept);
     const concept = chosen.find((each) => each.kind !== 'component');
     if (now.linked && concept !== undefined) {
-      void showInTree(concept.id).catch(() => undefined);
+      void showInTree(concept.id, true).catch(() => undefined);
     }
   };
   const apply = useRef(applySelection);
@@ -1026,7 +1027,7 @@ function ViewEditor({
       now.setActiveView({ id: viewId, viewpoint });
       now.diagrams.setActive(controller);
       if (now.linked) {
-        void showInTree(viewId).catch(() => undefined);
+        void showInTree(viewId, true).catch(() => undefined);
       }
     };
     /** This view is no longer the active one, when it was. */

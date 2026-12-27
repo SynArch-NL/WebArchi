@@ -21,7 +21,7 @@ import {
   type PreviewScope,
 } from '../../model/labelPreview.ts';
 import { folderLabelExpressionEdit, useEditSelection } from '../../model/propertyEdits.ts';
-import { selectionKey, type FormatSelection } from '../../views/componentEdits.ts';
+import type { FormatSelection } from '../../views/componentEdits.ts';
 import { labelExpressionEdit } from '../../views/styleControls.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
@@ -46,7 +46,7 @@ function LabelExpressionField<Version>({
   preview: PreviewScope;
 }) {
   const { t } = useTranslation();
-  const { draft: text, change, commit, leave } = useDraft(expression, version, onCommit);
+  const { draft: text, change, commit } = useDraft(expression, version, onCommit);
   const { modelId } = useWorkbench();
   const { settled, previewable, rendered } = useLabelPreview({ modelId, text, preview });
   const result = rendered.data;
@@ -66,7 +66,7 @@ function LabelExpressionField<Version>({
           onChange={(event) => {
             change(event.currentTarget.value);
           }}
-          onBlur={leave}
+          onBlur={commit}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
               event.preventDefault();
@@ -103,7 +103,6 @@ export function ComponentLabelTab({ selection }: { selection: FormatSelection })
   }
   return (
     <LabelExpressionField
-      key={selectionKey(selection)}
       expression={expressionOf(first.component)}
       version={selection.versions}
       preview={{ kind: 'component', viewId: selection.viewId, componentId: first.id }}

@@ -21,6 +21,7 @@ import type { ModelSummary } from '@webarchi/app-api-client';
 import { readStored, writeStored } from '../browserStorage.ts';
 import { EditingFor } from '../editing/EditingContext.tsx';
 import { canEditWith, isOwnerWith } from '../model/access.ts';
+import { Place, useUserSelection } from '../model/leaving.ts';
 import type { SelectedObject } from '../model/selected.ts';
 import { createDiagramHub, type DiagramHub } from './diagrams.ts';
 
@@ -54,6 +55,8 @@ export interface Revealed {
   readonly others?: readonly { readonly id: string; readonly path: readonly string[] }[];
   /** A new number for every request, so that the same item can be shown again. */
   readonly serial: number;
+  /** Whether the linked tree follows what the user selected elsewhere, as `select` has it. */
+  readonly kept?: boolean | undefined;
 }
 
 /**
@@ -94,7 +97,14 @@ export interface Workbench {
   readonly selection: readonly Selected[];
   /** The first of the selection. */
   readonly selected: Selected | undefined;
-  readonly select: (selection: Selected | readonly Selected[] | undefined) => void;
+  /**
+   * Selects objects, or none; `kept` when the user did not choose them: they are what is left of the
+   * user's selection, or takes its place, as when another tab deletes what is selected, or the same
+   * concepts in the linked tree.
+   */
+  readonly select: (selection: Selected | readonly Selected[] | undefined, kept?: boolean) => void;
+  /** The key of the selection as the user made it, for the fields of the Properties panel. */
+  readonly selectionMade: string;
   readonly activeView: ActiveView | undefined;
   readonly setActiveView: Dispatch<SetStateAction<ActiveView | undefined>>;
   readonly revealed: Revealed | undefined;
@@ -102,6 +112,7 @@ export interface Workbench {
     id: string,
     path: readonly string[],
     others?: readonly { readonly id: string; readonly path: readonly string[] }[],
+    kept?: boolean,
   ) => void;
   /** Opens a view in the editor area, or brings its tab to the front. */
   readonly openView: (view: OpenView) => void;
@@ -128,6 +139,10 @@ const WorkbenchContext = createContext<Workbench | undefined>(undefined);
 
 const NO_EDITOR_AREA = () => undefined;
 
+/** The key of a selected object: its component where it was selected in a view, or else its own. */
+const selectedKey = ({ kind, id, component }: Selected): string =>
+  component === undefined ? `${kind}:${id}` : `${component.viewId}:${component.id}`;
+
 export function WorkbenchProvider({
   modelId,
   access,
@@ -153,10 +168,17 @@ export function WorkbenchProvider({
   selectionHandedOver?: boolean;
   children: ReactNode;
 }) {
-  const [selection, setSelection] = useState<readonly Selected[]>([]);
-  const select = useCallback((next: Selected | readonly Selected[] | undefined) => {
-    setSelection(next === undefined ? [] : Array.isArray(next) ? next : [next as Selected]);
-  }, []);
+  const {
+    selection,
+    made: selectionMade,
+    select: setSelection,
+  } = useUserSelection<Selected>(selectedKey);
+  const select = useCallback(
+    (next: Selected | readonly Selected[] | undefined, kept?: boolean) => {
+      setSelection(next === undefined ? [] : Array.isArray(next) ? next : [next as Selected], kept);
+    },
+    [setSelection],
+  );
   const selected = selection[0];
   const [activeView, setActiveView] = useState<ActiveView | undefined>(initialView);
   const [revealed, setRevealed] = useState<Revealed | undefined>(undefined);
@@ -169,12 +191,14 @@ export function WorkbenchProvider({
       id: string,
       path: readonly string[],
       others?: readonly { readonly id: string; readonly path: readonly string[] }[],
+      kept?: boolean,
     ) => {
       setRevealed((previous) => ({
         id,
         path,
         ...(others === undefined || others.length === 0 ? {} : { others }),
         serial: (previous?.serial ?? 0) + 1,
+        kept,
       }));
     },
     [],
@@ -193,6 +217,7 @@ export function WorkbenchProvider({
       selection,
       selected,
       select,
+      selectionMade,
       activeView,
       setActiveView,
       revealed,
@@ -213,6 +238,7 @@ export function WorkbenchProvider({
       selection,
       selected,
       select,
+      selectionMade,
       activeView,
       revealed,
       reveal,
@@ -228,7 +254,7 @@ export function WorkbenchProvider({
   return (
     <WorkbenchContext.Provider value={value}>
       <EditingFor modelId={modelId} canEdit={canEdit}>
-        {children}
+        <Place at={selectionMade}>{children}</Place>
       </EditingFor>
     </WorkbenchContext.Provider>
   );

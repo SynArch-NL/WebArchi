@@ -167,10 +167,28 @@ describe('the Colours tab (ColoursPreferencePage)', () => {
     // Another item with the same colour of Archi's, whose picker is the same one.
     fireEvent.click(screen.getByRole('option', { name: 'Business Role' }));
     expect(picker.value).toBe(stored);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit...' }));
     pick('#123456');
     expect(await lastSent(sent, 2)).toMatchObject({
       defaults: { fillColours: { BusinessRole: '#123456' } },
     });
+  });
+
+  it('applies what an open picker moved to when another item is chosen, once and to its own item (#571)', async () => {
+    const sent = routes();
+    await openTab('Colours');
+    fireEvent.click(await screen.findByRole('option', { name: 'Business Actor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit...' }));
+    const picker = screen.getByLabelText<HTMLInputElement>(/^Choose the colour of/);
+    fireEvent.input(picker, { target: { value: '#123456' } });
+    fireEvent.click(screen.getByRole('option', { name: 'Business Role' }));
+    // A picker with a window of its own closes after that, and reports what the input shows by then.
+    fireEvent.change(picker);
+    expect(await lastSent(sent)).toMatchObject({
+      defaults: { fillColours: { BusinessActor: '#123456' } },
+    });
+    await screen.findByRole('button', { name: 'Undo Appearance Defaults' });
+    expect(sent).toHaveLength(1);
   });
 
   it('shows the stored colour again after Edit... that was escaped, as after Reset (#305)', async () => {

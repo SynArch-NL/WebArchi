@@ -14,7 +14,7 @@ The issue names the touch shell's fields and the colour picker of the classic sh
 - **Another selection has fields of its own.** The keys of the style's controls (`selectionKey`, `styleControls.ts`), of the label expression in both shells, and of the classic panel name every selected object. An opacity typed for two figures applied to a third one that was added to the selection meanwhile, and a label expression typed for one figure of a concept to another figure of it.
 - **Back** ends a typing without applying it while the screen stays, as before. A move to another screen reaches the same code, and now applies it (`useTyping`).
 - **Escape** in a touch field gives the typing up, as back does (`onFieldKey`, `ObjectFields.tsx`). In a sheet over the page it closes the sheet as well, as before.
-- **An object that is gone** (`EditingActions.leaving`, `apps/web/src/editing/goneObjects.ts`): a field goes also because its object was deleted. Nothing is sent once a read did not find the object, and when only the app-api finds that it is gone, no message shows. Of several objects, those that are left get the edit.
+- **An object that is gone** (`EditingActions.leaving`, `apps/web/src/editing/goneObjects.ts`): a field goes also because its object was deleted. Nothing is sent once a read did not find the object, and when only the app-api finds that it is gone, no message shows. Of several figures of a view, those that are left get the edit.
 - **A user who may only read now** changes nothing: `run` asks the access as it is, also for an edit that an earlier render made, and the reader's message shows.
 - The classic label expression is no longer sent again at every blur after a refusal gave it back.
 
@@ -44,7 +44,7 @@ No code was ported. The rule follows `PropertySectionTextControl`, which applies
 - `pnpm check` passed on the final code: 7,397 unit tests passed and 2 skipped, and the 32 performance tests passed.
 - On a fresh smoke stack with Trilibre `main` at `f1d63cd`: `pnpm smoke:integration` passed its 174 steps, and the GUI specs `touch-shell-style`, `touch-shell-back`, `touch-shell-model`, `touch-shell-views`, `formatting`, and `properties` passed 56 tests, with one skipped, the drag out of the folder view, which a phone does not have. Only the ends of four unit tests and this summary changed after that run.
 - In Chromium, with the app against the fixtures of the unit tests, before and after the change: a name, a documentation, an opacity, a label expression, and a colour of an open picker, in the classic shell by the mouse and in the touch shell by the mouse and a finger, at another figure and at the background. Before, 21 of the 30 lost the value; now each is sent once, for its object. Also a connection, the sheet's button, a swipe, back, Escape, the other tab, another view, the library, and the sheet over the page.
-- Mutations: 36 one-line changes to the code, each of which fails a test.
+- Mutations: 35 one-line changes to the code, each of which fails a test.
 - Not run: the rest of the GUI suite, which CI runs, any browser but Chromium (WebKit waits for #206), and the comparison with Archi's images, as nothing is drawn in another way.
 
 ## Known limitations and follow-up

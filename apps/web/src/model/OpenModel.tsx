@@ -78,7 +78,9 @@ function OpenModelProvider({ modelId, children }: { modelId: string; children: R
       }),
     [client, modelId],
   );
-  const canEdit = canEditWith(model.data?.access);
+  // An access that is lost allows no edit, so that what is typed as the screen goes sends none (#571).
+  const canEdit =
+    !(model.isError && lostAccess(model.error, true)) && canEditWith(model.data?.access);
   return (
     <OpenModelContext.Provider value={modelId}>
       <EditingFor modelId={modelId} canEdit={canEdit}>
