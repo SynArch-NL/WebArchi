@@ -9,7 +9,6 @@ import type { QueryClient } from '@tanstack/react-query';
 import { waitFor } from '@testing-library/react';
 import type {
   LastChange,
-  ModelDetails,
   Operation,
   OperationRequest,
   OperationResult,
@@ -17,7 +16,6 @@ import type {
 import { http, HttpResponse } from 'msw';
 import { expect } from 'vitest';
 
-import { sameChange } from '../src/api/modelEvents.ts';
 import { queryKeys } from '../src/api/queries.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
@@ -47,6 +45,9 @@ interface StoredObject {
 /** An answer that the app-api refuses an edit with. */
 class Refused extends Error {}
 
+/** Reads of the view that are held until their gate is opened; `begun` tells whether one has begun. */
+export type HeldReads = Gate & { readonly begun: () => boolean };
+
 export interface StoredView {
   /** The operations sent, dry runs left out, in their order. */
   readonly sent: Operation[];
@@ -62,23 +63,22 @@ export interface StoredView {
   readonly holdStore: (type: Operation['type']) => Gate;
   /** Holds the answer of the next operation of a type, which is stored by then. */
   readonly holdAnswer: (type: Operation['type']) => Gate;
-  /** Loses the answer of the next operation of a type, which is stored all the same. */
+  /** Loses the answer of the next operation of a type, which is stored all the same (status 0). */
   readonly loseAnswer: (type: Operation['type']) => void;
   /** Refuses the next operation of a type as a conflict, and stores nothing of it. */
   readonly refuse: (type: Operation['type']) => void;
+  /** Answers the next operation of a type as one that changes nothing, and stores nothing of it. */
+  readonly leaveUnchanged: (type: Operation['type']) => void;
   /**
-   * Holds the next read of the view, which is the one for the screen after an edit; `begun` tells
-   * whether it came. What reads the view after it is answered at once.
+   * Holds every read of the view that begins while `which` holds (`holdStaleReads`, `storedUnread`),
+   * whoever makes it: the client gives a read up and starts it again as an answer comes, and it cannot
+   * be told here from one that a gesture makes itself. Opened, it opens those asked for before it too.
    */
-  readonly holdRead: () => Gate & { readonly begun: () => boolean };
+  readonly holdReadsWhile: (which: () => boolean) => HeldReads;
   /** Holds every read of the view from now on, those that follow one another among them. */
   readonly holdReads: () => Gate;
-  /** How many times the view was read. */
-  readonly reads: () => number;
   /** Calls `tell` as each read of the view begins, until the function that it gives is called. */
   readonly onRead: (tell: () => void) => () => void;
-  /** The last change that the last answer told. */
-  readonly lastChange: () => LastChange | undefined;
   /** What someone else stores in the view, which no operation of the test's own tells. */
   readonly byAnother: {
     /** A note at the end of a container. */
@@ -91,10 +91,21 @@ export interface StoredView {
 }
 
 /**
- * Makes an edit, or undoes one, and waits until the view has read itself after the answer: until a
- * read of the view began while the query client held the last change that the answer told, and every
- * read ended. The status is counted before the answer is on its way, and the Properties read the view
- * as an object is selected, so neither of the two tells that the edit is answered.
+ * Whether the view is to be read again: an answer to an edit, or another tab's change, marked what was
+ * read stale, and no read answered since. It tells the read for the screen from one that the Properties
+ * or a gesture make, which may begin while the edit is under way and says nothing of it.
+ */
+const viewStale = (client: QueryClient) =>
+  client.getQueryState(queryKeys.view(fixtures.MODEL_ID, LAYERED))?.isInvalidated === true;
+
+/** Holds the reads of the view after an answer or another tab's change. */
+export const holdStaleReads = (client: QueryClient, stored: StoredView): HeldReads =>
+  stored.holdReadsWhile(() => viewStale(client));
+
+/**
+ * Makes an edit, or undoes one, and waits until the view has read itself after the answer. A read
+ * counts when it began once the edit was answered and the client knew that: the status is counted
+ * before the answer is on its way.
  */
 export async function storedAndRead(
   client: QueryClient,
@@ -104,9 +115,7 @@ export async function storedAndRead(
   const answers = stored.statuses.length;
   let readAfter = false;
   const end = stored.onRead(() => {
-    const model = client.getQueryData<ModelDetails>(queryKeys.model(fixtures.MODEL_ID));
-    readAfter ||=
-      stored.statuses.length > answers && sameChange(model?.lastChange, stored.lastChange());
+    readAfter ||= stored.statuses.length > answers && viewStale(client);
   });
   await make();
   await waitFor(() => {
@@ -114,6 +123,27 @@ export async function storedAndRead(
   });
   end();
   await readsSettled();
+}
+
+/**
+ * Makes an edit, or undoes one, and waits until it is answered and the view has not read it: the read
+ * that follows the answer began, and nothing reads the view from then on until the gate that this gives
+ * is opened, a gesture that reads it itself neither.
+ */
+export async function storedUnread(
+  client: QueryClient,
+  stored: StoredView,
+  make: () => void | Promise<void>,
+): Promise<HeldReads> {
+  const answers = stored.statuses.length;
+  const reads = stored.holdReadsWhile(() => stored.statuses.length > answers && viewStale(client));
+  await make();
+  await waitFor(() => {
+    expect(reads.begun()).toBe(true);
+  });
+  // No read answered since, so nothing on the screen comes from one that has the edit.
+  expect(viewStale(client)).toBe(true);
+  return reads;
 }
 
 /** Answers the reads and the edits of the Layered View from now on (see the header). */
@@ -363,37 +393,35 @@ export function storedView(): StoredView {
 
   const sent: Operation[] = [];
   const statuses: number[] = [];
-  const stores = new Map<Operation['type'], Gate>();
-  const answers = new Map<Operation['type'], Gate>();
+  /** The gates for the next operations of a type, in the order in which they were asked for. */
+  type Held = Map<Operation['type'], Gate[]>;
+  const stores: Held = new Map();
+  const answers: Held = new Map();
   const lost = new Set<Operation['type']>();
   const refused = new Set<Operation['type']>();
-  let heldRead: { gate: Gate; begun: boolean } | undefined;
+  const unchanged = new Set<Operation['type']>();
+  const heldWhile: { readonly gate: Gate; begun: boolean; readonly which: () => boolean }[] = [];
   let heldReads: Gate | undefined;
-  let reads = 0;
   const tellRead = new Set<() => void>();
-  let lastChange: LastChange | undefined;
   /** Holds what an operation of a type waits for, once. */
-  const holdNext = (held: Map<Operation['type'], Gate>, type: Operation['type']): Gate => {
+  const holdNext = (held: Held, type: Operation['type']): Gate => {
     const next = gate();
-    held.set(type, next);
+    held.set(type, [...(held.get(type) ?? []), next]);
     return next;
   };
-  const passHeld = async (held: Map<Operation['type'], Gate>, type: Operation['type']) => {
-    const next = held.get(type);
-    held.delete(type);
-    await next?.passed;
+  const passHeld = async (held: Held, type: Operation['type']) => {
+    await held.get(type)?.shift()?.passed;
   };
   server.use(
     http.get(`*/api/models/:modelId/views/${LAYERED}`, async () => {
-      reads += 1;
       for (const tell of tellRead) {
         tell();
       }
-      const held = heldRead?.begun === false ? heldRead : undefined;
-      if (held !== undefined) {
+      const holding = heldWhile.filter(({ which }) => which());
+      for (const held of holding) {
         held.begun = true;
-        await held.gate.passed;
       }
+      await Promise.all(holding.map(({ gate: { passed } }) => passed));
       await heldReads?.passed;
       return HttpResponse.json({
         ...read,
@@ -438,6 +466,10 @@ export function storedView(): StoredView {
       }
       sent.push(operation);
       await passHeld(stores, operation.type);
+      if (unchanged.delete(operation.type)) {
+        statuses.push(200);
+        return HttpResponse.json({ ...answer, changed: false });
+      }
       const before = new Map([...objects.keys()].map((id) => [id, versionOf(id)]));
       const viewBefore = viewVersion();
       let inverse: Operation;
@@ -465,10 +497,11 @@ export function storedView(): StoredView {
       }
       await passHeld(answers, operation.type);
       if (lost.delete(operation.type)) {
+        statuses.push(0);
         return HttpResponse.error();
       }
       statuses.push(200);
-      lastChange = {
+      const lastChange: LastChange = {
         by: 'https://example.org/actor/own',
         at: new Date(Date.UTC(2026, 0, 1, 0, 0, statuses.length)).toISOString(),
         operation: operation.type,
@@ -490,23 +523,29 @@ export function storedView(): StoredView {
     refuse: (type) => {
       refused.add(type);
     },
-    holdRead: () => {
-      const held = { gate: gate(), begun: false };
-      heldRead = held;
-      return { ...held.gate, begun: () => held.begun };
+    leaveUnchanged: (type) => {
+      unchanged.add(type);
+    },
+    holdReadsWhile: (which) => {
+      const held = { gate: gate(), begun: false, which };
+      const upToHere = heldWhile.push(held);
+      const open = () => {
+        for (const { gate: each } of heldWhile.slice(0, upToHere)) {
+          each.open();
+        }
+      };
+      return { ...held.gate, open, begun: () => held.begun };
     },
     holdReads: () => {
       heldReads = gate();
       return heldReads;
     },
-    reads: () => reads,
     onRead: (tell) => {
       tellRead.add(tell);
       return () => {
         tellRead.delete(tell);
       };
     },
-    lastChange: () => lastChange,
     byAnother: { addNote, place, remove: forget },
   };
 }

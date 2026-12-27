@@ -3,18 +3,50 @@
 // at once, as it shows its own edits, so that a gesture right after it is built on what is stored then.
 // So each open view hears of it when it is asked for, when it is handed over to the stack, with the
 // edit that it is expected to apply to, when its turn comes, with the edit that it does apply to, and
-// when it ended. What a view shows of an edit is kept with the edit, for the steps of it that follow.
+// when it ended. What a view shows of an edit is kept with the edit (`ShownEdits`), for the steps of it
+// that follow, for as long as the history has the edit.
 
 import type { Operation } from '@webarchi/app-api-client';
-import type { EditOutcome } from '@webarchi/editing';
+import type { EditKey, EditOutcome } from '@webarchi/editing';
 
 import type { ShownChange } from '../views/sceneChange.ts';
+
+/** What the view that made an edit shows of it at once (#448). */
+export interface ShownEdit {
+  /**
+   * The connections that it shows with their new ends: a gesture on them after the edit is built on
+   * those ends, so it is moved on over it (`OwnVersions`).
+   */
+  readonly connections?: readonly string[];
+  /** What the edit changed on the scene, for an Undo or a Redo of it (#566). */
+  readonly change?: ShownChange;
+}
+
+/** What the views showed of the edits, by the key that the command stack tells each edit by. */
+export class ShownEdits {
+  private readonly shown = new WeakMap<EditKey, ShownEdit>();
+
+  of(edit: EditKey): ShownEdit | undefined {
+    return this.shown.get(edit);
+  }
+
+  /**
+   * Keeps what a view shows of an edit, and nothing else that it hands over with that, such as the
+   * scene from before the edit: this lives as long as the edit is in the history.
+   */
+  keep(edit: EditKey, { connections, change }: ShownEdit): void {
+    this.shown.set(edit, {
+      ...(connections === undefined ? {} : { connections }),
+      ...(change === undefined ? {} : { change }),
+    });
+  }
+}
 
 /** An Undo or a Redo of an edit. */
 export interface HistoryStep {
   readonly step: 'undo' | 'redo';
-  /** The edit that it undoes or makes again, as it was asked for. */
-  readonly edit: Operation;
+  /** The edit that it undoes or makes again. */
+  readonly edit: EditKey;
   /** The operation that it sends, when that is known: not while a step of the edit is under way. */
   readonly sends: Operation | undefined;
   /** What the edit's view showed of the edit at once, or of its last step, if it did. */

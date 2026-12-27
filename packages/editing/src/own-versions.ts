@@ -22,6 +22,10 @@
 // gesture made on that scene expects the version of the read, and is moved on to the one after the
 // step. What no view shows of the step is `drawing`, so a gesture on it meets the conflict.
 //
+// A version follows from the content of its object, so an object can get one again that an own change
+// replaced, by someone else or by an own edit whose answer was lost. A read that began after that own
+// change and shows the version says so, and the version leads on no more (`seen`).
+//
 // An operation may change objects whose versions it does not expect: a change of property keys
 // changes every object with the keys, an import the objects it updates, a deleted specialization
 // the concepts that had it, a turned relationship its connections, and a reconnect the relationship
@@ -369,13 +373,12 @@ export const OWN_VERSIONS_OF: {
  * container, its bendpoints, or its ends. An undo or redo of one is `drawing` for the components that no
  * view shows as it leaves them. The order among the siblings is not among it: only the gestures that
  * name every child depend on it, and after an undo or redo they are made on a read of their own (#585).
+ * An undo or redo of a reconnect or a turn is a `setConnectionEnds`, as the app-api answers it.
  */
 const IN_THE_SCENE: ReadonlySet<SingleType> = new Set<SingleType>([
   'setBounds',
   'reparentComponents',
   'setBendpoints',
-  'reconnect',
-  'invertRelationships',
   'setConnectionEnds',
 ]);
 
@@ -448,15 +451,25 @@ function replaced(
     : decision.versions(operation, (target, expected) => replace({ target, expected }, operation));
 }
 
-/** A version that own edits replaced: the version after them, and what they changed. */
+/**
+ * A version that own edits replaced: the version after them, what they changed, and when the last of
+ * them was recorded, in the order of events.
+ */
 interface Replaced {
   readonly current: string;
   readonly changes: ReadonlySet<OwnChange>;
+  readonly at: number;
 }
 
 export class OwnVersions {
   /** Per object, each version that this client's edits replaced. */
   private readonly replacedBy = new Map<string, Map<string, Replaced>>();
+  private readonly now: () => number;
+
+  /** `now` numbers the events in the order in which the reads are numbered too (`seen`). */
+  constructor(now: () => number = () => performance.now()) {
+    this.now = now;
+  }
 
   /**
    * The operation, expecting the versions after this client's own edits where it does not depend
@@ -524,6 +537,7 @@ export class OwnVersions {
       return;
     }
     const versions = this.replacedBy.get(key) ?? new Map<string, Replaced>();
+    const at = this.now();
     // Every version that led to the one this edit replaced leads on to the new one, with these
     // changes added to what led there.
     for (const [stale, replaced] of versions) {
@@ -531,12 +545,27 @@ export class OwnVersions {
         versions.set(stale, {
           current: after,
           changes: new Set([...replaced.changes, ...changes]),
+          at,
         });
       }
     }
-    versions.set(before, { current: after, changes: new Set(changes) });
+    versions.set(before, { current: after, changes: new Set(changes), at });
     versions.delete(after);
     this.replacedBy.set(key, versions);
+  }
+
+  /**
+   * A read that began at `began`, in the order of events, shows an object at a version. When own
+   * edits replaced that version before the read began, the object has it again since, so an edit
+   * built on the read keeps it. A read from before they were recorded says nothing: it may show the
+   * object as it was before them, and an edit built on it is moved on.
+   */
+  seen(target: Target, version: string, began: number): void {
+    const versions = this.replacedBy.get(keyOf(target));
+    const replaced = versions?.get(version);
+    if (replaced !== undefined && replaced.at < began) {
+      versions?.delete(version);
+    }
   }
 
   /**

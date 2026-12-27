@@ -368,6 +368,12 @@ function ViewEditor({
     applySelection: (chosen) => {
       apply.current(chosen);
     },
+    selectionKnown: (chosen) => {
+      // The user may have selected something in another panel since, and be typing there.
+      if (selectedHere.current === keyOf(latest.current.workbench.selection)) {
+        apply.current(chosen);
+      }
+    },
     editName: (id) => {
       editLabel.current(id);
     },

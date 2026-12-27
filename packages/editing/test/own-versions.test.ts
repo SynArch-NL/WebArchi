@@ -1,7 +1,8 @@
 // The versions of this client's own edits (own-versions.ts): an edit that expects a version
 // that the client's own edit replaced expects the version after it, also of an object that the
-// own edit changed without expecting its version (issue #365); an undo or redo makes the object's
-// own changes forgotten.
+// own edit changed without expecting its version (issue #365); an undo or redo makes the own changes
+// of a concept forgotten, and those of what a view shows are followed (issue #566), until a read
+// shows that an object has a version again that they led on from.
 
 import type { Operation } from '@webarchi/app-api-client';
 import { describe, expect, it } from 'vitest';
@@ -751,6 +752,37 @@ describe("the versions of this client's own edits", () => {
         }
       });
 
+      it.each([
+        ['setBounds', gestures(connection, 'c2').setBounds],
+        ['reparentComponents', gestures(connection, 'c2').reparentComponents],
+        ['setBendpoints', gestures(connection, 'c2').setBendpoints],
+        [
+          'setConnectionEnds',
+          {
+            type: 'setConnectionEnds',
+            relationships: [],
+            connections: [
+              {
+                target: connection,
+                expected: 'c2',
+                ends: { source: 'x', target: 'y' },
+                bendpoints: [],
+              },
+            ],
+            restore: true,
+          },
+        ],
+      ] as const satisfies readonly (readonly [string, Operation])[])(
+        'of %s keeps a gesture on what no view shows of it, and moves it on where a view does',
+        (_type, step) => {
+          const bend = gestures(connection, 'c2').setBendpoints;
+          expect(undone(step, back).rebase(bend)).toEqual(bend);
+          expect(undone(step, back, [connection.id]).rebase(bend)).toEqual(
+            gestures(connection, 'c1').setBendpoints,
+          );
+        },
+      );
+
       it('moves a drag on over an order that it took back, on which only the gestures on all children depend', () => {
         const versions = undone(gestures(connection, 'c2').reorderComponents, back, []);
         expect(versions.rebase(undo)).toEqual(gestures(connection, 'c1').setBounds);
@@ -819,6 +851,41 @@ describe("the versions of this client's own edits", () => {
           [connection.id],
         );
         expect(versions.rebase(gestures(connection, 'c1').setBounds)).toEqual(undo);
+      });
+
+      it('leads on no more from a version that a newer read shows, which the object got again', () => {
+        let event = 0;
+        const versions = new OwnVersions(() => (event += 1));
+        const drag = gestures(connection, 'c1').setBounds;
+        const other = gestures(connection, 'c2').setBounds;
+        versions.record(drag, [{ target: connection, version: 'c2' }]);
+        const during = (event += 1);
+        versions.followStep(other, back, [connection.id]);
+        // A read from before the undo was stored still shows c2: a gesture on it is moved on.
+        versions.seen(connection, 'c2', during);
+        expect(versions.rebase(other)).toEqual(drag);
+        // Another version, or that of another object, says nothing of it.
+        versions.seen(connection, 'c1', (event += 1));
+        versions.seen({ kind: 'component', id: 'another' }, 'c2', (event += 1));
+        expect(versions.rebase(other)).toEqual(drag);
+        // Someone else dragged it to the same place.
+        versions.seen(connection, 'c2', (event += 1));
+        expect(versions.rebase(other)).toEqual(other);
+      });
+
+      it('leads on from a version that own edits left again since the read that shows it began', () => {
+        let event = 0;
+        const versions = new OwnVersions(() => (event += 1));
+        versions.record(gestures(connection, 'c0').setBounds, [
+          { target: connection, version: 'c1' },
+        ]);
+        const between = (event += 1);
+        // It lengthens what led to c1, so a read from before it says nothing of c0 either.
+        versions.record(gestures(connection, 'c1').setBounds, [
+          { target: connection, version: 'c2' },
+        ]);
+        versions.seen(connection, 'c0', between);
+        expect(versions.rebase(gestures(connection, 'c0').setBounds)).toEqual(undo);
       });
 
       it('forgets what it names when its answer was lost', () => {

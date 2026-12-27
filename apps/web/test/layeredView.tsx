@@ -14,8 +14,10 @@ import * as fixtures from './fixtures/archisurance.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { readsSettled, renderWithProviders, useFixtureServer } from './render.tsx';
 import {
+  holdStaleReads as holdStaleReadsBy,
   LAYERED,
   storedAndRead as storedAndReadBy,
+  storedUnread as storedUnreadBy,
   storedView,
   type StoredView,
 } from './storedView.ts';
@@ -166,6 +168,11 @@ export const reopenView = async () => {
 /** Makes an edit, or undoes one, and waits until the view has read itself after its answer. */
 export const storedAndRead = (stored: StoredView, make: () => void | Promise<void>) =>
   storedAndReadBy(client, stored, make);
+/** Makes an edit, or undoes one, and waits until it is answered; the reads of it are held. */
+export const storedUnread = (stored: StoredView, make: () => void | Promise<void>) =>
+  storedUnreadBy(client, stored, make);
+/** Holds the reads of the view after an answer or another tab's change. */
+export const holdStaleReads = (stored: StoredView) => holdStaleReadsBy(client, stored);
 export const types = (stored: StoredView) => stored.sent.map((operation) => operation.type);
 /** Where the view draws an object now, if it does. */
 export const drawnAt = (id: string) => figure(id)?.getAttribute('transform');

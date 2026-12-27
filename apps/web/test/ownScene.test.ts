@@ -27,7 +27,7 @@ import {
   reorderedScene,
   routerScene,
 } from '../src/views/ownScene.ts';
-import { changedScene, sceneChange } from '../src/views/sceneChange.ts';
+import { changedScene, knowsAllOf, sceneChange } from '../src/views/sceneChange.ts';
 
 const CONCEPTS: ReadonlyMap<string, SceneConcept> = new Map([
   ['x', { type: 'BusinessActor', name: 'X' }],
@@ -428,6 +428,45 @@ describe('what an own edit changed on the scene, both ways (#566)', () => {
     const withoutEnd = deletedScene(before, ['a', 'd']);
     const undone = change && changedScene(withoutEnd, change, 'before');
     expect(undone?.connections.map(({ id }) => id)).toEqual(['cb']);
+  });
+
+  it('is known in full by a change on a scene that has all of its objects, and not by one that lacks one', () => {
+    /** The group with a note more, which the screen did not show yet as the edits were made. */
+    const whole = build(
+      stored((view) => {
+        const note = { eClass: 'DiagramModelNote', id: 'n', content: '', bounds: at(5, 5) };
+        groupOf(view).children.push(note);
+      }),
+    );
+    const screen = build(stored());
+    const front = (scene: Scene, ids: readonly string[]) =>
+      sceneChange(
+        scene,
+        reorderedScene(
+          scene,
+          ids.map((id, position) => ({ id, position })),
+        ),
+      );
+    const keep = (scene: Scene, ids: readonly string[]) =>
+      sceneChange(
+        scene,
+        keptChildrenScene(
+          scene,
+          ids.map((id) => ({ id, containerId: undefined })),
+          ['g'],
+        ),
+      );
+    for (const [onWhole, onScreen] of [
+      [front(whole, ['b', 'c', 'n', 'a']), front(screen, ['b', 'c', 'a'])],
+      [keep(whole, ['a', 'b', 'c', 'n']), keep(screen, ['a', 'b', 'c'])],
+    ]) {
+      if (onWhole === undefined || onScreen === undefined) {
+        throw new Error('The edits change the scene.');
+      }
+      expect(knowsAllOf(onWhole, onScreen)).toBe(true);
+      expect(knowsAllOf(onScreen, onScreen)).toBe(true);
+      expect(knowsAllOf(onScreen, onWhole)).toBe(false);
+    }
   });
 
   it('changes nothing of the scene of another view', () => {

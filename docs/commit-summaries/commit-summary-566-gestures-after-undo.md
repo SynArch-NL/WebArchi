@@ -77,4 +77,3 @@ No Archi code was ported. The behaviour follows Archi's one command stack per mo
 
 - What a step changes that no view showed of its edit, such as an object deleted in the model tree, still shows only after the read. A gesture on it meets the conflict, or counts it, as before.
 - The name of an object that an Undo brings back can be edited in place, and its properties seen, only once the view has read it.
-- An edit whose answer was lost, and that had given an object an earlier version back, leaves the client's versions of it as they were, so the next edit of the object may be refused. Found in the code and not tried; it is so on `main` too, and only an Undo and a Redo are corrected here.

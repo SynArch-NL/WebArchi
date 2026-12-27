@@ -34,13 +34,22 @@ export interface Applied<Operation> {
 export type Step = 'run' | 'undo' | 'redo';
 
 /**
+ * Tells an edit apart from every other one, by its identity alone (#566): the same object at each
+ * step of its command. Who hands the edit over may make it, to keep beside it what the steps need.
+ * The history keeps this and not the operation, which holds the bytes of an image or a whole file.
+ */
+export type EditKey = object;
+
+/**
  * Sends an operation to the app-api. `group` is the group of a new edit, so that the executor can
- * drop the edits of the group that wait when this one fails, before the next one starts.
+ * drop the edits of the group that wait when this one fails, before the next one starts. `edit` is
+ * the edit that the operation is, or is a step of.
  */
 export type Executor<Operation, Result extends Applied<Operation>> = (
   operation: Operation,
   step: Step,
   group: string | undefined,
+  edit: EditKey,
 ) => Promise<Result>;
 
 /**
@@ -54,12 +63,11 @@ export interface CommandHooks<Result> {
 }
 
 /**
- * What an undo or redo applies to (#566): the edit as `run` was asked for it, the same object at every
- * step of its command, and what the step sends; nothing for that while it is not known, as the edit or
- * the step of it before this one is under way.
+ * What an undo or redo applies to (#566): the edit, and what the step sends; nothing for that while it
+ * is not known, as the edit or the step of it before this one is under way.
  */
 export interface HistoryEntry<Operation> {
-  readonly edit: Operation;
+  readonly edit: EditKey;
   readonly reverse?: Operation;
 }
 
@@ -67,8 +75,8 @@ export interface HistoryEntry<Operation> {
 export type StepTurn<Operation> = (entry: HistoryEntry<Operation>) => Promise<void>;
 
 /**
- * A command in the history: its label, the edit that it was asked for, the operation that reverses
- * it, and its hooks; `retried` when its last step was refused with a refusal that passes once (#487).
+ * A command in the history: its label, the edit that it is, the operation that reverses it, and its
+ * hooks; `retried` when its last step was refused with a refusal that passes once (#487).
  */
 interface Entry<Operation, Result> extends HistoryEntry<Operation> {
   readonly label: string;
@@ -130,14 +138,13 @@ export class DroppedEdit extends Error {
 }
 
 /** What a task of the stack does to the history: a new edit, or a step of one that is in it. */
-type Does<Operation> =
-  { readonly step: 'run'; readonly edit: Operation } | { readonly step: 'undo' | 'redo' };
+type Does = { readonly step: 'run'; readonly edit: EditKey } | { readonly step: 'undo' | 'redo' };
 
 /** An edit that waits its turn, with the group it belongs to. */
-interface Waiting<Operation> {
+interface Waiting {
   readonly label: string;
   readonly group: string | undefined;
-  readonly does: Does<Operation>;
+  readonly does: Does;
   dropped: boolean;
 }
 
@@ -155,9 +162,9 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
   private readonly undos: Entry<Operation, Result>[] = [];
   private readonly redos: Entry<Operation, Result>[] = [];
   private readonly listeners = new Set<() => void>();
-  private readonly waiting: Waiting<Operation>[] = [];
+  private readonly waiting: Waiting[] = [];
   /** What is under way, with its edit, which the history lacks until it is answered. */
-  private underWay: { readonly step: Step; readonly edit: Operation } | undefined;
+  private underWay: { readonly step: Step; readonly edit: EditKey } | undefined;
   private pending = 0;
   private handed = 0;
   private tail: Promise<unknown> = Promise.resolve();
@@ -188,30 +195,32 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
   /**
    * Applies an edit and keeps it under its label. Rejects with the app-api's error when the edit
    * is refused, or with `DroppedEdit` when `drop` took it out while it waited; nothing is kept
-   * then. `group` names what the edit belongs to, for `drop`.
+   * then. `group` names what the edit belongs to, for `drop`, and `edit` is what the steps of it tell
+   * it by.
    */
   run(
     label: string,
     operation: Operation,
     hooks?: CommandHooks<Result>,
     group?: string,
+    edit: EditKey = {},
   ): Promise<Result> {
     return this.queue(
       async () => {
-        this.underWay = { step: 'run', edit: operation };
+        this.underWay = { step: 'run', edit };
         let result: Result;
         try {
-          result = await this.execute(operation, 'run', group);
+          result = await this.execute(operation, 'run', group, edit);
         } finally {
           this.underWay = undefined;
         }
         if (result.changed) {
-          this.undos.push({ label, edit: operation, reverse: result.inverse, hooks });
+          this.undos.push({ label, edit, reverse: result.inverse, hooks });
           this.redos.length = 0;
         }
         return result;
       },
-      { label, group, does: { step: 'run', edit: operation } },
+      { label, group, does: { step: 'run', edit } },
     );
   }
 
@@ -230,7 +239,7 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
         to.push({ edit: entry.edit });
       }
     };
-    const ran = (edit: Operation) => {
+    const ran = (edit: EditKey) => {
       undos.push({ edit });
       redos.length = 0;
     };
@@ -308,7 +317,7 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
     let result: Result;
     try {
       await turn?.(entry);
-      result = await this.execute(entry.reverse, step, undefined);
+      result = await this.execute(entry.reverse, step, undefined, entry.edit);
     } catch (error: unknown) {
       this.underWay = undefined;
       const keeps = this.keeps(error);
@@ -343,9 +352,9 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
   /** Runs a task after the ones before it, and publishes the state around it. */
   private queue<T>(
     task: () => Promise<T>,
-    { label, group, does }: Omit<Waiting<Operation>, 'dropped'>,
+    { label, group, does }: Omit<Waiting, 'dropped'>,
   ): Promise<T> {
-    const entry: Waiting<Operation> = { label, group, does, dropped: false };
+    const entry: Waiting = { label, group, does, dropped: false };
     this.waiting.push(entry);
     this.pending += 1;
     this.handed += 1;

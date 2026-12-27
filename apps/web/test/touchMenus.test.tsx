@@ -27,7 +27,7 @@ import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
-import { SERVICES, storedAndRead, storedView } from './storedView.ts';
+import { holdStaleReads, SERVICES, storedAndRead, storedUnread, storedView } from './storedView.ts';
 
 const LAYERED = '4056';
 const MODEL = fixtures.MODEL_ID;
@@ -585,10 +585,8 @@ describe("the rest of the touch shell's menus", () => {
         choose('Customer Information Service', 'Delete from View'),
       );
       expect(stored.childrenOf(SERVICES)).toEqual([first, second]);
-      const onScreen = stored.holdRead();
-      fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
-      await waitFor(() => {
-        expect(onScreen.begun()).toBe(true);
+      const onScreen = await storedUnread(client, stored, () => {
+        fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
       });
       expect(stored.childrenOf(SERVICES)).toEqual([first, second, third]);
       // The view shows it at once (#566), and has not read it.
@@ -597,12 +595,14 @@ describe("the rest of the touch shell's menus", () => {
         rightClick(svg, pointOf(svg, first));
         await choose('Claims Payment Service', 'Order…');
         await choose('Order…', 'Bring to Front');
+        onScreen.open();
         await waitFor(() => {
           expect(stored.childrenOf(SERVICES)).toEqual([second, third, first]);
         });
       } else {
         rightClick(svg, pointOf(svg, SERVICES));
         await choose('External Business Services', 'Delete from View (keep children)');
+        onScreen.open();
         await waitFor(() => {
           expect(stored.childrenOf(LAYERED)).not.toContain(SERVICES);
         });
@@ -667,7 +667,7 @@ describe("the rest of the touch shell's menus", () => {
           fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
         });
       }
-      const onScreen = stored.holdRead();
+      const onScreen = holdStaleReads(client, stored);
       fireEvent.keyDown(window, { key, ctrlKey: true });
       expect(svg.querySelector(`[data-id="${SERVICES}"]`) === null).toBe(step === 'Redo');
       expect(drawn()).toEqual(place);
@@ -697,14 +697,13 @@ describe("the rest of the touch shell's menus", () => {
     await storedAndRead(client, stored, () => {
       fireEvent.keyDown(canvas, { key: 'ArrowRight' });
     });
-    const onScreen = stored.holdRead();
-    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
-    await waitFor(() => {
-      expect(onScreen.begun()).toBe(true);
+    const onScreen = await storedUnread(client, stored, () => {
+      fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     });
     rightClick(svg, pointOf(svg, first));
     await choose('Claims Payment Service', 'Order…');
     await choose('Order…', 'Bring to Front');
+    onScreen.open();
     await waitFor(() => {
       expect(stored.childrenOf(SERVICES)).toEqual([second, third, first]);
     });

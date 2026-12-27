@@ -9,9 +9,11 @@
 // router. So what is nested in an object that goes back moves along, and an object or a connection that
 // comes back is drawn as it was before it left. The app-api takes an Undo or a Redo only when what the
 // edit changed is as the edit left it (its versions), so what this gives is what it stores then. The
-// order is the exception: a sibling that the edit did not know comes after the others here, and may have
-// another place as stored. The gestures that depend on the order read the view themselves then (#585),
-// and the next read of the view replaces what this shows.
+// order is the exception, as no version tells of it. Of the children of a container this puts back the
+// order from the time of the edit: what someone else ordered since is lost here, and a sibling that the
+// edit did not know comes after the others. A connection that comes back lies above the others. The
+// gestures that depend on the order of the children read the view themselves then (#585), and the next
+// read of the view replaces what this shows.
 
 import {
   resizedObject,
@@ -57,7 +59,10 @@ export interface ShownChange {
   readonly scene: SceneChange;
   /** The sizes, -1 for a default, and the router that the view stored before and after it. */
   readonly stored: { readonly before: OwnStored; readonly after: OwnStored };
-  /** The versions of the objects and connections that only one of the two scenes has. */
+  /**
+   * The versions that the edit found the objects and connections at, for one that a step of it shows
+   * and that the read on the screen lacks.
+   */
   readonly versions: ReadonlyMap<string, string>;
 }
 
@@ -170,6 +175,27 @@ export function sceneChange(before: Scene, after: Scene): SceneChange | undefine
     after: sideOf(is),
   };
 }
+
+const SIDES = ['before', 'after'] as const;
+
+/**
+ * Whether a change knows all that another one of the same edit does: the same components on each of its
+ * sides, and each of the children of a container. What a step of the edit changed on the screen may
+ * know less than the edit as it was sent, which may be made on objects that the screen did not have yet.
+ */
+export const knowsAllOf = (one: SceneChange, other: SceneChange): boolean =>
+  SIDES.every(
+    (side) =>
+      other.ids.every(
+        (id) =>
+          one[side].objects.has(id) === other[side].objects.has(id) &&
+          one[side].connections.has(id) === other[side].connections.has(id),
+      ) &&
+      [...other[side].children].every(([container, ids]) => {
+        const known = new Set(one[side].children.get(container));
+        return ids.every((id) => known.has(id));
+      }),
+  );
 
 /** The scene's objects with those of a side in it, where that side has them. */
 function objectsWith(scene: Scene, change: SceneChange, side: Side): readonly SceneObject[] {

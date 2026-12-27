@@ -33,6 +33,7 @@ import {
   figure,
   FIRST,
   HOLDING,
+  holdStaleReads,
   host,
   nextTask,
   open,
@@ -203,14 +204,18 @@ const startsAtOnce = ({ start, object, shown }: Coming) => {
     expect(drawnAt(object)).toBe(before);
   }
 };
-/** Starts what brings the object, and waits until it is made and the view has not read it yet. */
+/**
+ * Starts what brings the object, and waits until it is made and the view has not read it yet. A gesture
+ * that reads the view itself does so once it is asked for and the reads are let through.
+ */
 const comeUnread = async (stored: StoredView, coming: Coming) => {
-  const onScreen = stored.holdRead();
+  const onScreen = holdStaleReads(stored);
   startsAtOnce(coming);
   await waitFor(() => {
     expect(onScreen.begun()).toBe(true);
   });
   expect(stored.childrenOf(SERVICES)).toContain(coming.object);
+  return onScreen;
 };
 /** The first object of the group is in front of all that the group held, in the model and drawn. */
 const firstInFront = async (stored: StoredView, siblings: readonly string[]) => {
@@ -224,16 +229,14 @@ const firstInFront = async (stored: StoredView, siblings: readonly string[]) => 
   });
 };
 
-/** Bring to Front of an object is made on the view as shown: it reads nothing of its own. */
+/** Bring to Front of an object is made on the view as shown: it is sent while no read is answered. */
 const orderedAsShown = async (stored: StoredView, id: string) => {
-  const answer = stored.holdAnswer('reorderComponents');
-  const reads = stored.reads();
+  const reads = stored.holdReads();
   await bringToFront(id);
   await waitFor(() => {
     expect(types(stored).at(-1)).toBe('reorderComponents');
   });
-  expect(stored.reads()).toBe(reads);
-  answer.open();
+  reads.open();
 };
 
 describe('a gesture right after objects came into the view by another way than its own edits (#506)', () => {
@@ -241,9 +244,10 @@ describe('a gesture right after objects came into the view by another way than i
     'Order ▸ Bring to Front counts the object of %s that the view has not read yet, as Archi does',
     async (_way, prepare) => {
       const stored = await openView();
-      await comeUnread(stored, await prepare(stored));
+      const onScreen = await comeUnread(stored, await prepare(stored));
       const siblings = stored.childrenOf(SERVICES);
       await bringToFront(FIRST);
+      onScreen.open();
       await waitFor(() => {
         expect(types(stored).at(-1)).toBe('reorderComponents');
       });
@@ -261,11 +265,12 @@ describe('a gesture right after objects came into the view by another way than i
       const answer = stored.holdAnswer(sends);
       const made = types(stored).length;
       startsAtOnce(coming);
+      // Stored, and not answered.
       await waitFor(() => {
         expect(types(stored).slice(made)).toEqual([sends]);
+        expect(stored.childrenOf(SERVICES)).toContain(object);
       });
       const siblings = stored.childrenOf(SERVICES);
-      expect(siblings).toContain(object);
       await bringToFront(FIRST);
       await nextTask();
       expect(types(stored).slice(made)).toEqual([sends]);
@@ -281,12 +286,14 @@ describe('a gesture right after objects came into the view by another way than i
     'Delete from View (keep children) takes along the object of %s that the view has not read yet, as Archi does',
     async (_way, prepare) => {
       const stored = await openView();
-      await comeUnread(stored, await prepare(stored));
+      const onScreen = await comeUnread(stored, await prepare(stored));
       const children = stored.childrenOf(SERVICES);
       const view = stored.childrenOf(LAYERED);
       await deleteKeeping(SERVICES);
+      onScreen.open();
       await waitFor(() => {
         expect(types(stored).at(-1)).toBe('compound');
+        expect(stored.statuses).toHaveLength(stored.sent.length);
       });
       // The group left the view, and each of its children is in the view itself.
       expect(stored.childrenOf(LAYERED)).toEqual([
@@ -304,12 +311,13 @@ describe('a gesture right after objects came into the view by another way than i
     const kept = stored.childrenOf(HOLDING);
     await storedAndRead(stored, () => deleteKeeping(HOLDING));
     expect(stored.childrenOf(PROCESSES)).toEqual([BEFORE, AFTER, ...kept]);
-    const onScreen = stored.holdRead();
+    const onScreen = holdStaleReads(stored);
     undo();
     await waitFor(() => {
       expect(onScreen.begun()).toBe(true);
     });
     await bringToFront(BEFORE);
+    onScreen.open();
     await waitFor(() => {
       expect(stored.childrenOf(PROCESSES)).toEqual([HOLDING, AFTER, BEFORE]);
     });
@@ -352,8 +360,9 @@ describe('a gesture right after objects came into the view by another way than i
     // The Undo of an edit that the view did not make, so that the view shows nothing of it.
     const coming = await undoInTree(stored);
     stored.loseAnswer('restore');
-    await comeUnread(stored, coming);
+    const onScreen = await comeUnread(stored, coming);
     await bringToFront(FIRST);
+    onScreen.open();
     await firstInFront(stored, [FIRST, SECOND, THIRD]);
   });
 
@@ -381,13 +390,14 @@ describe('a gesture right after objects came into the view by another way than i
 
   it('Order ▸ is made on the view as shown after a nesting of its own, which it shows at once', async () => {
     const stored = await openView();
-    const onScreen = stored.holdRead();
+    const onScreen = holdStaleReads(stored);
     drag(AFTER, 0, -180);
     await waitFor(() => {
       expect(onScreen.begun()).toBe(true);
     });
     expect(types(stored)).toEqual(['reparentComponents']);
     await orderedAsShown(stored, FIRST);
+    onScreen.open();
     await firstInFront(stored, [FIRST, SECOND, THIRD, AFTER]);
   });
 
@@ -430,13 +440,14 @@ describe('a gesture right after objects came into the view by another way than i
   it("Order ▸ meets the conflict with another tab's change that brings no object", async () => {
     const stored = await openView();
     await selectFirst();
-    const onScreen = stored.holdRead();
+    const onScreen = holdStaleReads(stored);
     stored.byAnother.place(SECOND, { x: 24, y: 43, width: 103, height: 60 });
     tellChange('setBounds');
     await waitFor(() => {
       expect(onScreen.begun()).toBe(true);
     });
     await bringToFront(FIRST);
+    onScreen.open();
     expect(await screen.findByText(/perhaps by someone else/)).toBeTruthy();
     expect(types(stored)).toEqual(['reorderComponents']);
     expect(stored.statuses).toEqual([409]);
@@ -446,13 +457,14 @@ describe('a gesture right after objects came into the view by another way than i
   it('Order ▸ leaves a sibling where another tab nested it, without a conflict', async () => {
     const stored = await openView();
     await selectFirst();
-    const onScreen = stored.holdRead();
+    const onScreen = holdStaleReads(stored);
     stored.byAnother.place(SECOND, { x: 10, y: 30, width: 103, height: 60 }, PROCESSES);
     tellChange('reparentComponents');
     await waitFor(() => {
       expect(onScreen.begun()).toBe(true);
     });
     await bringToFront(FIRST);
+    onScreen.open();
     await firstInFront(stored, [FIRST, THIRD]);
     expect(stored.childrenOf(PROCESSES)).toEqual([BEFORE, HOLDING, AFTER, SECOND]);
   });
@@ -460,13 +472,14 @@ describe('a gesture right after objects came into the view by another way than i
   it('Delete from View (keep children) deletes a container where another tab nested it, and its children stay there', async () => {
     const stored = await openView();
     await selectFirst();
-    const onScreen = stored.holdRead();
+    const onScreen = holdStaleReads(stored);
     stored.byAnother.place(SERVICES, { x: 10, y: 30, width: 400, height: 100 }, PROCESSES);
     tellChange('reparentComponents');
     await waitFor(() => {
       expect(onScreen.begun()).toBe(true);
     });
     await deleteKeeping(SERVICES);
+    onScreen.open();
     await waitFor(() => {
       expect(stored.statuses).toEqual([200]);
     });

@@ -32,7 +32,7 @@ import * as fixtures from './fixtures/archisurance.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { refused } from './mocks/handlers.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
-import { SERVICES, storedView } from './storedView.ts';
+import { holdStaleReads, SERVICES, storedView } from './storedView.ts';
 
 const MODEL = fixtures.MODEL_ID;
 const LAYERED = '4056';
@@ -337,7 +337,7 @@ describe('what somebody else changed while the app-api did not answer (#580)', (
    * its groups. The model answers again, and the stream is not open yet; `pass` is the wait for that.
    */
   const missed = async () => {
-    await classicView();
+    const { client } = await classicView();
     const pass = holdClock();
     stopAnswering();
     await refuseStream();
@@ -347,7 +347,7 @@ describe('what somebody else changed while the app-api did not answer (#580)', (
     stored.byAnother.addNote(THEIRS, SERVICES);
     lastChanged();
     forget();
-    return { stored, pass };
+    return { client, stored, pass };
   };
 
   it('is read and drawn once the model is answered, before the event stream is open again', async () => {
@@ -388,8 +388,8 @@ describe('what somebody else changed while the app-api did not answer (#580)', (
   });
 
   it('counts for Delete from View (keep children) before the view has read it', async () => {
-    const { stored } = await missed();
-    const read = stored.holdRead();
+    const { client, stored } = await missed();
+    const read = holdStaleReads(client, stored);
     act(() => {
       vi.advanceTimersByTime(READ_AGAIN_MS);
     });
@@ -414,11 +414,12 @@ describe('what somebody else changed while the app-api did not answer (#580)', (
         name: /^Delete from View \(keep/,
       }),
     );
+    // It was asked for before the view read the note, and reads the view itself.
+    read.open();
     await waitFor(() => {
       expect(stored.statuses).toEqual([200]);
     });
     expect(stored.childrenOf(LAYERED)).toContain(THEIRS);
-    read.open();
     await settled();
   });
 });

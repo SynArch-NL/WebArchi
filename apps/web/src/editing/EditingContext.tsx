@@ -18,14 +18,16 @@
 // the view's new objects (ADR-0014, #476), and a drop from the model tree that reads first, reach it
 // later than they were asked for; so while one waits, Undo, Redo, and the edits that belong to no
 // view's group (the Properties, the model tree, the dialogs) take a turn behind it in the order of its
-// view (`queueBehind`, #510), and the stack holds them in the order asked for, as Archi's does. The
-// edits of another open view take none: they come as they reach the stack. So Undo and Redo take one
-// only when the edit asked for last belongs to a view that waits (`askedIn`): right after an edit of
-// another view, Undo undoes that edit.
+// view (`queueBehind`, #510), and the stack holds them in the order asked for, as Archi's does. Undo
+// and Redo take one behind any other edit too that the view has not handed over yet, such as a drag
+// behind a deletion under way (#566). The edits of another open view take none: they come as they reach
+// the stack. So Undo and Redo take one only when the edit asked for last belongs to a view that waits
+// (`askedIn`): right after an edit of another view, Undo undoes that edit.
 //
 // The open views show what an Undo or a Redo leaves at once (`historySteps.ts`, #566): what the view of
-// an edit showed of it is kept with the edit (`shownOf`), and the versions of what the views show are
-// followed, as those of an edit are.
+// an edit showed of it is kept with the edit (`ShownEdits`), and the versions of what the views show are
+// followed, as those of an edit are, until a read shows that an object has an earlier one again
+// (`versionsRead`).
 
 import {
   notifyManager,
@@ -55,6 +57,8 @@ import {
   readsChangedBy,
   readsChangedByTypes,
   type CommandHooks,
+  type EditKey,
+  type Executor,
   type HistoryEntry,
   type ReadKind,
   type ReadsChanged,
@@ -90,9 +94,14 @@ import {
   viewOfKey,
 } from '../api/queries.ts';
 import { markDeleted } from '../model/lostAccess.ts';
-import type { ShownChange } from '../views/sceneChange.ts';
 import { AddedObjects } from './addedObjects.ts';
-import { HistorySteps, type HistoryStep, type HistoryView } from './historySteps.ts';
+import {
+  HistorySteps,
+  ShownEdits,
+  type HistoryStep,
+  type HistoryView,
+  type ShownEdit,
+} from './historySteps.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 
 /** A message about an edit that was not made. */
@@ -109,17 +118,6 @@ export interface Notice {
 export interface Turn {
   readonly come: Promise<void>;
   readonly end: () => void;
-}
-
-/** What the view that made an edit shows of it at once (#448). */
-export interface ShownEdit {
-  /**
-   * The connections that it shows with their new ends: a gesture on them after the edit is built on
-   * those ends, so it is moved on over it (`OwnVersions`).
-   */
-  readonly connections?: readonly string[];
-  /** What the edit changed on the scene, for an Undo or a Redo of it (#566). */
-  readonly change?: ShownChange;
 }
 
 // The editing of a model is split by how often its parts change (performance plan D3, #212), so
@@ -240,6 +238,21 @@ export interface EditingActions {
    * leaves (#566); the answer ends that.
    */
   readonly followHistory: (view: HistoryView) => () => void;
+  /**
+   * Whether an Undo or a Redo was asked for since the editing was at rest last: what it changed may not
+   * be read yet, although a view shows it (#566).
+   */
+  readonly stepUnread: () => boolean;
+  /**
+   * A view shows a read of it that began at `began`, in the order of events that the reads share, with
+   * these versions by ID, the view's own among them. An own edit does not lead on any more from a
+   * version that the read shows, as the object has it again since (`OwnVersions.seen`).
+   */
+  readonly versionsRead: (
+    viewId: string,
+    versions: Readonly<Record<string, string>>,
+    began: number,
+  ) => void;
   /**
    * Waits until the edits handed over so far are done, as a read that must see them does, such as
    * the snapshot of a copy.
@@ -584,11 +597,8 @@ export function EditingProvider({
   const dropped = useRef(new Map<string, number>());
   /** When the last edit of each group was answered, in the order of events, before the reads that followed began. */
   const answered = useRef(new Map<string, number>());
-  /**
-   * What the view of an edit shows of it at once (#448), by the operation that `run` hands to the
-   * stack, which the stack gives back to run it and at each Undo and Redo of it (#566).
-   */
-  const shownOf = useRef(new WeakMap<Operation, ShownEdit>());
+  /** What the view of each edit shows of it at once (#448), for the Undos and Redos of it too (#566). */
+  const [shownEdits] = useState(() => new ShownEdits());
   /** What came into the containers of the open views, by whatever way, or left them (#506, #585). */
   const [objects] = useState(() => new AddedObjects());
   const [{ stack, hold, tryFlush, remote, reread, takeLastChange, life, check }] = useState(() => {
@@ -615,6 +625,8 @@ export function EditingProvider({
     let unread = false;
     /** How many steps wait for their turn behind a gesture, before they reach the stack (#510). */
     let queued = 0;
+    /** Whether an Undo or a Redo was asked for since the last rest (`stepUnread`). */
+    let stepped = false;
     const underWay = () => stack.getState().busy || queued > 0;
     const asked = () => stack.asked() + queued;
     /**
@@ -628,6 +640,7 @@ export function EditingProvider({
      */
     const rest = () => {
       unread &&= !atRest();
+      stepped &&= !atRest();
       if (!ended && !underWay() && !unread) {
         setRested((current) => current + 1);
       }
@@ -740,7 +753,8 @@ export function EditingProvider({
      * fresh meanwhile: they are marked at once, and read once the edits handed over are answered, so
      * that a queue of them makes one read and not one per answer (#582). Only a read under way at an
      * answer brings the state from before that edit, unmarked, until the last of them is answered.
-     * An undo or a redo puts nothing on the screen before its read: nothing confirms a gesture.
+     * The read after an undo or a redo does not wait for the quiet moment (`confirmsOnly`): it confirms
+     * what the web worked out itself (#566), and shows what no view showed of the step.
      */
     const markStale = (reads: ReadsChanged, viewId: string | undefined, step: Step) => {
       unread = true;
@@ -854,7 +868,34 @@ export function EditingProvider({
     };
     /** The Undos and Redos, as the open views follow them (#566). */
     const steps = new HistorySteps(dropWaiting);
-    const life = { begin, end, ended: () => ended, asked, underWay, atRest, rest, queue, steps };
+    /** An Undo or a Redo is asked for: every open view follows it. */
+    const askStep = () => {
+      const asked = steps.asked();
+      stepped = true;
+      return asked;
+    };
+    // The versions of this client's own edits, so that an edit in a row with another one of the
+    // same object, before the panel has read it again, does not meet its own change.
+    const own = new OwnVersions(nextEventSequence);
+    const versionsRead: EditingActions['versionsRead'] = (viewId, versions, began) => {
+      for (const [id, version] of Object.entries(versions)) {
+        own.seen({ kind: id === viewId ? 'view' : 'component', id }, version, began);
+      }
+    };
+    const life = {
+      begin,
+      end,
+      ended: () => ended,
+      asked,
+      underWay,
+      atRest,
+      rest,
+      queue,
+      askStep,
+      follow: (view: HistoryView) => steps.open(view),
+      stepUnread: () => stepped,
+      versionsRead,
+    };
     const hold = () => {
       holds += 1;
       let released = false;
@@ -868,10 +909,7 @@ export function EditingProvider({
         tryFlush();
       };
     };
-    // The versions of this client's own edits, so that an edit in a row with another one of the
-    // same object, before the panel has read it again, does not meet its own change.
-    const own = new OwnVersions();
-    const stack = new CommandStack<Operation, OperationResult>(async (operation, step, group) => {
+    const execute: Executor<Operation, OperationResult> = async (operation, step, group, edit) => {
       const sent = step === 'run' ? own.rebase(operation) : operation;
       // The children of the containers as the views show them may be others until they are read again:
       // after an edit that adds objects, and after every Undo and Redo, whatever it did (#585).
@@ -884,7 +922,7 @@ export function EditingProvider({
           answered.current.set(group, answeredAt);
         }
         if (step === 'run') {
-          own.record(sent, result.versions, shownOf.current.get(operation)?.connections);
+          own.record(sent, result.versions, shownEdits.of(edit)?.connections);
         } else {
           own.followStep(sent, result.versions, shownStep?.shown());
           shownStep?.end(result.changed ? 'stored' : 'unchanged', answeredAt);
@@ -922,8 +960,9 @@ export function EditingProvider({
         }
         throw error;
       }
-      // An undo or redo refused for a reason that passes stays in the history (#487).
-    }, historyKeeps);
+    };
+    // An undo or redo refused for a reason that passes stays in the history (#487).
+    const stack = new CommandStack(execute, historyKeeps);
     // A dry run expects what the edit will expect at its turn: the versions after the own edits
     // before it, once they are answered. Refused, it reads again what the edit would (#455), and
     // its error is marked so that `report` shows the notice of a dry run (`failureText`).
@@ -1122,14 +1161,15 @@ export function EditingProvider({
         notify(translate.current('workbench.readOnly'));
         return undefined;
       }
+      const edit: EditKey = {};
       if (shown !== undefined) {
-        shownOf.current.set(operation, shown);
+        shownEdits.keep(edit, shown);
       }
       try {
         // The view that made it counts its new objects itself, but not once it is closed and opened
         // again (#506).
         const start = () => {
-          const made = stack.run(label, operation, hooks, group);
+          const made = stack.run(label, operation, hooks, group, edit);
           return addsObjects(operation) ? objects.during(made) : made;
         };
         if (group !== undefined) {
@@ -1146,7 +1186,7 @@ export function EditingProvider({
         return undefined;
       }
     },
-    [stack, notify, canEdit, inTurn, objects],
+    [stack, notify, canEdit, inTurn, objects, shownEdits],
   );
   const step = useCallback(
     async (which: 'undo' | 'redo') => {
@@ -1155,12 +1195,12 @@ export function EditingProvider({
         step: which,
         edit,
         sends: reverse,
-        change: shownOf.current.get(edit)?.change,
+        change: shownEdits.of(edit)?.change,
         keep: (change) => {
-          shownOf.current.set(edit, { ...shownOf.current.get(edit), change });
+          shownEdits.keep(edit, { ...shownEdits.of(edit), change });
         },
       });
-      const asked = life.steps.asked();
+      const asked = life.askStep();
       try {
         const start = () => {
           const next = stack.next(which);
@@ -1176,7 +1216,7 @@ export function EditingProvider({
         asked.end('dropped');
       }
     },
-    [stack, life, notify, inTurn, objects],
+    [stack, life, notify, inTurn, objects, shownEdits],
   );
   const report = useCallback(
     (label: string, error: unknown) => {
@@ -1192,7 +1232,6 @@ export function EditingProvider({
     (began: number | undefined) => objects.changedSince(began),
     [objects],
   );
-  const followHistory = useCallback((view: HistoryView) => life.steps.open(view), [life]);
   const settled = useCallback(() => stack.settled(), [stack]);
   const takeDropped = useCallback((group: string) => {
     const count = dropped.current.get(group) ?? 0;
@@ -1220,7 +1259,9 @@ export function EditingProvider({
       askedIn,
       turnBehind,
       childrenMayDiffer,
-      followHistory,
+      followHistory: life.follow,
+      stepUnread: life.stepUnread,
+      versionsRead: life.versionsRead,
       settled,
       hold,
       notice: notify,
@@ -1240,7 +1281,6 @@ export function EditingProvider({
       askedIn,
       turnBehind,
       childrenMayDiffer,
-      followHistory,
       settled,
       hold,
       notify,

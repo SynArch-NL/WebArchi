@@ -2,7 +2,12 @@
 
 import { QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { CopySnapshot, OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import type {
+  CopySnapshot,
+  Operation,
+  OperationRequest,
+  OperationResult,
+} from '@webarchi/app-api-client';
 import type * as ConnectionEditsModule from '../src/views/connectionEdits.ts';
 import { TREE_DRAG_FORMAT, treeDragModelFormat } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
@@ -11,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import {
   conceptQuery,
+  FRESH_FOR_MS,
   IMAGE_LOAD_LIMIT_MS,
   imageUrl,
   newImageVersion,
@@ -5360,6 +5366,33 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     ]);
   });
 
+  it('a refused reconnect that was shown during a drag goes back to the scene before the drag', async () => {
+    await openLayeredView();
+    const handleClaim = componentShowing('556').id;
+    const before = drawnAt(handleClaim);
+    const route = versionedRoute(
+      {},
+      { holdDryRun: true, refuse: (body) => body.operation.type === 'reconnect' },
+    );
+    reconnectServing();
+    await waitFor(() => {
+      expect(route.sent).toHaveLength(1);
+    });
+    // The drag began before the reconnect shows, and goes on over it.
+    const at = { x: (before?.x ?? 0) + 20, y: (before?.y ?? 0) + 20 };
+    pointer('pointerdown', at.x, at.y);
+    pointer('pointermove', at.x + 60, at.y + 40);
+    await waitFor(() => {
+      expect(drawnAt(handleClaim)).not.toEqual(before);
+    });
+    readsHang();
+    route.release();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    expect(drawnAt(handleClaim)).toEqual(before);
+  });
+
   it('a turn of a relationship right after an own turn of it reads the ends that the first stored', async () => {
     await openLayeredView();
     const route = versionedRoute({ '657': 'v-657' });
@@ -7552,39 +7585,39 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
   };
   const showLayered = () => showTab('Layered View', canvas);
   const showOther = () => showTab('Actor Cooperation view', otherHost);
-  /** Opens the Layered View and the second view, and shows the first. */
+  const otherContent = {
+    ...fixtures.views[LAYERED],
+    view: {
+      eClass: 'ArchimateDiagramModel',
+      id: OTHER,
+      name: 'Actor Cooperation view',
+      children: [
+        {
+          eClass: 'DiagramModelGroup',
+          id: 'other-group',
+          name: 'Other group',
+          bounds: { eClass: 'Bounds', x: 40, y: 40, width: 400, height: 140 },
+        },
+      ],
+    },
+    concepts: [],
+    views: [],
+    labels: {},
+    versions: { 'other-group': 'other-1' },
+  };
+  /** Opens the Layered View and the second view, and shows the first; answers the query client. */
   const openBothViews = async () => {
     server.use(
-      http.get(`*/api/models/:modelId/views/${OTHER}`, () =>
-        HttpResponse.json({
-          ...fixtures.views[LAYERED],
-          view: {
-            eClass: 'ArchimateDiagramModel',
-            id: OTHER,
-            name: 'Actor Cooperation view',
-            children: [
-              {
-                eClass: 'DiagramModelGroup',
-                id: 'other-group',
-                name: 'Other group',
-                bounds: { eClass: 'Bounds', x: 40, y: 40, width: 400, height: 140 },
-              },
-            ],
-          },
-          concepts: [],
-          views: [],
-          labels: {},
-          versions: { 'other-group': 'other-1' },
-        }),
-      ),
+      http.get(`*/api/models/:modelId/views/${OTHER}`, () => HttpResponse.json(otherContent)),
     );
-    await openLayeredView();
+    const client = await openLayeredView();
     fireEvent.click(row('Actor Cooperation view'));
     fireEvent.doubleClick(row('Actor Cooperation view'));
     await waitFor(() => {
       expect(otherHost()?.querySelector('svg')?.textContent).toContain('Other group');
     });
     await showLayered();
+    return client;
   };
   /** The app-api of a waiting gesture, which knows the group of the second view too. */
   const knowingOther = (route: ReturnType<typeof versionedRoute>) => {
@@ -7992,5 +8025,335 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       expectationsOf(route.sent[1]?.operation).find(({ target }) => target.id === sibling)
         ?.expected,
     ).toBe('someone-else');
+  });
+
+  describe('right after an Undo of it, before the view has read that (#566)', () => {
+    /** Lets go on after a task, so that what does not wait for the Undo would come first. */
+    const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+    /**
+     * Presses Undo, and holds it before the app-api of `route` has it until the answer is called: once
+     * the Undo is on its way.
+     */
+    const undoHeld = async () => {
+      let begun = false;
+      let store: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        store = resolve;
+      });
+      server.use(
+        http.post('*/api/models/:modelId/operations', async () => {
+          const first = !begun;
+          begun = true;
+          if (first) {
+            await held;
+          }
+          // The route has it from here.
+          return undefined;
+        }),
+      );
+      undoByKeys();
+      await waitFor(() => {
+        expect(begun).toBe(true);
+      });
+      return () => {
+        store();
+      };
+    };
+    /** The triggering relationship as the model stores it: turned once for each turn answered. */
+    const turnsStored = (route: ReturnType<typeof versionedRoute>) => {
+      const ends = ['564', '572'].map((id) => ({
+        id,
+        kind: 'element',
+        type: 'BusinessProcess',
+        name: id,
+        label: id,
+      }));
+      server.use(
+        http.get('*/api/models/:modelId/concepts/657', () => {
+          const turned = route.answers.length % 2 === 1;
+          const [source, target] = turned ? [...ends].reverse() : ends;
+          return HttpResponse.json({
+            ...fixtures.concepts['1381'],
+            id: '657',
+            type: 'TriggeringRelationship',
+            name: '',
+            label: 'Triggering relation',
+            version: route.versions.get('concept:657'),
+            source,
+            target,
+          });
+        }),
+      );
+    };
+    const turn = async () => {
+      const middle = middleOf(TRIGGERING);
+      pointer('pointerdown', middle.x, middle.y);
+      pointer('pointerup', middle.x, middle.y);
+      await choose({ clientX: middle.x, clientY: middle.y }, 'Invert Connection Direction');
+    };
+
+    it.each([
+      ['a turn', TRIGGERING, turn, 'invertRelationships'],
+      [
+        'a reconnect',
+        SERVING,
+        () => {
+          reconnectServing();
+          return Promise.resolve();
+        },
+        'reconnect',
+      ],
+    ] as const)(
+      'the connection of %s runs as before at once, and a bendpoint dragged on it is stored',
+      async (_name, connection, make, type) => {
+        await openLayeredView();
+        const route = versionedRoute({ '657': 'v-657' });
+        route.release();
+        turnsStored(route);
+        readsHang();
+        const line = pointsOf(connection);
+        await make();
+        await allMade(route, 1);
+        await waitFor(() => {
+          expect(pointsOf(connection)).not.toEqual(line);
+        });
+        undoByKeys();
+        expect(pointsOf(connection)).toEqual(line);
+        bend(connection);
+        await allMade(route, 3);
+        const made = route.sent.filter(({ dryRun }) => dryRun !== true);
+        expect(types(made)).toEqual([type, type, 'setBendpoints']);
+      },
+    );
+
+    it('a turn while the Undo of a turn is under way reads the ends once the Undo is stored', async () => {
+      await openLayeredView();
+      const route = versionedRoute({ '657': 'v-657' });
+      route.release();
+      turnsStored(route);
+      readsHang();
+      const line = pointsOf(TRIGGERING);
+      await turn();
+      await allMade(route, 1);
+      const goOn = await undoHeld();
+      expect(pointsOf(TRIGGERING)).toEqual(line);
+      await turn();
+      await nextTask();
+      goOn();
+      await allMade(route, 3);
+      expect(types(route.sent)).toEqual(Array(3).fill('invertRelationships'));
+      await waitFor(() => {
+        expect(pointsOf(TRIGGERING)).toEqual([...line].reverse());
+      });
+    });
+
+    /** A relationship that the model has until the second answer, which is that of an Undo. */
+    const relationUntilUndone = (
+      route: ReturnType<typeof versionedRoute>,
+      relation: { readonly id: string; readonly type: string },
+      [source, target]: readonly [string, string],
+    ) => {
+      const end = (id: string) => ({
+        id,
+        kind: 'element',
+        type: 'BusinessService',
+        name: id,
+        label: id,
+      });
+      server.use(
+        http.get('*/api/models/:modelId/concepts/:conceptId/relations', ({ params }) =>
+          HttpResponse.json({
+            items:
+              route.answers.length < 2 && [source, target].includes(params.conceptId as string)
+                ? [
+                    {
+                      relationship: { ...end(relation.id), ...relation, kind: 'relationship' },
+                      source: end(source),
+                      target: end(target),
+                    },
+                  ]
+                : [],
+          }),
+        ),
+      );
+    };
+    const newRelationship = () => screen.findByRole('dialog', { name: 'New Relationship' });
+    /**
+     * Nests a service in another one with a new relationship, undoes that, and nests it again while the
+     * Undo is under way.
+     */
+    const nestedAgain = async (options?: Parameters<typeof versionedRoute>[1]) => {
+      const client = await openLayeredView();
+      relationsHeld('')();
+      const route = versionedRoute({}, options);
+      route.release();
+      readsHang();
+      nestService();
+      fireEvent.click(within(await newRelationship()).getByRole('button', { name: 'OK' }));
+      await allMade(route, 1);
+      relationUntilUndone(route, { id: 'composed', type: 'CompositionRelationship' }, [
+        '1202',
+        '1214',
+      ]);
+      // They were read before the Undo, and stay fresh, as in the app.
+      client.setDefaultOptions({ queries: { retry: false, staleTime: FRESH_FOR_MS } });
+      for (const id of ['1202', '1214']) {
+        await client.query({ ...relationsQuery(fixtures.MODEL_ID, id), staleTime: 0 });
+      }
+      const goOn = await undoHeld();
+      nestService();
+      await nextTask();
+      return { route, goOn };
+    };
+    /** The types of the operations of a compound that was sent. */
+    const partsOf = (body: OperationRequest | undefined) =>
+      body?.operation.type === 'compound' ? body.operation.operations.map(({ type }) => type) : [];
+
+    it('a nesting while the Undo of the first one is under way asks for a relationship again, as the Undo deletes the first', async () => {
+      const { route, goOn } = await nestedAgain();
+      goOn();
+      fireEvent.click(within(await newRelationship()).getByRole('button', { name: 'OK' }));
+      await allMade(route, 3);
+      expect(partsOf(route.sent[2])).toEqual([
+        'reparentComponents',
+        'createRelationship',
+        'addComponents',
+      ]);
+    });
+
+    it('a nesting while an Undo is under way that is refused is dropped, and asks nothing', async () => {
+      let edits = 0;
+      const { route, goOn } = await nestedAgain({
+        refuse: () => {
+          edits += 1;
+          return edits === 2;
+        },
+      });
+      goOn();
+      await waitFor(() => {
+        expect(notices()).toContainEqual(
+          expect.stringContaining('The edit of this view after it was not done either.'),
+        );
+      });
+      // The question would come once the relationships are read.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByRole('dialog', { name: 'New Relationship' })).toBeNull();
+      expect(types(route.sent)).toEqual(['compound', 'compound']);
+    });
+
+    /** An own edit, answered, whose Undo is held on its way, over a relationship that it deletes. */
+    const undoOfRelation = async (type: string, ends: readonly [string, string]) => {
+      await openLayeredView();
+      relationsHeld('')();
+      const route = versionedRoute();
+      route.release();
+      readsHang();
+      dragComponent(componentShowing('1226').id, 8, 6);
+      await allMade(route, 1);
+      relationUntilUndone(route, { id: 'undone', type }, ends);
+      return { route, goOn: await undoHeld() };
+    };
+
+    it('a drop from the model tree while an Undo is under way brings no relationship that the Undo deletes', async () => {
+      const { route, goOn } = await undoOfRelation('AssociationRelationship', ['521', '1202']);
+      dropFromTree([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
+      await nextTask();
+      goOn();
+      await allMade(route, 3);
+      const added = route.sent[2]?.operation as Extract<Operation, { type: 'addComponents' }>;
+      expect(added.components.map(({ object }) => object.eClass)).toEqual([
+        'DiagramModelArchimateObject',
+      ]);
+    });
+
+    it('a connection drawn while an Undo is under way does not offer the relationship that the Undo deletes', async () => {
+      const { route, goOn } = await undoOfRelation('AssociationRelationship', ['1202', '1214']);
+      fireEvent.click(
+        within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', {
+          name: 'Association relation',
+        }),
+      );
+      clickComponent(componentShowing('1202').id);
+      clickComponent(componentShowing('1214').id);
+      await nextTask();
+      goOn();
+      await allMade(route, 3);
+      expect(partsOf(route.sent[2])).toEqual(['createRelationship', 'addComponents']);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it("the Magic Connector's menu opens once an Undo under way is stored, with what the model has then", async () => {
+      const { goOn } = await undoOfRelation('AssociationRelationship', ['1202', '1214']);
+      fireEvent.click(
+        within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', {
+          name: 'Magic Connector',
+        }),
+      );
+      clickComponent(componentShowing('1202').id);
+      clickComponent(componentShowing('1214').id);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByRole('menu', { name: 'Magic Connector' })).toBeNull();
+      goOn();
+      expect(await screen.findByRole('menu', { name: 'Magic Connector' })).toBeTruthy();
+    });
+
+    it('Delete from Model while the Undo of a turn is under way expects the version that the Undo leaves', async () => {
+      const impact = { concepts: [], views: [], folders: [], components: [] };
+      await openLayeredView();
+      const route = versionedRoute({ '657': 'v-657' }, { impact });
+      route.release();
+      turnsStored(route);
+      server.use(
+        http.get('*/api/models/:modelId/versions', () =>
+          HttpResponse.json({
+            items: [
+              {
+                target: { kind: 'concept', id: '657' },
+                version: route.versions.get('concept:657'),
+              },
+            ],
+            missing: [],
+          }),
+        ),
+      );
+      readsHang();
+      await turn();
+      await allMade(route, 1);
+      const goOn = await undoHeld();
+      const middle = middleOf(TRIGGERING);
+      await choose({ clientX: middle.x, clientY: middle.y }, /^Delete from Model/);
+      await nextTask();
+      goOn();
+      const dialog = await screen.findByRole('dialog', { name: 'Delete' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Yes' }));
+      await allMade(route, 3);
+      expect(expectationsOf(route.sent.at(-1)?.operation)[0]?.expected).toBe('v-657');
+    });
+
+    it('with nothing to undo, each open view goes on showing what is read after it', async () => {
+      const client = await openBothViews();
+      await showOther();
+      const moved = { x: 90, y: 70, width: 400, height: 140 };
+      const place = () =>
+        otherHost()?.querySelector('[data-id="other-group"]')?.getAttribute('transform');
+      expect(place()).toContain('translate(40 40)');
+      undoByKeys();
+      server.use(
+        http.get(`*/api/models/:modelId/views/${OTHER}`, () =>
+          HttpResponse.json({
+            ...otherContent,
+            view: {
+              ...otherContent.view,
+              children: [{ ...otherContent.view.children[0], bounds: { ...moved } }],
+            },
+            versions: { 'other-group': 'other-2' },
+          }),
+        ),
+      );
+      await client.invalidateQueries({ queryKey: ['models', fixtures.MODEL_ID, 'views', OTHER] });
+      await waitFor(() => {
+        expect(place()).toContain('translate(90 70)');
+      });
+    });
   });
 });
