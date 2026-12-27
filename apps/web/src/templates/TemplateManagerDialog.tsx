@@ -137,6 +137,13 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
     }
   };
 
+  /** Escape, or back: Cancel, which waits for what is under way. */
+  const cancelUnlessSaving = () => {
+    if (!saving) {
+      void cancel();
+    }
+  };
+
   const addFile = async (file: File) => {
     setSaving(true);
     setFailure(undefined);
@@ -186,12 +193,14 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
-        if (!saving) {
-          void cancel();
-        }
+        cancelUnlessSaving();
       }}
       onKeyDown={(event) => {
         event.stopPropagation();
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          cancelUnlessSaving();
+        }
       }}
     >
       <h2 id={titleId} className={styles.title}>

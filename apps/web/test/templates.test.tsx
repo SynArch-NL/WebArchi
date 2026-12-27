@@ -2,7 +2,8 @@
 
 // Archi's template dialogs (iteration 17): the gallery of New Model From Template with its
 // thumbnails, scrubbing, and description; the template manager, whose changes apply on OK; Save As
-// Template with its name, description, and key thumbnail; and the numbering of the thumbnails.
+// Template with its name, description, and key thumbnail; and the numbering of the thumbnails. And
+// both dialogs that save while Escape is pressed (#595).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { TemplateList } from '@webarchi/app-api-client';
@@ -29,6 +30,7 @@ import { TemplateManagerDialog } from '../src/templates/TemplateManagerDialog.ts
 import { thumbnailNumbers, thumbnailScale } from '../src/templates/thumbnails.ts';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
+import { gate } from './gate.ts';
 import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
@@ -542,6 +544,31 @@ describe('Manage Templates', () => {
     expect(asked).toEqual(['DELETE t2', 'PATCH t1', 'PATCH t1']);
   });
 
+  it('waits on Escape while it saves, keeps the key from the browser, and then cancels on it (#595)', async () => {
+    withTemplates();
+    const answered = gate();
+    server.use(
+      http.patch('*/api/templates/:templateId', async () => {
+        await answered.passed;
+        return HttpResponse.json({ message: 'Trilibre is not reachable' }, { status: 503 });
+      }),
+    );
+    const onClose = vi.fn();
+    renderWithProviders(<TemplateManagerDialog onClose={onClose} />);
+    fireEvent.click(await screen.findByRole('option', { name: 'Alpha' }));
+    const name = screen.getByRole('textbox', { name: 'Name:' });
+    fireEvent.change(name, { target: { value: 'Gamma' } });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    expect(fireEvent.keyDown(name, { key: 'Escape' })).toBe(false);
+    answered.open();
+    await screen.findByRole('alert');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(name, { key: 'Escape' })).toBe(false);
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('changes nothing on Cancel', async () => {
     withTemplates();
     const asked: string[] = [];
@@ -670,6 +697,29 @@ describe('Save As Template', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Error in model! Please check the error log.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Save As Template' })).toBeTruthy();
+  });
+
+  it('shows a refusal that came while the browser had closed the dialog (#595)', async () => {
+    const answered = gate();
+    server.use(
+      http.post('*/api/templates', async () => {
+        await answered.passed;
+        return HttpResponse.json({ message: 'Refused' }, { status: 400 });
+      }),
+    );
+    renderSave();
+    await screen.findAllByRole('option');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include thumbnails' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const dialog = screen.getByRole<HTMLDialogElement>('dialog');
+    // A `cancel` that cannot be prevented, and then the browser's own closing.
+    fireEvent(dialog, new Event('cancel', { cancelable: false }));
+    dialog.removeAttribute('open');
+    answered.open();
+    const refusal = await screen.findByText('Refused');
+    fireEvent(dialog, new Event('close'));
+    expect(dialog.open).toBe(true);
+    expect(dialog.contains(refusal)).toBe(true);
   });
 });
 

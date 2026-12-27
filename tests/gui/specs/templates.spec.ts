@@ -3,8 +3,10 @@
 // Model From Template..." in the library with its key thumbnails and scrubbing, the template
 // manager, and a new model from the template, which opens. On a copy of Archisurance that the test
 // imports; the test deletes the copy, the template, and the new model again.
+// And a template manager that saves while Escape, or a phone's back, is pressed again and again
+// (#595).
 
-import { expect, test, type APIRequestContext } from '../test.ts';
+import { expect, test, type APIRequestContext, type Route } from '../test.ts';
 
 import {
   boxOf,
@@ -112,6 +114,113 @@ test('saves a model as a template with thumbnails, and creates a model from it',
     }
     if (created !== undefined) {
       await deleteModel(request, created);
+    }
+    await deleteModel(request, modelId);
+  }
+});
+
+test('keeps Manage Templates and the gallery under it while it saves, however often Escape is pressed (#595)', async ({
+  page,
+  request,
+}) => {
+  const name = `GUI held template ${String(Date.now())}`;
+  const model = await request.post('/api/models', { headers: MUTATION_HEADERS, data: { name } });
+  expect(model.status()).toBe(201);
+  const modelId = ((await model.json()) as { id: string }).id;
+  try {
+    const saved = await request.post('/api/templates', {
+      headers: MUTATION_HEADERS,
+      data: { modelId, name, description: 'Before', thumbnails: [] },
+    });
+    expect(saved.status()).toBe(201);
+    const templateId = ((await saved.json()) as Template).id;
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'New Model From Template...' }).click();
+    const gallery = page.getByRole('dialog', { name: 'New ArchiMate Model' });
+    await gallery.getByRole('button', { name: 'Manage...' }).click();
+    const manager = page.getByRole('dialog', { name: 'Manage Templates' });
+    await manager.getByRole('option', { name }).click();
+    await manager.getByRole('textbox', { name: 'Name:' }).fill(`${name} renamed`);
+
+    // The first save is held until the test answers it.
+    const held = new Promise<Route>((resolve) => {
+      void page.route(`**/api/templates/${templateId}`, resolve, { times: 1 });
+    });
+    const closings = await manager.evaluateHandle((dialog) => {
+      const counted = { closings: 0 };
+      dialog.addEventListener('close', () => {
+        counted.closings += 1;
+      });
+      return counted;
+    });
+    const pressEscape = async (times: number) => {
+      for (let press = 0; press < times; press += 1) {
+        await page.keyboard.press('Escape');
+        await expect(manager).toBeVisible();
+        await expect(gallery).toBeVisible();
+      }
+    };
+    const ok = manager.getByRole('button', { name: 'OK' });
+    await ok.click();
+    const save = await held;
+    await expect(ok).toBeDisabled();
+
+    // Escape waits for the save, also while no control has the focus, as after OK, which can take it
+    // no longer: the manager does not close, not even for a moment.
+    await pressEscape(3);
+    const description = manager.getByRole('textbox', { name: 'Description:' });
+    await description.fill('After');
+    await pressEscape(3);
+    expect(await closings.evaluate((counted) => counted.closings)).toBe(0);
+
+    // Back on an Android phone asks the browser itself to close the dialog, as an Escape does that
+    // the page does not get. The page can prevent the first of those, or the first two; Chromium
+    // closes the manager at the next ones, and later the gallery under it as well.
+    await page.evaluate(() => {
+      window.addEventListener(
+        'keydown',
+        (event) => {
+          if (event.key === 'Escape') {
+            event.stopImmediatePropagation();
+          }
+        },
+        true,
+      );
+    });
+    await pressEscape(6);
+    await expect(description).toBeFocused();
+    await expect(description).toHaveValue('After');
+    expect(await closings.evaluate((counted) => counted.closings)).toBeGreaterThan(1);
+    // The manager is on top, and takes what is typed.
+    await description.press('End');
+    await page.keyboard.type(' all');
+    await expect(description).toHaveValue('After all');
+    await manager.getByRole('option', { name: `${name} renamed` }).click();
+
+    // Its failure is told, and OK saves the rest.
+    await save.fulfill({ status: 503, json: { message: 'Held by the test' } });
+    await expect(manager.getByRole('alert')).toContainText('Held by the test');
+    await ok.click();
+    await expect(manager).toHaveCount(0);
+    await expect(gallery.getByRole('option', { name: `${name} renamed` })).toBeVisible();
+    expect(await templatesNamed(request, name)).toMatchObject([
+      { name: `${name} renamed`, description: 'After all' },
+    ]);
+
+    // With nothing under way, it ends the manager, whose button opens it again.
+    await gallery.getByRole('button', { name: 'Manage...' }).click();
+    await expect(manager).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(manager).toHaveCount(0);
+    await gallery.getByRole('button', { name: 'Manage...' }).click();
+    await expect(manager).toBeVisible();
+  } finally {
+    for (const template of await templatesNamed(request, name)) {
+      const response = await request.delete(`/api/templates/${template.id}`, {
+        headers: MUTATION_HEADERS,
+      });
+      expect(response.status()).toBe(204);
     }
     await deleteModel(request, modelId);
   }
