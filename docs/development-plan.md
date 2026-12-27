@@ -927,7 +927,8 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - the ARM settings are the model's, as archi-analysis §4.4 decides, since they decide which connections the model's views show for everyone; they are stored as features of the model, which an `.archimate` file keeps and Archi ignores;
     - the reconnect warning comes from the dry run before the change, instead of Archi's undo after it;
     - the Magic Connector's polarity follows Archi's default, with Ctrl to swap; WebArchi has no preferences dialog yet;
-    - Archi's ARM creates parent → connection for a relationship to the parent, which reverses that relationship in the model; WebArchi does not repeat that.
+    - Archi's ARM creates parent → connection for a relationship to the parent, which reverses that relationship in the model; WebArchi does not repeat that;
+    - a drag out of an element adds the connections that the view lacks between the two (added later, [#604](https://github.com/SynArch-NL/WebArchi/issues/604); `archi-analysis.md` §4.4).
   - **The reference tests:** `ArchimateDiagramConnectionPolicyTests`, `CreateDiagramArchimateConnectionWithDialogCommandTests`, `InvertConnectionCommandTests`, `DiagramModelUtilsNestedRelationsTests`, the connection and nesting tests of `DiagramModelUtilsTests`, and `ExtendedConnectionBendpointTrackerTests`. Archi has no tests of the Magic Connector, the bendpoint commands, the router, or the ARM command.
   - **Not in this iteration:** the preferences dialog with the other connection preferences (anchors, line curves and jumps, label backgrounds; [#88](https://github.com/SynArch-NL/WebArchi/issues/88)); the Legend tool and Format Painter (iteration 13).
 - **Result (done 2026-10-15, twelve worksets, commit summaries `commit-summary-iteration12-*.md`):**

@@ -11,7 +11,15 @@ import {
 } from '@webarchi/core';
 import { describe, expect, it } from 'vitest';
 
-import { armOperations, armPlan, sameChoice, type ArmInput, type ArmObject } from '../src/arm.ts';
+import {
+  armOperations,
+  armPlan,
+  leavingConnections,
+  missingOperations,
+  sameChoice,
+  type ArmInput,
+  type ArmObject,
+} from '../src/arm.ts';
 
 const actor: ArmObject = {
   objectId: 'o-actor',
@@ -108,6 +116,90 @@ describe('the plan of ARM for a nesting (CreateNestedArchimateConnectionsWithDia
     );
     expect(specialization?.source.id).toBe('other');
     expect(specialization?.target.id).toBe('actor');
+  });
+});
+
+describe('the connections of what a move takes out of an element (#604)', () => {
+  const uses: RelationshipRef = {
+    id: 'uses',
+    type: 'ServingRelationship',
+    source: { id: 'role', type: 'BusinessRole' },
+    target: { id: 'actor', type: 'BusinessActor' },
+  };
+  const leaving = (
+    overrides: Partial<Parameters<typeof leavingConnections>[0]> & {
+      readonly relationships?: readonly RelationshipRef[];
+    } = {},
+  ) =>
+    leavingConnections({
+      settings: DEFAULT_ARM_SETTINGS,
+      parent: actor,
+      children: [role],
+      connections: [],
+      graph: createRelationshipGraph(overrides.relationships ?? [assigned, uses]),
+      ...overrides,
+    });
+
+  it('are those of the relationships between the two that the view lacks, each in its direction', () => {
+    let next = 0;
+    expect(missingOperations(leaving(), () => `new-${String((next += 1))}`)).toEqual([
+      {
+        type: 'addComponents',
+        components: [
+          {
+            container: { kind: 'component', id: 'o-actor' },
+            object: {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'new-1',
+              archimateRelationship: 'assigned',
+              source: 'o-actor',
+              target: 'o-role',
+            },
+          },
+        ],
+      },
+      {
+        type: 'addComponents',
+        components: [
+          {
+            container: { kind: 'component', id: 'o-role' },
+            object: {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'new-2',
+              archimateRelationship: 'uses',
+              source: 'o-role',
+              target: 'o-actor',
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('are none for a relationship that the view connects already, and none of another child', () => {
+    const missing = leaving({
+      relationships: [assigned],
+      children: [role, otherActor],
+      connections: [
+        { id: 'c1', sourceId: 'o-actor', targetId: 'o-role', relationshipId: 'assigned' },
+      ],
+    });
+    expect(missing).toEqual([]);
+  });
+
+  it('are none of a type that a nesting does not hide', () => {
+    const settings: ArmSettings = {
+      ...DEFAULT_ARM_SETTINGS,
+      hiddenRelationsTypes: ['AssignmentRelationship'],
+    };
+    expect(leaving({ settings }).map(({ relationship }) => relationship.id)).toEqual(['assigned']);
+  });
+
+  it('are none when a nesting stands for no relationship, whether ARM offers new ones at a move or not', () => {
+    const without = (setting: 'useNestedConnections' | 'createRelationWhenMovingElement') =>
+      leaving({ settings: { ...DEFAULT_ARM_SETTINGS, [setting]: false } }).length;
+    expect(without('useNestedConnections')).toBe(0);
+    expect(without('createRelationWhenMovingElement')).toBe(2);
   });
 });
 

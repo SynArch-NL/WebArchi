@@ -19,7 +19,8 @@
 // - nesting element objects in an element's object, by a move, a new element, or objects of the
 //   model tree, offers new relationships between them and adds the connections of hidden
 //   relationships that the view lacks, as the model's ARM settings say, in the same edit
-//   (CreateNestedArchimateConnectionsWithDialogCommand); the shell asks the question;
+//   (CreateNestedArchimateConnectionsWithDialogCommand); the shell asks the question; and a move out
+//   of an element's object adds the connections that the view lacks between the two (#604);
 // - a new object at a point (CreateDiagramObjectCommand, CreateDiagramArchimateObjectCommand),
 //   objects of the model tree added at a point (ArchimateDNDEditPolicy), a rename in place
 //   (the edit parts' direct edit), Delete from View (GEF's DeleteAction), and Delete from Model
@@ -86,6 +87,8 @@ import {
   connectionsChangedBy,
   dropPlan,
   graphOf,
+  leavingConnections,
+  missingOperations,
   labelEditOf,
   labelEditOperation,
   outcomeOf,
@@ -1885,11 +1888,54 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   };
 
   /**
-   * ARM for the objects that a move nested in elements' objects (ArchimateContainerLayoutPolicy),
-   * a dialog for each parent.
+   * The connections that the view lacks between an element's object and the objects that a move took
+   * out of it, for the relationships that the nesting stood for (#604). As for ARM, the view lacks them in
+   * the edit's turn (`knownInTurn`), and nothing is added when that is not known.
    */
-  const armOfMoves = async (
+  const connectionsOfLeaving = async (
+    found: FoundInTurn,
+    parent: ArmObject | undefined,
+    children: readonly ArmObject[],
+  ): Promise<Operation[]> => {
+    const settings = model.data?.arm ?? DEFAULT_ARM_SETTINGS;
+    if (parent === undefined || !settings.useNestedConnections) {
+      return [];
+    }
+    const known = await knownInTurn(found, parent, children, [parent.concept.id]);
+    if (known?.view === undefined) {
+      return [];
+    }
+    const { graph, view } = known;
+    return missingOperations(
+      leavingConnections({ settings, parent, children, connections: view.connections, graph }),
+      createArchiId,
+    );
+  };
+
+  /** The objects that a move took out of elements' objects, by the object that they left. */
+  const leavingOf = (
+    before: Scene,
+    moves: readonly { readonly target: { readonly id: string } }[],
+  ): ReadonlyMap<string, readonly ArmObject[]> => {
+    const leaving = new Map<string, ArmObject[]>();
+    for (const { target } of moves) {
+      const object = before.objects.find(({ id }) => id === target.id);
+      const child = armObjectOf(object);
+      if (object?.parentId !== undefined && child !== undefined) {
+        leaving.set(object.parentId, [...(leaving.get(object.parentId) ?? []), child]);
+      }
+    }
+    return leaving;
+  };
+
+  /**
+   * What a move adds to the view: the connections of the elements that it took out of another one, and
+   * ARM for the objects that it nested in elements' objects (ArchimateContainerLayoutPolicy), a dialog
+   * for each parent.
+   */
+  const addedByMoves = async (
     guard: Guard,
+    before: Scene,
     changed: Scene,
     moves: readonly {
       readonly target: { readonly id: string };
@@ -1897,6 +1943,15 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     }[],
   ): Promise<Operation[]> => {
     const operations: Operation[] = [];
+    for (const [parentId, children] of leavingOf(before, moves)) {
+      operations.push(
+        ...(await connectionsOfLeaving(
+          { guard, scene: changed },
+          armObjectOf(before.objects.find(({ id }) => id === parentId)),
+          children,
+        )),
+      );
+    }
     const parents = new Set(
       moves.flatMap((move) => (move.container.kind === 'component' ? [move.container.id] : [])),
     );
@@ -2049,11 +2104,12 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     waitingShown.current = [...waitingShown.current, onScene];
     guardedInOrder(
       async (guard) => {
-        // ARM for what the move nested in an element's object, in the same edit. A preparation that
-        // fails makes no edit: the gesture goes back to where it started, and the failure shows.
+        // ARM for what the move nested in an element's object, and the connections of what it took out
+        // of one, in the same edit. A preparation that fails makes no edit: the gesture goes back to
+        // where it started, and the failure shows.
         let all: Operation[];
         try {
-          all = [...operations, ...(await armOfMoves(guard, changed, moves))];
+          all = [...operations, ...(await addedByMoves(guard, before, changed, moves))];
         } catch (error: unknown) {
           editing.report(label, error);
           leaveWaiting(onScene);

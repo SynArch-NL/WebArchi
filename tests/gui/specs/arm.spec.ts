@@ -1,7 +1,8 @@
 // ARM in a view (iteration 12): a nesting into an element's object offers new relationships from
 // the parent to the child, as the model's ARM settings say, in the same edit as the nesting: after
 // a move, a new element of the palette, and a drop of several elements from the model tree; and
-// the settings in the model's properties. On a copy of Archisurance that each test imports and
+// the settings in the model's properties; and a drag out of an element shows the relationship that the
+// nesting stood for (#604). On a copy of Archisurance that each test imports and
 // deletes again, never on the demo model.
 
 import { expect, test } from '../test.ts';
@@ -16,8 +17,10 @@ import {
   HANDLE_CLAIM,
   importArchisurance,
   insideHandleClaim,
+  middleOf,
   openFolders,
   openModel,
+  readsAfterEdits,
   rulesRead,
   treeRow,
   viewCanvas,
@@ -144,5 +147,42 @@ test('offers a relationship for each element dropped from the tree into an eleme
   await expect(page.getByRole('button', { name: 'Undo Add Elements' })).toBeVisible();
   await expect.poll(() => fromHandleClaim(request, modelId, '675')).toEqual(['AccessRelationship']);
   expect(await fromHandleClaim(request, modelId, '674')).toEqual([]);
+  await exportPassesTheChecker(request, modelId);
+});
+
+test('shows the relationship of an element that is dragged out of another one, once, however it was nested', async ({
+  page,
+  request,
+}) => {
+  // Archi's demo model nests Customer Data Access in Home & Away Policy Administration, with a
+  // composition between the two and no connection of it in the view (#604).
+  const STRUCTURE = '3944';
+  const [PARENT, CHILD] = ['3956', '3959'];
+  await treeRow(page, 'Application Structure View', 3).dblclick();
+  const canvas = viewCanvas(page, STRUCTURE);
+  const readsDone = readsAfterEdits(page);
+  const child = canvas.locator(`[data-id="${CHILD}"]`);
+  await expect(child).toBeVisible();
+  const connections = canvas.locator(':scope > g > g:nth-child(2) > g');
+  await expect(connections).toHaveCount(3);
+  const inside = await middleOf(child);
+  const parent = await boxOf(canvas.locator(`[data-id="${PARENT}"]`));
+  const outside = { x: inside.x, y: parent.y + parent.height + 60 };
+  const moved = page.getByRole('button', { name: 'Undo Move/Resize' });
+
+  // Out: the composition shows. One Undo takes it back with the move.
+  await dragTo(page, child, outside);
+  await expect(connections).toHaveCount(4);
+  await moved.click();
+  await expect(connections).toHaveCount(3);
+  await expect(page.getByRole('button', { name: 'Redo Move/Resize' })).toBeVisible();
+
+  // Out, in, and out again without a pause (#603): it shows once.
+  for (const to of [outside, inside, outside]) {
+    await dragTo(page, child, to);
+  }
+  await expect(connections).toHaveCount(4);
+  await readsDone();
+  await expect(connections).toHaveCount(4);
   await exportPassesTheChecker(request, modelId);
 });

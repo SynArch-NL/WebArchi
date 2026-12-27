@@ -196,6 +196,7 @@ Source: `ui/factory/elements/AbstractArchimateElementUIProvider.java`, `ui/facto
 - **ARM:** when a user drags an element into another element, `CreateNestedArchimateConnectionsWithDialogCommand` offers to create a relationship (type from the configurable list), or creates a missing connection for an existing relationship.
 - **Preferences:** `USE_NESTED_CONNECTIONS`, `NEW_RELATIONS_TYPES`, and `HIDDEN_RELATIONS_TYPES`.
 - **WebArchi:** the rules are ported to `core`; the dialog becomes our own UI flow. The ARM settings become model-wide settings, because they determine which relationships appear in the shared model.
+- **An element that leaves another one** (decided by the user on 2026-12-27, issue [#604](https://github.com/SynArch-NL/WebArchi/issues/604)): a drag out of an element adds the connections that the view lacks between the two, for the relationships of the types that a nesting hides, in the same edit. Archi adds missing connections only when an element is nested (`ArchimateContainerLayoutPolicy`), so an element that a file nests without its hidden connection leaves its parent without a line there. The rules are those of ARM: none when the two have a connection of such a relationship in that direction already, and none when the settings use no implicit connections. The setting that offers new relationships at a move does not matter, as these exist already. Delete from View (keep children) adds none, as the parent leaves the view.
 
 ### 4.5 Label expressions: Port
 

@@ -5,6 +5,10 @@
 // drop from the model tree, and the model's ARM settings offer it, the dialog offers new
 // relationships from the parent to each child, and the connections of the hidden relationships
 // that the view lacks are added. Everything goes into the edit of the nesting, as one compound.
+//
+// Deviation from Archi (#604): a move out of an element's object adds the connections that the view
+// lacks too, as the nesting stood for their relationships. Archi adds none there, so that an element of
+// a view that another tool wrote without the hidden connections loses its line.
 
 import type { Operation } from '@webarchi/app-api-client';
 import {
@@ -105,6 +109,37 @@ export function armPlan(input: ArmInput): ArmPlan | undefined {
   return { parent, rows, missing };
 }
 
+/** The connection of a relationship between two components of a view: it belongs to its source. */
+const connectionOperation = (
+  id: string,
+  relationshipId: string,
+  sourceId: string,
+  targetId: string,
+): Operation => ({
+  type: 'addComponents',
+  components: [
+    {
+      container: { kind: 'component', id: sourceId },
+      object: {
+        eClass: 'DiagramModelArchimateConnection',
+        id,
+        archimateRelationship: relationshipId,
+        source: sourceId,
+        target: targetId,
+      },
+    },
+  ],
+});
+
+/** The operations that add the connections that a view lacks. */
+export const missingOperations = (
+  missing: readonly MissingConnection[],
+  newId: () => string,
+): Operation[] =>
+  missing.map(({ relationship, sourceId, targetId }) =>
+    connectionOperation(newId(), relationship.id, sourceId, targetId),
+  );
+
 /**
  * The operations of ARM after the dialog: for each chosen option, the relationship and its
  * connection between the parent's and the child's objects (CreateRelationshipAndDiagramArchimate
@@ -116,21 +151,6 @@ export function armOperations(
   chosen: ReadonlyMap<string, NestedRelationshipOption>,
   newId: () => string,
 ): Operation[] {
-  const connection = (relationshipId: string, sourceId: string, targetId: string): Operation => ({
-    type: 'addComponents',
-    components: [
-      {
-        container: { kind: 'component', id: sourceId },
-        object: {
-          eClass: 'DiagramModelArchimateConnection',
-          id: newId(),
-          archimateRelationship: relationshipId,
-          source: sourceId,
-          target: targetId,
-        },
-      },
-    ],
-  });
   const operations: Operation[] = [];
   for (const row of plan.rows) {
     const option = chosen.get(row.child.objectId);
@@ -153,13 +173,34 @@ export function armOperations(
         target: option.target.id,
         id: relationshipId,
       },
-      connection(relationshipId, sourceId, targetId),
+      connectionOperation(newId(), relationshipId, sourceId, targetId),
     );
   }
-  for (const missing of plan.missing) {
-    operations.push(connection(missing.relationship.id, missing.sourceId, missing.targetId));
-  }
-  return operations;
+  return [...operations, ...missingOperations(plan.missing, newId)];
+}
+
+/**
+ * The connections that the view lacks when objects leave an element's object by a move (#604): of the
+ * relationships between the elements that the nesting stood for, as the ones that ARM adds when they
+ * are nested (`missingNestedConnections`). So a child that has a connection to the parent already gets
+ * no other one: the view shows of their relationships what it showed. None when the settings do not let
+ * a nesting stand for relationships. Whether ARM offers new relationships at a move does not matter:
+ * these exist.
+ */
+export function leavingConnections(input: {
+  readonly settings: ArmSettings;
+  /** The object that the children leave, and the children, which show elements. */
+  readonly parent: ArmObject;
+  readonly children: readonly ArmObject[];
+  /** The connections of the view. */
+  readonly connections: ArmInput['connections'];
+  /** The relationships of the parent. */
+  readonly graph: RelationshipGraph;
+}): readonly MissingConnection[] {
+  const { settings, parent, children, connections, graph } = input;
+  return settings.useNestedConnections
+    ? missingNestedConnections(graph, parent, children, [], connections, settings)
+    : [];
 }
 
 /**
