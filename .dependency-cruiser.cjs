@@ -45,7 +45,7 @@ const GENERATORS_OF_CORE = '^scripts/lib/(metamodel|modelling)-turtle\\.mjs$';
 const THROUGH_ENTRIES_LISTED = [
   ['scripts/lib/archi-hints.test.mjs', 'packages/core/src/generated/metamodel.ts'],
   ['scripts/lib/archi-icons.test.mjs', 'packages/core/src/generated/metamodel.ts'],
-  ['tests/integration/smoke-suite.mjs', 'packages/model-rdf/test/reference-models.ts'],
+  ['tests/integration/smoke/imports.mjs', 'packages/model-rdf/test/reference-models.ts'],
 ];
 
 const THROUGH_ENTRIES_COMMENT =

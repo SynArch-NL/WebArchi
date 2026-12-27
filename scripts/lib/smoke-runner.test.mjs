@@ -330,6 +330,20 @@ describe('the smoke suite', () => {
     expect(suite).not.toMatch(/function (assert|step|skip)\(/);
   });
 
+  it('runs the steps of its modules, and none of its own', () => {
+    expect(suite).not.toMatch(/\bstep\(/);
+    const functions = [...suite.matchAll(/^import \{([^}]*)\} from '\.\/smoke\/[\w-]+\.mjs';$/gm)]
+      .flatMap(([, names = '']) => names.split(','))
+      .map((name) => name.trim())
+      .filter((name) => /Steps?$/.test(name));
+    expect(functions.length).toBeGreaterThan(30);
+    // Each of them once, in a line of its own.
+    const run = suite.split('\n').filter((line) => line.startsWith('await '));
+    for (const name of functions) {
+      expect(run.filter((line) => line === `await ${name}(context);`)).toHaveLength(1);
+    }
+  });
+
   it('ends by the verdict', () => {
     expect(suite).toContain('verdict(results, MINIMUM_PASSED_STEPS)');
     expect(suite).toMatch(/process\.exitCode = judged\.ok \? 0 : 1;\n$/);

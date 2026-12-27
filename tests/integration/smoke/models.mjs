@@ -3,12 +3,15 @@
 // of a new model.
 
 import { loadArchimateFile } from '../../../packages/archimate-io/src/index.ts';
+import { DEMO_MODEL_ID } from '../../../packages/semantic-install/src/index.ts';
 import { REPO_ROOT } from '../../../scripts/lib/healthydata.mjs';
-import { assert } from '../../../scripts/lib/smoke-runner.mjs';
+import { assert, withinBudget } from '../../../scripts/lib/smoke-runner.mjs';
+import { JSON_HEADERS } from './clients.mjs';
 
 /** @typedef {import('./clients.mjs').Client} Client */
 
-const ARCHI_TESTS = `${REPO_ROOT}/archi-master/tests`;
+/** The folder of Archi's own tests, with the files that they read. */
+export const ARCHI_TESTS = `${REPO_ROOT}/archi-master/tests`;
 const FIXTURES = `${REPO_ROOT}/packages/archimate-io/test/fixtures`;
 
 /** The model files that more than one part of the suite reads, with the names that it imports them by. */
@@ -50,7 +53,7 @@ export function createModels({ appApiUrl, readBudgetMs, writeBudgetMs }) {
     /**
      * Imports a file, whatever the app-api answers, and keeps the model that it stored.
      * @param {Pick<Client, 'fetch'>} client
-     * @param {Uint8Array<ArrayBuffer>} bytes
+     * @param {Uint8Array} bytes
      * @param {string} fileName
      */
     async importModel(client, bytes, fileName) {
@@ -83,6 +86,24 @@ export function createModels({ appApiUrl, readBudgetMs, writeBudgetMs }) {
       assert(response.ok, `export of ${id} answered HTTP ${response.status}`);
       const bytes = new Uint8Array(await response.arrayBuffer());
       return { response, bytes, durationMs: performance.now() - started };
+    },
+    /**
+     * The Open Group exchange file of a stored model.
+     * @param {Pick<Client, 'fetch'>} client
+     * @param {string} id
+     */
+    async exportExchange(client, id) {
+      const started = performance.now();
+      return withinBudget(`the exchange export of ${id}`, readBudgetMs, async (signal) => {
+        const response = await client.fetch(
+          `${appApiUrl}/api/models/${id}/export?format=exchange&language=en`,
+          { signal },
+        );
+        assert(response.ok, `the exchange export of ${id} answered HTTP ${response.status}`);
+        const contentType = response.headers.get('content-type') ?? '';
+        assert(contentType.startsWith('application/xml'), `the export is ${contentType}`);
+        return { text: await response.text(), durationMs: performance.now() - started };
+      });
     },
   };
 }
@@ -137,5 +158,55 @@ export async function newModelStep({
     });
     assert(gone.status === 404, `the deleted model answered HTTP ${gone.status}`);
     return `create ${Math.round(createMs)} ms`;
+  });
+}
+
+/**
+ * The step that deletes what the suite stored.
+ * @param {import('./context.mjs').SmokeContext} context
+ */
+export async function deleteModelsStep({
+  step,
+  appApiUrl,
+  writeBudgetMs,
+  clients: { admin },
+  models,
+}) {
+  // The suite leaves the smoke stack with the demo model only, as it found it.
+  await step('app-api deletes the models that the suite imported', async () => {
+    const { stored } = models;
+    /** @type {number[]} */
+    const durations = [];
+    for (const id of stored) {
+      const started = performance.now();
+      const remove = () =>
+        admin.fetch(`${appApiUrl}/api/models/${id}`, {
+          method: 'DELETE',
+          signal: AbortSignal.timeout(writeBudgetMs),
+        });
+      let response = await remove();
+      if (response.status === 403) {
+        // A model another role of the suite imported: the admin gives themselves owner, visibly,
+        // as a grant administrator does (decision 5.11), and deletes it then.
+        const self = await admin.fetch(`${appApiUrl}/api/models/${id}/access/${admin.id}`, {
+          method: 'PUT',
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ role: 'owner' }),
+          signal: AbortSignal.timeout(writeBudgetMs),
+        });
+        assert(self.status === 200, `the admin's own grant on ${id} answered HTTP ${self.status}`);
+        response = await remove();
+      }
+      assert(response.status === 204, `the delete of ${id} answered HTTP ${response.status}`);
+      durations.push(performance.now() - started);
+    }
+    const { json } = await admin.getJson(`${appApiUrl}/api/models`);
+    const left = json.items.filter((/** @type {any} */ item) => stored.includes(item.id));
+    assert(left.length === 0, `${left.length} deleted models are still listed`);
+    assert(
+      json.items.some((/** @type {any} */ item) => item.id === DEMO_MODEL_ID),
+      'the demo model is no longer listed',
+    );
+    return `${stored.length} models, the slowest in ${Math.round(Math.max(...durations))} ms`;
   });
 }

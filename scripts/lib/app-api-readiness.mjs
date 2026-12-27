@@ -13,7 +13,8 @@
 
 /**
  * @param {string} appApiUrl for example http://localhost:3201
- * @param {{ timeoutMs?: number, intervalMs?: number, fetch: typeof fetch,
+ * @param {{ timeoutMs?: number, intervalMs?: number,
+ *   fetch: (url: URL, init?: RequestInit) => Promise<Response>,
  *   now?: () => number, sleep?: (ms: number) => Promise<void> }} options `fetch` has no default:
  *   the caller says with which session it calls (#322)
  * @returns {Promise<Readiness>}
