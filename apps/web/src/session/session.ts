@@ -109,7 +109,7 @@ export interface CodeCredentials {
 }
 
 export interface PasswordChange {
-  /** Required when the user has a password; a user who signs in by code sets a first one. */
+  /** Required, unless the session began with a code (`currentPasswordRequired`). */
   readonly currentPassword?: string;
   readonly newPassword: string;
 }

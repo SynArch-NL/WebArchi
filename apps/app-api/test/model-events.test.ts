@@ -14,6 +14,7 @@ import { loadArchimateFile } from '@webarchi/archimate-io';
 import { modelIri } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { SESSION_HEADER } from '../src/access/authentication.ts';
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
 import { createModelChanges, operationTypes, type ModelChange } from '../src/models/changes.ts';
 import { codeFor } from './mail-codes.ts';
@@ -28,7 +29,7 @@ const ARCHISURANCE = new URL(
 const archisurance = () => loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
 
 const PASSWORD = 'a password of twelve or more';
-const USERS = ['owner', 'editor', 'reader', 'nobody', 'leaver'] as const;
+const USERS = ['owner', 'editor', 'reader', 'nobody', 'leaver', 'mover'] as const;
 type Name = (typeof USERS)[number] | 'admin';
 const RECHECK_MS = 100;
 const HEARTBEAT_MS = 50;
@@ -273,7 +274,7 @@ beforeAll(async () => {
     const created = await call('admin', 'POST', '/api/users', {
       email: emailOf(name),
       displayName: name,
-      level: 'user',
+      level: name === 'mover' ? 'admin' : 'user',
       password: PASSWORD,
       mustChangePassword: false,
     });
@@ -286,6 +287,7 @@ beforeAll(async () => {
       ['editor', 'editor'],
       ['reader', 'reader'],
       ['leaver', 'reader'],
+      ['mover', 'reader'],
     ] as const) {
       const given = await call(
         'admin',
@@ -569,6 +571,24 @@ describe('the event stream of a model', () => {
     expect(disabled.statusCode, disabled.body).toBe(200);
     expect(await stream.next(RECHECK_MS * 20)).toEqual({ event: 'access', data: {} });
     expect(await stream.next()).toBe('end');
+  });
+
+  it('ends when a new own address ends the session it began in, and opens for the one that goes on (ADR-0017)', async () => {
+    const stream = await open('mover');
+    await hello(stream);
+    const moved = await call('mover', 'PATCH', `/api/users/${ids.get('mover') ?? ''}`, {
+      email: 'moved@example.org',
+      currentPassword: PASSWORD,
+    });
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect(await stream.next(RECHECK_MS * 20)).toEqual({ event: 'access', data: {} });
+    expect(await stream.next()).toBe('end');
+    expect((await open('mover')).status).toBe(401);
+    tokens.set('mover', String(moved.headers[SESSION_HEADER]));
+    const again = await open('mover');
+    await hello(again);
+    expect(await again.quiet(RECHECK_MS * 3)).toBe(true);
+    again.close();
   });
 
   it('tells deleted and ends when the model is deleted', async () => {

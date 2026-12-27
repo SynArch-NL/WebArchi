@@ -3,13 +3,14 @@
 // (127.0.0.1 against localhost), so the callback is cross-site as it is in life; a linked user
 // lands on the route it asked for, with the session that says so in its menu; an account that no
 // user holds is kept for the admin, who links it to a user or makes a new user from it, verified
-// as the claim gave it, after which the account signs in. These tests start without the storage
+// as the claim gave it, after which the account signs in; an admin who links one to their own
+// account confirms it with the current password (ADR-0017). These tests start without the storage
 // state of the others; the admin acts through a second context with it.
 
 import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
 import { ADMIN_STORAGE_STATE, MUTATION_HEADERS, SIGNED_OUT, WEB_URL } from '../auth.ts';
-import { GUI_MAIL_DOMAIN } from '../mailpit.ts';
+import { GUI_MAIL_DOMAIN, firstSignIn } from '../mailpit.ts';
 import { DEMO_MODEL } from '../support.ts';
 
 /** The smoke stack's mock provider, as `scripts/lib/app-api-secrets.mjs` and the compose file name it. */
@@ -163,6 +164,65 @@ test('keeps an account that no user holds for the admin, who links it to a user,
     await expect(page.getByRole('button', { name: `Signed in as Linked ${stamp}` })).toBeVisible();
   } finally {
     await adminContext.close();
+    await deleteUser(admin, userId);
+    await admin.dispose();
+  }
+});
+
+test('links an account to the own user of an admin with the current password, who then signs in with it', async ({
+  page,
+  browser,
+  playwright,
+}) => {
+  const admin = await playwright.request.newContext({
+    baseURL: WEB_URL,
+    storageState: ADMIN_STORAGE_STATE,
+    ignoreHTTPSErrors: true,
+  });
+  const stamp = Date.now().toString(36);
+  const email = `gui-sso-own-${stamp}@${GUI_MAIL_DOMAIN}`;
+  const subject = `gui-sso-own-${stamp}`;
+  const password = 'a password for the gui admin';
+  const created = await admin.post('/api/users', {
+    headers: MUTATION_HEADERS,
+    data: {
+      email,
+      displayName: `Own ${stamp}`,
+      level: 'admin',
+      password,
+      mustChangePassword: false,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const userId = ((await created.json()) as { user: { id: string } }).user.id;
+  const ownContext = await browser.newContext({
+    baseURL: WEB_URL,
+    storageState: SIGNED_OUT,
+    ignoreHTTPSErrors: true,
+  });
+  try {
+    await page.goto('/');
+    await signInThroughProvider(page, subject, { email });
+    await expect(page.getByRole('alert')).toContainText('is not linked to a user here yet');
+
+    const own = await ownContext.newPage();
+    await own.goto('/#/admin/users');
+    await firstSignIn(own, email, password);
+    const attempts = own.getByRole('region', { name: 'Sign-in attempts' });
+    await attempts.getByRole('button', { name: `Link ${subject} to a user` }).click();
+    const dialog = own.getByRole('dialog', { name: 'Link to User' });
+    await dialog.getByLabel('User').selectOption(userId);
+    await dialog.getByLabel('Current password').fill('not the password');
+    await dialog.getByRole('button', { name: 'Link', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('The current password is wrong.');
+    await dialog.getByLabel('Current password').fill(password);
+    await dialog.getByRole('button', { name: 'Link', exact: true }).click();
+    await expect(own.getByText(`${subject} is linked to Own ${stamp}.`)).toBeVisible();
+
+    await signInThroughProvider(page, subject, { email });
+    await expect(page.getByRole('button', { name: `Signed in as Own ${stamp}` })).toBeVisible();
+  } finally {
+    await ownContext.close();
     await deleteUser(admin, userId);
     await admin.dispose();
   }

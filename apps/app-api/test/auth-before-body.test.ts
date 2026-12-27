@@ -390,7 +390,7 @@ describe('a signed-in request', () => {
   it("reports the authentication's Trilibre calls in its Server-Timing", async () => {
     const { app, access, healthyData } = appOf();
     // The user's lookup, which the cache would otherwise answer.
-    access.authentication.forget(adminId);
+    access.authentication.forget({ id: adminId, credentialVersion: 0 });
     const before = healthyData.audit().length;
     const response = await app.inject({
       url: '/api/session',

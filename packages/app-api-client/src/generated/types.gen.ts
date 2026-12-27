@@ -16773,7 +16773,7 @@ export type GetApiSessionResponses = {
     token?: string;
     user: {
       /**
-       * Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017).
+       * Whether a change of the password needs the current one: always, unless this session began with a one-time code (ADR-0017). True for a user without a password (hasPassword) means that this session sets no first one.
        */
       currentPasswordRequired: boolean;
       displayName: string;
@@ -16934,7 +16934,7 @@ export type PostApiSessionResponses = {
     token?: string;
     user: {
       /**
-       * Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017).
+       * Whether a change of the password needs the current one: always, unless this session began with a one-time code (ADR-0017). True for a user without a password (hasPassword) means that this session sets no first one.
        */
       currentPasswordRequired: boolean;
       displayName: string;
@@ -17194,7 +17194,7 @@ export type PostApiSessionCodeVerifyResponses = {
     token?: string;
     user: {
       /**
-       * Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017).
+       * Whether a change of the password needs the current one: always, unless this session began with a one-time code (ADR-0017). True for a user without a password (hasPassword) means that this session sets no first one.
        */
       currentPasswordRequired: boolean;
       displayName: string;
@@ -17563,7 +17563,7 @@ export type GetApiSessionOidcStartError =
 export type PostApiSessionPasswordData = {
   body: {
     /**
-     * Required when the user has a password, unless the session began with a one-time code.
+     * Required, unless the session began with a one-time code (currentPasswordRequired).
      */
     currentPassword?: string;
     newPassword: string;
@@ -17699,7 +17699,7 @@ export type PostApiSessionPasswordResponses = {
     token?: string;
     user: {
       /**
-       * Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017).
+       * Whether a change of the password needs the current one: always, unless this session began with a one-time code (ADR-0017). True for a user without a password (hasPassword) means that this session sets no first one.
        */
       currentPasswordRequired: boolean;
       displayName: string;
@@ -21632,6 +21632,10 @@ export type GetApiUsersByUserIdResponse =
 export type PatchApiUsersByUserIdData = {
   body: {
     /**
+     * The current password of the admin who calls, which confirms this change of the admin's own account; ignored where none is needed.
+     */
+    currentPassword?: string;
+    /**
      * The name the user is shown and addressed by, mandatory as the address is. Stored on one line: every run of white space and control characters becomes one space, and the controls of the direction of text are left out. An empty one is refused by the schema, and one without a visible character with 400 ValidationFailed.
      */
     displayName?: string;
@@ -21741,6 +21745,27 @@ export type PatchApiUsersByUserIdErrors = {
    * Default Response
    */
   409: {
+    /**
+     * Machine-readable reason, for example MetamodelNotInstalled.
+     */
+    code?: string;
+    message: string;
+    method: string;
+    path: string;
+    /**
+     * With 403 Forbidden: the level or the role the route needs (ADR-0016).
+     */
+    required?: {
+      level?: string;
+      role?: string;
+    };
+    statusCode: number;
+    timestamp: string;
+  };
+  /**
+   * Default Response
+   */
+  429: {
     /**
      * Machine-readable reason, for example MetamodelNotInstalled.
      */
@@ -21971,9 +21996,13 @@ export type GetApiUsersByUserIdIdentitiesResponse =
 
 export type PostApiUsersByUserIdIdentitiesData = {
   /**
-   * An identity to link to the user; unique among the users that are not deleted.
+   * An identity to link to the user, unique among the users that are not deleted; to the caller's own account with the current password.
    */
   body: {
+    /**
+     * The current password of the admin who calls, which confirms this change of the admin's own account; ignored where none is needed.
+     */
+    currentPassword?: string;
     /**
      * The issuer, as its ID tokens name it: an https URL without query or fragment, and the configured one when a provider is configured (400 UnknownIssuer otherwise); http only where WEBARCHI_OIDC_ALLOW_HTTP is set.
      */
@@ -22079,6 +22108,27 @@ export type PostApiUsersByUserIdIdentitiesErrors = {
    * Default Response
    */
   409: {
+    /**
+     * Machine-readable reason, for example MetamodelNotInstalled.
+     */
+    code?: string;
+    message: string;
+    method: string;
+    path: string;
+    /**
+     * With 403 Forbidden: the level or the role the route needs (ADR-0016).
+     */
+    required?: {
+      level?: string;
+      role?: string;
+    };
+    statusCode: number;
+    timestamp: string;
+  };
+  /**
+   * Default Response
+   */
+  429: {
     /**
      * Machine-readable reason, for example MetamodelNotInstalled.
      */

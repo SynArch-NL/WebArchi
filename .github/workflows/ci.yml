@@ -307,7 +307,7 @@ jobs:
       - name: Check that the author signed the agreement
         run: node scripts/check-contributor-agreement.mjs
 
-  # The one check the ruleset requires. GitHub counts a job that its
+  # The one check of this workflow that the ruleset requires. GitHub counts a job that its
   # `if:` skips as passed, also as a required check; every other job is skipped on a draft, so a
   # required check of one of them would be green there. This job fails when a job it needs failed, was
   # cancelled, or was skipped, and on a draft, so that the green of a draft's run never counts.

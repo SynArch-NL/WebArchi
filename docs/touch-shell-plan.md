@@ -197,7 +197,7 @@ The touch shell is complete when every row has its place (the user's requirement
 | Exchange | Another model into the model, with its options and the status log; CSV into the model | The open model's `⋯` | T9 |
 | Templates | New from a template in the gallery, from a file, Manage (add, remove, rename, describe, download), Save As Template with thumbnails | `+` in the library's bar, and the open model's `⋯` | T9 |
 | Access | The grants of a model: change a role, remove one, give one to a found user; the last owner kept | A model's `⋯` in the library (`☰`), and the open model's `⋯` | T10 |
-| Administration | The users with deleted ones shown on request, New User with its password choices, Clean Up Grants, Edit, Identities, End Sessions, and for every user but oneself Set Password (#561) and Delete with the takeover, the sign-in attempts to link | `⋯` → Users, for admins | T10 |
+| Administration | The users with deleted ones shown on request, New User with its password choices, Clean Up Grants, Edit, Identities, End Sessions, and for every user but oneself Set Password (#561) and Delete with the takeover, the sign-in attempts to link; the current password for another address or a linked identity of one's own (#600) | `⋯` → Users, for admins | T10 |
 | Live updates | Another tab's or user's edits read through the event stream, a reconnecting stream, reads on a return to the window, a view frozen while its outcome is unknown, a deleted view closed | The same, shared | T2 |
 | Keyboard | The classic shell's shortcuts | The same, where the function exists, with each function's issue | T2 to T10 |
 | Theme | Light and dark from the system | The same | T2 |
@@ -254,7 +254,7 @@ The touch shell is complete when every row has its place (the user's requirement
 | Exchange: imports | `touch-shell-library` |
 | Templates | `touch-shell-library` (Save As Template…, and a model from the template); the manager by `touchLibrary.test.tsx`. |
 | Access | `touch-shell-account` |
-| Administration | `touch-shell-account` (New User…, Edit…); the other actions by `touchAccount.test.tsx`. |
+| Administration | `touch-shell-account` (New User…, Edit…, the own address); the other actions by `touchAccount.test.tsx`, and the current password by `ownAccountConfirmed.test.tsx`. |
 | Live updates | The open model's event stream is the shared one above both shells (`OpenModel`), which `live-updates.spec.ts` covers; the stream kept at a switch by `touchShell.test.tsx`. |
 | Keyboard | The keys of each function in its unit tests: `touchEdits.test.tsx`, `touchStyle.test.tsx`, `touchMenus.test.tsx`, `touchTools.test.tsx`. |
 | Theme | The touch shell's styles take the web app's colour variables of the light and the dark scheme; the canvas of a view is white in both shells, as the drawing of a view is Archi's. |

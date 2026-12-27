@@ -673,6 +673,7 @@ describe('the user routes of an installation without mail (ADR-0017)', () => {
       });
       expect(tombstone.statusCode).toBe(404);
       expect(tombstone.json()).toMatchObject({ code: 'UserNotFound' });
+      // Told before the current password is asked for: no password makes the change.
       const me = await adminIdOf(quiet, headers);
       const moved = await quiet.app.inject({
         method: 'PATCH',
@@ -681,6 +682,7 @@ describe('the user routes of an installation without mail (ADR-0017)', () => {
         payload: { email: 'elsewhere@example.org' },
       });
       expect(moved.statusCode).toBe(503);
+      expect(moved.json()).toMatchObject({ code: 'MailUnavailable' });
       // The same address, or another field, changes as before.
       const same = await quiet.app.inject({
         method: 'PATCH',
@@ -1007,12 +1009,13 @@ describe('the external identities of a user (iteration 20b, workset O1)', () => 
           method: 'POST',
           url: `/api/users/${adminUser.id}/identities`,
           headers: { authorization: `Bearer ${token}` },
-          payload: { issuer, subject: 'sub-admin' },
+          payload: { issuer, subject: 'sub-admin', currentPassword: ADMIN_PASSWORD },
         });
       const other = await link('https://other.example/v2.0');
       expect(other.statusCode).toBe(400);
       expect(other.json()).toMatchObject({ code: 'UnknownIssuer' });
-      // An admin may link an identity to an admin account (decision 10.13).
+      // An admin may link an identity to an admin account (decision 10.13), to their own with the
+      // current password (own-account-confirmed.test.ts).
       expect((await link(ISSUER)).statusCode).toBe(201);
     } finally {
       await withProvider.app.close();
@@ -1051,7 +1054,11 @@ describe('the external identities of a user (iteration 20b, workset O1)', () => 
         method: 'POST',
         url: `/api/users/${adminUser.id}/identities`,
         headers: { authorization: `Bearer ${token}` },
-        payload: { issuer: 'http://127.0.0.1:3012', subject: 'sub-admin' },
+        payload: {
+          issuer: 'http://127.0.0.1:3012',
+          subject: 'sub-admin',
+          currentPassword: ADMIN_PASSWORD,
+        },
       });
       expect(linked.statusCode).toBe(201);
     } finally {

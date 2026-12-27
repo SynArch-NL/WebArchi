@@ -1,3 +1,8 @@
-# Every change to the default branch needs the approval of the code owner below, given after the
-# last push (repository ruleset main-via-pr).
-* @SynArch-NL
+# The files that hold the rules of this repository need the approval of the code owner below, given after
+# the last push. For every other file the required check Reviewer gives the agreement (repository ruleset
+# main-via-pr; AGENTS.md, "Reviews on the pull request").
+/.github/ @SynArch-NL
+.claude/ @SynArch-NL
+.mcp.json @SynArch-NL
+AGENTS.md @SynArch-NL
+CLAUDE.md @SynArch-NL

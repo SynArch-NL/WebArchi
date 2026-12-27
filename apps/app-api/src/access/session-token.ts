@@ -3,7 +3,9 @@
 // the sign-in was by a one-time code (ADR-0017); the
 // signature HMAC-SHA-256 with the key of WEBARCHI_SESSION_KEY_FILE. A token expires after 7 days
 // without use and in any case 30 days after the login; a request after a day of its use gets a new
-// one with the same login time. Nothing is stored: the credential version on the user revokes.
+// one with the same login time, and so does the session that goes on after a change of the own
+// password or address (`goOn`, authentication.ts). Nothing is stored: the credential version on the
+// user revokes.
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 

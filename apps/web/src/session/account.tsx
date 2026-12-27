@@ -2,11 +2,12 @@
 // §2.7, T10): the way the session began, "Users..." for an admin (the slice `admin-users`), "Change
 // Password..." or "Set Password...", "Sign Out Everywhere", and "Sign Out". The classic shell shows
 // them in its user menu (`UserMenu.tsx`), the touch shell in `⋯`. A session that began through the
-// provider says so (iteration 20b); a user who signed in that way and has no password is offered
-// none to set, an admin sets one, for an admin another admin (the plan's section 10.3, #561); and
-// the password entries show only where the session says the local login takes the user
-// (`localLogin`: on, or the first admin's break-glass), as the web decides nothing itself
-// (AGENTS.md).
+// provider says so (iteration 20b). The password entry shows only where the session says that the
+// change can be made, as the web decides nothing itself (AGENTS.md): the local login takes the user
+// (`localLogin`: on, or the first admin's break-glass), and the user has the current password that
+// the change asks for, or it asks for none (`currentPasswordRequired`). So a user without a password
+// sets a first one after a sign-in with a code, and is offered none after one through the provider,
+// where an admin sets it, for an admin another admin (ADR-0017; the plan's section 10.3, #561).
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
@@ -43,7 +44,7 @@ export function useAccount(shell: 'classic' | 'touch' = 'classic') {
   }
   const throughProvider = user.signedInWith === 'provider';
   const providerName = methods.data?.provider?.name ?? t('session.login.providerFallback');
-  const passwordOffered = user.localLogin && (user.hasPassword || !throughProvider);
+  const passwordOffered = user.localLogin && (user.hasPassword || !user.currentPasswordRequired);
   const groups: (readonly AccountEntry[])[] = [
     ...(throughProvider
       ? [

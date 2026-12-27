@@ -3,8 +3,10 @@
 // typed password, raises its level, sets a generated password shown once and uses it as the user,
 // who verifies the address with the mailed code, to create a model, ends the user's sessions (the token is refused
 // after), deletes the user with the confirmation that names the model, which the admin owns then,
-// and cleans up the grants; the admin's own row offers neither a password nor a delete (#561); a
-// user sees no "Users..." and is refused on the route. The users and models of the test are made
+// and cleans up the grants; the admin's own row offers neither a password nor a delete (#561); an
+// admin made for the test changes the own address, confirmed with the current password (ADR-0017),
+// which ends the admin's session in another browser and leaves this one signed in;
+// a user sees no "Users..." and is refused on the route. The users and models of the test are made
 // and deleted by it.
 
 import { expect, test, type APIRequestContext } from '../test.ts';
@@ -139,6 +141,83 @@ test('manages a user from new to deleted, with the takeover of the model it owne
     if (userId !== undefined) {
       await request.delete(`/api/users/${userId}`, { headers: MUTATION_HEADERS });
     }
+  }
+});
+
+test('changes the own address of an admin with the current password, which signs in there after', async ({
+  request,
+  browser,
+}) => {
+  const handle = `gui-own-${Date.now().toString(36)}`;
+  const email = `${handle}@${GUI_MAIL_DOMAIN}`;
+  const moved = `${handle}-moved@${GUI_MAIL_DOMAIN}`;
+  const password = 'a password for the gui admin';
+  const created = await request.post('/api/users', {
+    headers: MUTATION_HEADERS,
+    data: {
+      email,
+      displayName: `GUI ${handle}`,
+      level: 'admin',
+      password,
+      mustChangePassword: false,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const userId = ((await created.json()) as { user: { id: string } }).user.id;
+  const context = await browser.newContext({
+    baseURL: WEB_URL,
+    ignoreHTTPSErrors: true,
+    storageState: SIGNED_OUT,
+  });
+  const elsewhere = await browser.newContext({
+    baseURL: WEB_URL,
+    ignoreHTTPSErrors: true,
+    storageState: SIGNED_OUT,
+  });
+  try {
+    const theirs = await context.newPage();
+    await theirs.goto('/#/admin/users');
+    // The session begins with the mailed code: the current password is asked all the same.
+    await firstSignIn(theirs, email, password);
+    const menu = theirs.getByRole('button', { name: `Signed in as GUI ${handle}` });
+    await expect(menu).toBeVisible();
+    // The address is verified, so the password alone signs in elsewhere.
+    const other = await elsewhere.newPage();
+    await other.goto('/');
+    await other.getByLabel('E-mail address').fill(email);
+    await other.getByLabel('Password').fill(password);
+    await other.getByRole('button', { name: 'Sign in' }).click();
+    await expect(other.getByRole('button', { name: `Signed in as GUI ${handle}` })).toBeVisible();
+    const own = theirs.getByRole('row').filter({ hasText: '(you)' });
+    await own.getByRole('button', { name: `Edit GUI ${handle}` }).click();
+    const edit = theirs.getByRole('dialog', { name: 'Edit User' });
+    await expect(edit.getByLabel('Current password')).toHaveCount(0);
+    await edit.getByLabel('E-mail address').fill(moved);
+    await expect(edit).toContainText('Your other sessions end; you stay signed in here.');
+    await edit.getByLabel('Current password').fill('not the password');
+    await edit.getByRole('button', { name: 'Save' }).click();
+    await expect(edit.getByRole('alert')).toHaveText('The current password is wrong.');
+    await edit.getByLabel('Current password').fill(password);
+    await edit.getByRole('button', { name: 'Save' }).click();
+    await expect(edit).toHaveCount(0);
+    await expect(own.getByRole('rowheader')).toHaveText(`${moved} (you)`);
+    await expect(own.getByRole('cell').nth(0)).toHaveText('Not yet');
+    // This session goes on, also after a reload; the one elsewhere has ended.
+    await theirs.reload();
+    await expect(own.getByRole('rowheader')).toHaveText(`${moved} (you)`);
+    await other.reload();
+    await expect(other.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+
+    // The new address signs in, with the code that verifies it.
+    await menu.click();
+    await theirs.getByRole('menuitem', { name: 'Sign Out', exact: true }).click();
+    await firstSignIn(theirs, moved, password);
+    await expect(own.getByRole('cell').nth(0)).toHaveText('Yes');
+  } finally {
+    await elsewhere.close();
+    await context.close();
+    const deleted = await request.delete(`/api/users/${userId}`, { headers: MUTATION_HEADERS });
+    expect(deleted.status()).toBe(204);
   }
 });
 
