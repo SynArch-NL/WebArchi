@@ -7,12 +7,14 @@
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Operation, OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import { TREE_DRAG_FORMAT, treeDragModelFormat } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import { useBrowserDialogs } from './browserDialogs.ts';
 import * as fixtures from './fixtures/archisurance.ts';
+import { conflictError } from './fixtures/operations.ts';
 import { validation } from './fixtures/validation.ts';
 import { gate, type Gate } from './gate.ts';
 import {
@@ -30,6 +32,7 @@ import {
   openView,
   point,
   pointIn,
+  row,
   SECOND,
   tellChange,
   THIRD,
@@ -278,6 +281,8 @@ interface Kind {
   readonly title: string;
   readonly answer: readonly ['button' | 'menuitem', string];
   readonly stores: Operation['type'];
+  /** Whether the edit that asks is under way, so that its view shows no read until the answer. */
+  readonly keepsScene: boolean;
 }
 const ARM: Kind = {
   name: "ARM's question",
@@ -286,6 +291,7 @@ const ARM: Kind = {
   title: 'New Relationship',
   answer: ['button', 'OK'],
   stores: 'compound',
+  keepsScene: true,
 };
 const kinds: readonly Kind[] = [
   ARM,
@@ -300,6 +306,7 @@ const kinds: readonly Kind[] = [
     title: 'New Connection',
     answer: ['button', 'New'],
     stores: 'compound',
+    keepsScene: false,
   },
   {
     name: "the Magic Connector's menu",
@@ -312,6 +319,7 @@ const kinds: readonly Kind[] = [
     title: 'Magic Connector',
     answer: ['menuitem', 'Serves'],
     stores: 'compound',
+    keepsScene: false,
   },
   {
     name: 'the warning before a reconnect',
@@ -320,6 +328,7 @@ const kinds: readonly Kind[] = [
     title: 'Reconnect',
     answer: ['button', 'Yes'],
     stores: 'reconnect',
+    keepsScene: true,
   },
 ];
 
@@ -674,11 +683,285 @@ describe('what is made while a view asks behind another tab (#573)', () => {
     });
   });
 
+  it.each(
+    kinds.map((kind) => [kind.name, kind.keepsScene ? 'does not show' : 'shows', kind] as const),
+  )(
+    'in the view that asks (%s): it %s what someone else made meanwhile, before the answer',
+    async (_name, _shows, kind) => {
+      const reads = gate();
+      const reconnected: Operation[] = [];
+      const stored = await openBoth(reads, [association]);
+      reconnects(reads, reconnected);
+      kind.ask();
+      await showOther();
+      reads.open();
+      await found(LAYERED_NAME);
+      let read = false;
+      const end = stored.onRead(() => {
+        read = true;
+      });
+      // An end of the connection of Archi's question and of the menu is moved too, which is no conflict.
+      stored.byAnother.addNote('their-note', SECOND);
+      if (!kind.keepsScene) {
+        stored.byAnother.place(CLIENT, { x: 30, y: 30, width: 120, height: 55 });
+      }
+      tellChange('addComponents');
+      await waitFor(() => {
+        expect(read).toBe(true);
+      });
+      end();
+      await settle();
+      await showLayered();
+      const question = await screen.findByRole(kind.role, { name: kind.title });
+      expect(figure('their-note') !== null).toBe(!kind.keepsScene);
+      const [role, name] = kind.answer;
+      fireEvent.click(within(question).getByRole(role, { name }));
+      await waitFor(() => {
+        expect([...types(stored), ...reconnected.map(({ type }) => type)]).toEqual([kind.stores]);
+      });
+      await waitFor(() => {
+        expect(figure('their-note')).not.toBeNull();
+      });
+      expect(stored.statuses).not.toContain(409);
+      await settle();
+    },
+  );
+
   it('is a conflict when someone else changed what the question is about', async () => {
     const stored = await changedByAnother(({ byAnother }) => {
       byAnother.place(THIRD, { x: 10, y: 10, width: 120, height: 55 });
     });
     expect(stored.statuses).toEqual([409]);
+    await settle();
+  });
+});
+
+describe('a text typed in the Properties while a view asks behind another tab (#573)', () => {
+  const TYPED = 'Someone who buys.';
+  /**
+   * The documentation of Client as stored, whose next edit someone else may have overtaken, and the moves
+   * of the second view, each of them with how often that view was read since.
+   */
+  const documentedClient = () => {
+    const client = { documentation: '', sent: [] as string[], overtaken: false, moves: 0, read: 0 };
+    const answer = (operation: Operation) =>
+      HttpResponse.json({
+        dryRun: false,
+        changed: true,
+        valid: true,
+        violations: [],
+        versions: [],
+        inverse: operation,
+      } satisfies OperationResult);
+    server.use(
+      http.get('*/api/models/:modelId/concepts/1337', () =>
+        HttpResponse.json({
+          ...fixtures.concepts['1337'],
+          documentation: client.documentation,
+        }),
+      ),
+      http.get(`*/api/models/:modelId/views/${OTHER}`, () => {
+        client.read += 1;
+        return undefined;
+      }),
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { operation } = (await request.clone().json()) as OperationRequest;
+        if (operation.type === 'setDocumentation') {
+          client.sent.push(operation.documentation);
+          if (client.overtaken) {
+            return HttpResponse.json(conflictError, { status: 409 });
+          }
+          client.documentation = operation.documentation;
+          return answer(operation);
+        }
+        if (operation.type === 'setBounds' && JSON.stringify(operation).includes('"other-')) {
+          client.moves += 1;
+          client.read = 0;
+          return answer(operation);
+        }
+        return undefined;
+      }),
+    );
+    return client;
+  };
+  /** Drops a role from the model tree into Client, for which ARM asks. */
+  const dropInto = () => {
+    const event = new MouseEvent('drop', { bubbles: true, cancelable: true, ...pointIn(CLIENT) });
+    Object.defineProperty(event, 'dataTransfer', {
+      value: {
+        types: [TREE_DRAG_FORMAT, treeDragModelFormat(fixtures.MODEL_ID)],
+        dropEffect: 'move',
+        getData: () =>
+          JSON.stringify({
+            modelId: fixtures.MODEL_ID,
+            items: [{ id: '521', kind: 'element', type: 'BusinessRole' }],
+          }),
+      },
+    });
+    host().dispatchEvent(event);
+  };
+  /**
+   * Selects Client in the view in front of the one that asks, as `ask` makes it, and types its
+   * documentation.
+   */
+  const typeBehindQuestion = async (ask: () => void, between: () => void = () => undefined) => {
+    const reads = gate();
+    const stored = await openBoth(reads);
+    const client = documentedClient();
+    ask();
+    await showOther();
+    clickOther(80);
+    reads.open();
+    await found(LAYERED_NAME);
+    between();
+    const field = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Documentation:',
+    });
+    expect(field.value).toBe('');
+    fireEvent.change(field, { target: { value: TYPED } });
+    fireEvent.blur(field);
+    return { stored, client, field };
+  };
+  /** Answers the question of the drop with no relationship, and waits until the object is stored. */
+  const answerDrop = async (stored: StoredView) => {
+    await showLayered();
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'New Relationship' })).getByRole('button', {
+        name: 'None',
+      }),
+    );
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['addComponents']);
+    });
+  };
+  /** Moves Client, which stays selected, in the view in front, and waits for the reads after it. */
+  const moveClient = async (client: { readonly moves: number; readonly read: number }) => {
+    pointOther(['down', 60, 250], ['move', 72, 262], ['up', 72, 262]);
+    await waitFor(() => {
+      expect(client.moves).toBe(1);
+      expect(client.read).toBeGreaterThan(0);
+    });
+    await settle();
+  };
+
+  it('stays in its field while its edit waits behind the question, and is stored after the answer', async () => {
+    const { stored, client, field } = await typeBehindQuestion(dropInto);
+    await moveClient(client);
+    expect(asking(LAYERED_NAME)).toBeDefined();
+    expect(client.sent).toEqual([]);
+    expect(field.isConnected).toBe(true);
+    expect(field.value).toBe(TYPED);
+    // Leaving the field again, and typing the same, asks for no second edit.
+    fireEvent.focus(field);
+    fireEvent.blur(field);
+    await answerDrop(stored);
+    await waitFor(() => {
+      expect(client.sent).toEqual([TYPED]);
+    });
+    await settle();
+  });
+
+  it('stays in its field while its edit waits behind an Undo that waits for the answer', async () => {
+    const { stored, client, field } = await typeBehindQuestion(nest, undo);
+    client.read = 0;
+    tellChange('addComponents');
+    await waitFor(() => {
+      expect(client.read).toBeGreaterThan(0);
+    });
+    await settle();
+    expect(client.sent).toEqual([]);
+    expect(field.isConnected).toBe(true);
+    expect(field.value).toBe(TYPED);
+    // The nesting, and the Undo of it that waited.
+    await answerNone(stored, 2);
+    await waitFor(() => {
+      expect(client.sent).toEqual([TYPED]);
+    });
+    await settle();
+  });
+
+  it('gives way to the stored text when its edit is refused in the end', async () => {
+    const { stored, client, field } = await typeBehindQuestion(dropInto);
+    await moveClient(client);
+    client.documentation = 'Theirs.';
+    client.overtaken = true;
+    expect(field.value).toBe(TYPED);
+    // The question ends with its view, so that the one in front, and the field, stay.
+    closeTab(LAYERED_NAME);
+    await waitFor(() => {
+      expect(field.value).toBe('Theirs.');
+    });
+    expect(field.isConnected).toBe(true);
+    expect(types(stored)).toEqual(['addComponents']);
+    expect(client.sent).toEqual([TYPED]);
+    expect(messages()).toContainEqual(expect.stringContaining('Change Documentation'));
+    await settle();
+  });
+
+  /** Types in the documentation of Client and goes on with it: the field keeps the focus. */
+  const typing = async () => {
+    const field = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Documentation:',
+    });
+    field.focus();
+    fireEvent.change(field, { target: { value: TYPED } });
+    expect(document.activeElement).toBe(field);
+    return field;
+  };
+
+  it('applies once as the user goes to the view that asks, and stays in its field (#571)', async () => {
+    const reads = gate();
+    const stored = await openBoth(reads);
+    const client = documentedClient();
+    dropInto();
+    await showOther();
+    clickOther(80);
+    reads.open();
+    await found(LAYERED_NAME);
+    const field = await typing();
+    fireEvent.click(screen.getByRole('button', { name: "Show the View 'Layered View'" }));
+    const question = await screen.findByRole('dialog', { name: 'New Relationship' });
+    await settle();
+    // It waits behind the question, with its object still in the Properties.
+    expect(client.sent).toEqual([]);
+    expect(field.isConnected).toBe(true);
+    expect(field.value).toBe(TYPED);
+    fireEvent.click(within(question).getByRole('button', { name: 'None' }));
+    await waitFor(() => {
+      expect(client.sent).toEqual([TYPED]);
+    });
+    expect(types(stored)).toEqual(['addComponents']);
+    await settle();
+  });
+
+  it('applies once when the view that asks comes to the front by itself, as its question takes the focus (#571)', async () => {
+    const reads = gate();
+    const stored = await openBoth(reads);
+    const client = documentedClient();
+    dropInto();
+    await showOther();
+    await open('Business');
+    await open('Actors');
+    await waitFor(() => {
+      expect(row('Client')).toBeTruthy();
+    });
+    fireEvent.click(row('Client'));
+    reads.open();
+    await found(LAYERED_NAME);
+    const field = await typing();
+    // The tab in front closes without a press on the page, as when the user's own delete of its view is
+    // answered.
+    closeTab(OTHER_NAME);
+    const question = await screen.findByRole('dialog', { name: 'New Relationship' });
+    await settle();
+    expect(client.sent).toEqual([]);
+    expect(field.isConnected).toBe(true);
+    expect(field.value).toBe(TYPED);
+    fireEvent.click(within(question).getByRole('button', { name: 'None' }));
+    await waitFor(() => {
+      expect(client.sent).toEqual([TYPED]);
+    });
+    expect(types(stored)).toEqual(['addComponents']);
     await settle();
   });
 });

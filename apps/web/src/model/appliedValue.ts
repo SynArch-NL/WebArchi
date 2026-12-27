@@ -14,8 +14,8 @@
 //   before that edit is read, and the same value again after Default, Undo, or a refusal; and Enter
 //   followed by the browser's change event is one edit. Where the control cannot know what is stored,
 //   as before a read, a value that turns out to change nothing is not kept for Undo.
-// The text fields have a rule of their own (`model/draft.ts`): what was typed there stays after a
-// refusal that reads nothing again, as a long text would otherwise be lost.
+// The text fields have a rule of their own (`model/draft.ts`): a text that was applied stays shown as a
+// value here, and also after a refusal that reads nothing again, as a long text would otherwise be lost.
 
 import { useEffect, useMemo, useRef } from 'react';
 

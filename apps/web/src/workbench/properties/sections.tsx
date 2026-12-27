@@ -31,10 +31,10 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 /**
  * An editable single-line field, as Archi's PropertySectionTextControl: Enter or leaving the field
  * applies the text when it differs from the stored value; line breaks and characters that XML
- * cannot hold are left out. A new stored value replaces the text unless it is being typed; so does
- * a reading again after an edit that was not made. The text applies at the version that the field
- * showed when the typing started, so that a change by someone else read meanwhile conflicts rather
- * than being overwritten (draft.ts).
+ * cannot hold are left out. A new stored value replaces the text unless it is being typed, or was
+ * applied and its edit may wait; so does a reading again after an edit that was not made. The text
+ * applies at the version that the field showed when the typing started, so that a change by someone
+ * else read meanwhile conflicts rather than being overwritten (draft.ts).
  */
 export function TextField({
   label,

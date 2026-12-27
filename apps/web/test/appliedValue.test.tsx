@@ -3,7 +3,9 @@
 // What a control shows around an edit of its value (`model/appliedValue.ts`, #305): one rule, asked
 // here of the two controls that hold it, the colour picker behind a swatch and the number field,
 // against an app-api whose answers and reads the test holds back. That each shell's own controls
-// follow it is in appearance.test.tsx and touchStyle.test.tsx.
+// follow it is in appearance.test.tsx and touchStyle.test.tsx. Then the same of a text field, which has
+// a rule of its own (`model/draft.ts`): a text that is applied stays as a value does (#573), and a
+// refusal that reads nothing again leaves it.
 
 import { useQuery } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -20,12 +22,13 @@ import {
   useEditingStatus,
 } from '../src/editing/EditingContext.tsx';
 import { useColourPicker } from '../src/model/colourPicker.ts';
+import { useDraft } from '../src/model/draft.ts';
 import { useNumberField } from '../src/model/numberField.ts';
 import { documentationEdit, useEditSelection } from '../src/model/propertyEdits.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { gate } from './gate.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
 afterEach(() => {
@@ -70,6 +73,27 @@ function NumberControl({ stored, onValue }: ControlProps) {
       onBlur={(event) => {
         leave(event.currentTarget.value);
       }}
+    />
+  );
+}
+
+function TextControl({ stored, onValue }: ControlProps) {
+  const { draft, change, commit, leave, giveUp } = useDraft(stored, 'v-1', onValue);
+  return (
+    <input
+      aria-label="Value"
+      value={draft}
+      onChange={(event) => {
+        change(event.currentTarget.value);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          commit();
+        } else if (event.key === 'Escape') {
+          giveUp();
+        }
+      }}
+      onBlur={leave}
     />
   );
 }
@@ -185,6 +209,17 @@ function Panel({
       <button
         type="button"
         onClick={() => {
+          // As one of a view, which takes no turn behind what waits in another one.
+          const target = { kind: 'concept', id: '1368' } as const;
+          const rename = { type: 'rename', target, name: 'Insurant', expected: 'v-1' } as const;
+          void run('Other', rename, undefined, undefined, 'view:other');
+        }}
+      >
+        Edit in another view
+      </button>
+      <button
+        type="button"
+        onClick={() => {
           set(byDefault);
         }}
       >
@@ -270,91 +305,102 @@ function giveUpIn(field: HTMLInputElement) {
   }
 }
 
+interface ShowOptions {
+  readonly canEdit?: boolean;
+  readonly way?: Way;
+}
+
+/** Shows a control with a stored value. */
+async function showControl(
+  Control: ComponentType<ControlProps>,
+  stored: string,
+  { canEdit = true, way = 'run' }: ShowOptions = {},
+) {
+  const api = appApi(stored);
+  const { client } = renderWithProviders(
+    <EditingProvider modelId={MODEL} canEdit={canEdit}>
+      <Panel Control={Control} way={way} byDefault={stored} />
+      <Rests />
+      <Notices />
+    </EditingProvider>,
+  );
+  const field = await screen.findByLabelText<HTMLInputElement>('Value');
+  /** Every value that the control was given to show, however short it showed. */
+  const given: string[] = [];
+  const own = Object.getOwnPropertyDescriptor(field, 'value');
+  Object.defineProperty(field, 'value', {
+    configurable: true,
+    get: () => own?.get?.call(field) as string,
+    set: (value: string) => {
+      given.push(value);
+      own?.set?.call(field, value);
+    },
+  });
+  const rests = () => Number(screen.getByLabelText('Rests').textContent);
+  const type = (value: string) => {
+    typeIn(field, value);
+  };
+  const apply = () => {
+    applyIn(field);
+  };
+  return {
+    api,
+    field,
+    given,
+    type,
+    apply,
+    choose: (value: string) => {
+      type(value);
+      apply();
+    },
+    press: (name: string) => {
+      fireEvent.click(screen.getByRole('button', { name }));
+    },
+    sent: async (...values: string[]) => {
+      await waitFor(() => {
+        expect(api.sent).toEqual(values);
+      });
+    },
+    /** Holds the reads back, and answers what lets them go and waits until the editing rests. */
+    holdReads: () => {
+      const held = gate();
+      api.readsAfter = held.passed;
+      const reads = api.reads;
+      return {
+        begun: () =>
+          waitFor(() => {
+            expect(api.reads).toBeGreaterThan(reads);
+          }),
+        end: async () => {
+          const before = rests();
+          api.readsAfter = undefined;
+          held.open();
+          await waitFor(() => {
+            expect(rests()).toBeGreaterThan(before);
+          });
+          // The control follows in an effect of that render, which ends with this.
+          await act(() => Promise.resolve());
+        },
+      };
+    },
+    /** Someone else changes the value, and a read brings it. */
+    changedElsewhere: async (value: string) => {
+      api.stored = value;
+      void client.invalidateQueries({ queryKey: queryKeys.concept(MODEL, CLIENT) });
+      await waitFor(() => {
+        expect(screen.getByLabelText('Stored').textContent).toBe(value);
+      });
+    },
+  };
+}
+
 const CONTROLS = [
   { name: 'a swatch', Control: Swatch, a: '#aaaaaa', b: '#bbbbbb', c: '#cccccc', part: '#dddddd' },
   { name: 'a number field', Control: NumberControl, a: '10', b: '200', c: '30', part: '20' },
 ];
 
 describe.each(CONTROLS)('what $name shows around an edit (#305)', ({ Control, a, b, c, part }) => {
-  /** Shows the control with `a` stored. */
-  async function show({ canEdit = true, way = 'run' }: { canEdit?: boolean; way?: Way } = {}) {
-    const api = appApi(a);
-    const { client } = renderWithProviders(
-      <EditingProvider modelId={MODEL} canEdit={canEdit}>
-        <Panel Control={Control} way={way} byDefault={a} />
-        <Rests />
-        <Notices />
-      </EditingProvider>,
-    );
-    const field = await screen.findByLabelText<HTMLInputElement>('Value');
-    /** Every value that the control was given to show, however short it showed. */
-    const given: string[] = [];
-    const own = Object.getOwnPropertyDescriptor(field, 'value');
-    Object.defineProperty(field, 'value', {
-      configurable: true,
-      get: () => own?.get?.call(field) as string,
-      set: (value: string) => {
-        given.push(value);
-        own?.set?.call(field, value);
-      },
-    });
-    const rests = () => Number(screen.getByLabelText('Rests').textContent);
-    const type = (value: string) => {
-      typeIn(field, value);
-    };
-    const apply = () => {
-      applyIn(field);
-    };
-    return {
-      api,
-      field,
-      given,
-      type,
-      apply,
-      choose: (value: string) => {
-        type(value);
-        apply();
-      },
-      press: (name: string) => {
-        fireEvent.click(screen.getByRole('button', { name }));
-      },
-      sent: async (...values: string[]) => {
-        await waitFor(() => {
-          expect(api.sent).toEqual(values);
-        });
-      },
-      /** Holds the reads back, and answers what lets them go and waits until the editing rests. */
-      holdReads: () => {
-        const held = gate();
-        api.readsAfter = held.passed;
-        const reads = api.reads;
-        return {
-          begun: () =>
-            waitFor(() => {
-              expect(api.reads).toBeGreaterThan(reads);
-            }),
-          end: async () => {
-            const before = rests();
-            api.readsAfter = undefined;
-            held.open();
-            await waitFor(() => {
-              expect(rests()).toBeGreaterThan(before);
-            });
-            // The control follows in an effect of that render, which ends with this.
-            await act(() => Promise.resolve());
-          },
-        };
-      },
-      /** Someone else changes the value, and a read brings it. */
-      changedElsewhere: async (value: string) => {
-        api.stored = value;
-        void client.invalidateQueries({ queryKey: queryKeys.concept(MODEL, CLIENT) });
-        await waitFor(() => {
-          expect(screen.getByLabelText('Stored').textContent).toBe(value);
-        });
-      },
-    };
-  }
+  const show = (options?: ShowOptions) => showControl(Control, a, options);
 
   it('is the value applied until the read after the edit is in, never the one before', async () => {
     const { choose, sent, holdReads, field, given } = await show();
@@ -664,5 +710,171 @@ describe('a number field by itself (#305)', () => {
     applyIn(field);
     expect(field.value).toBe('255');
     expect(api.sent).toEqual([]);
+  });
+});
+
+describe('what a text field shows around an edit (#573)', () => {
+  const [A, B, C] = ['Who buys.', 'Who pays.', 'Who asks.'];
+  const show = (options?: ShowOptions) => showControl(TextControl, A, options);
+  const press = (field: HTMLInputElement, key: string) => {
+    fireEvent.keyDown(field, { key });
+  };
+
+  it('is the text applied until the read after the edit is in, never the one before', async () => {
+    const { choose, sent, holdReads, changedElsewhere, field, given } = await show();
+    const reads = holdReads();
+    choose(B);
+    await sent(B);
+    await reads.begun();
+    expect(field.value).toBe(B);
+    await reads.end();
+    expect(field.value).toBe(B);
+    expect(given).not.toContain(A);
+    await changedElsewhere(C);
+    expect(field.value).toBe(C);
+  });
+
+  it('is the text applied while its edit waits, and another edit is stored and read', async () => {
+    const { api, choose, press: click, sent, field, given } = await show();
+    click('Wait in a view');
+    choose(B);
+    // The same typed again is no second edit.
+    choose(B);
+    click('Edit in another view');
+    await sent('other');
+    await waitFor(() => {
+      expect(api.reads).toBe(2);
+    });
+    await readsSettled();
+    expect(field.value).toBe(B);
+    // Neither is Enter, nor leaving the field once more.
+    press(field, 'Enter');
+    fireEvent.blur(field);
+    click('Wait no more');
+    await sent('other', B);
+    await waitFor(() => {
+      expect(screen.getByLabelText('Stored').textContent).toBe(B);
+    });
+    expect(field.value).toBe(B);
+    expect(given).not.toContain(A);
+  });
+
+  it('is the text that waits, and not another one that is read meanwhile', async () => {
+    const { choose, press: click, sent, field, changedElsewhere } = await show();
+    click('Wait in a view');
+    choose(B);
+    await changedElsewhere(C);
+    expect(field.value).toBe(B);
+    click('Wait no more');
+    await sent(B);
+  });
+
+  it('is the text applied also when the editing came to rest just before', async () => {
+    const { type, press: click, sent, holdReads, field, given } = await show();
+    type(B);
+    const reads = holdReads();
+    act(() => {
+      click('Tell something');
+      press(field, 'Enter');
+    });
+    await sent(B);
+    await reads.begun();
+    await reads.end();
+    expect(field.value).toBe(B);
+    expect(given).not.toContain(A);
+  });
+
+  it('is an edit again for the stored text while the text applied last waits', async () => {
+    const { choose, press: click, sent, field } = await show();
+    click('Wait in a view');
+    choose(B);
+    choose(A);
+    expect(field.value).toBe(A);
+    click('Wait no more');
+    await sent(B, A);
+    await waitFor(() => {
+      expect(screen.getByLabelText('Stored').textContent).toBe(A);
+    });
+    expect(field.value).toBe(A);
+  });
+
+  it('is the text applied last after a typing given up while its edit waits', async () => {
+    const { choose, type, press: click, sent, field } = await show();
+    click('Wait in a view');
+    choose(B);
+    type(C);
+    press(field, 'Escape');
+    expect(field.value).toBe(B);
+    click('Wait no more');
+    await sent(B);
+  });
+
+  it('is the stored text at once after a refusal that reads the model again, and what the read brings', async () => {
+    const { api, choose, holdReads, field } = await show();
+    api.outcomes.push({ outcome: 'conflict' });
+    api.stored = C;
+    const reads = holdReads();
+    choose(B);
+    await screen.findByRole('alert');
+    await reads.begun();
+    await waitFor(() => {
+      expect(field.value).toBe(A);
+    });
+    await reads.end();
+    expect(field.value).toBe(C);
+  });
+
+  it('is the stored text when the read brings the one from before', async () => {
+    const { api, choose, holdReads, field } = await show();
+    api.outcomes.push({ outcome: 'overtaken' });
+    const reads = holdReads();
+    choose(B);
+    await reads.begun();
+    expect(field.value).toBe(B);
+    await reads.end();
+    expect(field.value).toBe(A);
+  });
+
+  it('stays after a refusal that reads nothing again, and can be sent again', async () => {
+    const { api, choose, sent, field } = await show();
+    api.outcomes.push({ outcome: 'refused' });
+    choose(B);
+    await screen.findByRole('alert');
+    await act(() => Promise.resolve());
+    expect(api.reads).toBe(1);
+    expect(field.value).toBe(B);
+    press(field, 'Enter');
+    await sent(B, B);
+  });
+
+  it("is another user's text once the one applied was read, also while an edit waits", async () => {
+    const { choose, press: click, sent, changedElsewhere, field } = await show();
+    click('Hold the reads');
+    choose(B);
+    await sent(B);
+    click('Wait in a view');
+    click('Edit another');
+    await changedElsewhere(B);
+    expect(field.value).toBe(B);
+    await changedElsewhere(C);
+    expect(field.value).toBe(C);
+    click('Wait no more');
+    await sent(B, 'other');
+  });
+
+  it('is what is typed while the edit of the one before is refused, which can be typed and sent again', async () => {
+    const { api, choose, type, apply, sent, field } = await show();
+    const answer = gate();
+    api.outcomes.push({ outcome: 'refused', after: answer.passed });
+    choose(B);
+    await sent(B);
+    type(C);
+    answer.open();
+    await screen.findByRole('alert');
+    await act(() => Promise.resolve());
+    expect(field.value).toBe(C);
+    type(B);
+    apply();
+    await sent(B, B);
   });
 });
