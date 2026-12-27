@@ -99,7 +99,8 @@ export function createRoles({ client, adminSession, signIn }) {
   }
 
   return {
-    ...held,
+    /** The token of each role, as its last sign-in gave it. */
+    tokens: held.tokens,
     clients: {
       nobody: roleUser('nobody'),
       reader: roleUser('reader'),

@@ -27,6 +27,25 @@ export const JSON_HEADERS = Object.freeze({
  *   headers?: Record<string, string> }) => Promise<{ response: Response, json: any }>} callJson
  */
 
+/**
+ * The JSON of an answer, whatever its status; nothing of one without content. An answer that is no
+ * JSON, such as the page with which the web's nginx answers for an app-api that does not, is told by
+ * its status.
+ * @param {Response} response
+ * @param {string} call
+ */
+async function jsonOf(response, call) {
+  if (response.status === 204) {
+    return undefined;
+  }
+  const body = await response.text();
+  try {
+    return JSON.parse(body);
+  } catch (cause) {
+    throw new Error(`${call} answered HTTP ${response.status} without JSON`, { cause });
+  }
+}
+
 /** The headers that say who calls, which only a client writes. */
 const CREDENTIALS = Object.freeze(['authorization', 'cookie']);
 
@@ -94,7 +113,7 @@ export function createClient({
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(readBudgetMs),
       });
-      return { response, json: response.status === 204 ? undefined : await response.json() };
+      return { response, json: await jsonOf(response, `POST ${url}`) };
     },
     async callJson(url, { headers = {}, ...init } = {}) {
       const response = await call(url, {
@@ -102,7 +121,7 @@ export function createClient({
         headers: { accept: 'application/json', ...headers },
         signal: AbortSignal.timeout(writeBudgetMs),
       });
-      return { response, json: response.status === 204 ? undefined : await response.json() };
+      return { response, json: await jsonOf(response, `${init.method ?? 'GET'} ${url}`) };
     },
   };
 }

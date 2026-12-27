@@ -6,8 +6,8 @@
 //
 // This file is the order of the run, its floor, and its verdict. The steps move into modules under
 // smoke/, which take a context with a client per caller (docs/testing.md, "How the suite is built";
-// #322); still here are those of Trilibre, of the app-api's basics, and of the imports and exports,
-// and three that ask the web from inside its container.
+// #322); still here are those of Trilibre, of the app-api's basics, of the imports, exports, and
+// generated views, of the clean-up and the audit, and three that ask the web from inside its container.
 //
 //   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm smoke:integration'
 
@@ -1470,8 +1470,8 @@ await readSmoke({
 // fingerprint window of the read smoke (operations-smoke.mjs), as the editor, whom the admin makes
 // an editor of the imported Archisurance first; the models the editor imports are the editor's,
 // which the cleanup takes into account.
+await editorAccessStep(context);
 if (imported.has('archisurance')) {
-  await editorAccessStep(context);
   const asEditor =
     ROLES.editor === undefined ? () => undefined : APP_API_SESSION.useToken(ROLES.editor);
   await operationsSmoke({

@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ESLint } from 'eslint';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createClient } from '../../tests/integration/smoke/clients.mjs';
 import { createContext } from '../../tests/integration/smoke/context.mjs';
@@ -147,6 +147,21 @@ describe('a client of the smoke suite', () => {
     ]);
   });
 
+  it('names the call and the status of an answer that is no JSON, as nginx gives one for an app-api that does not answer', async () => {
+    /** @type {typeof fetch} */
+    const send = () =>
+      Promise.resolve(new Response('<html><h1>504 Gateway Time-out</h1></html>', { status: 504 }));
+    const owner = clientOver(send);
+    const url = `${WEB}/api/models`;
+    await expect(owner.callJson(url, { method: 'PUT' })).rejects.toThrow(
+      `PUT ${url} answered HTTP 504 without JSON`,
+    );
+    await expect(owner.callJson(url)).rejects.toThrow(`GET ${url} answered HTTP 504 without JSON`);
+    await expect(owner.postJson(url, {})).rejects.toThrow(
+      `POST ${url} answered HTTP 504 without JSON`,
+    );
+  });
+
   it('ends a read, a POST, and any other call that is not answered within its budget', async () => {
     // An app that never answers: only the signal of the call ends it.
     /** @type {typeof fetch} */
@@ -202,6 +217,41 @@ describe('the models of the smoke suite', () => {
       '/api/models/gone/export',
     ]);
     expect(calls.map(credentialOf)).toEqual(calls.map(() => ['Bearer editor', null]));
+  });
+
+  it('take the limit of a write for an import and that of a read for an export, as a context gives them', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    onTestFinished(() => timeout.mockRestore());
+    /** @type {(AbortSignal | null | undefined)[]} */
+    const signals = [];
+    /** @type {typeof fetch} */
+    const send = (_url, init) => {
+      signals.push(init?.signal);
+      return Promise.resolve(new Response('{"id":"stored"}', { status: 201 }));
+    };
+    const { models, clients } = createContext({
+      step: createRunner().step,
+      fetch: send,
+      appApiUrl: APP,
+      webUrl: WEB,
+      readBudgetMs: 1111,
+      writeBudgetMs: 2222,
+      caFile: 'no-certificate',
+      adminSession: {
+        current: async () => ({ token: 'admin' }),
+        renew: async () => ({ token: 'admin' }),
+      },
+      clientCertificatesApply: () => true,
+    });
+    const url = `${APP}/api/models`;
+    await models.importModel(clients.admin, new TextEncoder().encode('a file'), 'a.archimate');
+    await models.exportModel(clients.admin, 'stored');
+    await clients.admin.getJson(url);
+    await clients.admin.postJson(url, {});
+    await clients.admin.callJson(url);
+    expect(timeout.mock.calls).toEqual([[2222], [1111], [1111], [1111], [2222]]);
+    // Each call has the signal of its own limit.
+    expect(signals).toEqual(timeout.mock.results.map(({ value }) => value));
   });
 
   it('come from files that are there', () => {
