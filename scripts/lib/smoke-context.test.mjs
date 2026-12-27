@@ -9,18 +9,21 @@ import { ESLint } from 'eslint';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createClient } from '../../tests/integration/smoke/clients.mjs';
-import { createContext } from '../../tests/integration/smoke/context.mjs';
-import { MODEL_FILES, createModels } from '../../tests/integration/smoke/models.mjs';
+import { importSteps } from '../../tests/integration/smoke/imports.mjs';
+import {
+  MODEL_FILES,
+  createModels,
+  deleteModelsStep,
+} from '../../tests/integration/smoke/models.mjs';
 import { roleSteps } from '../../tests/integration/smoke/roles.mjs';
 import { SMOKE_ROLE_USERS, smokeRoleEmail } from './app-api-secrets.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
 import { NotGiven, createRunner } from './smoke-runner.mjs';
+import { APP, TRILIBRE, WEB, contextOver } from './smoke-testing.mjs';
 
-const APP = 'http://app.test';
-const WEB = 'https://web.test';
 const MODULES = 'tests/integration/smoke';
 
-/** @typedef {{ method: string, path: string, headers: Headers, body: any }} Call */
+/** @typedef {{ method: string, path: string, headers: Headers, body: any, dispatcher?: unknown }} Call */
 
 /**
  * A `fetch` that keeps every call and answers what `answer` says: a status and JSON.
@@ -31,12 +34,13 @@ function fakeFetch(answer) {
   const calls = [];
   /** @type {typeof fetch} */
   const send = async (input, init) => {
-    const url = new URL(String(input));
+    const url = new URL(input instanceof Request ? input.url : input);
     const call = {
       method: init?.method ?? 'GET',
       path: `${url.pathname}${url.search}`,
       headers: new Headers(init?.headers),
       body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      ...(init?.dispatcher === undefined ? {} : { dispatcher: init.dispatcher }),
     };
     calls.push(call);
     const { status = 200, json = {} } = answer(call);
@@ -55,6 +59,7 @@ const clientOver = (send, options = {}) =>
     who: 'the reader',
     fetch: send,
     origins: [APP],
+    place: 'the app-api or the web',
     readBudgetMs: 1000,
     writeBudgetMs: 1000,
     credential: () => ({}),
@@ -94,6 +99,18 @@ describe('a client of the smoke suite', () => {
       expect(calls).toEqual([]);
     },
   );
+
+  it('refuses a call that brings a certificate, also one that has none itself', async () => {
+    const { send, calls } = fakeFetch(() => ({}));
+    const dispatcher = /** @type {any} */ ({});
+    for (const credential of [() => ({}), () => ({ dispatcher })]) {
+      const client = clientOver(send, { who: 'somebody', credential });
+      await expect(client.fetch(`${APP}/api/models`, { dispatcher })).rejects.toThrow(
+        'a call as somebody brings its own certificate',
+      );
+    }
+    expect(calls).toEqual([]);
+  });
 
   it('fails a read that is refused, and answers a POST whatever its status', async () => {
     const { send } = fakeFetch(() => ({ status: 403, json: { code: 'Forbidden' } }));
@@ -219,7 +236,7 @@ describe('the models of the smoke suite', () => {
     expect(calls.map(credentialOf)).toEqual(calls.map(() => ['Bearer editor', null]));
   });
 
-  it('take the limit of a write for an import and that of a read for an export, as a context gives them', async () => {
+  it('take the limit of a write for an import and that of a read for the exports, as a context gives them', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout');
     onTestFinished(() => timeout.mockRestore());
     /** @type {(AbortSignal | null | undefined)[]} */
@@ -227,31 +244,37 @@ describe('the models of the smoke suite', () => {
     /** @type {typeof fetch} */
     const send = (_url, init) => {
       signals.push(init?.signal);
-      return Promise.resolve(new Response('{"id":"stored"}', { status: 201 }));
+      const headers = { 'content-type': 'application/xml' };
+      return Promise.resolve(new Response('{"id":"stored"}', { status: 201, headers }));
     };
-    const { models, clients } = createContext({
+    const { models, clients } = contextOver({
       step: createRunner().step,
       fetch: send,
-      appApiUrl: APP,
-      webUrl: WEB,
       readBudgetMs: 1111,
       writeBudgetMs: 2222,
-      caFile: 'no-certificate',
-      adminSession: {
-        current: async () => ({ token: 'admin' }),
-        renew: async () => ({ token: 'admin' }),
-      },
-      clientCertificatesApply: () => true,
     });
     const url = `${APP}/api/models`;
     await models.importModel(clients.admin, new TextEncoder().encode('a file'), 'a.archimate');
     await models.exportModel(clients.admin, 'stored');
+    await models.exportExchange(clients.admin, 'stored');
     await clients.admin.getJson(url);
     await clients.admin.postJson(url, {});
     await clients.admin.callJson(url);
-    expect(timeout.mock.calls).toEqual([[2222], [1111], [1111], [1111], [2222]]);
+    expect(timeout.mock.calls).toEqual([[2222], [1111], [1111], [1111], [1111], [2222]]);
     // Each call has the signal of its own limit.
     expect(signals).toEqual(timeout.mock.results.map(({ value }) => value));
+  });
+
+  it('are exported as an exchange file by the caller, and only as XML', async () => {
+    const { send, calls } = fakeFetch(() => ({ json: 'no file' }));
+    const models = createModels({ appApiUrl: APP, readBudgetMs: 1000, writeBudgetMs: 1000 });
+    const editor = clientOver(send, { credential: () => ({ authorization: 'Bearer editor' }) });
+    await expect(models.exportExchange(editor, 'stored')).rejects.toThrow(
+      'the export is application/json',
+    );
+    expect(calls.map((call) => [call.path, ...credentialOf(call)])).toEqual([
+      ['/api/models/stored/export?format=exchange&language=en', 'Bearer editor', null],
+    ]);
   });
 
   it('come from files that are there', () => {
@@ -264,12 +287,16 @@ describe('the models of the smoke suite', () => {
 
 /**
  * A context over an app that knows the suite's users: a sign-in answers a new token each time, and
- * `refuse` names an address whose sign-in answers 401.
- * @param {{ refuse?: string }} [options]
+ * `refuse` names an address whose sign-in answers 401, and `fails` the calls that answer 500.
+ * @param {{ refuse?: string, fails?: (call: Call) => boolean }} [options]
  */
-function suiteOver({ refuse } = {}) {
+function suiteOver({ refuse, fails = () => false } = {}) {
   let signIns = 0;
-  const app = fakeFetch(({ method, path, body }) => {
+  const app = fakeFetch((call) => {
+    const { method, path, body } = call;
+    if (fails(call)) {
+      return { status: 500 };
+    }
     if (path.startsWith('/api/v1/search')) {
       return { json: { messages: [] } };
     }
@@ -296,14 +323,9 @@ function suiteOver({ refuse } = {}) {
     logError: (line) => lines.push(line),
   });
   let admin = 1;
-  const context = createContext({
+  const context = contextOver({
     step: runner.step,
     fetch: app.send,
-    appApiUrl: APP,
-    webUrl: WEB,
-    readBudgetMs: 1000,
-    writeBudgetMs: 1000,
-    caFile: 'no-certificate',
     adminSession: {
       current: async () => ({ token: `admin ${admin}` }),
       renew: async () => {
@@ -311,7 +333,6 @@ function suiteOver({ refuse } = {}) {
         return { token: `admin ${admin}` };
       },
     },
-    clientCertificatesApply: () => true,
   });
   return { ...runner, calls: app.calls, lines, context };
 }
@@ -354,12 +375,14 @@ describe('the roles of the smoke suite', () => {
     calls.length = 0;
     const { reader, admin, anonymous } = context.clients;
     const browser = context.withCookie('a browser', 'session=x');
-    for (const elsewhere of ['http://app.test:8026/api/models', 'http://web.test/api/models']) {
-      for (const client of [reader, admin, context.withToken('another', 'token'), browser]) {
+    for (const origin of ['http://app.test:8026', 'http://web.test', TRILIBRE]) {
+      const elsewhere = `${origin}/api/models`;
+      for (const client of [reader, admin, context.withToken('another', 'token')]) {
         await expect(client.fetch(elsewhere)).rejects.toThrow(
-          /takes its (authorization|cookie) to http:\/\/(app\.test:8026|web\.test), not/,
+          `takes its authorization to ${origin}, not the app-api or the web`,
         );
       }
+      await expect(browser.fetch(elsewhere)).rejects.toThrow(`takes its cookie to ${origin}, not`);
       await expect(reader.getJson(elsewhere)).rejects.toThrow(/not the app-api or the web/);
       await expect(reader.postJson(elsewhere, {})).rejects.toThrow(/not the app-api or the web/);
     }
@@ -400,6 +423,184 @@ describe('the roles of the smoke suite', () => {
   });
 });
 
+describe('the test scripts as a caller of Trilibre', () => {
+  /** A certificate that is another one at every look, as after a renewal. */
+  function renewing() {
+    let version = 0;
+    return /** @type {any} */ ({ dispatcher: () => ({ version: (version += 1) }) });
+  }
+
+  it('present their certificate of the moment, with no header for it, and take it nowhere else', async () => {
+    const { send, calls } = fakeFetch(() => ({ json: { items: [] } }));
+    const scriptsCertificate = renewing();
+    const { clients } = contextOver({ step: async () => {}, fetch: send, scriptsCertificate });
+    const { scripts, anonymous } = clients;
+    await scripts.getJson(`${TRILIBRE}/triples?limit=1`);
+    await scripts.postJson(`${TRILIBRE}/triples/subjects/search`, {});
+    await anonymous.getJson(`${TRILIBRE}/health`);
+    expect(calls.map(({ path, dispatcher }) => [path, dispatcher])).toEqual([
+      ['/triples?limit=1', { version: 1 }],
+      ['/triples/subjects/search', { version: 2 }],
+      ['/health', undefined],
+    ]);
+    expect(calls.map(credentialOf)).toEqual(calls.map(() => [null, null]));
+    expect(scripts.certificate).toBe(scriptsCertificate);
+    for (const elsewhere of [APP, WEB, 'http://trilibre.test', `${TRILIBRE}:8443`]) {
+      await expect(scripts.fetch(`${elsewhere}/triples`)).rejects.toThrow(
+        `a call as the test scripts takes its certificate to ${elsewhere}, not Trilibre`,
+      );
+    }
+    expect(calls).toHaveLength(3);
+  });
+
+  it('say that they have none, and why, and do not call without it', async () => {
+    const { send, calls } = fakeFetch(() => ({}));
+    const { clients } = contextOver({
+      step: async () => {},
+      fetch: send,
+      certificateProblem: 'the sidecar does not run',
+    });
+    const reason = /^the test scripts have no client certificate; .* \(the sidecar does not run\)$/;
+    await expect(clients.scripts.fetch(`${TRILIBRE}/triples`)).rejects.toThrow(reason);
+    expect(() => clients.scripts.certificate).toThrow(reason);
+    expect(calls).toEqual([]);
+  });
+
+  it('are not needed for a call with credentials of its own, which goes to Trilibre only', async () => {
+    const { send, calls } = fakeFetch(() => ({ status: 401 }));
+    const { fetchWithOwnCredentials } = contextOver({ step: async () => {}, fetch: send });
+    const dispatcher = /** @type {any} */ ({ foreign: true });
+    const init = { headers: { authorization: 'Bearer made.up' }, dispatcher };
+    await fetchWithOwnCredentials(`${TRILIBRE}/triples`, init);
+    await fetchWithOwnCredentials(new Request(`${TRILIBRE}/health`), { dispatcher });
+    expect(calls.map((call) => [call.path, ...credentialOf(call), call.dispatcher])).toEqual([
+      ['/triples', 'Bearer made.up', null, dispatcher],
+      ['/health', null, null, dispatcher],
+    ]);
+    // Another scheme or port of its host is another service, as all of a stack are on one host.
+    for (const elsewhere of [APP, WEB, 'http://trilibre.test', `${TRILIBRE}:8443`]) {
+      const reason = `a call with credentials of its own goes to ${elsewhere}, not Trilibre`;
+      const url = `${elsewhere}/triples`;
+      await expect(fetchWithOwnCredentials(url, init)).rejects.toThrow(reason);
+      await expect(fetchWithOwnCredentials(new Request(url), init)).rejects.toThrow(reason);
+    }
+    expect(calls).toHaveLength(2);
+  });
+
+  it('go by what Trilibre said of client certificates, which a step has to give first', () => {
+    const context = contextOver({ step: async () => {}, fetch: fakeFetch(() => ({})).send });
+    const enforcement = {
+      authentication: 'enforced',
+      tls: 'required',
+      clientCertificates: 'required',
+      notAfter: undefined,
+      database: undefined,
+    };
+    expect(() => context.clientCertificatesApply()).toThrow(NotGiven);
+    context.shared.give('enforcement', enforcement);
+    expect(context.clientCertificatesApply()).toBe(true);
+    // The smoke stack has to require them: anything else fails the step, and does not skip it.
+    context.shared.give('enforcement', { ...enforcement, clientCertificates: 'optional' });
+    expect(() => context.clientCertificatesApply()).toThrow(/must enforce client certificates/);
+  });
+});
+
+describe('the steps on the models of the smoke suite', () => {
+  it('do not pass over models that were not imported', async () => {
+    const { context, results } = suiteOver({
+      fails: ({ path }) => path.startsWith('/api/models/import'),
+    });
+    await importSteps(context);
+    expect(results.map(({ name, status }) => [status, name])).toEqual([
+      ['failed', 'app-api lists and exports the demo model'],
+      ['failed', 'app-api imports Archisurance.archimate'],
+      ['failed', 'app-api imports kitchen-sink.saved.archimate'],
+      ['skipped', 'app-api lists the imported models'],
+      ['skipped', 'the exports equal the imported files'],
+      ['failed', "the other reference models make the round trip, or Archi's checker refuses them"],
+      ['skipped', 'an exported model imports and exports again to the same bytes'],
+      [
+        'failed',
+        'an archive with an image of the largest size imports through the web and exports unchanged',
+      ],
+    ]);
+  });
+
+  it('check the imported model that is there, before they say that the other one is not', async () => {
+    const { step, results } = createRunner({ log: () => {}, logError: () => {} });
+    const { send } = fakeFetch(({ path }) =>
+      path === '/api/models' ? { json: { items: [] } } : { status: 500, json: {} },
+    );
+    const context = contextOver({ step, fetch: send });
+    context.shared.give('kitchenSink', { id: 'stored', counts: { images: 4 } });
+    await importSteps(context);
+    const said = (/** @type {string} */ name) =>
+      results.find((result) => result.name === name)?.error;
+    expect(said('app-api lists the imported models')).toBe('kitchenSink is not listed');
+    expect(said('the exports equal the imported files')).toBe('export of stored answered HTTP 500');
+  });
+
+  /**
+   * The step of the deletes over an app that holds two models of the suite, of which the admin owns the
+   * first only, beside the demo model and one that the suite did not store.
+   * @param {{ refusesGrant?: boolean, breaksOn?: string, keeps?: string, deletesDemo?: boolean }} [options]
+   */
+  async function deletes({ refusesGrant = false, breaksOn, keeps, deletesDemo = false } = {}) {
+    const present = new Set(['demo-archisurance', 'another', 'admin-model', 'editor-model']);
+    const owned = new Set(['admin-model']);
+    const app = fakeFetch(({ method, path }) => {
+      const id = path.split('/')[3] ?? '';
+      if (method === 'PUT') {
+        if (refusesGrant) {
+          return { status: 403 };
+        }
+        owned.add(id);
+      } else if (method === 'DELETE') {
+        if (id === breaksOn || !owned.has(id)) {
+          return { status: id === breaksOn ? 500 : 403 };
+        }
+        if (id !== keeps) {
+          present.delete(id);
+        }
+        if (deletesDemo) {
+          present.delete('demo-archisurance');
+        }
+        return { status: 204 };
+      }
+      return { json: { items: [...present].map((each) => ({ id: each })) } };
+    });
+    const { step, results } = createRunner({ log: () => undefined, logError: () => undefined });
+    const context = contextOver({ step, fetch: app.send });
+    context.roles.keep('admin', { token: 'admin', user: { id: 'the-admin', iri: 'iri' } });
+    context.models.keep('admin-model');
+    context.models.keep('editor-model');
+    await deleteModelsStep(context);
+    return { result: results[0], calls: app.calls, present };
+  }
+
+  it('delete every model that the suite stored, after a visible grant of one that is not the admin’s', async () => {
+    const { result, calls, present } = await deletes();
+    expect(result).toMatchObject({ status: 'passed' });
+    expect([...present]).toEqual(['demo-archisurance', 'another']);
+    expect(calls.map(({ method, path, body }) => [method, path, body])).toEqual([
+      ['DELETE', '/api/models/admin-model', undefined],
+      ['DELETE', '/api/models/editor-model', undefined],
+      ['PUT', '/api/models/editor-model/access/the-admin', { role: 'owner' }],
+      ['DELETE', '/api/models/editor-model', undefined],
+      ['GET', '/api/models', undefined],
+    ]);
+  });
+
+  it.each([
+    [{ refusesGrant: true }, "the admin's own grant on editor-model answered HTTP 403"],
+    [{ breaksOn: 'admin-model' }, 'the delete of admin-model answered HTTP 500'],
+    [{ keeps: 'admin-model' }, '1 deleted models are still listed'],
+    [{ deletesDemo: true }, 'the demo model is no longer listed'],
+  ])('fail when the stack is not left as it was: %o', async (options, error) => {
+    expect((await deletes(options)).result).toMatchObject({ status: 'failed', error });
+  });
+});
+
 describe('the first sign-in of a user of the smoke suite', () => {
   it('is completed with the code that is mailed after it, as nobody who is signed in', async () => {
     // The address holds a mail of just before, and the new one comes only after the first look for
@@ -427,16 +628,10 @@ describe('the first sign-in of a user of the smoke suite', () => {
     const never = async () => {
       throw new Error('the session of the admin has no part in it');
     };
-    const context = createContext({
+    const context = contextOver({
       step: async () => {},
       fetch: send,
-      appApiUrl: APP,
-      webUrl: WEB,
-      readBudgetMs: 1000,
-      writeBudgetMs: 1000,
-      caFile: 'no-certificate',
       adminSession: { current: never, renew: never },
-      clientCertificatesApply: () => true,
     });
     const { json } = await context.signIn('new@webarchi-smoke.test', 'a password');
     expect(json.token).toBe('signed in');
@@ -456,7 +651,7 @@ describe('the modules of the smoke suite', () => {
   });
 
   it('take their step and their assert from the runner', () => {
-    expect(files.length).toBeGreaterThanOrEqual(14);
+    expect(files.length).toBeGreaterThanOrEqual(21);
     for (const file of files) {
       const text = readFileSync(join(REPO_ROOT, file), 'utf8');
       expect(text, file).not.toMatch(/function (assert|step|skip)\(/);
