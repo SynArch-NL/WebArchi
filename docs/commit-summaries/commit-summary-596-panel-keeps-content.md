@@ -49,7 +49,7 @@ The answer takes the note away.
 | The model tree, the open model, the session | unchanged: #580 |
 | A first read that fails and shows an empty list | unchanged: #562 |
 
-An edit on content that may be old carries the versions that it shows, which the app-api compares, so it conflicts with a change by someone else. The review fixes add what holds after the user's own edit. The change of property keys in the Properties Manager carries no versions: it names keys, and changes them wherever the model has them by then. The other actions name their object by its ID. So only Unlink is held back.
+An edit on content that may be old carries the versions that it shows, which the app-api compares, so it conflicts with a change by someone else. The summaries of the review fixes add what holds after the user's own edit, and which controls wait then. The change of property keys in the Properties Manager carries no versions: it names keys, and changes them wherever the model has them by then. The other actions name their object by its ID. So of these only Unlink is held back.
 
 ## Tests
 

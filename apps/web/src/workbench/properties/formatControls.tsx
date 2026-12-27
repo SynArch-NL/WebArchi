@@ -116,6 +116,7 @@ export function SpinnerControl({
   min,
   max,
   step = 1,
+  waits = false,
   onDraft,
   onValue,
 }: {
@@ -124,10 +125,12 @@ export function SpinnerControl({
   min: number;
   max: number;
   step?: number;
+  /** Whether no new value begins now; one that is being typed goes on. */
+  waits?: boolean;
   onDraft?: (() => void) | undefined;
   onValue: (value: number) => void;
 }) {
-  const { text, change, commit, leave } = useNumberField(value, {
+  const { text, typed, change, commit, leave } = useNumberField(value, {
     min,
     max,
     onStart: onDraft,
@@ -163,6 +166,7 @@ export function SpinnerControl({
         min={min}
         max={max}
         step={step}
+        disabled={waits && !typed}
         value={text}
         onChange={(event) => {
           change(event.currentTarget.value);
@@ -286,6 +290,7 @@ export function FontControl({
   label,
   text,
   isDefault,
+  waits,
   onOpen,
   onDefault,
 }: {
@@ -293,6 +298,8 @@ export function FontControl({
   /** The font as the button shows it, such as "Arial 11 Bold". */
   text: string;
   isDefault: boolean;
+  /** Whether the font dialog does not open now. */
+  waits: boolean;
   onOpen: () => void;
   onDefault: () => void;
 }) {
@@ -304,6 +311,7 @@ export function FontControl({
           type="button"
           className={styles.fontButton}
           aria-label={t('properties.component.chooseFont')}
+          disabled={waits}
           onClick={onOpen}
         >
           {text}
@@ -372,6 +380,7 @@ export function FormatControlView({ control }: { control: StyleControl }) {
           min={control.min}
           max={control.max}
           step={control.step}
+          waits={control.waits}
           onDraft={control.onDraft}
           onValue={control.onValue}
         />
@@ -393,6 +402,7 @@ export function FormatControlView({ control }: { control: StyleControl }) {
                 <input
                   type="checkbox"
                   checked={item.checked}
+                  disabled={control.disabled}
                   onChange={(event) => {
                     item.onChecked(event.currentTarget.checked);
                   }}
@@ -409,6 +419,7 @@ export function FormatControlView({ control }: { control: StyleControl }) {
           label={control.label}
           text={control.text}
           isDefault={control.isDefault}
+          waits={control.waits}
           onOpen={control.onOpen}
           onDefault={control.onDefault}
         />

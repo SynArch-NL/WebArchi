@@ -52,6 +52,7 @@ import type { Point } from '@webarchi/notation';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { metamodelQuery, readView, treeQuery } from '../api/queries.ts';
 import { DeleteDialog } from '../editing/DeleteDialog.tsx';
 import type { DeleteQuestion } from '../editing/deletes.ts';
@@ -1722,6 +1723,7 @@ export function TouchView({
         <DetailsSheet
           modelId={modelId}
           content={content.data}
+          unanswered={panelReads(content).unanswered}
           tab={canEdit ? sheetTab : 'details'}
           onTabChange={canEdit ? setSheetTab : undefined}
           scene={scene}

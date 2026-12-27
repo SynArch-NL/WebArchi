@@ -250,6 +250,7 @@ export function StyleField({
           max={control.max}
           step={control.step}
           readOnly={readOnly}
+          waits={control.waits}
           onStart={control.onDraft}
           onCommit={control.onValue}
         />
@@ -271,7 +272,7 @@ export function StyleField({
               key={item.id}
               label={plain(item.label)}
               checked={item.checked}
-              disabled={readOnly}
+              disabled={readOnly || control.disabled}
               onChange={item.onChecked}
             />
           ))}
@@ -302,7 +303,7 @@ function FontField({
           type="button"
           className={cls('segment')}
           aria-label={t('touch.style.chooseFont', { font: control.text })}
-          disabled={readOnly}
+          disabled={readOnly || control.waits}
           onClick={control.onOpen}
         >
           {control.text}

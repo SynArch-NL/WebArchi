@@ -28,7 +28,7 @@ import {
   useModel,
 } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
-import { KeptContent } from '../KeptContent.tsx';
+import { KeptContent, KeptControls } from '../KeptContent.tsx';
 import { useDraft } from '../model/draft.ts';
 import { PREVIEW_MAX_LENGTH, useLabelPreview, type PreviewScope } from '../model/labelPreview.ts';
 import {
@@ -135,7 +135,10 @@ export function ConceptDetails({
   };
   return (
     <KeptContent unanswered={unanswered}>
-      <ConceptFields modelId={modelId} object={object} concept={data} canEdit={canEdit} />
+      {/* The fields go by the read of the concept, whatever its relations and views get. */}
+      <KeptControls unanswered={panelReads(concept).unanswered}>
+        <ConceptFields modelId={modelId} object={object} concept={data} canEdit={canEdit} />
+      </KeptControls>
       <Section heading={t('touch.details.properties')}>
         <PropertyList modelId={modelId} object={object} canEdit={canEdit} />
       </Section>

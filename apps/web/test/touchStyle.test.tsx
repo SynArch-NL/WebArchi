@@ -13,6 +13,7 @@ import { App } from '../src/App.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { clearCopy, heldCopy } from '../src/views/clipboard.ts';
 import { setPainterSource } from '../src/views/formatPainter.ts';
+import { failReads, settled } from './failingReads.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
@@ -460,6 +461,28 @@ describe("the touch shell's style, arrangement, and clipboard", () => {
     });
     expect(fill.value).toBe('#123456');
     expect(opacity.value).toBe('100');
+  });
+
+  it('stays with a note while the view cannot be read again, and goes on from what was applied (#596)', async () => {
+    withRole('editor');
+    const sent = recordOperations();
+    const { sheet, opacity } = await styleOfClient();
+    const font = within(sheet).getByRole<HTMLButtonElement>('button', { name: /^Font: / });
+    expect(font.disabled).toBe(false);
+    failReads(new RegExp(`/views/${LAYERED}$`));
+    // The second number is the one that the tab had read.
+    for (const number of ['100', '255']) {
+      enter(opacity, number);
+      await settled();
+      expect(opacity.value).toBe(number);
+      expect(within(sheet).getByRole('alert').textContent).toMatch(/^This may be out of date/);
+      // The font dialog sets the whole of the font as read.
+      expect(font.disabled).toBe(true);
+    }
+    expect(sent.map(({ operation }) => operation)).toMatchObject([
+      { formats: { alpha: 100 } },
+      { formats: { alpha: 255 } },
+    ]);
   });
 
   it('copies the style of one object and pastes it on another, as one Paste Style', async () => {

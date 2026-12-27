@@ -728,8 +728,6 @@ export const en = {
       'Redo {{label}} was not possible now: {{reason}}. It stays in the redo history until the storage takes changes again.',
     reasons: {
       conflict: 'what it changes was changed since it was read, perhaps by someone else',
-      // The change before it was stored, and is not read yet, as when its read got no answer (#596).
-      ownChange: 'it was made on what showed from before an earlier change of your own',
       missing: 'what it changes no longer exists',
     },
     labels: {

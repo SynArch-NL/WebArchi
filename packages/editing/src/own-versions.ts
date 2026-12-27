@@ -15,14 +15,6 @@
 // read, over an own edit of the same. Such an edit keeps the version it was built on and meets the
 // conflict, after which the panel reads the object again.
 //
-// A panel keeps what it read before while a read of it gets no answer (#596), so what shows there may be
-// from before an own edit for much longer than one read takes. A text is typed on from the one that
-// shows, and a few formats hold several choices of which an edit changes one (`builtOn`). Once a read got
-// no answer (`unanswered`), such an edit is not moved on over an own edit of the same value, which it
-// would take back, unless it says that its control shows what that edit set (`from`), or sets the same.
-// An own edit that does not tell which values it sets, such as an import, counts as one of every value.
-// Every other edit names what it sets, so the user's later choice counts.
-//
 // An undo or redo expects exactly the version its command produced, and returns an object to an
 // earlier version. After one, the changes of a concept, a folder, or the model are forgotten, so that
 // a read of the earlier version is not taken for a stale one. Those of a view and its components are
@@ -104,10 +96,6 @@ export interface OwnVersionsDecision<O> {
    * read and would undo them or name something else; without it, the operation depends on none.
    */
   readonly notOver?: (operation: O) => readonly OwnChange[];
-  /** The values that the operation sets, by names of their own, as far as an edit is built on one. */
-  readonly sets?: (operation: O) => Readonly<Record<string, unknown>>;
-  /** Those of them that hold more than the user's last choice; without it, all of them. */
-  readonly builtOn?: (operation: O) => readonly string[];
   /**
    * What the operation changes of the objects whose versions it does not expect, which the answer
    * gives with the version each had (`previous`); without it, the operation changes no such object.
@@ -156,17 +144,6 @@ const ofModel = <O extends { readonly expected: string }>(
   ...(notOver === undefined ? {} : { notOver }),
 });
 
-/** An operation that sets values which it is built on: a text, unless `builtOn` says which. */
-const setting = <O>(
-  decision: OwnVersionsDecision<O>,
-  sets: (operation: O) => Readonly<Record<string, unknown>>,
-  builtOn?: (operation: O) => readonly string[],
-): OwnVersionsDecision<O> => ({
-  ...decision,
-  sets,
-  ...(builtOn === undefined ? {} : { builtOn }),
-});
-
 /** The items of a list that each name an object and its version. */
 const each = <I extends { readonly target: Target; readonly expected: string }>(
   items: readonly I[],
@@ -195,17 +172,6 @@ const onTheScene = (): readonly OwnChange[] => DRAWING;
 const byPlace = (): readonly OwnChange[] => PROPERTY_LIST;
 
 /**
- * The formats that hold several choices, of which an edit changes one and takes the others from the read:
- * the options of a legend, the line and the arrows of a plain connection, and a font.
- */
-const SEVERAL_CHOICES: ReadonlySet<string> = new Set(['legend', 'connectionStyle', 'font']);
-/** The font dialog sets the colour that it shows beside the font. */
-const formatsBuiltOn = ({ formats }: { readonly formats: object }): readonly string[] =>
-  Object.keys(formats).filter(
-    (name) => SEVERAL_CHOICES.has(name) || (name === 'fontColor' && 'font' in formats),
-  );
-
-/**
  * The decision per operation type. A type that the table does not know fails the typecheck here;
  * the test over the contract in the app-api fails when an `expected` of a type's schema yields no
  * expectation, unless the test names the type with the reason why it gives none (`replaceModel`).
@@ -221,25 +187,21 @@ export const OWN_VERSIONS_OF: {
     | AnsweredVersionsDecision<Extract<Single, { type: T }>>
     | typeof NO_OBJECT_VERSIONS;
 } = {
-  // One field of one object, which the operation names: it depends on nothing that was read, but a
-  // text on the one that it was typed over (`setting`).
-  rename: setting(ofTarget('fields'), ({ name }) => ({ name })),
-  setDocumentation: setting(ofTarget('fields'), ({ documentation }) => ({ documentation })),
-  setContent: setting(ofTarget('fields'), ({ content }) => ({ content })),
-  setPurpose: setting(ofModel('fields'), ({ purpose }) => ({ purpose })),
+  // One field of one object, which the operation names: it depends on nothing that was read.
+  rename: ofTarget('fields'),
+  setDocumentation: ofTarget('fields'),
+  setContent: ofTarget('fields'),
+  setPurpose: ofModel('fields'),
   setAccessType: ofTarget('fields'),
   setDirected: ofTarget('fields'),
-  setStrength: setting(ofTarget('fields'), ({ strength }) => ({ strength })),
+  setStrength: ofTarget('fields'),
   setJunctionType: ofTarget('fields'),
   setViewpoint: ofTarget('fields'),
   setSpecialization: ofTarget('fields'),
   setConnectionRouter: ofTarget('fields'),
 
   // The properties: a value, or the list. One addressed by its place needs the places as read.
-  setProperty: setting(ofTarget('propertyValues', byPlace), ({ index, key, value }) => ({
-    ...(key === undefined ? {} : { [`key ${String(index)}`]: key }),
-    ...(value === undefined ? {} : { [`value ${String(index)}`]: value }),
-  })),
+  setProperty: ofTarget('propertyValues', byPlace),
   removeProperty: ofTarget('propertyList', byPlace),
   moveProperty: ofTarget('propertyList', byPlace),
   // At the end it needs nothing of the list; at a place it needs the places.
@@ -302,8 +264,8 @@ export const OWN_VERSIONS_OF: {
     notOver: onTheScene,
   },
   // The formats and the label expression that the operation names, of one component or folder.
-  setFormat: setting(ofTarget('other'), ({ formats }) => formats, formatsBuiltOn),
-  setLabelExpression: setting(ofTarget('other'), ({ expression }) => ({ expression })),
+  setFormat: ofTarget('other'),
+  setLabelExpression: ofTarget('other'),
 
   // The ends of relationships and connections: the operation names the new ends. A reconnect of a
   // connection also moves the end of its relationship and of the relationship's other connections,
@@ -456,57 +418,26 @@ function independentOf(operation: Single, changes: ReadonlySet<OwnChange>): bool
   return !notOver.some((change) => changes.has(change));
 }
 
-const NO_VALUES: Readonly<Record<string, unknown>> = {};
-
-/** The values that an operation sets, by name. */
-const valuesOf = (operation: Single): Readonly<Record<string, unknown>> =>
-  decisionOf(operation.type)?.sets?.(operation) ?? NO_VALUES;
-
-const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-
-/**
- * Whether an operation would take back what own edits set that a read without an answer left unseen: it
- * sets another value, which was built on another one than theirs (`from`).
- */
-function takesBack(operation: Single, after: Replaced, from: unknown): boolean {
-  const { values, more } = after;
-  if (!after.missed) {
-    return false;
-  }
-  const sets = valuesOf(operation);
-  const builtOn = decisionOf(operation.type)?.builtOn?.(operation) ?? Object.keys(sets);
-  return builtOn.some((name) =>
-    values.has(name)
-      ? !sameValue(values.get(name), sets[name]) && !sameValue(values.get(name), from)
-      : more,
-  );
-}
-
 const keyOf = (target: Target): string =>
   target.kind === 'model' ? 'model' : `${target.kind}:${target.id}`;
 
 /** The versions that an operation expects of objects, in its order. */
 export function expectations(operation: Operation): Expectation[] {
-  return singlesOf(operation).flatMap((single) => {
-    const found: Expectation[] = [];
-    decisionOf(single.type)?.versions(single, (target, expected) => {
-      found.push({ target, expected, type: single.type });
-      return expected;
-    });
-    return found;
+  if (operation.type === 'compound') {
+    return operation.operations.flatMap((part) => expectations(part));
+  }
+  const found: Expectation[] = [];
+  decisionOf(operation.type)?.versions(operation, (target, expected) => {
+    found.push({ target, expected, type: operation.type });
+    return expected;
   });
+  return found;
 }
-
-/** The versions that an operation expects, each with the values that it sets of the object. */
-const expectedWithValues = (operation: Operation) =>
-  singlesOf(operation).flatMap((single) =>
-    expectations(single).map((each) => ({ ...each, values: valuesOf(single) })),
-  );
 
 /** The operation with every expected version as `replace` gives it. */
 function replaced(
   operation: Operation,
-  replace: (expectation: Pick<Expectation, 'target' | 'expected'>, single: Single) => string,
+  replace: (expectation: Omit<Expectation, 'type'>, single: Single) => string,
 ): Operation {
   if (operation.type === 'compound') {
     return {
@@ -521,24 +452,13 @@ function replaced(
 }
 
 /**
- * A version that own edits replaced: the version after them, what they changed, the values that they
- * set, whether they may have set others too, whether a read got no answer since (`unanswered`), and when
- * the last of them was recorded, in the order of events.
+ * A version that own edits replaced: the version after them, what they changed, and when the last of
+ * them was recorded, in the order of events.
  */
 interface Replaced {
   readonly current: string;
   readonly changes: ReadonlySet<OwnChange>;
-  readonly values: ReadonlyMap<string, unknown>;
-  readonly more: boolean;
-  readonly missed: boolean;
   readonly at: number;
-}
-
-/** What an own edit made of an object: `more` when it may have set values that it does not name. */
-interface Made {
-  readonly changes: readonly OwnChange[];
-  readonly values?: Readonly<Record<string, unknown>>;
-  readonly more?: boolean;
 }
 
 export class OwnVersions {
@@ -553,39 +473,13 @@ export class OwnVersions {
 
   /**
    * The operation, expecting the versions after this client's own edits where it does not depend
-   * on what they changed. `from` is the value that the edit was built on, as its control showed it.
+   * on what they changed.
    */
-  rebase(operation: Operation, from?: unknown): Operation {
+  rebase(operation: Operation): Operation {
     return replaced(operation, ({ target, expected }, single) => {
       const after = this.replacedBy.get(keyOf(target))?.get(expected);
-      return after !== undefined &&
-        independentOf(single, after.changes) &&
-        !takesBack(single, after, from)
-        ? after.current
-        : expected;
+      return after !== undefined && independentOf(single, after.changes) ? after.current : expected;
     });
-  }
-
-  /**
-   * Whether an operation, as `rebase` gave it, expects a version that own edits replaced: its conflict is
-   * one with them.
-   */
-  isBehind(operation: Operation): boolean {
-    return expectations(operation).some(
-      ({ target, expected }) => this.replacedBy.get(keyOf(target))?.has(expected) === true,
-    );
-  }
-
-  /**
-   * A read got no answer: what shows may be from before the own edits so far, also once a later read is
-   * answered, for a text of which the typing began before that.
-   */
-  unanswered(): void {
-    for (const versions of this.replacedBy.values()) {
-      for (const [stale, replaced] of versions) {
-        versions.set(stale, { ...replaced, missed: true });
-      }
-    }
   }
 
   /**
@@ -605,10 +499,8 @@ export class OwnVersions {
     }[],
     shown: readonly string[] = [],
   ): void {
-    const expected = expectedWithValues(sent);
+    const expected = expectations(sent);
     const alongside = [...answeredChanges(sent)];
-    // An import, a change of property keys, or a deleted specialization.
-    const more = alongside.some((change) => change === 'fields' || change === 'propertyValues');
     const seen = new Set(shown);
     const changesOf = (target: Target, changes: readonly OwnChange[]): OwnChange[] =>
       target.kind === 'component' && seen.has(target.id)
@@ -617,14 +509,15 @@ export class OwnVersions {
     // An object that one operation of a compound expects may be one that another changes without
     // expecting it; the answer then gives it without an earlier version, and it is followed from
     // the expected one with both changes.
-    for (const { target, expected: before, type, values } of expected) {
+    for (const { target, expected: before, type } of expected) {
       const after = answered.find((each) => keyOf(each.target) === keyOf(target))?.version;
       if (after !== undefined) {
-        this.replace(keyOf(target), before, after, {
-          changes: changesOf(target, [decisionOf(type)?.changes ?? 'other', ...alongside]),
-          values,
-          more,
-        });
+        this.replace(
+          keyOf(target),
+          before,
+          after,
+          changesOf(target, [decisionOf(type)?.changes ?? 'other', ...alongside]),
+        );
       }
     }
     if (alongside.length === 0) {
@@ -633,21 +526,13 @@ export class OwnVersions {
     const named = new Set(expected.map(({ target }) => keyOf(target)));
     for (const { target, version, previous } of answered) {
       if (previous !== undefined && !named.has(keyOf(target))) {
-        this.replace(keyOf(target), previous, version, {
-          changes: changesOf(target, alongside),
-          more,
-        });
+        this.replace(keyOf(target), previous, version, changesOf(target, alongside));
       }
     }
   }
 
   /** Keeps that own edits that made these changes replaced the version `before` by `after`. */
-  private replace(
-    key: string,
-    before: string,
-    after: string,
-    { changes, values = NO_VALUES, more = false }: Made,
-  ): void {
+  private replace(key: string, before: string, after: string, changes: readonly OwnChange[]): void {
     if (after === before) {
       return;
     }
@@ -655,27 +540,16 @@ export class OwnVersions {
     const at = this.now();
     // Every version that led to the one this edit replaced leads on to the new one, with these
     // changes added to what led there.
-    const set = Object.entries(values);
     for (const [stale, replaced] of versions) {
       if (replaced.current === before) {
         versions.set(stale, {
           current: after,
           changes: new Set([...replaced.changes, ...changes]),
-          values: new Map([...(more ? [] : replaced.values), ...set]),
-          more: replaced.more || more,
-          missed: replaced.missed,
           at,
         });
       }
     }
-    versions.set(before, {
-      current: after,
-      changes: new Set(changes),
-      values: new Map(set),
-      more,
-      missed: false,
-      at,
-    });
+    versions.set(before, { current: after, changes: new Set(changes), at });
     versions.delete(after);
     this.replacedBy.set(key, versions);
   }
@@ -734,8 +608,8 @@ export class OwnVersions {
     }
     const seen = new Set(shown);
     /** What the step changed of the objects that it names, with the version that it expects of each. */
-    const named = new Map<string, Made & { readonly before: string }>();
-    for (const { target, expected, type, values } of expectedWithValues(sent)) {
+    const named = new Map<string, { readonly before: string; readonly changes: OwnChange[] }>();
+    for (const { target, expected, type } of expectations(sent)) {
       const change: OwnChange =
         target.kind === 'component' && IN_THE_SCENE.has(type) && !seen.has(target.id)
           ? 'drawing'
@@ -744,7 +618,6 @@ export class OwnVersions {
       named.set(keyOf(target), {
         before: earlier?.before ?? expected,
         changes: [...(earlier?.changes ?? []), change],
-        values: { ...earlier?.values, ...values },
       });
     }
     const alongside = [...answeredChanges(sent)];
@@ -754,13 +627,13 @@ export class OwnVersions {
       }
       const known = named.get(keyOf(target));
       if (known !== undefined) {
-        this.replace(keyOf(target), known.before, version, known);
+        this.replace(keyOf(target), known.before, version, known.changes);
       } else if (previous !== undefined) {
         // Changed without being named, such as the connections of a turned relationship.
         const changes = alongside.map((change) =>
           change === 'drawing' && seen.has(target.id) ? 'other' : change,
         );
-        this.replace(keyOf(target), previous, version, { changes });
+        this.replace(keyOf(target), previous, version, changes);
       }
     }
   }

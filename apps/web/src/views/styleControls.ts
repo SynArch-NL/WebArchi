@@ -20,8 +20,7 @@
 //   the object shows (IconSection, ImageChooserSection), and its position (IconSection); an image
 //   object's own image (DiagramModelImageSection).
 // - Legend (LegendSection): the concepts and specializations that a legend lists, its sort method
-//   and colour scheme, its rows per column, and its width offset, each edit with every option. The
-//   others are those applied last, until the reads after them are in (`useLegendOptions`).
+//   and colour scheme, its rows per column, and its width offset, each edit with every option.
 // - Label (LabelRendererSection): the label expression of every selected component.
 // As Archi's sections (AbstractECorePropertySection, AbstractMultiControlSection): a control shows
 // when every selected component has its format (`hasFormat` of core: the sections' filters and the
@@ -29,6 +28,10 @@
 // selected component as one command, a compound of `setFormat` operations. The values that Archi
 // stores as nothing come from core: "Default" is no colour, a font equal to the default view font is
 // no font (FontCompoundCommand), and so is the font colour black.
+// Three formats hold several choices, of which an edit changes one and stores the others as they were
+// read: a legend, the line of a plain connection with its arrows, and what the font dialog sets. Their
+// controls wait while the view could not be read again (`useKept`, #596), as an edit would take an own
+// one back that is not read yet.
 
 import type { Operation } from '@webarchi/app-api-client';
 import {
@@ -59,12 +62,12 @@ import {
   type LineConnectionType,
 } from '@webarchi/notation';
 import type { TFunction } from 'i18next';
-import { useMemo, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { imageEdit, type ImageChoice } from '../editing/imageChoice.ts';
-import { useAppliedValue } from '../model/appliedValue.ts';
+import { useKept } from '../KeptContent.tsx';
 import {
   useFormatDraft,
   useFormatEdit,
@@ -135,6 +138,8 @@ export interface NumberStyle extends StyleBase {
   readonly min: number;
   readonly max: number;
   readonly step: number;
+  /** Whether no new value begins (`useKept`); one that is being typed goes on. */
+  readonly waits: boolean;
   readonly onDraft: () => void;
   readonly onValue: (value: number) => void;
 }
@@ -149,6 +154,7 @@ export interface CheckStyle extends StyleBase {
 /** A group of check boxes under one label, as a legend's concepts. */
 export interface ChecksStyle extends StyleBase {
   readonly kind: 'checks';
+  readonly disabled: boolean;
   readonly items: readonly {
     readonly id: string;
     readonly label: string;
@@ -163,6 +169,8 @@ export interface FontStyle extends StyleBase {
   /** The font as Archi's button shows it, such as "Arial 11 Bold". */
   readonly text: string;
   readonly isDefault: boolean;
+  /** Whether the font dialog does not open (`useKept`). */
+  readonly waits: boolean;
   readonly onOpen: () => void;
   readonly onDefault: () => void;
 }
@@ -327,6 +335,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
   readonly fontDialog: FontDialogState | undefined;
 } {
   const { t } = useTranslation();
+  const waits = useKept();
   const edit = useFormatEdit(selection);
   // A typed opacity and the font dialog apply at the versions shown when they began, each at its own.
   const fillOpacity = useFormatDraft(selection);
@@ -394,6 +403,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
     min: 0,
     max: 255,
     step: 5,
+    waits: false,
     onDraft: draft.start,
     onValue: (chosen) => {
       edit(label('opacity'), formats(chosen), draft.versions());
@@ -543,6 +553,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
         label: c('font'),
         text: fontText(font),
         isDefault: font === null,
+        waits,
         onOpen: () => {
           fontDraft.start();
           setFontOpen(true);
@@ -593,6 +604,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
           value: index,
           label: c(`connectionLineStyles.${style}`),
         })),
+        disabled: waits,
         onValue: (index) => {
           setLineType({ lineStyle: LINE_STYLES[index] ?? 'solid' });
         },
@@ -601,6 +613,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
         label: c('headArrow'),
         value: ARROWS.indexOf(lineType.target),
         options: arrows,
+        disabled: waits,
         onValue: (index) => {
           setLineType({ target: ARROWS[index] ?? 'none' });
         },
@@ -609,6 +622,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
         label: c('tailArrow'),
         value: ARROWS.indexOf(lineType.source),
         options: arrows,
+        disabled: waits,
         onValue: (index) => {
           setLineType({ source: ARROWS[index] ?? 'none' });
         },
@@ -830,43 +844,6 @@ export function useImageStyle(
   return controls;
 }
 
-type Versions = FormatSelection['versions'];
-
-/**
- * The options of the first legend as its controls show them, by the rule of `model/appliedValue.ts`: those
- * applied last until the reads after them are in, with the versions that an edit of them expects. So an
- * edit, which sets every option, does not take back another one that is not read yet (#570, #596).
- */
-function useLegendOptions({ components: [first], versions }: FormatSelection): {
-  readonly options: LegendOptions | null;
-  readonly shownAt: Versions;
-  /** Applies options at these versions. */
-  readonly apply: (
-    options: LegendOptions,
-    at: Versions,
-    send: (options: LegendOptions) => void,
-  ) => void;
-} {
-  const read =
-    first?.kind.legend === true ? readFormat(first.component, first.kind, 'legend') : null;
-  // One object for the same options, as each read makes another.
-  const text = JSON.stringify(read);
-  const stored = useMemo(() => JSON.parse(text) as LegendOptions | null, [text]);
-  const [options, show] = useState(stored);
-  const appliedAt = useRef(versions);
-  const { apply } = useAppliedValue(stored, show, { of: first?.id });
-  return {
-    options,
-    shownAt: options === stored ? versions : appliedAt.current,
-    apply: (chosen, at, send) => {
-      appliedAt.current = at;
-      apply(chosen, () => {
-        send(chosen);
-      });
-    },
-  };
-}
-
 /**
  * The Legend of the selected legends: as Archi's section, an edit takes every option from the
  * controls, which show the first legend's, and sets them on every selected legend under the
@@ -876,19 +853,25 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
   const { t } = useTranslation();
   const translate = translator(t);
   const c = (key: string) => translate(`properties.component.${key}`);
+  const waits = useKept();
   const edit = useFormatEdit(selection);
-  const { options, shownAt, apply } = useLegendOptions(selection);
   // A typed number applies at the versions shown when the typing began, each at its own.
-  const shown = { ...selection, versions: shownAt };
-  const rowsDraft = useFormatDraft(shown);
-  const offsetDraft = useFormatDraft(shown);
+  const rowsDraft = useFormatDraft(selection);
+  const offsetDraft = useFormatDraft(selection);
+  const [first] = selection.components;
+  if (first?.kind.legend !== true) {
+    return [];
+  }
+  const options = readFormat(first.component, first.kind, 'legend');
   if (options === null) {
     return [];
   }
-  const set = (command: string, changes: Partial<LegendOptions>, at = shownAt) => {
-    apply({ ...options, ...changes }, at, (legend) => {
-      edit(translate(`editing.labels.${command}`), { legend }, at);
-    });
+  const set = (
+    command: string,
+    changes: Partial<LegendOptions>,
+    versions: FormatSelection['versions'] = selection.versions,
+  ) => {
+    edit(translate(`editing.labels.${command}`), { legend: { ...options, ...changes } }, versions);
   };
   const checks = (
     id: string,
@@ -898,6 +881,7 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
     kind: 'checks',
     id,
     label: c(id),
+    disabled: waits,
     items: (
       [
         [elements, 'legendElements'],
@@ -921,7 +905,7 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
       id: 'legendSort',
       label: c('legendSort'),
       few: false,
-      disabled: false,
+      disabled: waits,
       value: options.sortMethod,
       options: choices('legendSorts', [0, 1]),
       onValue: (sortMethod) => {
@@ -933,7 +917,7 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
       id: 'legendColours',
       label: c('legendColours'),
       few: false,
-      disabled: false,
+      disabled: waits,
       value: options.colorScheme,
       options: choices('legendColourSchemes', [0, 1, 2]),
       onValue: (colorScheme) => {
@@ -948,6 +932,7 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
       min: LEGEND_ROWS_PER_COLUMN_MIN,
       max: LEGEND_ROWS_PER_COLUMN_MAX,
       step: 1,
+      waits,
       onDraft: rowsDraft.start,
       onValue: (rowsPerColumn) => {
         set('legendRows', { rowsPerColumn }, rowsDraft.versions());
@@ -961,6 +946,7 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
       min: LEGEND_WIDTH_OFFSET_MIN,
       max: LEGEND_WIDTH_OFFSET_MAX,
       step: 1,
+      waits,
       onDraft: offsetDraft.start,
       onValue: (widthOffset) => {
         set('legendOffset', { widthOffset }, offsetDraft.versions());

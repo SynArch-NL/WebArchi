@@ -8,7 +8,8 @@
 //   stays, with what is typed there, the focus, and a dialog that is open, and `KeptContent.tsx` says
 //   below it that it may be out of date. So it does for every other refusal, such as a 400 or a 409: it
 //   does not say that the object is gone or not for the user. A 401 is the session's, which takes the
-//   screens away.
+//   screens away. A read that the browser holds because it is offline has no answer either, until it
+//   is made and ends.
 //
 // After a 403 or a 404, a read without an answer does not bring the content back, whoever made the
 // read that got it: the query client of the app remembers it for the query (`keepAnswer`).
@@ -19,16 +20,20 @@
 // next shown. The note goes with the answer.
 //
 // What stays may be old. An edit made on it that carries versions carries those that it shows, so that
-// it conflicts with a change by someone else, and with an own edit that is not read yet when it would
-// take that one back (`own-versions.ts` of `@webarchi/editing`); a field goes on showing what was
-// applied in it until the read after it is answered (`model/appliedValue.ts`). An action that names its
-// object by a number that another one can have by now waits for an answer (`users/IdentitiesDialog.tsx`).
+// it conflicts with a change by someone else, but is moved on over an own edit (`own-versions.ts` of
+// `@webarchi/editing`). So that it does not take an own edit back that is not read yet:
+// - a field, a number, and a colour go on showing what was applied in them (`model/appliedValue.ts`);
+// - a control that stores the whole of a value of which it changes a part waits for an answer: those of
+//   a legend, the line and the arrows of a connection, the font dialog (`views/styleControls.ts`), and a
+//   cell of the classic table of properties.
+// An action that names its object by a number that another one can have by now waits too
+// (`users/IdentitiesDialog.tsx`).
 
-import type { Query, UseQueryResult } from '@tanstack/react-query';
+import { onlineManager, type Query, type UseQueryResult } from '@tanstack/react-query';
 import { AppApiError } from '@webarchi/app-api-client';
 
 /** What this asks of a query. */
-type Read = Pick<UseQueryResult, 'data' | 'error'>;
+type Read = Pick<UseQueryResult<object>, 'data' | 'error' | 'fetchStatus'>;
 
 /** What a panel shows of its reads besides their content. */
 export interface PanelReads {
@@ -65,22 +70,38 @@ function failureOf({ data, error }: Read): Error | undefined {
   return isAboutObject(error) ? error : answeredBefore.get(error);
 }
 
-/** Whether the content of a read stays because a later read of it got no answer about its object. */
-export const isUnanswered = (read: Read): boolean =>
-  read.data !== undefined && read.error !== null && failureOf(read) === undefined;
+/** Stands for the error of a read that the browser holds while it is offline, which has none yet. */
+export const OFFLINE = new Error('offline');
+/** The contents of which a read was held so, until that read ends. */
+const held = new WeakSet<object>();
+
+function laterFailure({ data, error, fetchStatus }: Read): Error | undefined {
+  if (data === undefined) {
+    return undefined;
+  }
+  if (error !== null) {
+    return error;
+  }
+  if (fetchStatus === 'paused' && !onlineManager.isOnline()) {
+    held.add(data);
+  } else if (fetchStatus === 'idle') {
+    held.delete(data);
+  }
+  return held.has(data) ? OFFLINE : undefined;
+}
 
 /**
- * Why the content of a read that has one could not be read again, whatever the answer: for a dialog
+ * Why the contents of reads that have one could not be read again, whatever the answer: for a dialog
  * that a panel opened, which leaves what an answer about the object means to the panel.
  */
-export const laterFailures = ({ data, error }: Read): readonly Error[] =>
-  data === undefined || error === null ? [] : [error];
+export const laterFailures = (...reads: readonly Read[]): readonly Error[] =>
+  reads.flatMap((read) => laterFailure(read) ?? []);
 
 /** What a panel shows of its reads: the first failure that takes its content's place, or none. */
 export function panelReads(...reads: readonly Read[]): PanelReads {
   const failed = reads.map(failureOf).find((failure) => failure !== undefined);
   return {
     failed,
-    unanswered: failed === undefined ? reads.flatMap(({ error }) => error ?? []) : [],
+    unanswered: failed === undefined ? laterFailures(...reads) : [],
   };
 }

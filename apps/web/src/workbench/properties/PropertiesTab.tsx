@@ -47,7 +47,7 @@ import { laterFailures } from '../../api/panelReads.ts';
 import { propertyKeysQuery, propertyValuesQuery } from '../../api/queries.ts';
 import { useModalDialog } from '../../dialog/useModalDialog.ts';
 import { useEditingActions } from '../../editing/EditingContext.tsx';
-import { KeptContent, NotReadAgain } from '../../KeptContent.tsx';
+import { KeptContent, NotReadAgain, useKept } from '../../KeptContent.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useLeaving } from '../../model/leaving.ts';
 import { openPropertiesManager } from '../../model/managers.ts';
@@ -98,6 +98,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   const { t } = useTranslation();
   const { modelId, canEdit } = useWorkbench();
   const { run } = useEditingActions();
+  const kept = useKept();
   const rows = propertyRows(owners);
   const [only] = owners;
   const single = owners.length === 1 ? only : undefined;
@@ -151,7 +152,9 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
 
   const startEdit = (row: number, column: Column) => {
     const shown = rows[row];
-    if (shown !== undefined) {
+    // A cell starts from the text as read, which can be from before an own edit of it while the panel
+    // could not be read again: its text would take that edit back (#596).
+    if (shown !== undefined && !kept) {
       setEditing({
         row,
         shown,

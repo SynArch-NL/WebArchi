@@ -12,6 +12,9 @@
 // note announced again. Nor does a panel tell of a read that the shell tells of above the panels, the
 // open model's (`model/OpenModel.tsx`). A dialog is a place of its own, also when a panel opened it, and
 // has one note.
+//
+// The controls in the panel are told too (`useKept`), each of the read of its own object alone: they do
+// not take an own edit back that the panel does not show yet (`api/panelReads.ts`).
 
 import {
   createContext,
@@ -27,6 +30,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { OFFLINE } from './api/panelReads.ts';
 import { messageOf } from './api/queries.ts';
 import styles from './KeptContent.module.css';
 
@@ -52,6 +56,22 @@ export function ToldByShell({
 }) {
   const told = useMemo(() => ({ byShell: error }), [error]);
   return <ToldContext.Provider value={told}>{children}</ToldContext.Provider>;
+}
+
+const KeptContext = createContext(false);
+
+/** Whether the object that a control shows could not be read again, so that it shows an older state. */
+export const useKept = (): boolean => useContext(KeptContext);
+
+/** Around the controls of an object: why it could not be read again, from `panelReads`. */
+export function KeptControls({
+  unanswered,
+  children,
+}: {
+  readonly unanswered: readonly Error[];
+  readonly children: ReactNode;
+}) {
+  return <KeptContext.Provider value={unanswered.length > 0}>{children}</KeptContext.Provider>;
 }
 
 /** The nearest box around an element that scrolls. */
@@ -98,7 +118,8 @@ function useRoomForNote(note: RefObject<HTMLElement | null>, message: string | u
 function Note({ error }: { readonly error: Error | undefined }) {
   const { t } = useTranslation();
   const note = useRef<HTMLParagraphElement>(null);
-  const message = error === undefined ? undefined : messageOf(error);
+  const message =
+    error === undefined ? undefined : error === OFFLINE ? t('session.offline') : messageOf(error);
   useRoomForNote(note, message);
   return message === undefined ? null : (
     <p ref={note} role="alert" className={styles.note}>
@@ -143,7 +164,10 @@ export function NotReadAgain({
   ) : null;
 }
 
-/** The content of a panel in which other parts read for themselves, with the note of them all. */
+/**
+ * The content of a panel in which other parts read for themselves, with the note of them all. Its
+ * controls are told of its own reads.
+ */
 export function KeptContent({
   unanswered,
   children,
@@ -161,7 +185,9 @@ export function KeptContent({
   const around = useMemo(() => ({ byPanel, ...told }), [byPanel, told]);
   return (
     <>
-      <ToldContext.Provider value={around}>{children}</ToldContext.Provider>
+      <ToldContext.Provider value={around}>
+        <KeptControls unanswered={unanswered}>{children}</KeptControls>
+      </ToldContext.Provider>
       <NotReadAgain unanswered={[...unanswered, ...[...within.values()].flat()]} />
     </>
   );

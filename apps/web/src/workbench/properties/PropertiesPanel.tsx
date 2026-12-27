@@ -37,7 +37,7 @@ import {
 } from '../../api/queries.ts';
 import { conceptTitle } from '../../model/titles.ts';
 import { ClassIcon } from '../../icons.tsx';
-import { KeptContent } from '../../KeptContent.tsx';
+import { KeptContent, KeptControls } from '../../KeptContent.tsx';
 import { Place } from '../../model/leaving.ts';
 import { openSpecializationsManager } from '../../model/managers.ts';
 import {
@@ -307,9 +307,21 @@ function settled<const Queries extends readonly UseQueryResult<object>[]>(
   if (queries.some((query) => query.data === undefined)) {
     return { status: 'pending' };
   }
+  const { title, tabs } = sheet(
+    ...(queries.map((query) => query.data) as unknown as DataOf<Queries>),
+  );
+  // The controls of each tab go by the reads of its own object: a figure's sheet has two.
+  const told = Object.entries(tabs).map(([tab, content]) => [
+    tab,
+    content === undefined ? undefined : (
+      <KeptControls key={tab} unanswered={unanswered}>
+        {content}
+      </KeptControls>
+    ),
+  ]);
   return {
     status: 'success',
-    sheet: sheet(...(queries.map((query) => query.data) as unknown as DataOf<Queries>)),
+    sheet: { title, tabs: Object.fromEntries(told) as Sheet['tabs'] },
     unanswered,
   };
 }

@@ -29,10 +29,6 @@
 // an edit showed of it is kept with the edit (`ShownEdits`), and the versions of what the views show are
 // followed, as those of an edit are, until a read shows that an object has an earlier one again
 // (`versionsRead`).
-//
-// A panel keeps its content while a later read of it gets no answer (#596). Until that read is answered,
-// the editing is not at rest: what is read is from before the edit, so a control goes on showing what was
-// applied in it, and a text typed on from that says so (`builtOn`).
 
 import {
   notifyManager,
@@ -85,7 +81,6 @@ import { useTranslation } from 'react-i18next';
 
 import { useAnsweredAgain } from '../api/answeredAgain.ts';
 import { followModel, sameChange } from '../api/modelEvents.ts';
-import { isUnanswered } from '../api/panelReads.ts';
 import {
   modelQuery,
   newImageVersion,
@@ -167,10 +162,7 @@ export interface EditingActions {
   readonly asked: () => number;
   /** Whether one of them is under way or waits now. */
   readonly underWay: () => boolean;
-  /**
-   * Whether the editing is at rest now (`useEditingRest`), so that what is read is what is stored: not
-   * while a read that shows got no answer (#596).
-   */
+  /** Whether the editing is at rest now (`useEditingRest`), so that what is read is what is stored. */
   readonly atRest: () => boolean;
   /**
    * Applies an edit under its label (Archi's command label) and keeps it for Undo. A refused edit
@@ -200,14 +192,6 @@ export interface EditingActions {
   readonly leaving: (apply: () => void) => void;
   /** Whether the edit being made now is that of a field that goes (`leaving`). */
   readonly fieldGoes: () => boolean;
-  /**
-   * Calls `apply`, in which a control makes an edit that is built on `value`, which it showed. The edit
-   * is then moved on over an own one that set that value, also when a read without an answer left it
-   * unseen elsewhere (`OwnVersions.rebase`, #596).
-   */
-  readonly builtOn: (value: unknown, apply: () => void) => void;
-  /** Calls `apply` later, for the same field and the same value as the edit being made now. */
-  readonly asNow: () => (apply: () => void) => void;
   /**
    * Checks an edit with the app-api's dry run before it runs, as a question that asks first needs
    * (the views that a reconnect changes, what a delete takes along): once the edits handed over so
@@ -518,14 +502,8 @@ function rereadsAfter(error: unknown): boolean {
   );
 }
 
-/** The conflicts of edits with an own edit that is not read yet (`OwnVersions.isBehind`). */
-const ownConflicts = new WeakSet<object>();
-
 /** Why an edit was not made, in the words of the catalogue where they are known. */
 function reasonOf(error: unknown, t: TFunction): string {
-  if (error instanceof Error && ownConflicts.has(error)) {
-    return t('editing.reasons.ownChange');
-  }
   if (error instanceof AppApiError && error.code === 'ConflictingChange') {
     return t('editing.reasons.conflict');
   }
@@ -646,8 +624,6 @@ export function EditingProvider({
   const answered = useRef(new Map<string, number>());
   /** What the view of each edit shows of it at once (#448), for the Undos and Redos of it too (#566). */
   const [shownEdits] = useState(() => new ShownEdits());
-  /** The value that an edit was built on, of those whose control tells it (`builtOn`). */
-  const [bases] = useState(() => new WeakMap<object, { readonly value: unknown }>());
   /** What came into the containers of the open views, by whatever way, or left them (#506, #585). */
   const [objects] = useState(() => new AddedObjects());
   const [{ stack, hold, tryFlush, remote, reread, takeLastChange, life, check }] = useState(() => {
@@ -682,17 +658,11 @@ export function EditingProvider({
     let stepped = false;
     const underWay = () => stack.getState().busy || queued > 0;
     const asked = () => stack.asked() + queued;
-    /** Whether a read of the model that shows got no answer, so that it may be from before the edits. */
-    const unanswered = () =>
-      client
-        .getQueryCache()
-        .findAll({ queryKey: queryKeys.model(modelId), type: 'active' })
-        .some(({ state }) => isUnanswered(state));
     /**
      * The editing is at rest (#305) unless an edit is under way or waits, or what the edits changed
-     * is still to be read again, also because a read of it got no answer (#596).
+     * is still to be read again.
      */
-    const atRest = () => !underWay() && stale === undefined && reading === 0 && !unanswered();
+    const atRest = () => !underWay() && stale === undefined && reading === 0;
     /**
      * Counts a rest, for which only an edit that may have been made waits for the reads: after a
      * refusal, what is stored is what was read before, until the reads that follow it tell more.
@@ -936,23 +906,6 @@ export function EditingProvider({
     // The versions of this client's own edits, so that an edit in a row with another one of the
     // same object, before the panel has read it again, does not meet its own change.
     const own = new OwnVersions(nextEventSequence);
-    /** Follows the reads: one without an answer leaves the own edits unseen, and a later one ends that. */
-    const followReads = () =>
-      client.getQueryCache().subscribe((event) => {
-        const queryKey = event.query.queryKey as readonly unknown[];
-        if (event.type !== 'updated' || queryKey[0] !== 'models' || queryKey[1] !== modelId) {
-          return;
-        }
-        if (event.action.type === 'error' && isUnanswered(event.query.state)) {
-          own.unanswered();
-        } else if (event.action.type === 'success' || event.action.type === 'error') {
-          notifyManager.schedule(() => {
-            if (unread) {
-              rest();
-            }
-          });
-        }
-      });
     const versionsRead: EditingActions['versionsRead'] = (viewId, versions, began) => {
       for (const [id, version] of Object.entries(versions)) {
         own.seen({ kind: id === viewId ? 'view' : 'component', id }, version, began);
@@ -981,7 +934,6 @@ export function EditingProvider({
       askStep,
       follow: (view: HistoryView) => steps.open(view),
       stepUnread: () => stepped,
-      followReads,
       versionsRead,
       letReadsGo,
     };
@@ -998,17 +950,11 @@ export function EditingProvider({
     // The screens of a session go with it, and this provider with them. An edit that still waits for
     // its turn, or for a read of what it needs, comes here after that.
     const session = sessionNow();
-    /** Keeps that an edit was refused as it is made on what shows from before an own edit. */
-    const keepConflict = (sent: Operation, error: unknown) => {
-      if (error instanceof AppApiError && error.status === 409 && own.isBehind(sent)) {
-        ownConflicts.add(error);
-      }
-    };
     const execute: Executor<Operation, OperationResult> = async (operation, step, group, edit) => {
       if (sessionNow() !== session) {
         throw new DroppedEdit(step);
       }
-      const sent = step === 'run' ? own.rebase(operation, bases.get(edit)?.value) : operation;
+      const sent = step === 'run' ? own.rebase(operation) : operation;
       // The children of the containers as the views show them may be others until they are read again:
       // after an edit that adds objects, and after every Undo and Redo, whatever it did (#585).
       const others = step !== 'run' || addsObjects(sent);
@@ -1034,9 +980,6 @@ export function EditingProvider({
         }
         return result;
       } catch (error: unknown) {
-        if (step === 'run') {
-          keepConflict(sent, error);
-        }
         // The edits of the group that wait behind this one leave the queue now, before the next
         // one starts; the owner of the group hears how many (`takeDropped`).
         const answeredAt = nextEventSequence();
@@ -1069,11 +1012,9 @@ export function EditingProvider({
     // its error is marked so that `report` shows the notice of a dry run (`failureText`).
     const check = async (operation: Operation) => {
       await stack.settled();
-      const sent = own.rebase(operation);
       try {
-        return await applyOperation(modelId, sent, { dryRun: true });
+        return await applyOperation(modelId, own.rebase(operation), { dryRun: true });
       } catch (error: unknown) {
-        keepConflict(sent, error);
         if (rereadsAfter(error)) {
           reread();
         }
@@ -1103,7 +1044,6 @@ export function EditingProvider({
     life.begin();
     return life.end;
   }, [life]);
-  useEffect(() => life.followReads(), [life]);
 
   /**
    * The last change whose consequences are read or asked for: the one of the model as read, or that of
@@ -1272,35 +1212,6 @@ export function EditingProvider({
     }
   }, []);
   const fieldGoes = useCallback(() => going.current, []);
-  /** The value that the edits being made now are built on, if their control tells it. */
-  const base = useRef<{ readonly value: unknown } | undefined>(undefined);
-  const builtOn = useCallback((value: unknown, apply: () => void) => {
-    const before = base.current;
-    base.current = { value };
-    try {
-      apply();
-    } finally {
-      base.current = before;
-    }
-  }, []);
-  const asNow = useCallback(() => {
-    const goes = going.current;
-    const on = base.current;
-    return (apply: () => void) => {
-      const made = () => {
-        if (on === undefined) {
-          apply();
-        } else {
-          builtOn(on.value, apply);
-        }
-      };
-      if (goes) {
-        leaving(made);
-      } else {
-        made();
-      }
-    };
-  }, [leaving, builtOn]);
   const run = useCallback(
     async (
       label: string,
@@ -1320,9 +1231,6 @@ export function EditingProvider({
       // formats of one object with an edit of another view between them, the older would be stored last.
       const behind: ViewOrders = group === undefined ? waitsNow() : new Map();
       const edit = asked ?? askedOrder.edit(behind);
-      if (base.current !== undefined) {
-        bases.set(edit, base.current);
-      }
       if (shown !== undefined) {
         shownEdits.keep(edit, shown);
       }
@@ -1344,7 +1252,7 @@ export function EditingProvider({
         return undefined;
       }
     },
-    [stack, notify, canEdit, fieldGoes, inTurn, waitsNow, askedOrder, objects, shownEdits, bases],
+    [stack, notify, canEdit, fieldGoes, inTurn, waitsNow, askedOrder, objects, shownEdits],
   );
   const step = useCallback(
     async (which: 'undo' | 'redo') => {
@@ -1417,8 +1325,6 @@ export function EditingProvider({
       run,
       leaving,
       fieldGoes,
-      builtOn,
-      asNow,
       dryRun: check,
       takeDropped,
       lastAnswerAt,
@@ -1445,8 +1351,6 @@ export function EditingProvider({
       run,
       leaving,
       fieldGoes,
-      builtOn,
-      asNow,
       check,
       takeDropped,
       lastAnswerAt,

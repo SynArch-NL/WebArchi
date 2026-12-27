@@ -121,16 +121,11 @@ function appApi(stored: string) {
     reads: 0,
     /** What the reads to come wait for. */
     readsAfter: undefined as Promise<void> | undefined,
-    /** Whether the reads get no answer. */
-    readsFail: false,
   };
   server.use(
     http.get(`*/api/models/${MODEL}/concepts/${CLIENT}`, async () => {
       api.reads += 1;
       await api.readsAfter;
-      if (api.readsFail) {
-        return HttpResponse.json({ code: 'Unavailable', message: 'Starting' }, { status: 503 });
-      }
       return HttpResponse.json({
         ...fixtures.concepts[CLIENT],
         documentation: api.stored,
@@ -414,11 +409,6 @@ async function showControl(
         },
       };
     },
-    /** Reads the value again. */
-    readAgain: async () => {
-      await act(() => client.invalidateQueries({ queryKey: queryKeys.concept(MODEL, CLIENT) }));
-      await readsSettled();
-    },
     /** Someone else changes the value, and a read brings it. */
     changedElsewhere: async (value: string) => {
       api.stored = value;
@@ -467,41 +457,6 @@ describe.each(CONTROLS)('what $name shows around an edit (#305)', ({ Control, a,
     await reads.end();
     expect(field.value).toBe(b);
     expect(given).not.toContain(a);
-  });
-
-  it('is the value applied while the reads after the edit get no answer, until one is answered (#596)', async () => {
-    const { api, field, given, choose, sent, readAgain } = await show();
-    api.readsFail = true;
-    choose(b);
-    await sent(b);
-    await readsSettled();
-    await readAgain();
-    expect(field.value).toBe(b);
-    choose(c);
-    await sent(b, c);
-    await readsSettled();
-    expect(field.value).toBe(c);
-    // The answer brings the value from before the edits, which is not another one for the control.
-    api.stored = a;
-    api.readsFail = false;
-    expect(given).not.toContain(a);
-    await readAgain();
-    expect(field.value).toBe(a);
-  });
-
-  it('is an edit also for the value read last, once a read of it gets no answer (#596)', async () => {
-    const { api, choose, press, sent, readAgain } = await show();
-    api.readsFail = true;
-    await readAgain();
-    choose(a);
-    await sent(a);
-    await readsSettled();
-    // Answered, it is none again.
-    api.readsFail = false;
-    await readAgain();
-    choose(a);
-    press('Edit another');
-    await sent(a, 'other');
   });
 
   it('is the stored value when the read brings the one from before', async () => {

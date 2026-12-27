@@ -259,6 +259,7 @@ export function NumberInput({
   max,
   step = 1,
   readOnly = false,
+  waits = false,
   onStart,
   onCommit,
 }: {
@@ -269,12 +270,14 @@ export function NumberInput({
   /** The step of the field's arrows, such as 5 for an opacity; any whole number may be typed. */
   step?: number;
   readOnly?: boolean;
+  /** Whether no new value begins now; one that is being typed goes on. */
+  waits?: boolean;
   /** Tells that a typing began, so that an edit can take the versions shown then. */
   onStart?: () => void;
   onCommit: (value: number) => void;
 }) {
   const id = useId();
-  const { text, change, commit, leave, giveUp } = useNumberField(value, {
+  const { text, typed, change, commit, leave, giveUp } = useNumberField(value, {
     min,
     max,
     onStart,
@@ -293,6 +296,7 @@ export function NumberInput({
         step={step}
         value={text}
         readOnly={readOnly}
+        disabled={waits && !typed}
         enterKeyHint="done"
         onChange={(event) => {
           change(event.currentTarget.value);

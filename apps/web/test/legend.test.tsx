@@ -20,8 +20,7 @@ import {
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { gate } from './gate.ts';
-import { OWNER, readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
 afterEach(() => {
@@ -176,14 +175,12 @@ describe('the Legend tab (LegendSection)', () => {
   });
 
   it('sets each option under its command’s label', async () => {
-    // Each is read back as it was before, which the next one is then built on.
     const sent = routes();
     await openLegendTab([legend('legend-1')]);
     const concepts = within(await screen.findByRole('group', { name: 'Concepts' }));
     fireEvent.click(concepts.getByRole('checkbox', { name: 'Relationships' }));
     expect(await lastSent(sent)).toEqual(setLegend('legend-1', { relations: true }, 'v-1'));
     await screen.findByRole('button', { name: 'Undo Legend Relations' });
-    await readsSettled();
 
     const specializations = within(screen.getByRole('group', { name: 'Specializations' }));
     fireEvent.click(specializations.getByRole('checkbox', { name: 'Elements' }));
@@ -191,26 +188,22 @@ describe('the Legend tab (LegendSection)', () => {
       setLegend('legend-1', { specializationElements: false }, 'v-1'),
     );
     await screen.findByRole('button', { name: 'Undo Legend Elements' });
-    await readsSettled();
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Sort' }), { target: { value: '1' } });
     expect(await lastSent(sent, 3)).toEqual(setLegend('legend-1', { sortMethod: 1 }, 'v-1'));
     await screen.findByRole('button', { name: 'Undo Legend Sort' });
-    await readsSettled();
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Colour Scheme' }), {
       target: { value: '0' },
     });
     expect(await lastSent(sent, 4)).toEqual(setLegend('legend-1', { colorScheme: 0 }, 'v-1'));
     await screen.findByRole('button', { name: 'Undo Legend Color' });
-    await readsSettled();
 
     const rows = screen.getByRole('spinbutton', { name: 'Rows per Column' });
     fireEvent.change(rows, { target: { value: '3' } });
     fireEvent.keyDown(rows, { key: 'Enter' });
     expect(await lastSent(sent, 5)).toEqual(setLegend('legend-1', { rowsPerColumn: 3 }, 'v-1'));
     await screen.findByRole('button', { name: 'Undo Legend Rows' });
-    await readsSettled();
 
     // A value beyond the spinner's bounds takes the nearest.
     const offset = screen.getByRole('spinbutton', { name: 'Width Offset' });
@@ -235,36 +228,6 @@ describe('the Legend tab (LegendSection)', () => {
     });
     fireEvent.keyDown(rows, { key: 'Enter' });
     expect(await lastSent(sent)).toEqual(setLegend('legend-1', { rowsPerColumn: 3 }, 'v-1'));
-  });
-
-  it('expects the version of the options that show, while another edit of them waits (#596)', async () => {
-    const sent = routes();
-    const first = gate();
-    server.use(
-      http.post('*/api/models/:modelId/operations', async ({ request }) => {
-        sent.push((await request.json()) as OperationRequest);
-        await first.passed;
-        return HttpResponse.json(recorded.renameResult);
-      }),
-    );
-    await openLegendTab([legend('legend-1')]);
-    const concepts = within(await screen.findByRole('group', { name: 'Concepts' }));
-    fireEvent.click(concepts.getByRole('checkbox', { name: 'Relationships' }));
-    await lastSent(sent);
-    // Someone else changes the legend meanwhile, and a read brings its new version (after a tick).
-    await act(async () => {
-      queries?.setQueryData(viewQuery(fixtures.MODEL_ID, LAYERED).queryKey, (old) =>
-        old === undefined ? old : { ...old, versions: { ...old.versions, 'legend-1': 'v-later' } },
-      );
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    const rows = screen.getByRole('spinbutton', { name: 'Rows per Column' });
-    fireEvent.input(rows, { target: { value: '3' } });
-    fireEvent.keyDown(rows, { key: 'Enter' });
-    first.open();
-    expect(await lastSent(sent, 2)).toEqual(
-      setLegend('legend-1', { relations: true, rowsPerColumn: 3 }, 'v-1'),
-    );
   });
 
   it('sets the first legend’s options, with the change, on every selected legend', async () => {

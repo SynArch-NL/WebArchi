@@ -6,7 +6,7 @@
 // An answer about the object, and a first read that fails, show in place of the content. The places
 // that follow the rule are held one by one in `keptPlaces.test.tsx`.
 
-import { focusManager, useQuery } from '@tanstack/react-query';
+import { focusManager, onlineManager, useQuery } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
@@ -14,7 +14,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { READ_AGAIN_MS } from '../src/api/answeredAgain.ts';
-import { panelReads } from '../src/api/panelReads.ts';
+import { OFFLINE, panelReads } from '../src/api/panelReads.ts';
 import { conceptQuery } from '../src/api/queries.ts';
 import { App } from '../src/App.tsx';
 import { EditingProvider } from '../src/editing/EditingContext.tsx';
@@ -387,6 +387,27 @@ describe('what a later read gets (#596)', () => {
     expect(field.isConnected).toBe(true);
     expect(notes()).toEqual([expect.stringMatching(message)]);
     expect(failures()).toEqual([]);
+  });
+
+  it('counts a read that the browser holds while it is offline as one without an answer, until it ends', () => {
+    const data = {};
+    const unanswered = (fetchStatus: 'fetching' | 'paused' | 'idle') =>
+      panelReads({ data, error: null, fetchStatus }).unanswered;
+    // Held for another reason, as before a second try while the window is away, it says nothing.
+    expect(unanswered('paused')).toEqual([]);
+    onlineManager.setOnline(false);
+    try {
+      expect(unanswered('idle')).toEqual([]);
+      expect(unanswered('paused')).toEqual([OFFLINE]);
+      expect(
+        panelReads({ data: undefined, error: null, fetchStatus: 'paused' }).unanswered,
+      ).toEqual([]);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    expect(unanswered('fetching')).toEqual([OFFLINE]);
+    expect(unanswered('idle')).toEqual([]);
+    expect(unanswered('fetching')).toEqual([]);
   });
 
   it.each([
