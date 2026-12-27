@@ -10,7 +10,9 @@
 // object to a view that exists, or nests one in another container, is one that the editing package
 // takes for one (`addsObjects`, and `mayBringObjects` for another tab, which knows only its types;
 // issue #506). That holds what the operations here do too: none of the restores and imports here brings
-// an object into a view that exists, which `adds-objects.test.ts` holds.
+// an object into a view that exists, which `adds-objects.test.ts` holds. After each operation the
+// model says that the signed-in user made the change, at the time of the request, and with which
+// operation (issue #315): each builder of the editor writes that last change itself.
 
 import { readFileSync } from 'node:fs';
 
@@ -39,10 +41,12 @@ import {
 } from '../src/models/operations-contract.ts';
 import {
   BASE_IRI,
+  OWNER,
   broughtIntoViews,
   objectsOfViews,
   operate,
   operationsApp,
+  storedLastChange,
   unansweredChanges,
   unfollowedChanges,
   versionOf,
@@ -419,6 +423,7 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
     value: 'two',
     expected: await versionOf(app, actor),
   }),
+  async (app) => ({ type: 'sortProperties', target: actor, expected: await versionOf(app, actor) }),
   async (app) => ({
     type: 'moveProperty',
     target: actor,
@@ -426,7 +431,6 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
     to: 0,
     expected: await versionOf(app, actor),
   }),
-  async (app) => ({ type: 'sortProperties', target: actor, expected: await versionOf(app, actor) }),
   async (app) => ({
     type: 'setProperties',
     target: actor,
@@ -630,20 +634,31 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
 
 describe('the round trip of every operation', { timeout: 60_000 }, () => {
   it('exports the model after every type of operation as the stored model', async () => {
-    const { app, healthyData } = await operationsApp([['m1', model]]);
+    let clock = Date.UTC(2026, 9, 11);
+    const { app, healthyData } = await operationsApp([['m1', model]], {
+      now: () => new Date(clock),
+    });
     const applied = new Set<string>();
     /**
      * Operates, and holds the answer to every object whose version the operation changed: given
      * with its version, and followed as the client follows its own edit unless it is an inverse.
+     * The last change that the model holds after it is that of this request.
      */
     const operated = async (operation: Operation, inverse = false): Promise<OperationResult> => {
+      clock += 1000;
       const before = versionsOfEveryObject(healthyData);
       const held = objectsOfViews(healthyData);
       const response = await operate(app, operation);
       expect(response.statusCode, `${operation.type}: ${response.body}`).toBe(200);
       const answer = response.json<OperationResult>();
+      expect(answer.changed, operation.type).toBe(true);
       const after = versionsOfEveryObject(healthyData);
       expect(unansweredChanges(before, after, operation, answer), operation.type).toEqual([]);
+      expect(storedLastChange(healthyData), operation.type).toEqual({
+        by: [OWNER],
+        at: [new Date(clock).toISOString()],
+        operation: [operation.type],
+      });
       const came = broughtIntoViews(held, objectsOfViews(healthyData));
       const sent = operation as Parameters<typeof addsObjects>[0];
       if (came.added.length > 0) {

@@ -173,7 +173,7 @@ export function trustStackRoot({ url, caFile }) {
  * (`{ mode, serverCertificateNotAfter, clientCertificateNotAfter }`) from its phase 1b.1;
  * `undefined` before.
  */
-export async function healthyDataEnforcement(url, { fetch: doFetch = fetch } = {}) {
+export async function healthyDataEnforcement(url, { fetch: doFetch }) {
   const response = await doFetch(`${url}/health`, {
     headers: { accept: 'application/json' },
     signal: AbortSignal.timeout(10_000),
@@ -274,7 +274,7 @@ export function expectStatus(result, status, what) {
  * A caller of HealthyData for the checks: `(path, { method, body, authorization }) => { status,
  * headers, json }`, from this machine with the given `dispatcher` (a client certificate), or none.
  */
-export function hostCaller(url, { dispatcher, fetch: doFetch = fetch } = {}) {
+export function hostCaller(url, { dispatcher, fetch: doFetch }) {
   return (path, options = {}) =>
     callHealthyData(doFetch, `${url}${path}`, {
       ...options,
@@ -369,14 +369,9 @@ export function containerCaller(
  * the same `401` (`WWW-Authenticate: Bearer`), while the scripts' own certificate answers `200`.
  * The bearer credentials are made up: since W5d HealthyData holds no secret to check them against,
  * and must not get as far as trying.
- * @param {{ url: string, dispatcher: unknown, foreign?: unknown, fetch?: typeof fetch }} options
+ * @param {{ url: string, dispatcher: unknown, foreign?: unknown, fetch: typeof fetch }} options
  */
-export async function checkCertificateRequired({
-  url,
-  dispatcher,
-  foreign,
-  fetch: doFetch = fetch,
-}) {
+export async function checkCertificateRequired({ url, dispatcher, foreign, fetch: doFetch }) {
   const read = `${url}/triples?limit=1`;
   const without = await callHealthyData(doFetch, read);
   expectStatus(without, 401, 'GET /triples without a certificate');

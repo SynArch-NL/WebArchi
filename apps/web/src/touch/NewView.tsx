@@ -2,7 +2,8 @@
 // its viewpoint, or a sketch view, as the classic shell's New ▸ creates them (`model/treeCreate.ts`)
 // in the model's folder of views, with the name typed or Archi's default name. The viewpoint is set
 // at once on the new view (`setViewpoint`), as the classic shell sets it in the view's properties
-// afterwards: Archi's New ArchiMate View has none.
+// afterwards: Archi's New ArchiMate View has none. While the folders of the model are still being
+// read, the sheet waits for them with what was asked for (`createWhenRead.ts`, #598).
 
 import { defaultName, getAllViewpoints } from '@webarchi/core';
 import { nameText } from '@webarchi/editing';
@@ -12,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 
 import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
+import { useCreateWhenRead } from './createWhenRead.ts';
 import { Choice } from './ObjectFields.tsx';
 
 /** What `New View` asks for. */
@@ -23,37 +25,47 @@ export interface NewViewChoice {
   readonly viewpoint: string;
 }
 
+const NOTHING_CHOSEN: NewViewChoice = {
+  viewType: 'ArchimateDiagramModel',
+  name: '',
+  viewpoint: '',
+};
+
 export function NewView({
+  modelId,
+  foldersRead,
   open,
   onCreate,
   onClose,
 }: {
+  modelId: string;
+  /** Whether the model's folders are read, into which `onCreate` puts the view. */
+  foldersRead: boolean;
   open: boolean;
-  onCreate: (choice: NewViewChoice) => void;
+  /** Creates the view and closes the sheet, or answers why it cannot. */
+  onCreate: (choice: NewViewChoice) => string | undefined;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const nameId = useId();
-  const [viewType, setViewType] = useState<NewViewChoice['viewType']>('ArchimateDiagramModel');
-  const [name, setName] = useState('');
-  const [viewpoint, setViewpoint] = useState('');
+  const [choice, setChoice] = useState(NOTHING_CHOSEN);
   useEffect(() => {
     if (open) {
-      setViewType('ArchimateDiagramModel');
-      setName('');
-      setViewpoint('');
+      setChoice(NOTHING_CHOSEN);
     }
   }, [open]);
-  const viewpoints = useMemo(
-    () => getAllViewpoints().map((each) => ({ value: each.id, label: each.name })),
-    [],
-  );
+  const { ask, waiting, refused } = useCreateWhenRead({
+    modelId,
+    foldersRead,
+    open,
+    create: onCreate,
+    notRead: (message) => t('touch.views.notCreated', { message }),
+  });
   const create = () => {
-    onCreate({
-      viewType,
+    ask({
+      viewType: choice.viewType,
       // One line, without what XML cannot hold, as every name of the touch shell.
-      name: nameText(name).trim(),
-      viewpoint: viewType === 'ArchimateDiagramModel' ? viewpoint : '',
+      name: nameText(choice.name).trim(),
+      viewpoint: choice.viewType === 'ArchimateDiagramModel' ? choice.viewpoint : '',
     });
   };
   return (
@@ -83,54 +95,22 @@ export function NewView({
               <span aria-hidden="true">✕</span>
             </button>
           </div>
-          <div className={cls('pickerBody', 'objectBody')}>
-            <div className={cls('segments')} role="group" aria-label={t('touch.views.kind')}>
-              {(['ArchimateDiagramModel', 'SketchModel'] as const).map((each) => (
-                <button
-                  key={each}
-                  type="button"
-                  className={cls('segment')}
-                  aria-pressed={viewType === each}
-                  onClick={() => {
-                    setViewType(each);
-                  }}
-                >
-                  {each === 'ArchimateDiagramModel'
-                    ? t('workbench.tree.newArchimateView')
-                    : t('workbench.tree.newSketch')}
-                </button>
-              ))}
-            </div>
-            <div className={cls('field')}>
-              <label className={cls('fieldLabel')} htmlFor={nameId}>
-                {t('touch.fields.name')}
-              </label>
-              <input
-                id={nameId}
-                className={cls('input')}
-                value={name}
-                placeholder={defaultName(viewType)}
-                enterKeyHint="done"
-                onChange={(event) => {
-                  setName(event.currentTarget.value);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    create();
-                  }
-                }}
-              />
-            </div>
-            {viewType === 'ArchimateDiagramModel' ? (
-              <Choice
-                label={t('touch.fields.viewpoint')}
-                value={viewpoint}
-                options={viewpoints}
-                onChange={setViewpoint}
-              />
-            ) : null}
-          </div>
+          <NewViewFields
+            choice={choice}
+            waits={waiting !== undefined}
+            onChange={setChoice}
+            onEnter={create}
+          />
+          {waiting === undefined ? null : (
+            <p role="status" className={cls('muted', 'pickerNote')}>
+              {t('touch.views.waiting')}
+            </p>
+          )}
+          {refused === undefined ? null : (
+            <p role="alert" className={cls('error', 'pickerNote')}>
+              {refused}
+            </p>
+          )}
           <div className={cls('objectActions', 'dialogActions')}>
             <button type="button" className={cls('action')} onClick={onClose}>
               {t('touch.views.cancel')}
@@ -142,5 +122,81 @@ export function NewView({
         </Dialog>
       </Modal>
     </ModalOverlay>
+  );
+}
+
+/** The kind, the name, and the viewpoint of the new view, which keep what was asked for while it waits. */
+function NewViewFields({
+  choice,
+  waits,
+  onChange,
+  onEnter,
+}: {
+  choice: NewViewChoice;
+  waits: boolean;
+  onChange: (choice: NewViewChoice) => void;
+  onEnter: () => void;
+}) {
+  const { t } = useTranslation();
+  const nameId = useId();
+  const viewpoints = useMemo(
+    () => getAllViewpoints().map((each) => ({ value: each.id, label: each.name })),
+    [],
+  );
+  return (
+    <div className={cls('pickerBody', 'objectBody')}>
+      <div className={cls('segments')} role="group" aria-label={t('touch.views.kind')}>
+        {(['ArchimateDiagramModel', 'SketchModel'] as const).map((viewType) => (
+          <button
+            key={viewType}
+            type="button"
+            className={cls('segment')}
+            aria-pressed={choice.viewType === viewType}
+            disabled={waits}
+            onClick={() => {
+              onChange({ ...choice, viewType });
+            }}
+          >
+            {viewType === 'ArchimateDiagramModel'
+              ? t('workbench.tree.newArchimateView')
+              : t('workbench.tree.newSketch')}
+          </button>
+        ))}
+      </div>
+      <div className={cls('field')}>
+        <label className={cls('fieldLabel')} htmlFor={nameId}>
+          {t('touch.fields.name')}
+        </label>
+        <input
+          id={nameId}
+          className={cls('input')}
+          value={choice.name}
+          placeholder={defaultName(choice.viewType)}
+          enterKeyHint="done"
+          // Not disabled, which would take the focus, and Escape with it, from the sheet.
+          readOnly={waits}
+          onChange={(event) => {
+            onChange({ ...choice, name: event.currentTarget.value });
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              onEnter();
+            }
+          }}
+        />
+      </div>
+      {choice.viewType === 'ArchimateDiagramModel' ? (
+        <Choice
+          label={t('touch.fields.viewpoint')}
+          value={choice.viewpoint}
+          options={viewpoints}
+          disabled={waits}
+          onChange={(viewpoint) => {
+            onChange({ ...choice, viewpoint });
+          }}
+        />
+      ) : null}
+    </div>
   );
 }

@@ -566,30 +566,6 @@ describe("the touch shell's edits", () => {
     expect(recentTypes()).toEqual(['type:BusinessActor']);
   });
 
-  it("says when the model's folders are still read, and remembers no type", async () => {
-    withRole('editor');
-    server.use(
-      http.get('*/api/models/:modelId/search', () =>
-        HttpResponse.json(fixtures.searches['types=BusinessActor']),
-      ),
-      http.get(`*/api/models/${MODEL}/tree`, async () => {
-        await delay('infinite');
-        return HttpResponse.json({});
-      }),
-    );
-    const svg = await showLayered();
-    rightClick(svg, { clientX: 1, clientY: 1 });
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
-    const picker = await screen.findByRole('dialog', { name: 'Add to View' });
-    fireEvent.click(await within(picker).findByRole('button', { name: 'Location' }));
-    expect(
-      await screen.findByText(
-        'The element was not created: the model is still being read. Try again.',
-      ),
-    ).toBeTruthy();
-    expect(recentTypes()).toEqual([]);
-  });
-
   it('creates nothing in a view that takes no change, and remembers no type', async () => {
     withRole('editor');
     const sent: OperationRequest[] = [];

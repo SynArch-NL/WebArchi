@@ -10,23 +10,27 @@
 //   made, and gets the answer listed there: 2xx, but for the exceptions with their reasons. Any
 //   other answer, a 404 or a 500 included, fails.
 
-import { ACCESS_ROLES, ACCESS_ROWS, expectedAnswer } from '../../apps/app-api/test/access-table.ts';
-import { withCleanUp } from '../../scripts/lib/smoke-runner.mjs';
-import { PERMITTED_CALLS } from './access-calls.mjs';
+import {
+  ACCESS_ROLES,
+  ACCESS_ROWS,
+  expectedAnswer,
+} from '../../../apps/app-api/test/access-table.ts';
+import { assert, withCleanUp } from '../../../scripts/lib/smoke-runner.mjs';
+import { MATRIX_OBJECTS, PERMITTED_CALLS } from '../access-calls.mjs';
 
-/** @typedef {import('./access-calls.mjs').MatrixIds} MatrixIds */
-/** @typedef {import('./access-calls.mjs').PermittedCall} PermittedCall */
-/** @typedef {import('../../apps/app-api/test/access-table.ts').AccessRole} AccessRole */
+/** @typedef {import('../access-calls.mjs').MatrixIds} MatrixIds */
+/** @typedef {import('../access-calls.mjs').PermittedCall} PermittedCall */
+/** @typedef {import('../../../apps/app-api/test/access-table.ts').AccessRole} AccessRole */
 /** @typedef {{ status: number, code?: string | undefined }} Expected */
 
 /** @param {string} route */
 const rolesLetIn = (route) => ACCESS_ROWS.find((row) => row.route === route)?.group.permitted ?? [];
 
 /** The refusals with their codes, so that another error of the same status does not count as one. */
-const REFUSALS = {
-  401: { status: 401, code: 'Unauthenticated' },
-  403: { status: 403, code: 'Forbidden' },
-};
+const REFUSALS = Object.freeze({
+  401: Object.freeze({ status: 401, code: 'Unauthenticated' }),
+  403: Object.freeze({ status: 403, code: 'Forbidden' }),
+});
 
 /** @param {unknown} error */
 const textOf = (error) => (error instanceof Error ? error.message : String(error));
@@ -71,32 +75,33 @@ async function read(response) {
 }
 
 /**
- * Runs the matrix as two steps. `roles` maps a role to its bearer token (`anonymous` to nothing),
- * and is read at every call, as `signInAgain` puts a role's new token there; `ids` names the matrix
- * model, its objects, the template that the owner saved from it with its thumbnail, and a user.
- * @param {{
- *   step: import('../../scripts/lib/smoke-runner.mjs').Step,
- *   assert: (condition: boolean, message: string) => void,
- *   anonymous: (init?: RequestInit) => RequestInit,
- *   signInAgain: (role: string) => Promise<unknown>,
- *   appApiUrl: string,
- *   readBudgetMs: number,
- *   writeBudgetMs: number,
- *   roles: Readonly<Record<string, string | undefined>>,
- *   ids: MatrixIds,
- * }} options
+ * Runs the matrix as two steps, each call through the client of its role, on the model and the
+ * template that the owner made for it (matrix-model.mjs).
+ * @param {import('./context.mjs').SmokeContext} context
  */
-export async function accessMatrix({
+export async function accessMatrixSteps({
   step,
-  assert,
-  anonymous,
-  signInAgain,
   appApiUrl,
   readBudgetMs,
   writeBudgetMs,
+  clients,
   roles,
-  ids,
+  shared,
 }) {
+  /**
+   * What the paths and the bodies of the calls name: the matrix model with its objects, the template
+   * that the owner saved from it with its thumbnail, and a user.
+   * @returns {MatrixIds}
+   */
+  const matrixIds = () => ({
+    ...MATRIX_OBJECTS,
+    modelId: shared.need('matrixModel').id,
+    templateId: shared.need('matrixTemplate').id,
+    number: '1',
+    userId: clients.nobody.id,
+    index: '0',
+  });
+
   /**
    * Sends one request to a route as a role, and answers the JSON of the answer; an answer that is
    * not the expected one, or none within the budget, is an error that names the call.
@@ -110,17 +115,12 @@ export async function accessMatrix({
     let answer;
     try {
       const [method = '', template = ''] = route.split(' ');
-      const token = roles[role];
-      if (token === undefined && role !== 'anonymous') {
-        throw new Error('the suite has no token of the role');
-      }
       /** @type {RequestInit} */
       const init = {
         method,
         redirect: 'manual',
         headers: {
           accept: 'application/json',
-          ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
           ...(json === undefined ? {} : { 'content-type': 'application/json' }),
           ...(file === undefined ? {} : { 'content-type': 'application/octet-stream' }),
         },
@@ -130,10 +130,7 @@ export async function accessMatrix({
       };
       const search = query === undefined ? '' : `?${new URLSearchParams(query)}`;
       answer = await read(
-        await fetch(
-          `${appApiUrl}${pathWithIds(template, pathIds)}${search}`,
-          token === undefined ? anonymous(init) : init,
-        ),
+        await clients[role].fetch(`${appApiUrl}${pathWithIds(template, pathIds)}${search}`, init),
       );
     } catch (error) {
       throw new Error(`${route} as ${role}: ${textOf(error)}`, { cause: error });
@@ -172,6 +169,7 @@ export async function accessMatrix({
   await step(
     'the access matrix: every route refuses every role that the reviewed access table keeps out',
     async () => {
+      const ids = matrixIds();
       const count = await all(
         ACCESS_ROWS.flatMap(({ route, group: { declaration }, group }) => {
           // A body without a model is refused whoever sends it, so it would show nothing.
@@ -194,7 +192,7 @@ export async function accessMatrix({
     async () => {
       // The users that these calls change are the ones that they make, never a role's own.
       /** @type {MatrixIds} */
-      const known = { ...ids };
+      const known = matrixIds();
       delete known.userId;
       delete known.index;
 
@@ -228,7 +226,9 @@ export async function accessMatrix({
             };
             // The session may have ended whatever the call answered, and the steps after the matrix
             // use the role's token: without a new sign-in one failure here would fail them all.
-            return endsSession === true ? () => withCleanUp(check, () => signInAgain(role)) : check;
+            return endsSession === true
+              ? () => withCleanUp(check, () => roles.signInAgain(role))
+              : check;
           }),
         ),
       );

@@ -512,6 +512,25 @@ export function versionsOfEveryObject(
   );
 }
 
+/**
+ * The last change of the stored model `m1` (ADR-0014) as its triples say it, without a read through
+ * the app-api: who made it, when, and with which operation. Each is a list, so that a value of the
+ * change before that stayed shows.
+ */
+export function storedLastChange(healthyData: MemoryHealthyData) {
+  const model = modelIri(BASE_IRI, 'm1');
+  const own = healthyData.stored().filter(({ triple }) => triple.subject === model);
+  const values = (predicate: string) =>
+    own
+      .filter(({ triple }) => triple.predicate === predicate)
+      .map(({ triple }) => triple.object.value);
+  return {
+    by: values(RDF_TERMS.lastChangedBy),
+    at: values(RDF_TERMS.lastChangedAt),
+    operation: values(RDF_TERMS.lastOperation),
+  };
+}
+
 /** The versions of every object of a model, as {@link versionsOfEveryObject} gives them. */
 export type EveryVersion = ReturnType<typeof versionsOfEveryObject>;
 

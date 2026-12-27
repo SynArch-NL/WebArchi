@@ -522,7 +522,7 @@ async function up(prepared = prepareStart()) {
   }
   // The stack runs; report whether the app-api is ready. A metamodel problem leaves the web
   // service running with a degraded app-api, so it is a warning here, not a failure.
-  const readiness = await waitForMetamodel(stack.appApiUrl);
+  const readiness = await waitForMetamodel(stack.appApiUrl, { fetch });
   if (readiness.ok) {
     console.log(
       `${stackName}: app-api loaded the metamodel (${Math.round(readiness.waitedMs / 1000)} s)`,
@@ -637,7 +637,7 @@ async function clearLimits() {
       spawnSync('docker', ['restart', container], { stdio: ['ignore', 'ignore', 'inherit'] }),
     ready: async () => {
       if (!hosted) {
-        return waitForMetamodel(stack.appApiUrl);
+        return waitForMetamodel(stack.appApiUrl, { fetch });
       }
       const root = readHostedRoot(CACHE_DIR, stackName);
       return root === null
