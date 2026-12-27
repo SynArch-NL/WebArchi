@@ -222,11 +222,23 @@ test('keeps what is typed for the objects that someone else leaves, and gives it
   await page.keyboard.type('00');
   await expect(opacity).toHaveValue('100');
 
-  // The browser reports a change of a number field that is taken off the page, which is no edit.
+  // The browser reports a change of a number field that is taken off the page, which is no edit. The
+  // edit after it tells: its answer comes after that of any edit that the page sent before.
+  const sent: unknown[] = [];
+  page.on('request', (each) => {
+    if (each.method() === 'POST' && each.url().endsWith(`/api/models/${modelId}/operations`)) {
+      sent.push(each.postDataJSON());
+    }
+  });
   await deletedElsewhere(request, CLIENT);
   await expect(figure(page, LAYERED, 'Client')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Layered View', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  await figure(page, LAYERED, 'Register').click({ position: { x: 8, y: 30 } });
+  await expect(page.getByRole('heading', { name: 'Register (Business Process)' })).toBeVisible();
+  await opacity.fill('50');
+  await opacity.press('Enter');
+  await expect(page.getByRole('button', { name: 'Undo Change Opacity' })).toBeVisible();
+  expect(sent).toMatchObject([{ operation: { type: 'setFormat', formats: { alpha: 50 } } }]);
   await expect(page.getByText('was not done')).toHaveCount(0);
 });
 

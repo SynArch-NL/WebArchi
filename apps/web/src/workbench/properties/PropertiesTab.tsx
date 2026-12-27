@@ -50,6 +50,7 @@ import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useLeaving } from '../../model/leaving.ts';
 import { openPropertiesManager } from '../../model/managers.ts';
 import { useOwners } from '../../model/owners.ts';
+import { sameTarget } from '../../model/propertyEdits.ts';
 import { focusIsFree, focusNow } from '../../focusMoves.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
@@ -174,7 +175,16 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
         current.column === 'key'
           ? t('editing.labels.setPropertyName')
           : t('editing.labels.setProperty'),
-        setRow(current.owners, row, change),
+        // Those of several objects that the panel still reads get it, as they get a name.
+        setRow(
+          current.owners.map((owner) =>
+            owners.some(({ target }) => sameTarget(target, owner.target))
+              ? owner
+              : { ...owner, properties: [] },
+          ),
+          row,
+          change,
+        ),
       );
     }
     if (step !== undefined) {

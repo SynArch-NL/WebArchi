@@ -36,7 +36,7 @@ export function keepsName(selected: SelectedObject): boolean {
 export type BuildEdit = (expected: Expected, selected: SelectedObject) => Operation | undefined;
 
 /** Whether two targets name one object. */
-const sameTarget = (a: Expected['target'] | undefined, b: Expected['target']): boolean =>
+export const sameTarget = (a: Expected['target'] | undefined, b: Expected['target']): boolean =>
   a?.kind === b.kind && (a.kind === 'model' || (b.kind !== 'model' && a.id === b.id));
 
 /** What the edits of the properties apply to, as the shell gives it. */

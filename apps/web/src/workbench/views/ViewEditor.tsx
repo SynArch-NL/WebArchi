@@ -366,7 +366,7 @@ function ViewEditor({
       return mounted;
     },
     applySelection: (chosen) => {
-      apply.current(chosen);
+      apply.current(chosen, true);
     },
     selectionKnown: (chosen) => {
       // The user may have selected something in another panel since, and be typing there.
@@ -529,7 +529,7 @@ function ViewEditor({
   /**
    * The workbench's selection for the engine's: the concept of each object or connection that
    * shows one, the component itself otherwise, and the view when nothing is selected. `kept` when the
-   * user did not make another one: components left it, or their concepts are known by now.
+   * user did not make it: components left it, their concepts are known by now, or a new one shows.
    */
   const applySelection = (chosenIds: Selection, kept = false) => {
     const current = diagram.current;
@@ -996,7 +996,7 @@ function ViewEditor({
       current.reveal(figures[0]);
     }
     if (handedOver) {
-      apply.current(current.selection());
+      apply.current(current.selection(), true);
     }
   }, [scene, select, request]);
 

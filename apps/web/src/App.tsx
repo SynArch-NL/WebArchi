@@ -5,7 +5,7 @@ import { loaded } from './ErrorBoundary.tsx';
 import { ModelLibrary } from './library/ModelLibrary.tsx';
 import { Place } from './model/leaving.ts';
 import { OpenModel } from './model/OpenModel.tsx';
-import { hrefOf, useRoute } from './routing.ts';
+import { useRoute } from './routing.ts';
 import { forgetHandoverOutside, useShell } from './shells/shell.ts';
 
 // The workbench and its docking layout load only when a model opens.
@@ -28,7 +28,7 @@ const TouchShell = lazy(() =>
  */
 export function App() {
   const { t } = useTranslation();
-  const route = useRoute();
+  const { route, moves } = useRoute();
   const shell = useShell();
   const openModel = route.screen === 'workbench' ? route.modelId : undefined;
   // A switch's handover that no shell took is forgotten once the route leaves its model.
@@ -61,10 +61,10 @@ export function App() {
   } else {
     screen = <ModelLibrary />;
   }
-  // The same element in both shells, so that a switch keeps the open model. The address and the shell
-  // are a place of the user, whose change leaves the fields before (`model/leaving.ts`).
+  // The same element in both shells, so that a switch keeps the open model. Where the user went, and
+  // the shell, are a place, whose change leaves the fields before (`model/leaving.ts`).
   return (
-    <Place at={`${shell} ${hrefOf(route)}`}>
+    <Place at={`${shell} ${String(moves)}`}>
       {route.screen === 'workbench' ? (
         <OpenModel modelId={route.modelId}>{screen}</OpenModel>
       ) : (

@@ -147,8 +147,18 @@ export async function readSession(signal?: AbortSignal): Promise<SessionState> {
 const userOf = (state: SessionState | undefined) =>
   state === undefined || state.kind === 'anonymous' ? undefined : state.user.id;
 
-/** Drops every query but the session's: what the screens read was the user's. */
+/** How many sessions ended on this page, here or by what another tab told. */
+let sessionsOver = 0;
+
+/** A mark of the session that the page has: an edit is sent only in the one that it was made in. */
+export const sessionNow = (): number => sessionsOver;
+
+/**
+ * The session of the page ended, or is another user's: every query but the session's goes, as what
+ * the screens read was the user's.
+ */
 function dropQueries(client: QueryClient): void {
+  sessionsOver += 1;
   client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
 }
 

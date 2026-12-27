@@ -165,10 +165,15 @@ export function useTreeState(initial: string | null, selectInitial: boolean) {
     }));
   }, []);
   /** Selects items and focuses the first, as Duplicate selects its copies. */
-  const selectItems = useCallback((ids: readonly string[]) => {
+  const selectItems = useCallback((ids: readonly string[], kept?: boolean) => {
     const [first] = ids;
     if (first !== undefined) {
-      setState((current) => ({ focus: first, selected: [...ids], serial: current.serial + 1 }));
+      setState((current) => ({
+        focus: first,
+        selected: [...ids],
+        serial: current.serial + 1,
+        kept,
+      }));
     }
   }, []);
   /** Selects and focuses one item, as a reveal and a right click on an unselected item do. */
@@ -456,7 +461,15 @@ export function TreeRows({
   const generate = useGenerateView({ openView });
   const findOwner = `tree:${useId()}`;
   useTreeFind(findOwner, () => selectedItems().map((item) => item.getItemData()));
-  const duplicate = useDuplicate({ select: treeState.selectItems, openView, closeViews });
+  const { selectItems } = treeState;
+  // The copies are selected once they are stored, which is no choice of the user.
+  const selectCopies = useCallback(
+    (ids: readonly string[]) => {
+      selectItems(ids, true);
+    },
+    [selectItems],
+  );
+  const duplicate = useDuplicate({ select: selectCopies, openView, closeViews });
   const viewpoint =
     activeView?.viewpoint === undefined ? undefined : getViewpoint(activeView.viewpoint);
   const scrollElement = useRef<HTMLDivElement>(null);

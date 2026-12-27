@@ -88,7 +88,12 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
    */
   const [handover] = useState(() => peekHandover(modelId));
   const applied = useRef(false);
-  const { selection, made: selectionMade, select: setSelection } = useUserSelection(componentKey);
+  const {
+    selection,
+    made: selectionMade,
+    fields: selectionFields,
+    select: setSelection,
+  } = useUserSelection(componentKey);
   const [picking, setPicking] = useState(false);
   /** The search over the model (`🔍`), the object it chose, and an element to add to the view. */
   const [searching, setSearching] = useState(false);
@@ -107,7 +112,18 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   const selectInView = useRef<
     { readonly viewId: string; readonly ids: readonly string[] } | undefined
   >(undefined);
-  const [object, setObject] = useState<ModelObject | undefined>(undefined);
+  const {
+    selection: [object],
+    made: objectMade,
+    select: selectObject,
+  } = useUserSelection(objectKey);
+  /** Shows the sheet of an object, or none; `kept` when the user did not ask for it. */
+  const setObject = useCallback(
+    (next: ModelObject | undefined, kept?: boolean) => {
+      selectObject(next === undefined ? [] : [next], kept);
+    },
+    [selectObject],
+  );
   /** The model whose Access… dialog is open (T10). */
   const [access, setAccess] = useState<{ readonly id: string; readonly name: string }>();
   /** An object to add to a view, with the view it was asked for, which alone adds it. */
@@ -189,7 +205,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       if (run.live) {
         // The sheet's name field takes the mark.
         opened = true;
-        setObject({ id: modelId, kind: 'model', type: 'ArchimateModel', label: read.name });
+        setObject({ id: modelId, kind: 'model', type: 'ArchimateModel', label: read.name }, true);
       }
       return found;
     })()
@@ -215,7 +231,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   const viewsGone = useCallback(
     (viewIds: readonly string[]) => {
       if (viewId !== undefined && viewIds.includes(viewId)) {
-        navigate({ screen: 'workbench', modelId });
+        navigate({ screen: 'workbench', modelId }, true);
       }
     },
     [modelId, viewId],
@@ -237,7 +253,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         const shown = created.current.get(id);
         created.current.delete(id);
         if (shown !== undefined) {
-          setObject({ ...shown, id });
+          setObject({ ...shown, id }, true);
         }
         // A new ArchiMate view gets its viewpoint at the version that its creation answered.
         const viewpoint = newViewpoints.current.get(id);
@@ -251,7 +267,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           });
         }
       },
-      [runEdit, t],
+      [runEdit, t, setObject],
     ),
     // Browse shows the new object in its folder, and its sheet opens.
     reveal: useCallback(() => undefined, []),
@@ -309,17 +325,21 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         addressable(to)
           ? { screen: 'workbench', modelId, viewId: to }
           : { screen: 'workbench', modelId },
+        true,
       );
     }
     const shown = shownObject.current;
     if (shown !== undefined) {
       const renamed = withChangedId(shown, change);
       if (renamed !== shown) {
-        setObject(renamed);
+        setObject(renamed, true);
       }
     }
     if (kind === 'component' && selection.includes(from)) {
-      setSelection(selection.map((each) => (each === from ? to : each)));
+      setSelection(
+        selection.map((each) => (each === from ? to : each)),
+        true,
+      );
     }
   });
 
@@ -346,16 +366,22 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     }
   }, [modelId, viewId, handover, setSelection]);
   // Without a view, and without one still coming from a switch, the picker opens: at the start,
-  // and when the view left the model.
+  // and when the view left the model, but then only once the sheet of an object that lies over it has
+  // closed: it would take the focus from what is typed there (#571).
+  const [pickNext, setPickNext] = useState(false);
   useEffect(() => {
     if (
       viewId === undefined &&
       !opening.current &&
       (handover?.viewId === undefined || applied.current)
     ) {
-      setPicking(true);
+      setPickNext(true);
     }
   }, [viewId, handover]);
+  if (pickNext && object === undefined) {
+    setPickNext(false);
+    setPicking(picking || viewId === undefined);
+  }
 
   // What a switch to the classic shell hands over: this view and its selection.
   const latest = useRef({ modelId, viewId, selection });
@@ -731,6 +757,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             onChoose={setObject}
             selection={selection}
             selectionMade={selectionMade}
+            selectionFields={selectionFields}
             onSelect={setSelection}
             validatorCount={validatorCount}
             onValidator={() => {
@@ -836,6 +863,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       <ObjectSheet
         modelId={modelId}
         object={object}
+        made={objectMade}
         canEdit={canEdit}
         viewOpen={viewId !== undefined}
         onClose={() => {
@@ -843,14 +871,14 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         }}
         onGone={(gone) => {
           if (shownObject.current?.id === gone.id) {
-            setObject(undefined);
+            setObject(undefined, true);
           }
         }}
         onChoose={setObject}
         onCopied={(original, copy) => {
           // A redo makes the copy again too; it shows only in place of its original's sheet.
           if (shownObject.current?.id === original.id) {
-            setObject(copy);
+            setObject(copy, true);
           }
         }}
         onAddToView={(chosen) => {
@@ -933,6 +961,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
 
 /** The key of a selected component: its ID. */
 const componentKey = (id: string) => id;
+/** The key of an object whose sheet shows. */
+const objectKey = ({ kind, id }: ModelObject) => `${kind}:${id}`;
 
 /** No elements: the picker without a view marks none as shown. */
 const NOTHING: ReadonlySet<string> = new Set();

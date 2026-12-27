@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 
-// What is typed in the Properties while another tab deletes what is selected (#571), in the whole
-// classic shell: the view and the model tree take what is gone out of the selection, which is no
-// choice of the user. The rule itself is held by leaving.test.tsx.
+// What is typed in the Properties while the selection changes by itself (#571), in the whole classic
+// shell: another tab deletes what is selected, the linked tree follows, an object gets its new ID, or a
+// new one is selected as it shows. None of it is a choice of the user, whose next press is one again.
+// The rule itself is held by leaving.test.tsx.
 
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Operation } from '@webarchi/app-api-client';
@@ -12,8 +13,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import * as fixtures from './fixtures/archisurance.ts';
 import {
   click,
+  drawNote,
   FIRST,
   figure,
+  host,
   open,
   openView,
   pointIn,
@@ -21,12 +24,17 @@ import {
   row,
   SECOND,
   select,
+  storedAndRead,
+  storedUnread,
   tellChange,
   THIRD,
+  undo,
   useLayeredView,
 } from './layeredView.tsx';
 import { gate } from './gate.ts';
-import { readsSettled, server } from './render.tsx';
+import * as recorded from './fixtures/operations.ts';
+import { readsSettled, renderWithProviders, server } from './render.tsx';
+import { answerNewId, giveNewId, Repair } from './repairId.tsx';
 import type { StoredView } from './storedView.ts';
 
 useLayeredView();
@@ -49,6 +57,22 @@ async function takenOut(stored: StoredView, id: string) {
     expect(figure(id)).toBeNull();
   });
   await readsSettled();
+}
+/** Another tab deletes a concept, which its folder of the model tree reads. */
+function deletedInTree(deleted: string) {
+  const [folderId = '', folder] =
+    Object.entries(fixtures.folders).find(([, { items }]) =>
+      items.some(({ label }) => label === deleted),
+    ) ?? [];
+  const items = folder?.items.filter(({ label }) => label !== deleted);
+  server.use(
+    http.get(`*/api/models/:modelId/tree/${folderId}`, () =>
+      HttpResponse.json({ ...folder, items }),
+    ),
+  );
+  act(() => {
+    tellChange('delete');
+  });
 }
 const type = (field: HTMLElement, value: string) => {
   field.focus();
@@ -148,26 +172,259 @@ describe('what is typed in the Properties while another tab deletes what is sele
     await screen.findByRole('heading', { name: '(Multiple Selection)' });
     const field = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name:' });
     type(field, 'Half a na');
-    const [folderId, folder] =
-      Object.entries(fixtures.folders).find(([, each]) =>
-        each.items.some(({ label }) => label === 'Client'),
-      ) ?? [];
-    server.use(
-      http.get(`*/api/models/:modelId/tree/${folderId ?? ''}`, () =>
-        HttpResponse.json({
-          ...folder,
-          items: folder?.items.filter(({ label }) => label !== 'Customer'),
-        }),
-      ),
-    );
-    act(() => {
-      tellChange('delete');
-    });
+    deletedInTree('Customer');
     await screen.findByRole('heading', { name: /^Client/ });
     await readsSettled();
     expect(field.isConnected).toBe(true);
     expect(document.activeElement).toBe(field);
     expect(field.value).toBe('Half a na');
     expect(stored.sent).toEqual([]);
+  });
+});
+
+describe('what is typed in the Properties while the selection changes by itself (#571)', () => {
+  const HALF = 'Half a na';
+  /** The folder of the actors open in the model tree. */
+  async function openActors() {
+    await open('Business');
+    await open('Actors');
+    await waitFor(() => {
+      expect(row('Client')).toBeTruthy();
+    });
+  }
+  /** Types in the field of the name, once the panel is that of what is selected now. */
+  async function typeName(text = HALF, read = readsSettled) {
+    await read();
+    const field = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name:' });
+    type(field, text);
+    return field;
+  }
+  const goesOn = (field: HTMLInputElement) => {
+    expect(field.isConnected).toBe(true);
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe(HALF);
+  };
+  const renames = (stored: StoredView) => singles(stored).filter(({ type }) => type === 'rename');
+  const link = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Link to Editor' }));
+  };
+
+  it.each([
+    {
+      by: 'a click',
+      goes: () => {
+        fireEvent.click(row('Customer'));
+      },
+    },
+    {
+      by: 'a key',
+      // Without the focus, whose move to the tree would leave the field before the key does.
+      goes: () => {
+        fireEvent.keyDown(row('Client'), { key: 'ArrowDown', code: 'ArrowDown' });
+        fireEvent.keyUp(row('Client'), { key: 'ArrowDown', code: 'ArrowDown' });
+      },
+    },
+  ])('applies at $by in the tree, after that followed the view by itself', async ({ goes }) => {
+    const stored = await openView();
+    await openActors();
+    link();
+    click('4071');
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+    await readsSettled();
+    const field = await typeName('Payer');
+    goes();
+    await waitFor(() => {
+      expect(field.isConnected).toBe(false);
+    });
+    await readsSettled();
+    expect(renames(stored)).toMatchObject([{ name: 'Payer', target: { id: '1337' } }]);
+  });
+
+  it('is given up when the folder takes the place of the concept that another tab deleted', async () => {
+    const stored = await openView();
+    await openActors();
+    fireEvent.click(row('Client'));
+    const field = await typeName();
+    deletedInTree('Client');
+    await waitFor(() => {
+      expect(row('Actors').getAttribute('aria-selected')).toBe('true');
+    });
+    await readsSettled();
+    expect(field.isConnected).toBe(false);
+    expect(stored.sent).toEqual([]);
+  });
+
+  it('stays when the view reads what an Undo brought back, after another took an object away', async () => {
+    const stored = await openView();
+    await storedAndRead(stored, drawNote);
+    const [made] = stored.sent;
+    const note = made?.type === 'addComponents' ? String(made.components[0]?.object.id) : '';
+    await storedAndRead(stored, () => {
+      click('4071');
+      fireEvent.keyDown(host(), { key: 'Delete' });
+    });
+    const onScreen = await storedUnread(stored, undo);
+    click(SECOND);
+    for (const id of [note, '4071']) {
+      point('pointerdown', { ...pointIn(id), shiftKey: true });
+      point('pointerup', { ...pointIn(id), shiftKey: true });
+    }
+    undo();
+    await waitFor(() => {
+      expect(figure(note)).toBeNull();
+      expect(stored.statuses).toHaveLength(4);
+    });
+    // The one that is back is not known by its element yet, so only the formats are of both.
+    await screen.findByRole('heading', { name: '(Multiple Selection)' });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Appearance' }));
+    const field = await screen.findByRole<HTMLInputElement>('spinbutton', { name: 'Fill Opacity' });
+    type(field, '1');
+    onScreen.open();
+    await readsSettled();
+    expect(field.isConnected).toBe(true);
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe('1');
+    expect(stored.sent).toHaveLength(4);
+  });
+
+  it('is given up when the linked tree selects the view that came to the front before', async () => {
+    const stored = await openView();
+    await openActors();
+    link();
+    const path = gate();
+    let asked = false;
+    server.use(
+      http.get('*/api/models/:modelId/tree-path/4056', async () => {
+        asked = true;
+        await path.passed;
+        return HttpResponse.json({ id: '4056', kind: 'view', path: ['e64e9b49'] });
+      }),
+    );
+    row('Client').focus();
+    await open('Layered View');
+    await waitFor(() => {
+      expect(asked).toBe(true);
+    });
+    fireEvent.click(row('Client'));
+    const field = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name:' });
+    type(field, HALF);
+    path.open();
+    await waitFor(() => {
+      expect(row('Layered View').getAttribute('aria-selected')).toBe('true');
+    });
+    await readsSettled();
+    expect(field.isConnected).toBe(false);
+    expect(stored.sent).toEqual([]);
+  });
+
+  it('stays when one of the concepts selected gets its new ID', async () => {
+    const stored = await openView();
+    const customer = Object.values(fixtures.folders)
+      .flatMap(({ items }) => items)
+      .find(({ label }) => label === 'Customer');
+    renderWithProviders(<Repair kind="concept" id={customer?.id ?? ''} />);
+    const newId = answerNewId();
+    await openActors();
+    fireEvent.click(row('Client'));
+    fireEvent.click(row('Customer'), { ctrlKey: true });
+    const field = await typeName();
+    giveNewId();
+    await waitFor(() => {
+      expect(newId.id()).not.toBe('');
+    });
+    await readsSettled();
+    goesOn(field);
+    expect(stored.sent).toEqual([]);
+  });
+
+  it('is given up when a view with its new ID selects again what was selected in it', async () => {
+    const stored = await openView();
+    await openActors();
+    renderWithProviders(<Repair kind="view" id="4056" />);
+    const newId = answerNewId();
+    const read = fixtures.views['4056'];
+    const again = gate();
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId', async ({ params }) => {
+        if (params.viewId === '4056') {
+          return undefined;
+        }
+        await again.passed;
+        return HttpResponse.json({ ...read, view: { ...read?.view, id: params.viewId } });
+      }),
+    );
+    await select('4071');
+    giveNewId();
+    await waitFor(() => {
+      expect(newId.id()).not.toBe('');
+      expect(document.querySelector('[data-view="4056"]')).toBeNull();
+    });
+    fireEvent.click(row('Customer'));
+    const field = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name:' });
+    type(field, HALF);
+    again.open();
+    await waitFor(() => {
+      expect(field.isConnected).toBe(false);
+    });
+    await readsSettled();
+    expect(stored.sent).toEqual([]);
+  });
+
+  it('is given up when a new object shows, which is then selected', async () => {
+    const stored = await openView();
+    const onScreen = await storedUnread(stored, drawNote);
+    click(FIRST);
+    const field = await typeName(HALF, async () => {
+      await screen.findByRole('heading', { name: /^Client/ });
+    });
+    onScreen.open();
+    await waitFor(() => {
+      expect(field.isConnected).toBe(false);
+    });
+    await readsSettled();
+    expect(singles(stored).map((each) => each.type)).toEqual(['addComponents']);
+  });
+
+  it('is given up when a copy is stored, which the model tree selects', async () => {
+    await openView();
+    await openActors();
+    const stored = gate();
+    const sent: Operation[] = [];
+    const actors = Object.values(fixtures.folders).find(({ folder }) => folder.text === 'Actors');
+    const client = actors?.items.find(({ label }) => label === 'Client');
+    let copy: string | undefined;
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { operation } = (await request.json()) as { operation: Operation };
+        sent.push(operation);
+        await stored.passed;
+        copy = operation.type === 'duplicate' ? operation.targets[0]?.id : copy;
+        return HttpResponse.json({ ...recorded.renameResult, versions: [], inverse: operation });
+      }),
+      http.get(`*/api/models/:modelId/tree/${actors?.folder.id ?? ''}`, () => {
+        const copies = copy === undefined ? [] : [{ ...client, id: copy, label: 'A copy' }];
+        return HttpResponse.json({
+          ...actors,
+          items: [...(actors?.items ?? []), ...copies.map((each) => ({ ...each, text: 'A copy' }))],
+        });
+      }),
+    );
+    fireEvent.click(row('Client'));
+    await readsSettled();
+    fireEvent.keyDown(row('Client'), { key: 'd', code: 'KeyD', ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    fireEvent.click(row('Customer'));
+    const field = await typeName();
+    stored.open();
+    await waitFor(() => {
+      expect(row('A copy').getAttribute('aria-selected')).toBe('true');
+    });
+    await readsSettled();
+    expect(field.isConnected).toBe(false);
+    expect(sent.map(({ type }) => type)).toEqual(['duplicate']);
   });
 });

@@ -59,24 +59,36 @@ export function hrefOf(route: Route): string {
   return route.viewId === undefined ? model : `${model}/views/${encodeURIComponent(route.viewId)}`;
 }
 
-export function useRoute(): Route {
-  const [route, setRoute] = useState(() => routeOf(window.location.hash));
+/** Where the app went by itself last, until the route follows. */
+let ownMove: string | undefined;
+
+/** Whether the page is where the app went by itself just now (`navigate`), and not the user. */
+export const wentByItself = (): boolean => window.location.hash === ownMove;
+
+/** The route, and how many times the user went to another: a move of the app itself is none. */
+export function useRoute(): { readonly route: Route; readonly moves: number } {
+  const [now, setNow] = useState(() => ({ route: routeOf(window.location.hash), moves: 0 }));
   useEffect(() => {
     const onChange = () => {
-      setRoute(routeOf(window.location.hash));
+      const made = wentByItself() ? 0 : 1;
+      ownMove = undefined;
+      setNow(({ moves }) => ({ route: routeOf(window.location.hash), moves: moves + made }));
     };
     window.addEventListener('hashchange', onChange);
     return () => {
       window.removeEventListener('hashchange', onChange);
     };
   }, []);
-  return route;
+  return now;
 }
 
 /**
  * Opens a screen. In the touch shell, from the entry of its layers of back (#220), such as a picker
- * that chose the screen, the screen takes that entry's place (`openWithinPage`).
+ * that chose the screen, the screen takes that entry's place (`openWithinPage`). `byItself` when the
+ * user did not go: the view is gone, or has a new ID, or the model may no longer be read.
  */
-export function navigate(route: Route): void {
-  openWithinPage(hrefOf(route));
+export function navigate(route: Route, byItself = false): void {
+  const address = hrefOf(route);
+  ownMove = byItself && window.location.hash !== address ? address : undefined;
+  openWithinPage(address);
 }

@@ -70,13 +70,16 @@ interface SheetActions {
 
 export function ObjectSheet({
   object,
+  made,
   ...actions
 }: SheetActions & {
   /** The object shown; nothing while the sheet is closed. */
   readonly object: ModelObject | undefined;
+  /** The key of the object as the user chose it (`useUserSelection`). */
+  readonly made: string;
 }) {
   return (
-    <Place at={object === undefined ? '' : `${object.kind}:${object.id}`}>
+    <Place at={made}>
       <ModalOverlay
         className={cls('overlay')}
         isOpen={object !== undefined}

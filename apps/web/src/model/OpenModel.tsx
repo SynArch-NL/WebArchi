@@ -58,7 +58,7 @@ function OpenModelProvider({ modelId, children }: { modelId: string; children: R
       lost.current = true;
       markLostAccess(lostName, modelId);
       client.removeQueries({ queryKey: queryKeys.model(modelId) });
-      navigate({ screen: 'library' });
+      navigate({ screen: 'library' }, true);
     }
   }, [model.isError, model.error, lostName, client, modelId]);
   useEffect(
@@ -78,9 +78,7 @@ function OpenModelProvider({ modelId, children }: { modelId: string; children: R
       }),
     [client, modelId],
   );
-  // An access that is lost allows no edit, so that what is typed as the screen goes sends none (#571).
-  const canEdit =
-    !(model.isError && lostAccess(model.error, true)) && canEditWith(model.data?.access);
+  const canEdit = canEditWith(model.data?.access);
   return (
     <OpenModelContext.Provider value={modelId}>
       <EditingFor modelId={modelId} canEdit={canEdit}>

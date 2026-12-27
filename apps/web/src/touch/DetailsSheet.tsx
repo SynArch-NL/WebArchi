@@ -47,6 +47,7 @@ export function DetailsSheet({
   concepts,
   selection,
   selectionMade,
+  selectionFields,
   canEdit,
   open,
   onOpenChange,
@@ -63,8 +64,9 @@ export function DetailsSheet({
   scene: Scene;
   concepts: ReadonlyMap<string, ViewConcept>;
   selection: readonly string[];
-  /** The key of the selection as the user made it, which has style fields of its own. */
+  /** The keys of the selection as the user made it, and of its style fields (`useUserSelection`). */
   selectionMade: string;
+  selectionFields: string;
   canEdit: boolean;
   /** Whether the sheet shows its body, as `Details` of the menus asks too. */
   open: boolean;
@@ -227,7 +229,7 @@ export function DetailsSheet({
         <Place at={`${tab} ${selectionMade}`}>
           {shown === 'style' ? (
             <StyleDetails
-              key={selectionMade}
+              key={selectionFields}
               modelId={modelId}
               content={content}
               ids={components}

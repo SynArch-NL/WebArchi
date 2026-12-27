@@ -164,6 +164,7 @@ export function TouchView({
   canEdit,
   selection,
   selectionMade,
+  selectionFields,
   onSelect,
   detailsOpen,
   onDetailsOpenChange,
@@ -181,9 +182,10 @@ export function TouchView({
   canEdit: boolean;
   /** The components selected in the view. */
   selection: readonly string[];
-  /** The key of the selection as the user made it, for the fields of the details sheet. */
+  /** The keys of the selection for the fields of the details sheet (`useUserSelection`). */
   selectionMade: string;
-  /** Another selection; `kept` for what is left of the user's, as when another tab deletes one. */
+  selectionFields: string;
+  /** Another selection; `kept` when the user did not make it, as when another tab deletes one. */
   onSelect: (selection: readonly string[], kept?: boolean) => void;
   /**
    * Whether the details sheet is expanded: the open model's, which also places the message after
@@ -417,7 +419,7 @@ export function TouchView({
       return mounted;
     },
     applySelection: (chosen) => {
-      select.current(chosen.ids);
+      select.current(chosen.ids, true);
     },
     editName: (id) => {
       editLabel.current(id);
@@ -426,7 +428,7 @@ export function TouchView({
     leaveGone: () => undefined,
     closeViews: (ids) => {
       if (ids.includes(viewId)) {
-        navigate({ screen: 'workbench', modelId });
+        navigate({ screen: 'workbench', modelId }, true);
       }
     },
   });
@@ -624,7 +626,7 @@ export function TouchView({
   useEffect(() => {
     if (gone) {
       editing.notice(t('touch.view.gone'));
-      navigate({ screen: 'workbench', modelId });
+      navigate({ screen: 'workbench', modelId }, true);
     }
     // Once, when the read says so; the notice and the route need nothing else.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1716,9 +1718,7 @@ export function TouchView({
           }}
         />
       )}
-      {/* The sheet of a view that left the model goes before the address does, so that what is typed
-          in it is given up: the user did not go (#571). */}
-      {scene === undefined || content.data === undefined || gone ? null : (
+      {scene === undefined || content.data === undefined ? null : (
         <DetailsSheet
           modelId={modelId}
           content={content.data}
@@ -1728,6 +1728,7 @@ export function TouchView({
           concepts={concepts}
           selection={selection}
           selectionMade={selectionMade}
+          selectionFields={selectionFields}
           canEdit={canEdit}
           open={detailsOpen}
           onOpenChange={setDetailsOpen}

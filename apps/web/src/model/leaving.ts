@@ -10,6 +10,9 @@
 //   made it (`useUserSelection`), the tab of the panel or the sheet, the object of a sheet over the
 //   page, and the open group of the default colours; a control that stays for several objects names
 //   the one that it shows by `of`.
+// - What the app does by itself is no such choice: it goes from a view that is gone (`navigate`),
+//   takes what is gone out of the selection, follows a new ID, or selects a new object once it shows.
+//   That last one still takes the user's own selection away, and what is typed there with it (#602).
 // - A field that goes while its places are as they were, or together with them, sends nothing and
 //   says nothing. Its object was deleted, a read or a screen failed, the user may only read by now, or
 //   the session ended or is another user's.
@@ -32,6 +35,7 @@ import {
 } from 'react';
 
 import { useEditingActions } from '../editing/EditingContext.tsx';
+import { wentByItself } from '../routing.ts';
 import { useBackLayer } from '../shells/backLayers.tsx';
 
 /** A place as it is now: the user's choice, and whether the place itself still shows. */
@@ -72,33 +76,47 @@ export function Place({ at, children }: { readonly at: string; readonly children
 
 /**
  * The selection of a shell, and `made`: a key of the selection as the user made it, for the place
- * and the keys of its fields. What is left of that selection when an object goes, as one that another
- * tab deletes, is `kept`: the key stays, and so do the fields of the other objects, with what is
- * typed in them. The user's next selection has another key, also when it is of the same objects.
- * `keyOf` names an object, and is the same function at every render.
+ * and the keys of its fields. A selection that the app makes by itself is `kept`: the key stays, and
+ * so do the fields of the objects that are left when one goes, as one that another tab deletes, with
+ * what is typed in them. The user's next selection has another key, also when it is of the same
+ * objects. `fields` is `made`, but another key when nothing is left of the selection before, as when a
+ * new object is selected: for fields that no key of the object shown tells apart. `keyOf` names an
+ * object, and is the same function at every render.
  */
 export function useUserSelection<T>(keyOf: (object: T) => string): {
   readonly selection: readonly T[];
   readonly made: string;
+  readonly fields: string;
   readonly select: (selection: readonly T[], kept?: boolean) => void;
 } {
-  const [{ selection, made }, setState] = useState<{
+  const [{ selection, made, fields }, setState] = useState<{
     readonly selection: readonly T[];
     readonly made: string;
+    readonly fields: string;
     /** How often it was kept. */
     readonly times: number;
-  }>({ selection: [], made: '', times: 0 });
+  }>({ selection: [], made: '', fields: '', times: 0 });
   const select = useCallback(
     (next: readonly T[], kept = false) => {
-      setState((before) =>
-        kept
-          ? { selection: next, made: before.made, times: before.times + 1 }
-          : { ...before, selection: next, made: [before.times, ...next.map(keyOf)].join(' ') },
-      );
+      setState((before) => {
+        const keys = next.map(keyOf);
+        if (!kept) {
+          const key = [before.times, ...keys].join(' ');
+          return { ...before, selection: next, made: key, fields: key };
+        }
+        const times = before.times + 1;
+        const left = before.selection.some((each) => keys.includes(keyOf(each)));
+        return {
+          ...before,
+          selection: next,
+          fields: left ? before.fields : `kept ${times}`,
+          times,
+        };
+      });
     },
     [keyOf],
   );
-  return { selection, made, select };
+  return { selection, made, fields, select };
 }
 
 /**
@@ -137,8 +155,9 @@ export function useLeaving(leave: () => void, of = ''): () => void {
 /**
  * A field in which something is typed while `typed`: `leave` applies it, and `giveUp` ends the typing
  * without applying it. Back gives it up while the screen stays (#220). A move to another screen, such
- * as a view that opens by itself after the user created it, comes to the layers of back in the same
- * way, before the address is a place that changed, and leaves the field.
+ * as a view that opens after the user created it, comes to the layers of back in the same way, before
+ * the address is a place that changed, and leaves the field. A move of the app itself does neither:
+ * the typing goes on where its sheet stays, as that of an object over a view that is gone.
  */
 export function useTyping(
   typed: boolean,
@@ -153,7 +172,9 @@ export function useTyping(
     }
   }, [typed]);
   useBackLayer(typed, () => {
-    if (window.location.href === screen.current) {
+    if (wentByItself()) {
+      screen.current = window.location.href;
+    } else if (window.location.href === screen.current) {
       giveUp();
     } else {
       leaveNow();

@@ -23,6 +23,7 @@ import {
 } from '../src/editing/EditingContext.tsx';
 import { ErrorBoundary } from '../src/ErrorBoundary.tsx';
 import { Place, useLeaving } from '../src/model/leaving.ts';
+import { navigate } from '../src/routing.ts';
 import { signOut, signOutEverywhere } from '../src/session/session.ts';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
@@ -36,8 +37,10 @@ import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { session } from './fixtures/session.ts';
+import { gate } from './gate.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { OWNER, readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { answerNewId, giveNewId, Repair } from './repairId.tsx';
 
 useLayoutHeight(2000);
 useFixtureServer();
@@ -783,6 +786,29 @@ describe('what is typed for several objects (#571)', () => {
     await expectSent(sent, { type: 'rename', name: 'Payer', target: { id: insurantFigure.id } });
   });
 
+  it.each(['left', 'entered'])(
+    'applies a property value to the concepts that are left when it is %s',
+    async (how) => {
+      const sent = operations();
+      const pair = [clientFigure, insurantFigure];
+      const press = await showClassic('Properties', pair, [], [clientFigure]);
+      fireEvent.doubleClick(await screen.findByRole('cell', { name: '(multiple values)' }));
+      const field = await screen.findByLabelText<HTMLInputElement>('Property value');
+      type(field, 'Marketing');
+      press('Keep what is left');
+      await settled();
+      expect(field.isConnected).toBe(true);
+      expect(field.value).toBe('Marketing');
+      if (how === 'left') {
+        press('Choose another');
+      } else {
+        fireEvent.keyDown(field, { key: 'Enter' });
+      }
+      await expectSent(sent, { type: 'setProperty', index: 0, value: 'Marketing', ...onClient });
+      expect(notices()).toEqual([]);
+    },
+  );
+
   it('applies a label expression to the figure of a concept, and not to another figure of it', async () => {
     const sent = operations();
     const press = await showClassic(
@@ -1259,6 +1285,308 @@ describe('a field that goes while the user stays (#571)', () => {
   });
 });
 
+describe('what the app does by itself while something is typed in the touch shell (#571)', () => {
+  const HALF = 'Half a na';
+  /** Answers a read of the view by any ID. */
+  function viewsByAnyId() {
+    const read = fixtures.views[LAYERED];
+    server.use(
+      http.get(`*/api/models/${MODEL}/views/:viewId`, ({ params }) =>
+        HttpResponse.json({ ...read, view: { ...read?.view, id: params.viewId } }),
+      ),
+    );
+  }
+  /** As a browser does and the test DOM does not: a move tells `popstate` at once, and then `hashchange`. */
+  function popstateFirst() {
+    for (const way of ['assign', 'replace'] as const) {
+      const go = window.location[way].bind(window.location);
+      vi.spyOn(window.location, way).mockImplementation((address) => {
+        go(address);
+        window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+      });
+    }
+  }
+  /** Back, past the entry that the layers have. */
+  const back = () => {
+    window.history.replaceState(null, '');
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    });
+  };
+  /** Types half a name in the sheet of the model, over the view. */
+  async function typedForModel() {
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Model Properties' }));
+    const sheet = await screen.findByRole('dialog', { name: fixtures.model.name });
+    const field = await within(sheet).findByLabelText<HTMLInputElement>('Name');
+    field.focus();
+    type(field, HALF);
+    // The typing takes its entry of back in the history in a later task.
+    await act(() => Promise.resolve());
+    return {
+      field,
+      close: () => {
+        fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+      },
+    };
+  }
+  /** The sheet of the view itself, from the picker of the views. */
+  async function sheetOfView() {
+    fireEvent.click(screen.getByRole('button', { name: /Layered View/ }));
+    const picker = await screen.findByRole('dialog', { name: 'Views' });
+    const [recent] = await within(picker).findAllByRole('button', {
+      name: 'Details of Layered View',
+    });
+    fireEvent.click(recent ?? picker);
+    return screen.findByRole('dialog', { name: 'Layered View' });
+  }
+  const goesOn = (field: HTMLInputElement) => {
+    expect(field.isConnected).toBe(true);
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe(HALF);
+  };
+  const at = (hash: string) =>
+    waitFor(() => {
+      expect(window.location.hash).toBe(hash);
+    });
+
+  it('the typing in a sheet goes on when the view behind it is gone, and back gives it up', async () => {
+    popstateFirst();
+    const sent = operations();
+    await showTouch();
+    const { field, close } = await typedForModel();
+    server.use(
+      http.get(`*/api/models/${MODEL}/views/${LAYERED}`, () =>
+        HttpResponse.json({ message: 'No view', code: 'ViewNotFound' }, { status: 404 }),
+      ),
+    );
+    changedElsewhere('delete');
+    await at(`#/models/${MODEL}`);
+    await settled();
+    goesOn(field);
+    expect(screen.queryByRole('dialog', { name: 'Views' })).toBeNull();
+    // Back is the user's again, also after a move to where the page is already.
+    const backGivesUp = () => {
+      back();
+      expect(field.isConnected).toBe(true);
+      expect(field.value).toBe(fixtures.model.name);
+    };
+    backGivesUp();
+    type(field, HALF);
+    await act(() => Promise.resolve());
+    navigate({ screen: 'workbench', modelId: MODEL }, true);
+    backGivesUp();
+    await expectSent(sent);
+    // The picker of the views waited for the sheet, whose field it would take the focus from.
+    close();
+    expect(await screen.findByRole('dialog', { name: 'Views' })).toBeTruthy();
+  });
+
+  it('the typing in a sheet goes on when the view behind it gets its new ID, and applies once', async () => {
+    popstateFirst();
+    viewsByAnyId();
+    const sent = operations();
+    const newId = answerNewId();
+    await showTouch(
+      <>
+        <App />
+        <Repair kind="view" id={LAYERED} />
+      </>,
+    );
+    const { field, close } = await typedForModel();
+    giveNewId();
+    await waitFor(() => {
+      expect(newId.id()).not.toBe('');
+    });
+    await at(`#/models/${MODEL}/views/${newId.id()}`);
+    await settled();
+    goesOn(field);
+    expect(sent).toEqual([]);
+    close();
+    await expectSent(sent, { type: 'rename', name: HALF, target: { kind: 'model' } });
+  });
+
+  it('a view that opens once the user created it leaves the field', async () => {
+    popstateFirst();
+    viewsByAnyId();
+    const sent = operations();
+    const stored = gate();
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { operation } = (await request.clone().json()) as OperationRequest;
+        if (operation.type !== 'createView') {
+          return undefined;
+        }
+        await stored.passed;
+        const versions = [{ target: { kind: 'view', id: operation.id }, version: 'v-new' }];
+        return HttpResponse.json({ ...recorded.renameResult, versions, inverse: operation });
+      }),
+    );
+    await showTouch();
+    fireEvent.click(screen.getByRole('button', { name: /Layered View/ }));
+    const picker = await screen.findByRole('dialog', { name: 'Views' });
+    fireEvent.click(await within(picker).findByRole('button', { name: 'New View' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New View' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    fireEvent.click(within(picker).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await typedForModel();
+    stored.open();
+    await expectSent(sent, { type: 'rename', name: HALF, target: { kind: 'model' } });
+  });
+
+  it('what is typed for two figures goes on when one of them gets its new ID', async () => {
+    const sent = operations();
+    const newId = answerNewId();
+    const { press, openSheet, sheet } = await showTouch(
+      <>
+        <App />
+        <Repair kind="component" id={INSURANT} />
+      </>,
+    );
+    press(CLIENT);
+    await openSheet('Style');
+    press(INSURANT, { ctrlKey: true });
+    await within(sheet()).findByRole('heading', { name: '2 selected objects' });
+    const field = await within(sheet()).findByLabelText<HTMLInputElement>('Fill Opacity');
+    field.focus();
+    type(field, '1');
+    giveNewId();
+    await waitFor(() => {
+      expect(newId.id()).not.toBe('');
+    });
+    await settled();
+    expect(field.isConnected).toBe(true);
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe('1');
+    expect(sent).toEqual([]);
+  });
+
+  /** Types half a name in the sheet of the view itself, after `ask` asked something of it there. */
+  async function typedForView(ask: (sheet: HTMLElement) => void | Promise<void>) {
+    const sheet = await sheetOfView();
+    const field = await within(sheet).findByLabelText('Name');
+    await ask(sheet);
+    field.focus();
+    type(field, HALF);
+    await act(() => Promise.resolve());
+    return field;
+  }
+  const chosen = (button: string) => (sheet: HTMLElement) => {
+    fireEvent.click(within(sheet).getByRole('button', { name: button }));
+  };
+
+  it.each([
+    { how: 'gives way to that of a copy', make: () => typedForView(chosen('Duplicate')) },
+    {
+      how: 'gives way to that of a new element',
+      make: async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'New Element' }));
+        const picker = await screen.findByRole('dialog', { name: 'New Element' });
+        fireEvent.click(await within(picker).findByRole('button', { name: 'Business Actor' }));
+        await waitFor(() => {
+          expect(screen.queryByRole('dialog')).toBeNull();
+        });
+        return (await typedForModel()).field;
+      },
+    },
+    { how: 'follows the new ID of its object', make: () => typedForView(giveNewId) },
+    {
+      how: 'closes as the user deleted its object',
+      make: () =>
+        typedForView(async (sheet) => {
+          chosen('Delete from Model')(sheet);
+          chosen('Yes')(await screen.findByRole('dialog', { name: 'Delete' }));
+        }),
+    },
+  ])('nothing is sent when a sheet that is typed in $how', async ({ make }) => {
+    popstateFirst();
+    viewsByAnyId();
+    const sent: Operation[] = [];
+    const stored = gate();
+    const view = { id: LAYERED, type: 'ArchimateDiagramModel', label: 'Layered View' };
+    const impact = { concepts: [], views: [view], folders: [], components: [] };
+    server.use(
+      http.get('*/api/models/:modelId/versions', () =>
+        HttpResponse.json({ items: [{ target: { kind: 'view', id: LAYERED }, version: 'v' }] }),
+      ),
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { operation, dryRun = false } = (await request.json()) as OperationRequest;
+        if (!dryRun) {
+          sent.push(operation);
+          await stored.passed;
+        }
+        const id = operation.type === 'createElement' ? operation.id : 'another';
+        const versions = [{ target: { kind: 'concept', id }, version: 'v-new' }];
+        const result = { ...recorded.renameResult, dryRun, versions, impact };
+        return HttpResponse.json({ ...result, inverse: operation });
+      }),
+    );
+    await showTouch(
+      <>
+        <App />
+        <Repair kind="view" id={LAYERED} />
+      </>,
+    );
+    const field = await make();
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    stored.open();
+    await waitFor(() => {
+      expect(field.isConnected).toBe(false);
+    });
+    await settled();
+    expect(sent.map(({ type }) => type)).not.toContain('rename');
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each([
+    { tab: 'Details', name: 'Name', text: HALF },
+    { tab: 'Style', name: 'Fill Opacity', text: '1' },
+  ] as const)(
+    'nothing of $name is sent when a new object is selected as it shows, nor taken along to that',
+    async ({ tab, name, text }) => {
+      const sent = operations();
+      const { press, openSheet, sheet } = await showTouch();
+      const read = fixtures.views[LAYERED];
+      const shown = gate();
+      server.use(
+        http.get(`*/api/models/${MODEL}/views/${LAYERED}`, async () => {
+          await shown.passed;
+          const added = sent.flatMap((each) =>
+            each.type === 'addComponents' ? each.components.map(({ object }) => object) : [],
+          );
+          const children = [...((read?.view.children ?? []) as object[]), ...added];
+          return HttpResponse.json({ ...read, view: { ...read?.view, children } });
+        }),
+      );
+      const canvas = document.querySelector(`[data-view="${LAYERED}"] > div > svg`);
+      fireEvent.contextMenu(canvas ?? document.body, { clientX: 1, clientY: 1 });
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
+      const picker = await screen.findByRole('dialog', { name: 'Add to View' });
+      fireEvent.click(await within(picker).findByRole('button', { name: 'Note' }));
+      await waitFor(() => {
+        expect(sent).toMatchObject([{ type: 'addComponents' }]);
+      });
+      press(CLIENT);
+      const field = await within(await openSheet(tab)).findByLabelText(name);
+      field.focus();
+      type(field, text);
+      shown.open();
+      await waitFor(() => {
+        expect(field.isConnected).toBe(false);
+      });
+      await settled();
+      expect(within(sheet()).queryByDisplayValue(text)).toBeNull();
+      press(INSURANT);
+      await expectSent(sent, { type: 'addComponents' });
+    },
+  );
+});
+
 describe('a field that goes as the session ends or changes (#571)', () => {
   const USER = 'webarchi.session.user';
   const other = { ...session, user: { ...session.user, id: 'other', displayName: 'Another user' } };
@@ -1347,6 +1675,92 @@ describe('a field that goes as the session ends or changes (#571)', () => {
     });
     await settled();
     expect(calls).toEqual([]);
+  });
+
+  /** The classic panel within the gate, until its model is closed. */
+  function Screens() {
+    const [closed, setClosed] = useState(false);
+    const close = () => {
+      setClosed(true);
+    };
+    return closed ? null : (
+      <WorkbenchProvider access={OWNER} modelId={MODEL}>
+        <Choose name="Choose" selection={[clientFigure, insurantFigure]} />
+        <Choose name="Choose one" selection={[clientFigure]} />
+        <Choose name="Choose nothing" selection={[]} />
+        <PropertiesPanel />
+        <button type="button" onClick={close}>
+          Close the model
+        </button>
+      </WorkbenchProvider>
+    );
+  }
+  const press = async (name: string) => {
+    fireEvent.click(await screen.findByRole('button', { name }));
+  };
+  const COMES = {
+    'the session ended here': async (queries: QueryClient) => {
+      act(() => {
+        signOut(queries);
+      });
+      await screen.findByRole('heading', { name: 'Sign in' });
+    },
+    'the session is another user’s': async () => {
+      sessionIs(other);
+      toldElsewhere('other');
+      await screen.findByRole('button', { name: 'Choose' });
+    },
+    'its model is closed in the same session': () => press('Close the model'),
+  };
+
+  it.each([
+    { waits: 'what it reads first', now: 'the session ended here', sends: false },
+    { waits: 'what it reads first', now: 'the session is another user’s', sends: false },
+    { waits: 'what it reads first', now: 'its model is closed in the same session', sends: true },
+    { waits: 'its turn', now: 'the session is another user’s', sends: false },
+    { waits: 'its turn', now: 'its model is closed in the same session', sends: true },
+  ] as const)('an edit waits for $waits while $now (sent: $sends)', async (each) => {
+    const sent: string[] = [];
+    const held = gate();
+    server.use(
+      http.get('*/api/models/:modelId/versions', async () => {
+        await held.passed;
+        const target = { kind: 'concept', id: insurantFigure.id };
+        return HttpResponse.json({ items: [{ target, version: 'v-now' }], missing: [] });
+      }),
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { operation } = (await request.json()) as OperationRequest;
+        sent.push(operation.type);
+        await held.passed;
+        return HttpResponse.json({ ...recorded.renameResult, versions: [], inverse: operation });
+      }),
+      http.delete('*/api/session', () => new HttpResponse(null, { status: 204 })),
+    );
+    const { client: queries } = renderWithProviders(
+      <SessionGate>
+        <Screens />
+      </SessionGate>,
+    );
+    const reads = each.waits === 'what it reads first';
+    await press(reads ? 'Choose' : 'Choose one');
+    const name = await screen.findByLabelText('Name:');
+    type(name, 'Customer');
+    if (!reads) {
+      fireEvent.keyDown(name, { key: 'Enter' });
+      type(screen.getByLabelText('Documentation:'), 'Who buys.');
+    }
+    await press('Choose nothing');
+    await settled();
+    const before = reads ? [] : ['rename'];
+    expect(sent).toEqual(before);
+    await COMES[each.now](queries);
+    held.open();
+    const after = [...before, ...(each.sends ? [reads ? 'compound' : 'setDocumentation'] : [])];
+    await waitFor(() => {
+      expect(sent).toEqual(after);
+    });
+    await settled();
+    expect(sent).toEqual(after);
   });
 
   it.each([

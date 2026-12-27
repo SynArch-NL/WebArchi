@@ -94,6 +94,7 @@ import {
   viewOfKey,
 } from '../api/queries.ts';
 import { markDeleted } from '../model/lostAccess.ts';
+import { sessionNow } from '../session/session.ts';
 import { AddedObjects } from './addedObjects.ts';
 import { AskedOrder, turnIn, type AskedEdit, type Turn, type ViewOrders } from './askedOrder.ts';
 import {
@@ -912,7 +913,13 @@ export function EditingProvider({
         tryFlush();
       };
     };
+    // The screens of a session go with it, and this provider with them. An edit that still waits for
+    // its turn, or for a read of what it needs, comes here after that.
+    const session = sessionNow();
     const execute: Executor<Operation, OperationResult> = async (operation, step, group, edit) => {
+      if (sessionNow() !== session) {
+        throw new DroppedEdit(step);
+      }
       const sent = step === 'run' ? own.rebase(operation) : operation;
       // The children of the containers as the views show them may be others until they are read again:
       // after an edit that adds objects, and after every Undo and Redo, whatever it did (#585).
