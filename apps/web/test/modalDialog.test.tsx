@@ -4,12 +4,13 @@
 // (#305): the focus on its first control when it opens, and back on what opened it when it closes. And
 // what the question and the font dialog take the focus with. A dialog that the browser closes, although
 // its component goes on, is shown again as it was; one with nothing under way ends as its Cancel does
-// (#595). And Escape, which the hook answers so that it does not come to that. The browser is
-// imitated here, step by step; the GUI flow of `templates.spec.ts` presses Escape in a real one.
+// (#595). Escape, which the hook answers so that it does not come to that, but for an input method's.
+// And that a dialog answers its own `cancel` alone. The browser is imitated here, step by step; the GUI
+// flows of `templates.spec.ts` press Escape and leave a file chooser in a real one.
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useRef, useState, type ReactNode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { ConfirmDialog } from '../src/dialog/ConfirmDialog.tsx';
 import { FontDialog } from '../src/dialog/FontDialog.tsx';
@@ -25,11 +26,10 @@ afterEach(() => {
 });
 
 function TwoButtons({ onClose }: { onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const second = useRef<HTMLButtonElement>(null);
-  useModalDialog(dialog, second);
+  const modal = useModalDialog(onClose, second);
   return (
-    <dialog ref={dialog}>
+    <dialog {...modal}>
       <button type="button">First</button>
       <button ref={second} type="button" onClick={onClose}>
         Second
@@ -84,6 +84,24 @@ describe('a modal dialog (#305)', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Yes' }));
   });
 
+  it('keeps the keys pressed in it from the components that render it, and from the page', () => {
+    const [component, page] = [vi.fn(), vi.fn()];
+    window.addEventListener('keydown', page);
+    onTestFinished(() => {
+      window.removeEventListener('keydown', page);
+    });
+    render(
+      <div role="tree" onKeyDown={component}>
+        <ConfirmDialog title="Delete" question="Sure?" onConfirm={nothing} onCancel={nothing} />
+      </div>,
+    );
+    for (const key of ['Enter', 'z', 'Escape']) {
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Yes' }), { key });
+    }
+    expect(component).not.toHaveBeenCalled();
+    expect(page).not.toHaveBeenCalled();
+  });
+
   it('asks for a font with the focus on its name, whose text is chosen to type over it', () => {
     const font = { name: 'Arial', height: 9, bold: false, italic: false, colour: '#000000' };
     render(<FontDialog font={font} onChoose={nothing} onCancel={nothing} />);
@@ -93,7 +111,7 @@ describe('a modal dialog (#305)', () => {
   });
 });
 
-/** A dialog as those of the web are: it answers every `cancel`, and waits while it saves. */
+/** A dialog as those of the web are: its Cancel ends it, and waits while it saves. */
 function Saving({
   name,
   saving = false,
@@ -107,19 +125,13 @@ function Saving({
   onClose: () => void;
   children?: ReactNode;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useModalDialog(dialog);
+  const modal = useModalDialog(() => {
+    if (!saving) {
+      onClose();
+    }
+  });
   return (
-    <dialog
-      ref={dialog}
-      aria-label={name}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!saving) {
-          onClose();
-        }
-      }}
-    >
+    <dialog {...modal} aria-label={name}>
       <input aria-label={`Text of ${name}`} />
       <button type="button" disabled={saving}>
         OK of {name}
@@ -269,29 +281,72 @@ describe('a modal dialog that the browser closes against its will (#595)', () =>
     cancelled(lower);
     closed(upper);
     closed(lower);
-    expect(lowerEnds).not.toHaveBeenCalled();
     expect([lower.open, upper.open]).toEqual([true, true]);
     expect(shown).toEqual(['Lower', 'Upper']);
+    // One that the page can prevent is prevented, and a `close` without one asks nothing either.
+    expect(fireEvent(lower, new Event('cancel', { cancelable: true }))).toBe(false);
+    lower.removeAttribute('open');
+    closed(lower);
+    expect(lowerEnds).not.toHaveBeenCalled();
   });
 
-  it('leaves alone the `cancel` of a file input in it, which is none of the dialog', () => {
-    render(
-      <Saving name="Names" saving onClose={nothing}>
-        <input type="file" aria-label="File" />
-      </Saving>,
-    );
-    const dialog = opened('Names');
-    fireEvent(screen.getByLabelText('File'), new Event('cancel', { bubbles: true }));
-    expect(dialog.open).toBe(true);
-  });
-
-  it('is there again as the forced change of a password, which has no way out', () => {
+  it('is there again as the forced change of a password, which has no way out, where one typed', () => {
     renderWithProviders(<ChangePasswordDialog forced onClose={nothing} />);
     const dialog = screen.getByRole<HTMLDialogElement>('dialog');
+    // Its first control, which has the focus when it opens, does not take it from another one.
+    expect(document.activeElement).toBe(screen.getByLabelText('Current password'));
+    const next = screen.getByLabelText('New password');
+    next.focus();
     cancelled(dialog);
     closed(dialog);
     expect(dialog.open).toBe(true);
-    expect(document.activeElement).toBe(screen.getByLabelText('Current password'));
+    expect(document.activeElement).toBe(next);
+  });
+});
+
+describe('the `cancel` that a modal dialog answers (#595)', () => {
+  it('is its own, not the one of a file input in it, whose chooser the user left', () => {
+    const ends = vi.fn();
+    render(
+      <Saving name="Names" onClose={ends}>
+        <input type="file" aria-label="File" />
+      </Saving>,
+    );
+    const heard = vi.fn();
+    const dialog = opened('Names');
+    dialog.addEventListener('cancel', heard);
+    fireEvent(screen.getByLabelText('File'), new Event('cancel', { bubbles: true }));
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(ends).not.toHaveBeenCalled();
+    // Its own is always prevented: the component ends the dialog, not the browser.
+    expect(fireEvent(dialog, new Event('cancel', { cancelable: true }))).toBe(false);
+    expect(ends).toHaveBeenCalledTimes(1);
+  });
+
+  it('is its own, not the one of a question within it, in whatever way that is cancelled', () => {
+    const [manager, question] = [vi.fn(), vi.fn()];
+    const { rerender } = render(<Saving name="Manager" onClose={manager} />);
+    rerender(
+      <Saving name="Manager" onClose={manager}>
+        <ConfirmDialog title="Delete" question="Sure?" onConfirm={nothing} onCancel={question} />
+      </Saving>,
+    );
+    const dialog = screen.getByRole<HTMLDialogElement>('dialog', { name: 'Delete' });
+    // The browser's own, as at back in the touch shell; one that cannot be prevented; a `close`
+    // without one; and Escape, with the focus nowhere and in the question.
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(question).toHaveBeenCalledTimes(1);
+    cancelled(dialog);
+    closed(dialog);
+    expect(question).toHaveBeenCalledTimes(2);
+    dialog.removeAttribute('open');
+    closed(dialog);
+    expect(question).toHaveBeenCalledTimes(3);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(question).toHaveBeenCalledTimes(4);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Yes' }), { key: 'Escape' });
+    expect(question).toHaveBeenCalledTimes(5);
+    expect(manager).not.toHaveBeenCalled();
   });
 });
 
@@ -346,6 +401,20 @@ describe('Escape in a modal dialog (#595)', () => {
     );
     escape(screen.getByLabelText('Cell'));
     expect(ends).not.toHaveBeenCalled();
+    escape(screen.getByLabelText('Text of Names'));
+    expect(ends).toHaveBeenCalledTimes(1);
+  });
+
+  it('is left to an input method, whose composition it drops, with the focus in it or nowhere', () => {
+    const ends = vi.fn();
+    render(<Saving name="Names" onClose={ends} />);
+    for (const at of [screen.getByLabelText('Text of Names'), document.body]) {
+      // The second is of a browser that ends the composition before it sends the key.
+      for (const composed of [{ isComposing: true }, { keyCode: 229 }]) {
+        expect(fireEvent.keyDown(at, { key: 'Escape', ...composed })).toBe(true);
+      }
+      expect(ends).not.toHaveBeenCalled();
+    }
     escape(screen.getByLabelText('Text of Names'));
     expect(ends).toHaveBeenCalledTimes(1);
   });

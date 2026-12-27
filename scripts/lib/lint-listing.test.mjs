@@ -399,6 +399,16 @@ describe('what the rules refuse', () => {
     expect(refused(rule, 'element.show();\nelement.close();')).toEqual([]);
   });
 
+  it('an onCancel on a dialog element, not on a component or what the hook gives (#595)', () => {
+    const rule = 'webarchi/show-modal-in-dialog-hook';
+    expect(
+      refused(rule, 'const a = <dialog\n  {...modal}\n  onCancel={close}\n>text</dialog>;'),
+    ).toEqual([3]);
+    expect(
+      refused(rule, 'const a = <dialog {...modal}><Question onCancel={close} /></dialog>;'),
+    ).toEqual([]);
+  });
+
   it('a cast through unknown, not a cast to unknown or another cast', () => {
     const rule = 'webarchi/no-unknown-cast';
     expect(refused(rule, 'const a = value as unknown as View;')).toEqual([1]);

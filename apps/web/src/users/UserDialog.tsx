@@ -177,7 +177,6 @@ export function UserDialog({
   onCreated,
 }: UserDialogProps) {
   const { t } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null);
   const first = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const [displayName, setDisplayName] = useState(user?.displayName ?? fromAttempt?.name ?? '');
@@ -190,7 +189,7 @@ export function UserDialog({
   const [currentPassword, setCurrentPassword] = useState('');
   const create = useCreateUser();
   const change = useChangeUser();
-  useModalDialog(dialog, first);
+  const modal = useModalDialog(onClose, first);
 
   const pending = create.isPending || change.isPending;
   const failure = create.error ?? change.error;
@@ -240,22 +239,7 @@ export function UserDialog({
   };
 
   return (
-    <dialog
-      ref={dialog}
-      className={dialogStyles.dialog}
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          onClose();
-        }
-      }}
-    >
+    <dialog {...modal} className={dialogStyles.dialog} aria-labelledby={titleId}>
       <form
         className={sessionStyles.dialogForm}
         onSubmit={(event) => {

@@ -50,7 +50,6 @@ export function ChangePasswordDialog({
 }: ChangePasswordDialogProps) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const dialog = useRef<HTMLDialogElement>(null);
   const first = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const [current, setCurrent] = useState('');
@@ -62,32 +61,16 @@ export function ChangePasswordDialog({
     onSuccess: onClose,
   });
 
-  useModalDialog(dialog, first);
-
   const close = () => {
     if (!forced) {
       onClose();
     }
   };
 
+  const modal = useModalDialog(close, first);
+
   return (
-    <dialog
-      ref={dialog}
-      className={dialogStyles.dialog}
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      onKeyDown={(event) => {
-        // The keys of the dialog stay in it (the workbench's Undo and Redo keys listen on the window).
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          close();
-        }
-      }}
-    >
+    <dialog {...modal} className={dialogStyles.dialog} aria-labelledby={titleId}>
       <form
         className={styles.dialogForm}
         onSubmit={(event) => {

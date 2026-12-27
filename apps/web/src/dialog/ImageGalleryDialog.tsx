@@ -43,8 +43,7 @@ export function ImageGalleryDialog({
 }: ImageGalleryDialogProps) {
   const { t } = useTranslation();
   const { run } = useEditingActions();
-  const dialog = useRef<HTMLDialogElement>(null);
-  useModalDialog(dialog);
+  const modal = useModalDialog(onCancel);
   const file = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const models = useModels();
@@ -91,19 +90,12 @@ export function ImageGalleryDialog({
   };
   return (
     <dialog
-      ref={dialog}
+      {...modal}
       className={`${styles.dialog ?? ''} ${styles.wide ?? ''}`}
       aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onCancel();
-      }}
       onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          onCancel();
-        } else if (event.key === 'Enter') {
+        modal.onKeyDown(event);
+        if (event.key === 'Enter') {
           const target = event.target instanceof HTMLElement ? event.target : undefined;
           const thumbnail = target?.closest<HTMLElement>('[data-path]');
           const fromFile = target?.closest<HTMLElement>('[data-open-file]');

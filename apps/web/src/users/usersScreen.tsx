@@ -14,7 +14,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import type { AttemptRecord, DirectoryEntry, UserWithPassword } from '@webarchi/app-api-client';
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { messageOf } from '../api/queries.ts';
@@ -111,27 +111,11 @@ function ShownPasswordDialog({
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [copied, setCopied] = useState(false);
-  useModalDialog(dialog);
+  const modal = useModalDialog(onClose);
   return (
-    <dialog
-      ref={dialog}
-      className={dialogStyles.dialog}
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          onClose();
-        }
-      }}
-    >
+    <dialog {...modal} className={dialogStyles.dialog} aria-labelledby={titleId}>
       <h2 id={titleId} className={dialogStyles.title}>
         {t('admin.shownPassword.title', { name })}
       </h2>

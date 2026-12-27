@@ -10,12 +10,14 @@ A dialog that saves holds Escape back by preventing the `cancel` event of its `<
 
 Measured in headless Chromium 153, with real presses of Escape:
 
-- The first `cancel`, or the first two, can be prevented. The next one cannot (`cancelable` is false), and the browser closes the dialog after it. The `close` event comes in a task of its own. This is also how the HTML standard describes a close request, of which Escape is one and back on an Android phone another.
+- The first `cancel`, or the first two, can be prevented. The next one cannot (`cancelable` is false), and the browser closes the dialog after it. The `close` event comes in a task of its own.
 - The browser puts the focus on what had it before the dialog opened.
 - A dialog that is shown again without an action of the user shares its close requests with the dialog under it. The next one that cannot be prevented cancels and closes both.
 - A key that comes between the closing and the `close` event goes to the dialog underneath. With Escape pressed fast, the gallery under the template manager took the key as its own Cancel, and both dialogs were gone. So showing a dialog again is not enough by itself.
 - Escape held down repeats the key, and each repeat closed the dialog again.
-- `closedby="none"` keeps all of this away from the page, back on a phone included.
+- With `closedby="none"` on the dialog, Escape neither closes it nor sends it a `cancel`: only the key gets to the page.
+
+Read in the HTML standard, and not measured: Escape and back on an Android phone are both close requests, which a browser takes in the same way, so back closes a dialog that holds it back as Escape does; and a dialog with `closedby="none"` watches for no close request, so that the browser may take back as a step in the history.
 
 ## Changes
 
@@ -55,7 +57,7 @@ Nothing ported.
 Mutations that make them fail:
 
 - the code before this change: 9 of the unit tests, and the flow;
-- a dialog not shown again; the one underneath cancelled too, or not shown again; the focus not put back; Escape left to the browser, in the hook or in the template manager: unit tests and the flow, each of them;
+- a dialog not shown again; the one underneath cancelled too, or not shown again; the focus not put back; Escape left to the browser, in the hook or in the template manager: unit tests, each of them, and the flow, which catches the hook's Escape only in about half of its runs;
 - a `close` without a `cancel` that asks nothing, or one after a `cancel` that asks again; a dialog that has gone shown again; a dialog that is not on top answering Escape; a key that a control took answered as well: unit tests.
 
 ## Validation
@@ -68,5 +70,7 @@ Mutations that make them fail:
 
 ## Known limitations
 
-- Back on an Android phone was not tried on a phone. The flow gives the browser its close requests by Escape, which it takes in the same way.
+- Back on an Android phone was not tried. The flow gives the browser its close requests by Escape, which the HTML standard has it take in the same way.
 - Firefox and Safari were not tried.
+
+Corrected by the review fixes of #595, which also changed the code ([their summary](commit-summary-595-dialog-that-saves-review-fixes.md)): what was measured and what was read, `closedby="none"`, and how often the flow catches the hook's Escape.

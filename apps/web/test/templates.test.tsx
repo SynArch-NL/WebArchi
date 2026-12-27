@@ -3,7 +3,8 @@
 // Archi's template dialogs (iteration 17): the gallery of New Model From Template with its
 // thumbnails, scrubbing, and description; the template manager, whose changes apply on OK; Save As
 // Template with its name, description, and key thumbnail; and the numbering of the thumbnails. And
-// both dialogs that save while Escape is pressed (#595).
+// both dialogs that save while Escape is pressed, and what the template manager does not take as its
+// Cancel (#595).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { TemplateList } from '@webarchi/app-api-client';
@@ -499,6 +500,109 @@ describe('Manage Templates', () => {
     });
     // Nothing renames the added template; Cancel takes it out again.
     expect(asked).toEqual(['POST team.architemplate', 'DELETE t3']);
+  });
+
+  it('keeps what was typed and added when a file chooser is left, or a composition dropped (#595)', async () => {
+    withTemplates();
+    const asked: string[] = [];
+    server.use(
+      http.post('*/api/templates/import', () =>
+        HttpResponse.json(
+          {
+            id: 't3',
+            iri: 'https://synarch.nl/id/model/t3',
+            name: 'Enterprise Starter',
+            description: 'From the manifest',
+            modelName: 'M',
+            thumbnails: [],
+            source: 'team.architemplate',
+            access: { owner: true, manage: true },
+          },
+          { status: 201 },
+        ),
+      ),
+      http.delete('*/api/templates/:templateId', ({ params }) => {
+        asked.push(`DELETE ${String(params.templateId)}`);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const onClose = vi.fn();
+    renderWithProviders(<TemplateManagerDialog onClose={onClose} />);
+    const list = await screen.findByRole('listbox', { name: 'Templates' });
+    await within(list).findByText('Alpha');
+    const chooser = screen.getByLabelText('Add Template...', { selector: 'input' });
+    fireEvent.change(chooser, { target: { files: [new File(['PK'], 'team.architemplate')] } });
+    await within(list).findByText('Enterprise Starter');
+    const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name:' });
+    fireEvent.change(name, { target: { value: 'Typed' } });
+
+    // Add Template... again, and Cancel in the file chooser: the browser's `cancel` bubbles.
+    fireEvent(chooser, new Event('cancel', { bubbles: true }));
+    // Escape that only drops what an input method composes.
+    expect(fireEvent.keyDown(name, { key: 'Escape', isComposing: true })).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'OK' }).disabled).toBe(false);
+    expect(within(list).getByText('Typed')).toBeTruthy();
+    expect(name.value).toBe('Typed');
+
+    // Cancel of the manager itself deletes the template added.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+    expect(asked).toEqual(['DELETE t3']);
+  });
+
+  it('cancels once however often Escape comes, and does not wait for the new read (#595)', async () => {
+    withTemplates();
+    const [deleted, read] = [gate(), gate()];
+    const asked: string[] = [];
+    server.use(
+      http.post('*/api/templates/import', () =>
+        HttpResponse.json({ ...TEMPLATES.items[1], id: 't3', name: 'Added' }, { status: 201 }),
+      ),
+      http.delete('*/api/templates/:templateId', async ({ params }) => {
+        asked.push(`DELETE ${String(params.templateId)}`);
+        await deleted.passed;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const onClose = vi.fn();
+    const { client } = renderWithProviders(<TemplateManagerDialog onClose={onClose} />);
+    const list = await screen.findByRole('listbox', { name: 'Templates' });
+    await within(list).findByText('Alpha');
+    fireEvent.change(screen.getByLabelText('Add Template...', { selector: 'input' }), {
+      target: { files: [new File(['PK'], 'team.architemplate')] },
+    });
+    await within(list).findByText('Added');
+    server.use(
+      http.get('*/api/templates', async () => {
+        asked.push('GET');
+        await read.passed;
+        return HttpResponse.json(TEMPLATES);
+      }),
+    );
+    const name = screen.getByRole('textbox', { name: 'Name:' });
+    const holdEscape = () => {
+      for (let repeat = 0; repeat < 5; repeat += 1) {
+        expect(fireEvent.keyDown(name, { key: 'Escape' })).toBe(false);
+      }
+    };
+    holdEscape();
+    deleted.open();
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(asked).toEqual(['DELETE t3', 'GET']);
+    });
+    // The read is still held. A key that comes before the manager has gone starts no other Cancel.
+    holdEscape();
+    read.open();
+    await waitFor(() => {
+      expect(client.isFetching()).toBe(0);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(asked).toEqual(['DELETE t3', 'GET']);
   });
 
   it('applies the rest when OK is pressed again after a failure', async () => {

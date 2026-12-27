@@ -3,8 +3,8 @@
 // Model From Template..." in the library with its key thumbnails and scrubbing, the template
 // manager, and a new model from the template, which opens. On a copy of Archisurance that the test
 // imports; the test deletes the copy, the template, and the new model again.
-// And a template manager that saves while Escape, or a phone's back, is pressed again and again
-// (#595).
+// And a template manager that saves while Escape is pressed again and again, also when the browser
+// closes it, and in which a file chooser is left (#595).
 
 import { expect, test, type APIRequestContext, type Route } from '../test.ts';
 
@@ -165,6 +165,9 @@ test('keeps Manage Templates and the gallery under it while it saves, however of
     await ok.click();
     const save = await held;
     await expect(ok).toBeDisabled();
+    // The browser takes the focus from a button a moment after it is disabled. Until then, a press
+    // would go to the button, and so be answered as one in a field is.
+    await expect(page.locator('body')).toBeFocused();
 
     // Escape waits for the save, also while no control has the focus, as after OK, which can take it
     // no longer: the manager does not close, not even for a moment.
@@ -174,9 +177,9 @@ test('keeps Manage Templates and the gallery under it while it saves, however of
     await pressEscape(3);
     expect(await closings.evaluate((counted) => counted.closings)).toBe(0);
 
-    // Back on an Android phone asks the browser itself to close the dialog, as an Escape does that
-    // the page does not get. The page can prevent the first of those, or the first two; Chromium
-    // closes the manager at the next ones, and later the gallery under it as well.
+    // An Escape that the page does not get asks the browser itself to close the dialog, as back on an
+    // Android phone does by the HTML standard. The page can prevent the first of those, or the first
+    // two; Chromium closes the manager at the next ones, and later the gallery under it as well.
     await page.evaluate(() => {
       window.addEventListener(
         'keydown',
@@ -208,10 +211,25 @@ test('keeps Manage Templates and the gallery under it while it saves, however of
       { name: `${name} renamed`, description: 'After all' },
     ]);
 
-    // With nothing under way, it ends the manager, whose button opens it again.
+    // A file chooser that is left, as headless Chromium leaves one that no test takes, cancels its
+    // field alone: the manager stays with what was typed in it.
     await gallery.getByRole('button', { name: 'Manage...' }).click();
+    await manager.getByRole('option', { name: `${name} renamed` }).click();
+    await description.fill('Typed');
+    const left = await manager.locator('input[type="file"]').evaluateHandle((input) => {
+      const counted = { cancels: 0 };
+      input.addEventListener('cancel', () => {
+        counted.cancels += 1;
+      });
+      return counted;
+    });
+    await manager.getByRole('button', { name: 'Add Template...' }).click();
+    await expect.poll(() => left.evaluate((counted) => counted.cancels)).toBe(1);
     await expect(manager).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expect(description).toHaveValue('Typed');
+
+    // With nothing under way, Escape ends the manager, whose button opens it again.
+    await description.press('Escape');
     await expect(manager).toHaveCount(0);
     await gallery.getByRole('button', { name: 'Manage...' }).click();
     await expect(manager).toBeVisible();

@@ -42,8 +42,6 @@ interface Row {
 export function TemplateManagerDialog({ onClose }: { readonly onClose: () => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const dialog = useRef<HTMLDialogElement>(null);
-  useModalDialog(dialog);
   const fileInput = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const templates = useTemplates();
@@ -123,6 +121,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
 
   /** Cancel: the templates added in this dialog are deleted again. */
   const cancel = async () => {
+    // Until the manager has gone, so that a further Escape starts no other Cancel.
     setSaving(true);
     try {
       for (const id of added) {
@@ -130,11 +129,10 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
       }
     } catch {
       // What could not be deleted stays a template, as an added file in Archi stays on disk.
-    } finally {
-      setSaving(false);
-      await client.invalidateQueries({ queryKey: templateKeys.templates });
-      onClose();
     }
+    // The manager does not wait for the gallery's new read, which can be slow.
+    onClose();
+    await client.invalidateQueries({ queryKey: templateKeys.templates });
   };
 
   /** Escape, or back: Cancel, which waits for what is under way. */
@@ -186,22 +184,13 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
     }
   };
 
+  const modal = useModalDialog(cancelUnlessSaving);
+
   return (
     <dialog
-      ref={dialog}
+      {...modal}
       className={`${styles.dialog ?? ''} ${styles.wide ?? ''}`}
       aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        cancelUnlessSaving();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          cancelUnlessSaving();
-        }
-      }}
     >
       <h2 id={titleId} className={styles.title}>
         {t('templates.manager.title')}

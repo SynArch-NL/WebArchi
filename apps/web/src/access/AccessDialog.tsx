@@ -4,7 +4,7 @@
 // which the dialog shows. Archi has no counterpart; the texts are the web's own.
 
 import { AppApiError, type GrantRole } from '@webarchi/app-api-client';
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
@@ -26,7 +26,6 @@ function messageOf(error: unknown): string {
 
 export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
   const { t, i18n } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const findId = useId();
   const grants = useGrants(modelId);
@@ -41,7 +40,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
   const directory = useDirectory(query, query.length > 0);
   const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
 
-  useModalDialog(dialog);
+  const modal = useModalDialog(onClose);
 
   const granted = new Set(grants.data?.items.map((item) => item.user.id) ?? []);
   const matches = (directory.data?.items ?? []).filter((user) => !granted.has(user.id));
@@ -49,20 +48,9 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
 
   return (
     <dialog
-      ref={dialog}
+      {...modal}
       className={`${dialogStyles.dialog} ${styles.dialog}`}
       aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          onClose();
-        }
-      }}
     >
       <h2 id={titleId} className={dialogStyles.title}>
         {t('access.title', { name })}

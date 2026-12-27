@@ -46,9 +46,8 @@ export interface FontDialogProps {
 
 export function FontDialog({ font, onChoose, onCancel }: FontDialogProps) {
   const { t } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null);
   const first = useRef<HTMLInputElement>(null);
-  useModalDialog(dialog, first);
+  const modal = useModalDialog(onCancel, first);
   const titleId = useId();
   const listId = useId();
   const [name, setName] = useState(font.name);
@@ -74,20 +73,12 @@ export function FontDialog({ font, onChoose, onCancel }: FontDialogProps) {
   };
   return (
     <dialog
-      ref={dialog}
+      {...modal}
       className={styles.dialog}
       aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onCancel();
-      }}
       onKeyDown={(event) => {
-        // The keys stay in the dialog, as in ConfirmDialog.
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          onCancel();
-        } else if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+        modal.onKeyDown(event);
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
           event.preventDefault();
           choose();
         }

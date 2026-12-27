@@ -3,19 +3,38 @@
 // lint rule refuses `showModal()` elsewhere (#305). In the touch shell, back cancels it as Escape
 // does (#220).
 //
-// The component alone ends its dialog, by unmounting it: its `onCancel` prevents every `cancel` and
-// ends the dialog, or lets it wait, as one that saves does. A browser honours that only a few times
-// between two actions of the user: in Chromium the second or third Escape in a row, or back on an
-// Android phone, sends a `cancel` that cannot be prevented, and closes the dialog. So that no dialog
-// goes while its component is there (#595):
-// - Escape does not get to the browser: a dialog that takes the key itself prevents it, and any other
-//   Escape, such as one while no control has the focus, becomes a `cancel` that can be prevented;
+// It is also the one way that such a dialog is cancelled. The component says what its Cancel does,
+// and spreads what the hook gives on its `<dialog>`; the same lint rule refuses an `onCancel` there.
+// So every dialog answers these alone (#595):
+// - its own `cancel`, not the one of a file input in it, whose chooser the user left, nor the one of a
+//   question within it: React passes both on to the `onCancel` of every dialog around them;
+// - an Escape that no input method took: within a composition, the key only drops what is composed.
+//
+// The component alone ends its dialog, by unmounting it: its Cancel does so, or waits, as in one that
+// saves. A browser lets a page hold a `cancel` back only a few times between two actions of the user:
+// in Chromium the second or third Escape in a row sends one that cannot be prevented, and closes the
+// dialog. So that no dialog goes while its component is there (#595):
+// - Escape does not get to the browser: the dialog that has the focus answers it, and the one on top
+//   while no control has the focus;
 // - a dialog that the browser closes all the same is shown again at once, with its fields as they
 //   were and the focus where it was, so that what it waits for is still told.
 
-import { useEffect, type RefObject } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  type KeyboardEventHandler,
+  type RefObject,
+} from 'react';
 
 import { useDialogBackLayer } from '../shells/backLayers.tsx';
+
+/** What the hook gives a modal dialog, which its component spreads: `<dialog {...modal}>`. */
+export interface ModalDialogProps {
+  readonly ref: RefObject<HTMLDialogElement | null>;
+  /** Keeps the keys in the dialog and answers Escape; a dialog with keys of its own calls it first. */
+  readonly onKeyDown: KeyboardEventHandler<HTMLDialogElement>;
+}
 
 /** A modal dialog whose component is there, and what shows it, also when the browser closed it. */
 interface Shown {
@@ -31,15 +50,27 @@ function inPage(): Shown[] {
   return dialogs.filter(({ element }) => element.isConnected);
 }
 
-/** A `cancel` that the component can prevent, as the browser's first ones are. */
-function askToCancel(element: HTMLDialogElement): void {
-  element.dispatchEvent(new Event('cancel', { cancelable: true }));
+/**
+ * An Escape that is for a dialog: no control took it, and no input method. A browser that ends a
+ * composition before it sends the key tells so by the key code alone.
+ */
+function isEscape(event: KeyboardEvent): boolean {
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- nothing else tells it
+  const composed = event.isComposing || event.keyCode === 229;
+  return event.key === 'Escape' && !composed && !event.defaultPrevented;
 }
 
+/**
+ * Shows the dialog that takes the props returned.
+ * @param cancel what Cancel does: it ends the dialog, or does nothing while the dialog has to wait
+ * @param first the control that has the focus when the dialog opens
+ */
 export function useModalDialog(
-  dialog: RefObject<HTMLDialogElement | null>,
+  cancel: () => void,
   first?: RefObject<HTMLElement | null>,
-): void {
+): ModalDialogProps {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const cancelled = useEffectEvent(cancel);
   useDialogBackLayer(dialog);
   useEffect(() => {
     const element = dialog.current;
@@ -66,22 +97,23 @@ export function useModalDialog(
         before?.focus();
       },
     };
+    const isOnTop = () => inPage().at(-1) === shown;
     const onFocus = ({ target }: FocusEvent) => {
       if (target instanceof HTMLElement) {
         focused = target;
       }
     };
     const onCancel = (event: Event) => {
-      // Not the `cancel` of a file input in the dialog, or of a dialog within it.
+      // Not the one of a file input in the dialog, which bubbles.
       if (event.target !== element) {
         return;
       }
+      event.preventDefault();
       answered = !event.cancelable;
-      if (inPage().at(-1) !== shown) {
-        // Chromium cancels and closes the dialog under one that it closed and that was shown again
-        // in the same go. What the user asks is for the dialog on top alone.
-        event.preventDefault();
-        event.stopImmediatePropagation();
+      // Chromium cancels and closes the dialog under one that it closed and that was shown again in
+      // the same go. What the user asks is for the dialog on top alone.
+      if (isOnTop()) {
+        cancelled();
       }
     };
     const onClose = () => {
@@ -93,27 +125,26 @@ export function useModalDialog(
           each.show();
         }
       }
-      if (!asked) {
-        askToCancel(element);
+      if (!asked && isOnTop()) {
+        cancelled();
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && inPage().at(-1) === shown) {
+      if (isEscape(event) && isOnTop()) {
         event.preventDefault();
-        askToCancel(element);
+        cancelled();
       }
     };
     element.addEventListener('focusin', onFocus);
-    // Before React's own listener, which calls the component's `onCancel`.
-    element.addEventListener('cancel', onCancel, true);
+    element.addEventListener('cancel', onCancel);
     element.addEventListener('close', onClose);
-    // After React's own, so that the keys that a dialog takes itself do not come here.
+    // After React's own, so that the keys pressed in a dialog do not come here.
     document.addEventListener('keydown', onKeyDown);
     dialogs.push(shown);
     shown.show();
     return () => {
       element.removeEventListener('focusin', onFocus);
-      element.removeEventListener('cancel', onCancel, true);
+      element.removeEventListener('cancel', onCancel);
       element.removeEventListener('close', onClose);
       document.removeEventListener('keydown', onKeyDown);
       dialogs.splice(dialogs.indexOf(shown), 1);
@@ -121,5 +152,18 @@ export function useModalDialog(
         opener.focus();
       }
     };
-  }, [dialog, first]);
+  }, [first]);
+  return {
+    ref: dialog,
+    onKeyDown(event) {
+      // The keys of a modal dialog stay in it: React passes them on to the components that render it,
+      // such as the model tree, whose Enter would cancel the activation of a button here, and to the
+      // workbench's Undo and Redo keys.
+      event.stopPropagation();
+      if (isEscape(event.nativeEvent)) {
+        event.preventDefault();
+        cancel();
+      }
+    },
+  };
 }
