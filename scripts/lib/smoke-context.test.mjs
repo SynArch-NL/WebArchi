@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createClient } from '../../tests/integration/smoke/clients.mjs';
 import { createContext } from '../../tests/integration/smoke/context.mjs';
+import { MODEL_FILES, createModels } from '../../tests/integration/smoke/models.mjs';
 import { roleSteps } from '../../tests/integration/smoke/roles.mjs';
 import { SMOKE_ROLE_USERS, smokeRoleEmail } from './app-api-secrets.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
@@ -55,6 +56,7 @@ const clientOver = (send, options = {}) =>
     fetch: send,
     origins: [APP],
     readBudgetMs: 1000,
+    writeBudgetMs: 1000,
     credential: () => ({}),
     ...options,
   });
@@ -103,7 +105,49 @@ describe('a client of the smoke suite', () => {
     expect([response.status, json.code]).toEqual([403, 'Forbidden']);
   });
 
-  it('ends a read and a POST that are not answered within the budget of a read', async () => {
+  it('reads a text with the type that is asked for, and fails a read that is refused', async () => {
+    const { send, calls } = fakeFetch(({ path }) =>
+      path === '/' ? { json: 'a page' } : { status: 404 },
+    );
+    const reader = clientOver(send);
+    const { body } = await reader.getText(`${APP}/`, 'text/html');
+    expect([body, calls[0]?.headers.get('accept')]).toEqual(['"a page"', 'text/html']);
+    await expect(reader.getText(`${APP}/none`, 'text/html')).rejects.toThrow(
+      `GET ${APP}/none answered HTTP 404`,
+    );
+  });
+
+  it('answers any call with its JSON, whatever its status, and asks for JSON', async () => {
+    const { send, calls } = fakeFetch(({ method }) =>
+      method === 'DELETE' ? { status: 204 } : { status: 400, json: { code: 'LastOwner' } },
+    );
+    const owner = clientOver(send, { credential: () => ({ authorization: 'Bearer owner' }) });
+    const url = `${APP}/api/models/one/access/two`;
+    const changed = await owner.callJson(url, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: '{"role":"reader"}',
+    });
+    expect([changed.response.status, changed.json]).toEqual([400, { code: 'LastOwner' }]);
+    const taken = await owner.callJson(url, { method: 'DELETE' });
+    expect([taken.response.status, taken.json]).toEqual([204, undefined]);
+    expect(
+      calls.map(({ method, headers, body }) => [method, Object.fromEntries(headers), body]),
+    ).toEqual([
+      [
+        'PUT',
+        {
+          accept: 'application/json',
+          authorization: 'Bearer owner',
+          'content-type': 'application/json',
+        },
+        { role: 'reader' },
+      ],
+      ['DELETE', { accept: 'application/json', authorization: 'Bearer owner' }, undefined],
+    ]);
+  });
+
+  it('ends a read, a POST, and any other call that is not answered within its budget', async () => {
     // An app that never answers: only the signal of the call ends it.
     /** @type {typeof fetch} */
     const send = (_url, init) =>
@@ -114,13 +158,57 @@ describe('a client of the smoke suite', () => {
         }
         signal.addEventListener('abort', () => reject(signal.reason));
       });
-    const reader = clientOver(send, { readBudgetMs: 20 });
+    const reader = clientOver(send, { readBudgetMs: 20, writeBudgetMs: 40 });
     await expect(reader.getJson(`${APP}/api/models`)).rejects.toThrow(
       `GET ${APP}/api/models took more than its budget of 20 ms`,
     );
     await expect(reader.postJson(`${APP}/api/models`, {})).rejects.toMatchObject({
       name: 'TimeoutError',
     });
+    const started = performance.now();
+    await expect(reader.callJson(`${APP}/api/models`)).rejects.toMatchObject({
+      name: 'TimeoutError',
+    });
+    expect(performance.now() - started).toBeGreaterThan(30);
+  });
+});
+
+describe('the models of the smoke suite', () => {
+  it('are imported and exported as the caller, and only a stored one is kept to be deleted', async () => {
+    const { send, calls } = fakeFetch(({ method, path }) =>
+      method === 'GET'
+        ? { status: path.includes('/gone/') ? 404 : 200 }
+        : path.endsWith('refused.archimate')
+          ? { status: 400, json: { code: 'InvalidFile' } }
+          : { status: 201, json: { id: 'stored' } },
+    );
+    const models = createModels({ appApiUrl: APP, readBudgetMs: 1000, writeBudgetMs: 1000 });
+    const editor = clientOver(send, { credential: () => ({ authorization: 'Bearer editor' }) });
+    const bytes = new TextEncoder().encode('a file');
+    const refused = await models.importModel(editor, bytes, 'refused.archimate');
+    expect([refused.response.status, refused.json.code]).toEqual([400, 'InvalidFile']);
+    expect(models.stored).toEqual([]);
+    await models.importModel(editor, bytes, 'this & that.archimate');
+    models.keep('made otherwise');
+    expect(models.stored).toEqual(['stored', 'made otherwise']);
+    expect((await models.exportModel(editor, 'stored')).bytes.length).toBeGreaterThan(0);
+    await expect(models.exportModel(editor, 'gone')).rejects.toThrow(
+      'export of gone answered HTTP 404',
+    );
+    expect(calls.map(({ path }) => path)).toEqual([
+      '/api/models/import?fileName=refused.archimate',
+      '/api/models/import?fileName=this%20%26%20that.archimate',
+      '/api/models/stored/export',
+      '/api/models/gone/export',
+    ]);
+    expect(calls.map(credentialOf)).toEqual(calls.map(() => ['Bearer editor', null]));
+  });
+
+  it('come from files that are there', () => {
+    for (const { name, path } of Object.values(MODEL_FILES)) {
+      expect(path.endsWith(`/${name}`)).toBe(true);
+      expect(readFileSync(path).length, name).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -165,6 +253,7 @@ function suiteOver({ refuse } = {}) {
     webUrl: WEB,
     readBudgetMs: 1000,
     writeBudgetMs: 1000,
+    caFile: 'no-certificate',
     adminSession: {
       current: async () => ({ token: `admin ${admin}` }),
       renew: async () => {
@@ -295,6 +384,7 @@ describe('the first sign-in of a user of the smoke suite', () => {
       webUrl: WEB,
       readBudgetMs: 1000,
       writeBudgetMs: 1000,
+      caFile: 'no-certificate',
       adminSession: { current: never, renew: never },
       clientCertificatesApply: () => true,
     });
@@ -316,7 +406,7 @@ describe('the modules of the smoke suite', () => {
   });
 
   it('take their step and their assert from the runner', () => {
-    expect(files.length).toBeGreaterThanOrEqual(7);
+    expect(files.length).toBeGreaterThanOrEqual(14);
     for (const file of files) {
       const text = readFileSync(join(REPO_ROOT, file), 'utf8');
       expect(text, file).not.toMatch(/function (assert|step|skip)\(/);

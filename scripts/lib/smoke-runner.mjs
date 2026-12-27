@@ -70,8 +70,9 @@ export class NotGiven extends Error {}
  * @typedef {object} Shared
  * @property {<Name extends keyof Values>(name: Name, value: Values[Name]) => void} give
  * @property {<Name extends keyof Values>(name: Name) => Values[Name]} need the value, or `NotGiven`
- * @property {(name: keyof Values) => void} withdraw takes away what no longer holds, such as a
- *   token whose session has ended
+ * @property {<Name extends keyof Values>(name: Name) => Values[Name] | undefined} withdraw takes
+ *   away what no longer holds, such as a token whose session has ended, and answers what it was, or
+ *   undefined when it is not there, as a clean-up after the steps asks for it
  */
 
 /**
@@ -95,7 +96,9 @@ export function createShared(described) {
       return /** @type {Values[typeof name]} */ (values[name]);
     },
     withdraw(name) {
+      const value = values[name];
       delete values[name];
+      return value;
     },
   };
 }

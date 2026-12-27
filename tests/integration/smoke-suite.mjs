@@ -6,7 +6,8 @@
 //
 // This file is the order of the run, its floor, and its verdict. The steps move into modules under
 // smoke/, which take a context with a client per caller (docs/testing.md, "How the suite is built";
-// #322); those of Trilibre, the models, the access to them, the web, and the templates are still here.
+// #322); still here are those of Trilibre, of the app-api's basics, and of the imports and exports,
+// and three that ask the web from inside its container.
 //
 //   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm smoke:integration'
 
@@ -36,7 +37,6 @@ import {
   sharedStreamArchive,
 } from '../../packages/archimate-io/testing/index.ts';
 import { nestedFoldersModel, nestedFoldersXml } from '../../packages/core/testing/index.ts';
-import { readTemplate } from '../../packages/exchange/src/index.ts';
 import {
   REFERENCE_FILES,
   loadReferenceModel,
@@ -91,19 +91,32 @@ import {
   tryAsRole,
 } from '../../scripts/lib/healthydata-database.mjs';
 import { operationsSmoke } from './operations-smoke.mjs';
-import { MATRIX_IMAGE, MATRIX_OBJECTS, matrixModelFile } from './access-calls.mjs';
-import { accessMatrix } from './access-matrix.mjs';
-import { modelEventsSmoke } from './model-events-smoke.mjs';
 import { readSmoke } from './read-smoke.mjs';
+import {
+  editorAccessStep,
+  importedModelAccessStep,
+  modelAccessStep,
+  readerAccessStep,
+  takeoverStep,
+} from './smoke/access.mjs';
+import { accessMatrixSteps } from './smoke/access-matrix.mjs';
 import { JSON_HEADERS } from './smoke/clients.mjs';
 import { createContext } from './smoke/context.mjs';
+import {
+  matrixModelEndStep,
+  matrixModelRoleSteps,
+  matrixModelStep,
+} from './smoke/matrix-model.mjs';
+import { modelEventSteps } from './smoke/model-events.mjs';
+import { MODEL_FILES, newModelStep } from './smoke/models.mjs';
 import { roleSteps } from './smoke/roles.mjs';
 import { sessionSteps } from './smoke/sessions.mjs';
 import { signInLimitSteps } from './smoke/sign-in-limits.mjs';
 import { singleSignOnSteps } from './smoke/single-sign-on.mjs';
+import { templateStep } from './smoke/templates.mjs';
 import { concurrentCreateStep, ownAccountStep, userSteps } from './smoke/users.mjs';
-import { SMOKE_MAIL_DOMAIN } from '../../scripts/lib/app-api-secrets.mjs';
-import { anonymous, installSession } from '../../scripts/lib/app-api-session.mjs';
+import { webModelSteps, webSteps } from './smoke/web.mjs';
+import { installSession } from '../../scripts/lib/app-api-session.mjs';
 import {
   assert,
   createRunner,
@@ -130,8 +143,7 @@ const PLAIN_FETCH = globalThis.fetch;
  * smoke/ calls through the client of its caller. For the steps that are still in this file, and for
  * the read and the operations smoke, the global `fetch` is patched until they move (#322): their
  * calls to the app-api, through the web's /api included, carry the smoke stack's admin token, taken
- * at the first call; a step that tests the refusal marks its call `anonymous` or sends its own
- * credential.
+ * at the first call.
  */
 const APP_API_SESSION = installSession({ appApiUrl: APP_API_URL, webUrl: WEB_URL });
 /**
@@ -174,16 +186,17 @@ const context = createContext({
   webUrl: WEB_URL,
   readBudgetMs: READ_BUDGET_MS,
   writeBudgetMs: IMPORT_BUDGET_MS,
+  caFile: HEALTHYDATA.caFile,
   adminSession: APP_API_SESSION,
   clientCertificatesApply,
 });
-/** The tokens, the IDs, and the IRIs by role, for the steps that are still in this file. */
-const { tokens: ROLES, ids: ROLE_IDS, iris: ROLE_IRIS } = context.roles;
+/** The tokens by role, for the read and the operations smoke. */
+const { tokens: ROLES } = context.roles;
 
-async function get(url, { accept = 'application/json', authorization, dispatcher } = {}) {
+async function getJson(url, { dispatcher } = {}) {
   const { response, body } = await withinBudget(`GET ${url}`, READ_BUDGET_MS, async (signal) => {
     const response = await fetch(url, {
-      headers: { accept, ...(authorization === undefined ? {} : { authorization }) },
+      headers: { accept: 'application/json' },
       ...(dispatcher === undefined ? {} : { dispatcher }),
       signal,
     });
@@ -192,11 +205,6 @@ async function get(url, { accept = 'application/json', authorization, dispatcher
   if (!response.ok) {
     throw new Error(`GET ${url} answered HTTP ${response.status}`);
   }
-  return { response, body };
-}
-
-async function getJson(url, options) {
-  const { response, body } = await get(url, options);
   return { response, json: JSON.parse(body) };
 }
 
@@ -610,53 +618,14 @@ await step('app-api serves the installed metamodel', async () => {
 // in its last steps; a clean run still starts from `pnpm stack:test:down` and `up`.
 
 const ARCHI_TESTS = join(REPO_ROOT, 'archi-master', 'tests');
-const FIXTURES = join(REPO_ROOT, 'packages', 'archimate-io', 'test', 'fixtures');
-const MODEL_FILES = {
-  archisurance: {
-    name: 'Archisurance.archimate',
-    path: join(ARCHI_TESTS, 'com.archimatetool.testsupport/testdata/models/Archisurance.archimate'),
-  },
-  kitchenSink: {
-    name: 'kitchen-sink.saved.archimate',
-    path: join(FIXTURES, 'kitchen-sink', 'kitchen-sink.saved.archimate'),
-  },
-  edgeCases: {
-    name: 'edge-cases.archimate',
-    path: join(FIXTURES, 'archi-5.5', 'edge-cases.archimate'),
-  },
-};
 const imported = new Map();
 
-/** The models that the suite stores, which its last steps delete again. */
-const storedModels = [];
-
-async function importModel(bytes, fileName) {
-  const started = performance.now();
-  const response = await fetch(
-    `${APP_API_URL}/api/models/import?fileName=${encodeURIComponent(fileName)}`,
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
-      body: bytes,
-      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-    },
-  );
-  const json = await response.json();
-  if (response.status === 201) {
-    storedModels.push(json.id);
-  }
-  return { response, json, durationMs: performance.now() - started };
-}
-
-async function exportModel(id) {
-  const started = performance.now();
-  const response = await fetch(`${APP_API_URL}/api/models/${id}/export`, {
-    signal: AbortSignal.timeout(READ_BUDGET_MS),
-  });
-  assert(response.ok, `export of ${id} answered HTTP ${response.status}`);
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  return { response, bytes, durationMs: performance.now() - started };
-}
+/**
+ * The import and the export of the context's models, as whoever the patched `fetch` stands for: the
+ * admin, and the editor in the operations smoke.
+ */
+const importModel = (bytes, fileName) => context.models.importModel({ fetch }, bytes, fileName);
+const exportModel = (id) => context.models.exportModel({ fetch }, id);
 
 /**
  * The opened model with the IDs that its stored copy gave the default folders. Opening a file
@@ -746,6 +715,7 @@ for (const [key, counts] of [
       `expected ${counts.images} images, got ${json.counts.images}`,
     );
     imported.set(key, json);
+    context.shared.give(key, json);
     return `${json.counts.triples} triples in ${Math.round(durationMs)} ms`;
   });
 }
@@ -868,7 +838,7 @@ await step(
     );
     const json = await response.json();
     if (response.status === 201) {
-      storedModels.push(json.id);
+      context.models.keep(json.id);
     }
     assert(
       response.status === 201,
@@ -1465,28 +1435,7 @@ await step('app-api answers an unknown model with 404', async () => {
 // The roles sign in before every part that calls as one of them.
 await roleSteps(context);
 await singleSignOnSteps(context);
-await step(
-  'the admin gives the reader of the suite read access to the demo model and the imported kitchen sink',
-  async () => {
-    if (ROLES.reader === undefined) {
-      return skip('no reader');
-    }
-    const models = [
-      DEMO_MODEL_ID,
-      ...(imported.has('kitchenSink') ? [imported.get('kitchenSink').id] : []),
-    ];
-    for (const id of models) {
-      const response = await fetch(`${APP_API_URL}/api/models/${id}/access/${ROLE_IDS.reader}`, {
-        method: 'PUT',
-        headers: JSON_HEADERS,
-        body: JSON.stringify({ role: 'reader' }),
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-      assert(response.status === 200, `the grant on ${id} answered HTTP ${response.status}`);
-    }
-    return `${models.length} models`;
-  },
-);
+await readerAccessStep(context);
 
 // The read smoke: every read route on the demo model and on the imported kitchen sink, against
 // their files, with a dataset fingerprint around it (read-smoke.mjs), as the reader.
@@ -1522,24 +1471,7 @@ await readSmoke({
 // an editor of the imported Archisurance first; the models the editor imports are the editor's,
 // which the cleanup takes into account.
 if (imported.has('archisurance')) {
-  await step(
-    'the admin makes the editor of the suite an editor of the imported Archisurance',
-    async () => {
-      if (ROLES.editor === undefined) {
-        return skip('no editor');
-      }
-      const response = await fetch(
-        `${APP_API_URL}/api/models/${imported.get('archisurance').id}/access/${ROLE_IDS.editor}`,
-        {
-          method: 'PUT',
-          headers: JSON_HEADERS,
-          body: JSON.stringify({ role: 'editor' }),
-          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-        },
-      );
-      assert(response.status === 200, `the grant answered HTTP ${response.status}`);
-    },
-  );
+  await editorAccessStep(context);
   const asEditor =
     ROLES.editor === undefined ? () => undefined : APP_API_SESSION.useToken(ROLES.editor);
   await operationsSmoke({
@@ -1558,370 +1490,7 @@ if (imported.has('archisurance')) {
 
 await step('the dataset still conforms to the shapes after the imports and edits', auditDataset);
 
-await step('web serves the application shell', async () => {
-  const { body } = await get(`${WEB_URL}/`, { accept: 'text/html' });
-  assert(body.includes('<div id="root">'), 'index.html lacks the #root element');
-});
-
-// The workbench loads as a chunk of its own when a model opens: the main script names it.
-await step('web serves the script of the workbench', async () => {
-  const { body } = await get(`${WEB_URL}/`, { accept: 'text/html' });
-  const main = /<script type="module" crossorigin src="(\/assets\/[^"]+\.js)"/.exec(body)?.[1];
-  assert(main !== undefined, 'index.html loads no script');
-  const script = await fetch(`${WEB_URL}${main}`, { signal: AbortSignal.timeout(10_000) });
-  assert(script.ok, `the main script answered ${script.status}`);
-  const workbench = /assets\/Workbench-[\w-]+\.js/.exec(await script.text())?.[0];
-  assert(workbench !== undefined, 'the main script names no workbench chunk');
-  const chunk = await fetch(`${WEB_URL}/${workbench}`, { signal: AbortSignal.timeout(10_000) });
-  assert(chunk.ok, `the workbench chunk answered ${chunk.status}`);
-  return `/${workbench}, ${(await chunk.arrayBuffer()).byteLength} bytes`;
-});
-
-// Compression (performance plan F6, #72): the scripts, the styles, the app-api's JSON, the Open
-// Exchange export (#242), and the .archimate export of a model without images (#264) travel
-// gzipped when the client accepts it, and as they are when it does not, with the same content.
-// The archives are not gzipped; the event stream of a model is never gzipped, or nginx would hold
-// its events back.
-await step(
-  'web serves scripts, styles, JSON, XML, and the .archimate export gzipped when the client accepts it',
-  async () => {
-    const { body } = await get(`${WEB_URL}/`, { accept: 'text/html' });
-    const script = /<script type="module" crossorigin src="(\/assets\/[^"]+\.js)"/.exec(body)?.[1];
-    const style = /<link rel="stylesheet" crossorigin href="(\/assets\/index-[^"]+\.css)"/.exec(
-      body,
-    )?.[1];
-    assert(script !== undefined, 'index.html loads no script');
-    assert(style !== undefined, 'index.html loads no style');
-    const served = [];
-    for (const [path, accept] of [
-      [script, '*/*'],
-      [style, 'text/css'],
-      // The relationship rules and viewpoints of the installed metamodel: well above 1 kB.
-      ['/api/metamodel', 'application/json'],
-      // Without a language: one of the query would mark the file as it is (#252).
-      [`/api/models/${DEMO_MODEL_ID}/export?format=exchange`, 'application/xml'],
-      // The .archimate file of a model without images: plain XML as a stream of bytes, which the
-      // web gzips on the export's route alone (#264).
-      [`/api/models/${DEMO_MODEL_ID}/export`, 'application/octet-stream'],
-    ]) {
-      // Each read within its own budget, its body read before the next one starts.
-      const read = async (encoding) => {
-        const response = await fetch(`${WEB_URL}${path}`, {
-          headers: { accept, 'accept-encoding': encoding },
-          signal: AbortSignal.timeout(READ_BUDGET_MS),
-        });
-        return { response, body: await response.arrayBuffer() };
-      };
-      const gzipped = await read('gzip');
-      assert(gzipped.response.ok, `${path} answered HTTP ${gzipped.response.status}`);
-      assert(gzipped.response.headers.get('content-encoding') === 'gzip', `${path} is not gzipped`);
-      assert(
-        (gzipped.response.headers.get('vary') ?? '').toLowerCase().includes('accept-encoding'),
-        `${path} does not vary by Accept-Encoding`,
-      );
-      const plain = await read('identity');
-      assert(plain.response.ok, `${path} answered HTTP ${plain.response.status} without gzip`);
-      assert(
-        plain.response.headers.get('content-encoding') === null,
-        `${path} is encoded for a client that accepts no gzip`,
-      );
-      // fetch decodes the gzipped answer: it holds the same bytes as the plain one. The export
-      // writes nothing of the time, and nothing changes the demo model between the two reads.
-      assert(
-        Buffer.compare(Buffer.from(gzipped.body), Buffer.from(plain.body)) === 0,
-        `${path} differs between its gzipped and its plain answer`,
-      );
-      served.push(`${path} ${plain.body.byteLength} bytes`);
-    }
-    // The archives stay as they are (#264): the .archimate file of a model with images, a stream
-    // of bytes as the one without, names the coding identity; the CSV zip, of a type nginx does not
-    // compress, names none.
-    const withImages = imported.get('kitchenSink');
-    assert(withImages !== undefined, 'the kitchen sink was not imported');
-    for (const [path, coding] of [
-      [`/api/models/${withImages.id}/export`, 'identity'],
-      [`/api/models/${DEMO_MODEL_ID}/export?format=csv`, null],
-    ]) {
-      const response = await fetch(`${WEB_URL}${path}`, {
-        headers: { 'accept-encoding': 'gzip' },
-        signal: AbortSignal.timeout(READ_BUDGET_MS),
-      });
-      const encoding = response.headers.get('content-encoding');
-      await response.arrayBuffer();
-      assert(response.ok, `${path} answered HTTP ${response.status}`);
-      assert(encoding === coding, `${path} is encoded as ${encoding}`);
-    }
-    // A request through a proxy, which nginx knows by its Via header, as behind the reverse proxy of
-    // the preview or production, is answered gzipped too (gzip_proxied).
-    const proxied = await fetch(`${WEB_URL}/api/metamodel`, {
-      headers: { accept: 'application/json', 'accept-encoding': 'gzip', via: '1.1 proxy' },
-      signal: AbortSignal.timeout(READ_BUDGET_MS),
-    });
-    assert(proxied.ok, `/api/metamodel through a proxy answered HTTP ${proxied.status}`);
-    const proxiedEncoding = proxied.headers.get('content-encoding');
-    await proxied.arrayBuffer();
-    assert(proxiedEncoding === 'gzip', '/api/metamodel through a proxy is not gzipped');
-    const stream = await fetch(`${WEB_URL}/api/models/${DEMO_MODEL_ID}/events`, {
-      headers: { accept: 'text/event-stream', 'accept-encoding': 'gzip' },
-      signal: AbortSignal.timeout(READ_BUDGET_MS),
-    });
-    assert(stream.ok, `the event stream answered HTTP ${stream.status}`);
-    const encoding = stream.headers.get('content-encoding');
-    await stream.body?.cancel();
-    assert(encoding === null, `the event stream is encoded as ${encoding}`);
-    return served.join(', ');
-  },
-);
-
-// BREACH (#252, the user's choice of 2026-11-28): the answers that render text of the request
-// beside a model's content name the coding `identity`, which nginx's gzip leaves as it is, and the
-// client gets them so: the label previews, and the Open Exchange export with the query's metadata
-// or language, also when the query encodes their names. The view itself is still compressed, and
-// so is the export without metadata (#242).
-await step('web sends the answers that render text of the request uncompressed', async () => {
-  // Text of the request, rendered back with the object's name: well above 1 kB.
-  const expression = encodeURIComponent(`${'request text '.repeat(100)}\${name}`);
-  const read = async (path) => {
-    const response = await fetch(`${WEB_URL}${path}`, {
-      headers: { 'accept-encoding': 'gzip' },
-      signal: AbortSignal.timeout(READ_BUDGET_MS),
-    });
-    const body = await response.arrayBuffer();
-    assert(response.ok, `${path.split('?')[0]} answered HTTP ${response.status}`);
-    return { encoding: response.headers.get('content-encoding'), bytes: body.byteLength };
-  };
-  const model = `/api/models/${DEMO_MODEL_ID}`;
-  const view = await read(`${model}/views/4056`);
-  assert(view.encoding === 'gzip', `the view itself is not compressed (${view.encoding})`);
-  // Without metadata or a language, the Open Exchange export is compressed (#242).
-  const plainExport = await read(`${model}/export?format=exchange`);
-  assert(
-    plainExport.encoding === 'gzip',
-    `the export without metadata is not compressed (${plainExport.encoding})`,
-  );
-  const marked = [
-    `${model}/views/4056/label-preview?component=4103&expression=${expression}`,
-    // The folder of the business actors, which holds them itself.
-    `${model}/tree/fa63373b/label-preview?expression=${expression}`,
-    `${model}/export?format=exchange&dc.title=Archisurance`,
-    `${model}/export?format=exchange&d%63.title=Archisurance`,
-    `${model}/export?format=exchange&language=en`,
-  ];
-  const sizes = [];
-  for (const path of marked) {
-    const answer = await read(path);
-    const route = path.split('?')[0];
-    assert(answer.encoding === 'identity', `${route} came as ${answer.encoding}`);
-    assert(answer.bytes > 1024, `${route} is ${answer.bytes} bytes, below gzip's 1 kB`);
-    sizes.push(answer.bytes);
-  }
-  return `the view compressed; ${sizes.join(', ')} bytes as they are`;
-});
-
-// Conditional reads (performance plan F9, #77): a read through the web answers its ETag, which
-// nginx makes weak as it compresses the answer, and the same read with that ETag answers 304.
-await step('web answers 304 to the ETag of an unchanged read', async () => {
-  const path = `/api/models/${DEMO_MODEL_ID}/tree`;
-  const read = (headers) =>
-    fetch(`${WEB_URL}${path}`, {
-      headers: { accept: 'application/json', 'accept-encoding': 'gzip', ...headers },
-      signal: AbortSignal.timeout(READ_BUDGET_MS),
-    });
-  const first = await read({});
-  assert(first.ok, `${path} answered HTTP ${first.status}`);
-  await first.arrayBuffer();
-  const etag = first.headers.get('etag') ?? '';
-  assert(etag.startsWith('W/"'), `${path} answered the ETag ${etag || 'none'}, not a weak one`);
-  assert(
-    first.headers.get('cache-control') === 'private, no-cache',
-    `${path} answered Cache-Control ${first.headers.get('cache-control')}`,
-  );
-  const again = await read({ 'if-none-match': etag });
-  await again.arrayBuffer();
-  assert(again.status === 304, `${path} answered HTTP ${again.status} to its own ETag`);
-  return `${path}: ${etag}, then 304`;
-});
-
-// The icons that the model tree shows, copied from Archi (scripts/generate-icons.mjs), with the
-// @2x image for dense screens.
-await step("web serves Archi's icons of the model tree", async () => {
-  const sizes = [];
-  for (const path of ['/icons/archimate/business-actor.png', '/icons/folder-default@2x.png']) {
-    const response = await fetch(`${WEB_URL}${path}`, { signal: AbortSignal.timeout(10_000) });
-    assert(response.ok, `${path} answered ${response.status}`);
-    const type = response.headers.get('content-type');
-    assert(type === 'image/png', `${path} is served as ${type}`);
-    sizes.push(`${path} ${(await response.arrayBuffer()).byteLength} bytes`);
-  }
-  return sizes.join(', ');
-});
-
-await step('web proxies /api to the app-api', async () => {
-  const { json } = await getJson(`${WEB_URL}/api/health`);
-  assert(json.service === 'webarchi-app-api', 'proxied response is not from the app-api');
-});
-
-// The web over TLS (ADR-0016): the certificate of its sidecar web-cert, from the stack's CA, for
-// the stack's name of the web and localhost, which the scripts on this machine use.
-await step("web serves TLS with its sidecar's certificate from the stack's CA", async () => {
-  if (!WEB_URL.startsWith('https:')) {
-    return skip(`${WEB_URL} is not https`);
-  }
-  const certificate = await checkServerCertificate({ url: WEB_URL, caFile: HEALTHYDATA.caFile });
-  assert(
-    certificate.subject.includes('CN=web.webarchi-smoke.test'),
-    `the web's certificate is for ${certificate.subject}`,
-  );
-  return `${certificate.subject}, ${certificate.hoursLeft} hours left`;
-});
-
-// A plain-HTTP request on the TLS port (nginx's 497) lands on the HTTPS page of the same host.
-await step('web redirects a plain-HTTP request on its TLS port to https', async () => {
-  if (!WEB_URL.startsWith('https:')) {
-    return skip(`${WEB_URL} is not https`);
-  }
-  const plain = new URL(WEB_URL);
-  plain.protocol = 'http:';
-  const response = await fetch(`${plain.origin}/#/models/x`, {
-    redirect: 'manual',
-    signal: AbortSignal.timeout(READ_BUDGET_MS),
-  });
-  assert(response.status === 301, `the plain request answered ${response.status}`);
-  const location = response.headers.get('location');
-  assert(location === `${new URL(WEB_URL).origin}/`, `the redirect goes to ${location}`);
-  const kept = response.headers.get('cache-control');
-  assert(kept === null, `the redirect says Cache-Control: ${kept}`);
-  return location;
-});
-
-// HSTS is for a DNS name only (the preview's); from localhost a browser would upgrade every other
-// local port for a day.
-await step('web sends no Strict-Transport-Security from localhost', async () => {
-  const response = await fetch(`${WEB_URL}/`, { signal: AbortSignal.timeout(READ_BUDGET_MS) });
-  assert(response.ok, `the web answered ${response.status}`);
-  const header = response.headers.get('strict-transport-security');
-  assert(header === null, `the web sends Strict-Transport-Security: ${header}`);
-  const proxied = await fetch(`${WEB_URL}/api/health`, {
-    signal: AbortSignal.timeout(READ_BUDGET_MS),
-  });
-  assert(
-    proxied.headers.get('strict-transport-security') === null,
-    'the proxied /api answer sends Strict-Transport-Security',
-  );
-});
-
-// The security headers (#303, ADR-0016) come with everything that nginx sends: a page, a file, the
-// app-api's answers, its refusals, nginx's own error pages, and a 304, whose headers a browser puts
-// in the place of the stored ones. The smoke stack names one site that may show the web in a frame,
-// WEBARCHI_WEB_FRAME_ANCESTORS of its compose file. The GUI suite runs under the policy and holds
-// the pages to it.
-await step('web sends its security headers with every answer, its errors included', async () => {
-  const framedBy = 'frame-ancestors https://localhost:9443';
-  const read = async (path, headers = {}) => {
-    const response = await fetch(`${WEB_URL}${path}`, {
-      headers,
-      signal: AbortSignal.timeout(READ_BUDGET_MS),
-    });
-    const body = await response.text();
-    return { response, body, policy: response.headers.get('content-security-policy') ?? '' };
-  };
-  const page = await read('/');
-  const script = /<script type="module" crossorigin src="(\/assets\/[^"]+\.js)"/.exec(
-    page.body,
-  )?.[1];
-  assert(script !== undefined, 'index.html loads no script');
-  // The whole policy, so that no directive stands twice, of which a browser takes the first. The
-  // hashes of the two styles are the unit tests'.
-  const directives = page.policy
-    .replaceAll(/'sha256-[^']+'/g, "'sha256'")
-    .split(';')
-    .map((directive) => directive.trim());
-  assert(
-    directives.toSorted().join('; ') ===
-      [
-        "base-uri 'none'",
-        "connect-src 'self'",
-        "default-src 'none'",
-        "form-action 'none'",
-        framedBy,
-        "img-src 'self' data: blob:",
-        "object-src 'none'",
-        "script-src 'self'",
-        "style-src 'self' 'sha256' 'sha256'",
-        "worker-src 'none'",
-      ].join('; '),
-    `/ has the policy ${page.policy}`,
-  );
-  const seen = [];
-  for (const [path, status, type] of [
-    ['/', 200, 'text/html'],
-    [script, 200, 'application/javascript'],
-    ['/api/health', 200, 'application/json'],
-    // The app-api's own refusal, and nginx's own error page.
-    ['/api/no-such-route', 404, 'application/json'],
-    ['/assets/no-such-file.js', 404, 'text/html'],
-  ]) {
-    const { response, policy } = await read(path);
-    assert(response.status === status, `${path} answered HTTP ${response.status}`);
-    const served = response.headers.get('content-type') ?? '';
-    assert(served.startsWith(type), `${path} is served as ${served}`);
-    assert(policy === page.policy, `${path} has the policy ${policy || 'none'}`);
-    for (const [name, value] of [
-      ['x-content-type-options', 'nosniff'],
-      ['referrer-policy', 'same-origin'],
-    ]) {
-      const sent = response.headers.get(name);
-      assert(sent === value, `${path} is sent with ${name}: ${sent}`);
-    }
-    seen.push(`${path} ${status}`);
-  }
-  // What a browser may keep: a file whose name holds its hash, and no error; the page it asks for
-  // again.
-  const kept = async (path) => (await read(path)).response.headers.get('cache-control');
-  assert((await kept('/')) === 'no-cache', '/ may be kept');
-  assert((await kept(script)) === 'public, max-age=31536000, immutable', `${script} is not kept`);
-  assert((await kept('/assets/no-such-file.js')) === null, 'an error may be kept');
-  // An image of a model has a stricter policy of the app-api's own: it stays as it is, beside a
-  // second one that says only who may show it in a frame.
-  const model = imported.get('kitchenSink');
-  assert(model !== undefined, 'the kitchen sink was not imported');
-  const [image] = [...loadArchimateFile(readFileSync(MODEL_FILES.kitchenSink.path)).images.keys()];
-  const shown = await read(`/api/models/${model.id}/image?path=${encodeURIComponent(image)}`);
-  assert(shown.response.ok, `${image} answered HTTP ${shown.response.status}`);
-  assert(
-    shown.policy === `default-src 'none'; style-src 'unsafe-inline'; sandbox, ${framedBy}`,
-    `${image} has the policy ${shown.policy}`,
-  );
-  assert(
-    shown.response.headers.get('x-content-type-options') === 'nosniff',
-    `${image} is sent with ${shown.response.headers.get('x-content-type-options')}`,
-  );
-  // Asked again with its ETag, each of them answers 304 with the headers of its 200: nginx's own
-  // files, a read of the app-api, and the image.
-  for (const path of [
-    '/',
-    script,
-    `/api/models/${model.id}`,
-    `/api/models/${model.id}/image?path=${encodeURIComponent(image)}`,
-  ]) {
-    const first = await read(path);
-    const again = await read(path, { 'if-none-match': first.response.headers.get('etag') ?? '' });
-    assert(again.response.status === 304, `${path} answered its ETag ${again.response.status}`);
-    for (const name of [
-      'content-security-policy',
-      'x-content-type-options',
-      'referrer-policy',
-      'cache-control',
-    ]) {
-      const sent = again.response.headers.get(name);
-      assert(
-        sent !== null && sent === first.response.headers.get(name),
-        `the 304 of ${path} is sent with ${name}: ${sent}`,
-      );
-    }
-  }
-  return `${seen.join(', ')}, four 304s, and an image with its own policy; ${framedBy}`;
-});
+await webSteps(context);
 
 // The rate of the session routes (#303, ADR-0016), counted by the client: 10 a second and 100 at
 // once in the smoke stack, as wherever nothing else is set. The calls come from inside the web
@@ -2165,52 +1734,7 @@ await step(
   },
 );
 
-// The views load the images of a model through the web's own origin.
-await step('web proxies an image of a model with its type and headers', async () => {
-  const model = imported.get('kitchenSink');
-  assert(model !== undefined, 'the kitchen sink was not imported');
-  const [path, bytes] = [
-    ...loadArchimateFile(readFileSync(MODEL_FILES.kitchenSink.path)).images,
-  ][0];
-  // Asked as a browser asks, ready for gzip: an image is never encoded, so its ETag stays strong
-  // and answers its conditional read (#72).
-  const response = await fetch(
-    `${WEB_URL}/api/models/${model.id}/image?path=${encodeURIComponent(path)}`,
-    { headers: { 'accept-encoding': 'gzip' }, signal: AbortSignal.timeout(READ_BUDGET_MS) },
-  );
-  assert(response.ok, `${path} answered HTTP ${response.status}`);
-  assert(response.headers.get('content-type') === 'image/png', `${path} is not served as PNG`);
-  assert(
-    response.headers.get('content-encoding') === null,
-    `${path} is encoded as ${String(response.headers.get('content-encoding'))}`,
-  );
-  const etag = response.headers.get('etag') ?? '';
-  assert(etag.startsWith('"'), `${path} has the ETag ${etag}, not a strong one`);
-  assert(
-    (response.headers.get('content-security-policy') ?? '').includes('sandbox'),
-    `${path} is served without its sandbox`,
-  );
-  const body = new Uint8Array(await response.arrayBuffer());
-  assert(Buffer.compare(body, bytes) === 0, `${path} differs from its file`);
-  return `${path}, ${body.length} bytes`;
-});
-
-// nginx refuses a body above 1 MiB by default; an import must reach the app-api, which refuses
-// these bytes itself because they are no .archimate file. Nothing is written.
-await step('web passes an import above 1 MiB to the app-api', async () => {
-  const bytes = Buffer.alloc(2 * 1024 * 1024, 0x20);
-  const response = await fetch(`${WEB_URL}/api/models/import?fileName=large.archimate`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
-    body: bytes,
-    signal: AbortSignal.timeout(READ_BUDGET_MS),
-  });
-  const body = await response.text();
-  assert(response.status === 400, `import through the web answered HTTP ${response.status}`);
-  const json = JSON.parse(body);
-  assert(json.code === 'InvalidFile', `import through the web answered ${json.code}`);
-  return `${bytes.length} bytes reached the app-api`;
-});
+await webModelSteps(context);
 
 // What the logs of a stack hold of an import (#352). nginx buffers a request body above its buffer
 // (two memory pages, 8 kB on x86-64) to a temporary file and says so in its error log, the web
@@ -2269,7 +1793,7 @@ await step(
     );
     const json = await response.json();
     if (response.status === 201) {
-      storedModels.push(json.id);
+      context.models.keep(json.id);
     }
     assert(
       response.status === 201,
@@ -2330,787 +1854,29 @@ await step(
   },
 );
 
-// A new model as Archi creates one, and the delete of a model (iteration 9).
-await step('app-api creates a model as Archi does, and deletes it again', async () => {
-  const started = performance.now();
-  const response = await fetch(`${APP_API_URL}/api/models`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ name: 'Smoke model' }),
-    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-  });
-  const created = await response.json();
-  assert(
-    response.status === 201,
-    `the create answered HTTP ${response.status}: ${created.code ?? ''}`,
-  );
-  const createMs = performance.now() - started;
-  const { json: tree } = await getJson(`${APP_API_URL}/api/models/${created.id}/tree`);
-  assert(tree.items.length === 9, `the new model has ${tree.items.length} top-level folders`);
-  const views = tree.items.find((item) => item.folderType === 'diagrams');
-  const { json: content } = await getJson(
-    `${APP_API_URL}/api/models/${created.id}/tree/${views.id}`,
-  );
-  assert(
-    content.items.length === 1 && content.items[0].name === 'Default View',
-    'the new model has no "Default View"',
-  );
-  const { bytes } = await exportModel(created.id);
-  const file = loadArchimateFile(bytes);
-  assert(file.modelCheck.length === 0, "Archi's checker refuses the exported new model");
-  const deleted = await fetch(`${APP_API_URL}/api/models/${created.id}`, {
-    method: 'DELETE',
-    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-  });
-  assert(deleted.status === 204, `the delete answered HTTP ${deleted.status}`);
-  const gone = await fetch(`${APP_API_URL}/api/models/${created.id}`, {
-    signal: AbortSignal.timeout(READ_BUDGET_MS),
-  });
-  assert(gone.status === 404, `the deleted model answered HTTP ${gone.status}`);
-  return `create ${Math.round(createMs)} ms`;
-});
-
+await newModelStep(context);
 await sessionSteps(context);
 await userSteps(context);
 await ownAccountStep(context);
-// The access to models (ADR-0016, iteration 20 workset 6a): the owner's grant of a created model,
-// the grant administrator's view of a model without a grant, giving oneself access visibly, the
-// last owner kept, the grants that go with the model, and the cleanup.
-await step(
-  "app-api gives a model's creator its owner grant, shows the admin the grants but not the content, and keeps the last owner",
-  async () => {
-    const email = `smoke-owner-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
-    const password = 'a smoke password for the owner';
-    const created = await fetch(`${APP_API_URL}/api/users`, {
-      method: 'POST',
-      headers: JSON_HEADERS,
-      body: JSON.stringify({
-        email,
-        displayName: 'Smoke owner',
-        level: 'user',
-        password,
-        mustChangePassword: false,
-      }),
-      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-    });
-    const createdJson = await created.json();
-    assert(
-      created.status === 201,
-      `the create of the user answered HTTP ${created.status}: ${createdJson.code ?? ''}`,
-    );
-    const userId = createdJson.user.id;
-    return withCleanUp(
-      async () => {
-        const login = await context.signIn(email, password);
-        assert(login.response.status === 200, `the sign-in answered HTTP ${login.response.status}`);
-        const authorization = `Bearer ${login.json.token}`;
-        const model = await fetch(`${APP_API_URL}/api/models`, {
-          method: 'POST',
-          headers: { ...JSON_HEADERS, authorization },
-          body: JSON.stringify({ name: 'Smoke model with grants' }),
-          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-        });
-        const modelJson = await model.json();
-        assert(
-          model.status === 201,
-          `the create of the model answered HTTP ${model.status}: ${modelJson.code ?? ''}`,
-        );
-        const modelId = modelJson.id;
-        const accessUrl = `${APP_API_URL}/api/models/${modelId}/access`;
-        await withCleanUp(
-          async () => {
-            const { json: grants } = await getJson(accessUrl, { authorization });
-            assert(
-              grants.items.length === 1 &&
-                grants.items[0].role === 'owner' &&
-                grants.items[0].user.id === userId &&
-                grants.items[0].grantedBy === login.json.user.iri,
-              `the new model's grants are ${JSON.stringify(grants.items)}`,
-            );
-            // The admin (the suite's own session) sees the model without a role, and not its content.
-            const { json: list } = await getJson(`${APP_API_URL}/api/models`);
-            const listed = list.items.find((item) => item.id === modelId);
-            assert(
-              listed?.access.role === null && listed.access.manage === true,
-              `the admin's list shows the model as ${JSON.stringify(listed?.access)}`,
-            );
-            const refused = await fetch(`${APP_API_URL}/api/models/${modelId}`, {
-              headers: { accept: 'application/json' },
-              signal: AbortSignal.timeout(READ_BUDGET_MS),
-            });
-            const refusedJson = await refused.json();
-            assert(
-              refused.status === 403 &&
-                refusedJson.code === 'Forbidden' &&
-                refusedJson.required?.role === 'reader',
-              `the admin's read answered HTTP ${refused.status} ${refusedJson.code ?? ''}`,
-            );
-            const lowered = await fetch(`${accessUrl}/${userId}`, {
-              method: 'PUT',
-              headers: JSON_HEADERS,
-              body: JSON.stringify({ role: 'reader' }),
-              signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-            });
-            const loweredJson = await lowered.json();
-            assert(
-              lowered.status === 400 && loweredJson.code === 'LastOwner',
-              `lowering the last owner answered HTTP ${lowered.status} ${loweredJson.code ?? ''}`,
-            );
-            const { json: me } = await getJson(`${APP_API_URL}/api/session`);
-            const self = await fetch(`${accessUrl}/${me.user.id}`, {
-              method: 'PUT',
-              headers: JSON_HEADERS,
-              body: JSON.stringify({ role: 'reader' }),
-              signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-            });
-            assert(self.status === 200, `the admin's own grant answered HTTP ${self.status}`);
-            const { json: read } = await getJson(`${APP_API_URL}/api/models/${modelId}`);
-            assert(
-              read.access.role === 'reader' && read.access.manage === true,
-              `the admin reads the model as ${JSON.stringify(read.access)}`,
-            );
-            const { json: after } = await getJson(accessUrl);
-            assert(
-              after.items.length === 2 &&
-                after.items.some(
-                  (item) =>
-                    item.user.id === me.user.id &&
-                    item.role === 'reader' &&
-                    item.grantedBy === me.user.iri,
-                ),
-              `the grants after the admin's own are ${JSON.stringify(after.items)}`,
-            );
-            const adminDelete = await fetch(`${APP_API_URL}/api/models/${modelId}`, {
-              method: 'DELETE',
-              headers: { accept: 'application/json' },
-              signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-            });
-            const adminDeleteJson = await adminDelete.json();
-            assert(
-              adminDelete.status === 403 && adminDeleteJson.required?.role === 'owner',
-              `the reader's delete answered HTTP ${adminDelete.status} ${adminDeleteJson.code ?? ''}`,
-            );
-          },
-          async () => {
-            const deleted = await fetch(`${APP_API_URL}/api/models/${modelId}`, {
-              method: 'DELETE',
-              headers: { authorization },
-              signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-            });
-            assert(deleted.status === 204, `the owner's delete answered HTTP ${deleted.status}`);
-          },
-        );
-        // The grants went with the model; the cleanup finds what else is orphaned, if anything.
-        const { json: gone } = await getJson(accessUrl);
-        assert(gone.items.length === 0, `the deleted model still has ${gone.items.length} grants`);
-        const cleanup = await fetch(`${APP_API_URL}/api/access/cleanup`, {
-          method: 'POST',
-          headers: { accept: 'application/json' },
-          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-        });
-        const cleanupJson = await cleanup.json();
-        assert(
-          cleanup.status === 200 && Number.isInteger(cleanupJson.removed),
-          `the cleanup answered HTTP ${cleanup.status}: ${cleanupJson.code ?? ''}`,
-        );
-        return `owner grant, the admin's list and 403 with required, 400 LastOwner, a visible self-grant, 403 on the delete, the grants gone; cleanup removed ${cleanupJson.removed}`;
-      },
-      async () => {
-        const removed = await fetch(`${APP_API_URL}/api/users/${userId}`, {
-          method: 'DELETE',
-          headers: { accept: 'application/json' },
-          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-        });
-        if (removed.status !== 204) {
-          console.warn(`warning: the delete of ${email} answered HTTP ${removed.status}`);
-        }
-      },
-    );
-  },
-);
-
-// The access matrix and the other checks of workset 6b: the owner's matrix model, shared with the
-// reader and the editor, and a template of it; every route as every role; the list per role;
-// the editor's provenance; the owner's grant of an import; two concurrent creates of one address;
-// the limit on failed logins of one client at one address, also behind a forged X-Forwarded-For;
-// the limits cleared on the host; and the admin's takeover.
-const MATRIX = { modelId: undefined, templateId: undefined };
-const roleFetch = (role, url, init = {}) =>
-  fetch(url, {
-    ...init,
-    headers: {
-      accept: 'application/json',
-      ...init.headers,
-      authorization: `Bearer ${ROLES[role]}`,
-    },
-    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-  });
-const roleJson = async (role, url, init) => {
-  const response = await roleFetch(role, url, init);
-  /** @type {any} */
-  const json = response.status === 204 ? undefined : await response.json();
-  return { response, json };
-};
-
-await step(
-  'the owner of the suite imports the matrix model, shares it with the reader and the editor, and saves a template of it',
-  async () => {
-    if (ROLES.owner === undefined) {
-      return skip('no owner');
-    }
-    const model = await roleJson(
-      'owner',
-      `${APP_API_URL}/api/models/import?fileName=SmokeMatrix.archimate`,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/octet-stream' },
-        body: matrixModelFile(),
-      },
-    );
-    assert(
-      model.response.status === 201,
-      `the import answered HTTP ${model.response.status}: ${model.json.code ?? ''}`,
-    );
-    MATRIX.modelId = model.json.id;
-    const image = await roleJson(
-      'owner',
-      `${APP_API_URL}/api/models/${MATRIX.modelId}/operations`,
-      {
-        method: 'POST',
-        headers: JSON_HEADERS,
-        body: JSON.stringify({ operation: { type: 'addImage', ...MATRIX_IMAGE } }),
-      },
-    );
-    assert(
-      image.response.status === 200 && image.json.image === MATRIX_IMAGE.path,
-      `the image answered HTTP ${image.response.status} ${JSON.stringify(image.json)}`,
-    );
-    for (const role of ['reader', 'editor']) {
-      const given = await roleJson(
-        'owner',
-        `${APP_API_URL}/api/models/${MATRIX.modelId}/access/${ROLE_IDS[role]}`,
-        { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ role }) },
-      );
-      assert(
-        given.response.status === 200,
-        `the grant of ${role} answered HTTP ${given.response.status}`,
-      );
-    }
-    const template = await roleJson('owner', `${APP_API_URL}/api/templates`, {
-      method: 'POST',
-      headers: JSON_HEADERS,
-      body: JSON.stringify({
-        modelId: MATRIX.modelId,
-        name: 'Smoke matrix template',
-        thumbnails: [{ number: 1, png: MATRIX_IMAGE.data }],
-      }),
-    });
-    assert(
-      template.response.status === 201 && template.json.access.owner === true,
-      `the template answered HTTP ${template.response.status}: ${template.json?.code ?? ''}`,
-    );
-    MATRIX.templateId = template.json.id;
-    return `model ${MATRIX.modelId}, template ${MATRIX.templateId}`;
-  },
-);
-
-if (MATRIX.modelId !== undefined && MATRIX.templateId !== undefined) {
-  await accessMatrix({
-    step,
-    assert,
-    anonymous,
-    signInAgain: context.roles.signInAgain,
-    appApiUrl: APP_API_URL,
-    readBudgetMs: READ_BUDGET_MS,
-    writeBudgetMs: IMPORT_BUDGET_MS,
-    roles: ROLES,
-    ids: {
-      ...MATRIX_OBJECTS,
-      modelId: MATRIX.modelId,
-      templateId: MATRIX.templateId,
-      number: '1',
-      userId: ROLE_IDS.nobody,
-      index: '0',
-    },
-  });
-}
-
-await step('app-api lists the matrix model to each role as the role sees it', async () => {
-  if (MATRIX.modelId === undefined) {
-    return skip('no matrix model');
-  }
-  const seen = {};
-  for (const role of ['nobody', 'reader', 'editor', 'owner', 'modeladmin', 'admin']) {
-    const { response, json } = await roleJson(role, `${APP_API_URL}/api/models`);
-    assert(response.status === 200, `the list as ${role} answered HTTP ${response.status}`);
-    seen[role] = json.items.find((item) => item.id === MATRIX.modelId)?.access;
-  }
-  assert(seen.nobody === undefined, 'a user without a grant sees the matrix model');
-  assert(
-    seen.reader?.role === 'reader' && seen.reader.manage === false,
-    `the reader sees ${JSON.stringify(seen.reader)}`,
-  );
-  assert(seen.editor?.role === 'editor', `the editor sees ${JSON.stringify(seen.editor)}`);
-  assert(
-    seen.owner?.role === 'owner' && seen.owner.manage === true,
-    `the owner sees ${JSON.stringify(seen.owner)}`,
-  );
-  for (const role of ['modeladmin', 'admin']) {
-    assert(
-      seen[role]?.role === null && seen[role].manage === true,
-      `${role} sees ${JSON.stringify(seen[role])}`,
-    );
-  }
-  const templates = await roleJson('nobody', `${APP_API_URL}/api/templates`);
-  const listed = templates.json.items.find((item) => item.id === MATRIX.templateId);
-  assert(
-    listed?.access.owner === false && listed.access.manage === false,
-    `a user sees the template as ${JSON.stringify(listed?.access)}`,
-  );
-  return 'nobody: hidden; reader, editor, owner: their role; model admin and admin: no role, manage';
-});
-
-await step(
-  'a paste that names the matrix model as the model copied from gets its image as its editor, and not without a grant or as its reader',
-  async () => {
-    if (MATRIX.modelId === undefined) {
-      return skip('no matrix model');
-    }
-    // A model that a request names in its body is authorised like the one in its path (#289):
-    // the paste reads the images of its snapshot from the model that the snapshot names, for a
-    // caller with the role of a copy on it, and leaves them out otherwise.
-    const path = 'images/smoke-paste.png';
-    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
-    const added = await roleJson(
-      'owner',
-      `${APP_API_URL}/api/models/${MATRIX.modelId}/operations`,
-      {
-        method: 'POST',
-        headers: JSON_HEADERS,
-        body: JSON.stringify({
-          operation: { type: 'addImage', path, data: png.toString('base64') },
-        }),
-      },
-    );
-    assert(
-      added.response.status === 200 && added.json.image === path,
-      `the owner's image answered HTTP ${added.response.status} ${JSON.stringify(added.json)}`,
-    );
-    const seen = {};
-    for (const role of ['nobody', 'reader', 'editor']) {
-      const own = await roleJson(role, `${APP_API_URL}/api/models`, {
-        method: 'POST',
-        headers: JSON_HEADERS,
-        body: JSON.stringify({ name: `Smoke paste target of ${role}` }),
-      });
-      assert(own.response.status === 201, `the create answered HTTP ${own.response.status}`);
-      await withCleanUp(
-        async () => {
-          const search = await roleJson(
-            role,
-            `${APP_API_URL}/api/models/${own.json.id}/search?views=true`,
-          );
-          const view = search.json.matches?.find((match) => match.kind === 'view');
-          assert(view !== undefined, `the new model of ${role} shows no view`);
-          const pasted = await roleJson(
-            role,
-            `${APP_API_URL}/api/models/${own.json.id}/operations`,
-            {
-              method: 'POST',
-              headers: JSON_HEADERS,
-              body: JSON.stringify({
-                operation: {
-                  type: 'paste',
-                  view: view.id,
-                  snapshot: {
-                    model: MATRIX.modelId,
-                    viewClass: 'ArchimateDiagramModel',
-                    objects: [
-                      {
-                        eClass: 'DiagramModelImage',
-                        id: 'smoke-paste',
-                        imagePath: path,
-                        bounds: { eClass: 'Bounds', x: 0, y: 0, width: 100, height: 100 },
-                      },
-                    ],
-                    connections: [],
-                    concepts: [],
-                    profiles: [],
-                  },
-                  offset: { x: 0, y: 0 },
-                },
-              }),
-            },
-          );
-          assert(
-            pasted.response.status === 200 && pasted.json.pasted?.length === 1,
-            `the paste as ${role} answered HTTP ${pasted.response.status} ${JSON.stringify(pasted.json)}`,
-          );
-          const image = await roleFetch(
-            role,
-            `${APP_API_URL}/api/models/${own.json.id}/image?path=${encodeURIComponent(path)}`,
-          );
-          seen[role] = image.status;
-          await image.arrayBuffer();
-        },
-        async () => {
-          const removed = await roleFetch(role, `${APP_API_URL}/api/models/${own.json.id}`, {
-            method: 'DELETE',
-          });
-          if (removed.status !== 204) {
-            console.warn(
-              `warning: the delete of the paste target of ${role} answered HTTP ${removed.status}`,
-            );
-          }
-        },
-      );
-    }
-    assert(
-      seen.nobody === 404 && seen.reader === 404 && seen.editor === 200,
-      `the image in the own model answered ${JSON.stringify(seen)}`,
-    );
-    return 'the editor: copied; a user without a grant and the reader: left out';
-  },
-);
-
-await step(
-  "the editor's edit names the editor as the model's last change and as x-on-behalf-of in Trilibre's audit line",
-  async () => {
-    if (MATRIX.modelId === undefined || ROLES.editor === undefined) {
-      return skip('no matrix model');
-    }
-    const stepStarted = Date.now();
-    const { json: before } = await roleJson(
-      'editor',
-      `${APP_API_URL}/api/models/${MATRIX.modelId}`,
-    );
-    const edited = await roleJson(
-      'editor',
-      `${APP_API_URL}/api/models/${MATRIX.modelId}/operations`,
-      {
-        method: 'POST',
-        headers: JSON_HEADERS,
-        body: JSON.stringify({
-          operation: {
-            type: 'rename',
-            target: { kind: 'model' },
-            name: 'Smoke matrix model, renamed by the editor',
-            expected: before.version,
-          },
-        }),
-      },
-    );
-    assert(
-      edited.response.status === 200 && edited.json.lastChange?.by === ROLE_IRIS.editor,
-      `the edit answered HTTP ${edited.response.status}, last changed by ${edited.json?.lastChange?.by}`,
-    );
-    const applies = clientCertificatesApply();
-    if (applies !== true) {
-      return `the model names the editor; the audit log is not checked: ${applies}`;
-    }
-    const entries = parseAuditLines(readHealthyDataLog('test')).filter(
-      (entry) =>
-        entry.event === 'request' &&
-        entry.client === 'webarchi-app-api' &&
-        (entry.time === undefined || entry.time >= stepStarted - 1_000),
-    );
-    assert(
-      entries.some((entry) => entry.onBehalfOf === ROLE_IRIS.editor),
-      `no audit line since this step names ${ROLE_IRIS.editor} as onBehalfOf`,
-    );
-    return 'the model and the audit log name the editor';
-  },
-);
-
-// The event streams of open models (ADR-0019), through the web: the reader hears the editor's
-// edit, the editor's own stream does not, a grant taken away and the model's deletion end them.
-await modelEventsSmoke({
-  step,
-  assert,
-  skip,
-  anonymous,
-  webUrl: WEB_URL,
-  budgetMs: IMPORT_BUDGET_MS,
-  roles: ROLES,
-  roleIds: ROLE_IDS,
-  roleIris: ROLE_IRIS,
-});
-
-await step(
-  "a model the owner imports is the owner's, with the grant in the import's batch",
-  async () => {
-    if (ROLES.owner === undefined) {
-      return skip('no owner');
-    }
-    const bytes = readFileSync(MODEL_FILES.archisurance.path);
-    const imported = await roleJson(
-      'owner',
-      `${APP_API_URL}/api/models/import?fileName=${encodeURIComponent('Archisurance.archimate')}`,
-      { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: bytes },
-    );
-    assert(
-      imported.response.status === 201,
-      `the import answered HTTP ${imported.response.status}`,
-    );
-    await withCleanUp(
-      async () => {
-        const { json: grants } = await roleJson(
-          'owner',
-          `${APP_API_URL}/api/models/${imported.json.id}/access`,
-        );
-        assert(
-          grants.items.length === 1 &&
-            grants.items[0].role === 'owner' &&
-            grants.items[0].user.id === ROLE_IDS.owner,
-          `the imported model's grants are ${JSON.stringify(grants.items)}`,
-        );
-      },
-      async () => {
-        const deleted = await roleFetch('owner', `${APP_API_URL}/api/models/${imported.json.id}`, {
-          method: 'DELETE',
-        });
-        assert(deleted.status === 204, `the owner's delete answered HTTP ${deleted.status}`);
-      },
-    );
-    return 'one owner grant, by and to the importer';
-  },
-);
-
+await modelAccessStep(context);
+// The matrix and the roles' own calls work on the model that the owner imports first, and deletes near
+// the end.
+await matrixModelStep(context);
+await accessMatrixSteps(context);
+await matrixModelRoleSteps(context);
+await modelEventSteps(context);
+await importedModelAccessStep(context);
 await concurrentCreateStep(context);
 await signInLimitSteps(context);
-
-await step('the admin takes over the models a deleted user owned alone', async () => {
-  const email = `smoke-leaver-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
-  const password = 'a leaver password 1234';
-  const created = await fetch(`${APP_API_URL}/api/users`, {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify({
-      email,
-      displayName: 'Leaver',
-      level: 'user',
-      password,
-      mustChangePassword: false,
-    }),
-    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-  });
-  const createdJson = await created.json();
-  assert(created.status === 201, `the create of the user answered HTTP ${created.status}`);
-  const login = await context.signIn(email, password);
-  assert(login.response.status === 200, `the sign-in answered HTTP ${login.response.status}`);
-  const model = await fetch(`${APP_API_URL}/api/models`, {
-    method: 'POST',
-    headers: { ...JSON_HEADERS, authorization: `Bearer ${login.json.token}` },
-    body: JSON.stringify({ name: 'Smoke model of a leaver' }),
-    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-  });
-  const modelJson = await model.json();
-  assert(model.status === 201, `the create of the model answered HTTP ${model.status}`);
-  await withCleanUp(
-    async () => {
-      const { json: owned } = await getJson(`${APP_API_URL}/api/users/${createdJson.user.id}`);
-      assert(
-        owned.ownedModels?.some((item) => item.id === modelJson.id) === true,
-        `the user's owned models are ${JSON.stringify(owned.ownedModels)}`,
-      );
-      const deleted = await fetch(`${APP_API_URL}/api/users/${createdJson.user.id}`, {
-        method: 'DELETE',
-        headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-      assert(deleted.status === 204, `the delete of the user answered HTTP ${deleted.status}`);
-      const { json: grants } = await getJson(`${APP_API_URL}/api/models/${modelJson.id}/access`);
-      assert(
-        grants.items.length === 1 &&
-          grants.items[0].user.id === ROLE_IDS.admin &&
-          grants.items[0].role === 'owner' &&
-          grants.items[0].grantedBy === ROLE_IRIS.admin,
-        `the grants after the deletion are ${JSON.stringify(grants.items)}`,
-      );
-      const { json: read } = await getJson(`${APP_API_URL}/api/models/${modelJson.id}`);
-      assert(
-        read.access.role === 'owner',
-        `the admin reads the model as ${JSON.stringify(read.access)}`,
-      );
-    },
-    async () => {
-      const removed = await fetch(`${APP_API_URL}/api/models/${modelJson.id}`, {
-        method: 'DELETE',
-        headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-      if (removed.status !== 204) {
-        console.warn(`warning: the delete of ${modelJson.id} answered HTTP ${removed.status}`);
-      }
-    },
-  );
-  return 'the admin owns the model, by their own grant';
-});
-
-await step(
-  'the owner deletes the template and the matrix model, and their grants go with them',
-  async () => {
-    if (MATRIX.modelId === undefined) {
-      return skip('no matrix model');
-    }
-    if (MATRIX.templateId !== undefined) {
-      const template = await roleFetch(
-        'owner',
-        `${APP_API_URL}/api/templates/${MATRIX.templateId}`,
-        {
-          method: 'DELETE',
-        },
-      );
-      assert(
-        template.status === 204,
-        `the delete of the template answered HTTP ${template.status}`,
-      );
-    }
-    const model = await roleFetch('owner', `${APP_API_URL}/api/models/${MATRIX.modelId}`, {
-      method: 'DELETE',
-    });
-    assert(model.status === 204, `the delete of the model answered HTTP ${model.status}`);
-    const { json: grants } = await getJson(`${APP_API_URL}/api/models/${MATRIX.modelId}/access`);
-    assert(grants.items.length === 0, `${grants.items.length} grants are left`);
-    const cleanup = await fetch(`${APP_API_URL}/api/access/cleanup`, {
-      method: 'POST',
-      headers: { accept: 'application/json' },
-      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-    });
-    const cleanupJson = await cleanup.json();
-    assert(cleanup.status === 200, `the cleanup answered HTTP ${cleanup.status}`);
-    return `no grants left; the cleanup removed ${cleanupJson.removed}`;
-  },
-);
-
-// Templates (iteration 17): Save As Template of the demo model, the list, a thumbnail, the
-// download and upload of the .architemplate file, a new model from the template and from the
-// file, a rename, and the deletes, which leave no template behind.
-await step('app-api saves the demo model as a template and makes a new model from it', async () => {
-  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
-  const json = async (url, method, body) => {
-    const response = await fetch(`${APP_API_URL}${url}`, {
-      method,
-      // A request without a body has no media type: Fastify refuses an empty JSON body.
-      headers:
-        body === undefined
-          ? { accept: 'application/json' }
-          : { 'content-type': 'application/json', accept: 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-    });
-    return { response, json: response.status === 204 ? undefined : await response.json() };
-  };
-  const started = performance.now();
-  const saved = await json('/api/templates', 'POST', {
-    modelId: DEMO_MODEL_ID,
-    name: 'Smoke template',
-    description: 'From the demo model',
-    thumbnails: [{ number: 1, png: png.toString('base64') }],
-  });
-  assert(
-    saved.response.status === 201,
-    `the save answered HTTP ${saved.response.status}: ${saved.json.code ?? ''}`,
-  );
-  const saveMs = performance.now() - started;
-  const template = saved.json;
-  const templates = [template.id];
-  await withCleanUp(
-    async () => {
-      const { json: list } = await getJson(`${APP_API_URL}/api/templates`);
-      assert(
-        list.items.some((item) => item.id === template.id),
-        'the template is not listed',
-      );
-      const { json: models } = await getJson(`${APP_API_URL}/api/models`);
-      assert(
-        !models.items.some((item) => item.id === template.id),
-        'the template is listed as a model',
-      );
-      const { body: thumbnail } = await get(
-        `${APP_API_URL}/api/templates/${template.id}/thumbnails/1`,
-        {
-          accept: 'image/png',
-        },
-      );
-      assert(thumbnail.length > 0, 'the thumbnail is empty');
-
-      const download = await fetch(`${APP_API_URL}/api/templates/${template.id}/export`, {
-        signal: AbortSignal.timeout(READ_BUDGET_MS),
-      });
-      assert(download.ok, `the download answered HTTP ${download.status}`);
-      const bytes = new Uint8Array(await download.arrayBuffer());
-      const file = readTemplate(bytes);
-      assert(file.manifest.name === 'Smoke template', 'the manifest has another name');
-      assert(
-        loadArchimateFile(file.modelFile).modelCheck.length === 0,
-        "Archi's checker refuses the template's model",
-      );
-
-      const upload = await fetch(
-        `${APP_API_URL}/api/templates/import?fileName=smoke.architemplate`,
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
-          body: bytes,
-          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-        },
-      );
-      const uploaded = await upload.json();
-      assert(
-        upload.status === 201,
-        `the upload answered HTTP ${upload.status}: ${uploaded.code ?? ''}`,
-      );
-      templates.push(uploaded.id);
-
-      const renamed = await json(`/api/templates/${uploaded.id}`, 'PATCH', { name: 'Renamed' });
-      assert(renamed.json.name === 'Renamed', 'the rename did not take');
-
-      const created = await json('/api/models', 'POST', { templateId: template.id });
-      assert(
-        created.response.status === 201,
-        `the new model answered HTTP ${created.response.status}`,
-      );
-      storedModels.push(created.json.id);
-      assert(
-        created.json.name === '(new) Archisurance',
-        `the new model is called ${created.json.name}`,
-      );
-      const { bytes: exported } = await exportModel(created.json.id);
-      assert(
-        loadArchimateFile(exported).modelCheck.length === 0,
-        "Archi's checker refuses the new model",
-      );
-
-      const opened = await importModel(bytes, 'smoke.architemplate');
-      assert(opened.response.status === 201, `the open answered HTTP ${opened.response.status}`);
-      assert(
-        opened.json.name === '(new) Archisurance',
-        `the opened model is called ${opened.json.name}`,
-      );
-    },
-    async () => {
-      for (const id of templates) {
-        const deleted = await json(`/api/templates/${id}`, 'DELETE');
-        assert(
-          deleted.response.status === 204,
-          `the delete of template ${id} answered HTTP ${deleted.response.status}`,
-        );
-      }
-    },
-  );
-  const { json: after } = await getJson(`${APP_API_URL}/api/templates`);
-  assert(
-    !after.items.some((item) => templates.includes(item.id)),
-    'a deleted template is still listed',
-  );
-  return `save ${Math.round(saveMs)} ms`;
-});
+await takeoverStep(context);
+await matrixModelEndStep(context);
+await templateStep(context);
 
 // The suite leaves the smoke stack with the demo model only, as it found it.
 await step('app-api deletes the models that the suite imported', async () => {
+  const { stored } = context.models;
   const durations = [];
-  for (const id of storedModels) {
+  for (const id of stored) {
     const started = performance.now();
     const remove = () =>
       fetch(`${APP_API_URL}/api/models/${id}`, {
@@ -3121,12 +1887,15 @@ await step('app-api deletes the models that the suite imported', async () => {
     if (response.status === 403) {
       // A model another role of the suite imported: the admin gives themselves owner, visibly,
       // as a grant administrator does (decision 5.11), and deletes it then.
-      const self = await fetch(`${APP_API_URL}/api/models/${id}/access/${ROLE_IDS.admin}`, {
-        method: 'PUT',
-        headers: JSON_HEADERS,
-        body: JSON.stringify({ role: 'owner' }),
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
+      const self = await fetch(
+        `${APP_API_URL}/api/models/${id}/access/${context.clients.admin.id}`,
+        {
+          method: 'PUT',
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ role: 'owner' }),
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        },
+      );
       assert(self.status === 200, `the admin's own grant on ${id} answered HTTP ${self.status}`);
       response = await remove();
     }
@@ -3134,13 +1903,13 @@ await step('app-api deletes the models that the suite imported', async () => {
     durations.push(performance.now() - started);
   }
   const { json } = await getJson(`${APP_API_URL}/api/models`);
-  const left = json.items.filter((item) => storedModels.includes(item.id));
+  const left = json.items.filter((item) => stored.includes(item.id));
   assert(left.length === 0, `${left.length} deleted models are still listed`);
   assert(
     json.items.some((item) => item.id === DEMO_MODEL_ID),
     'the demo model is no longer listed',
   );
-  return `${storedModels.length} models, the slowest in ${Math.round(Math.max(...durations))} ms`;
+  return `${stored.length} models, the slowest in ${Math.round(Math.max(...durations))} ms`;
 });
 
 await step('the dataset still conforms to the shapes after the deletes', auditDataset);
