@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 
-// The connections of a gesture that follows another one before the view has read itself again (#603):
-// an element that is nested, taken out, and nested again keeps one connection per relationship
-// between the two objects, and elements added from the model tree one after the other get the
-// connections between them. Each is held to what the app-api stores (`storedView.ts`), which is what
-// Archi's commands leave, as Archi shows each one's result before the next
+// The connections that a nesting, a move out of an element, and a drop from the model tree add. An
+// element that leaves another one gets the connection of the relationship that the nesting stood for,
+// where Archi adds none (#604). A gesture that follows another one before the view has read itself again
+// counts what that one changed (#603): an element that is nested, taken out, and nested again keeps one
+// connection per relationship between the two objects, and elements added from the model tree one after
+// the other get the connections between them, as in Archi, which shows each result before the next
 // (CreateNestedArchimateConnectionsWithDialogCommand, ArchimateDNDEditPolicy). A gesture waits for a
-// read of the view of its own only when what came before it may matter to it.
+// read of the view of its own only when what came before it may matter to it. Each case is held to what
+// the app-api stores (`storedView.ts`).
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Operation, RelationsResponse } from '@webarchi/app-api-client';
@@ -21,6 +23,7 @@ import {
   drag,
   host,
   openView,
+  point,
   pointIn,
   redo,
   select,
@@ -175,9 +178,6 @@ describe('nesting an element again before the view has read itself', () => {
     });
     takeOut(CHILD.object);
     nest(CHILD.object);
-    await waitFor(() => {
-      expect(stored.sent).toHaveLength(2);
-    });
     reads.open();
     await answered(stored, 3);
     expect(connected(stored)).toEqual([['r1', PARENT.object, CHILD.object]]);
@@ -284,6 +284,140 @@ describe('nesting an element again before the view has read itself', () => {
       ['r2', PARENT.object, SIBLING.object],
       ['r3', PARENT.object, first?.id],
     ]);
+  });
+});
+
+describe('taking an element out of another one (#604)', () => {
+  /** Handle Claim, and a process nested in it, without a connection between the two. */
+  const HOLDER = { object: '4088', concept: '556' };
+  const NESTED = { object: '4092', concept: '580' };
+  /** An object beside Handle Claim, for another nesting. */
+  const OTHER = { object: '4094', concept: '514' };
+  const last = (stored: StoredView) => {
+    const operation = stored.sent.at(-1);
+    return operation?.type === 'compound'
+      ? operation.operations.map(({ type }) => type)
+      : [operation?.type];
+  };
+
+  it('adds the connection that the view lacks, in the edit of the move', async () => {
+    const stored = await openView();
+    relate(stored, ['r1', HOLDER.concept, NESTED.concept]);
+    takeOut(NESTED.object);
+    await answered(stored, 1);
+    expect(last(stored)).toEqual(['reparentComponents', 'addComponents']);
+    expect(connected(stored)).toEqual([['r1', HOLDER.object, NESTED.object]]);
+    // One Undo takes both back.
+    undo();
+    await answered(stored, 2);
+    expect(stored.childrenOf(HOLDER.object)).toEqual(['4092', '4093', '4090', '4091']);
+  });
+
+  it('adds none beside the one that the view has, whether the view shows it yet or not', async () => {
+    const stored = await openView();
+    relate(stored, ['r1', PARENT.concept, CHILD.concept]);
+    nest(CHILD.object);
+    takeOut(CHILD.object);
+    await answered(stored, 2);
+    nest(CHILD.object);
+    await answered(stored, 3);
+    takeOut(CHILD.object);
+    await answered(stored, 4);
+    expect(stored.childrenOf(LAYERED)).toContain(CHILD.object);
+    expect(connected(stored)).toEqual([['r1', PARENT.object, CHILD.object]]);
+  });
+
+  it('adds the connections to both elements when it goes from the one into the other', async () => {
+    const stored = await openView();
+    relate(stored, ['r1', HOLDER.concept, NESTED.concept], ['r2', OTHER.concept, NESTED.concept]);
+    const [from, to] = [pointIn(NESTED.object), pointIn(OTHER.object)];
+    drag(NESTED.object, to.clientX - from.clientX, to.clientY - from.clientY);
+    await answered(stored, 1);
+    expect(connected(stored)).toEqual([
+      ['r1', HOLDER.object, NESTED.object],
+      ['r2', OTHER.object, NESTED.object],
+    ]);
+  });
+
+  it('adds one for each of several objects, which go into a group', async () => {
+    const stored = await openView();
+    const SECOND = { object: '4093', concept: '588' };
+    relate(stored, ['r1', HOLDER.concept, NESTED.concept], ['r2', HOLDER.concept, SECOND.concept]);
+    await select(NESTED.object);
+    for (const type of ['pointerdown', 'pointerup']) {
+      point(type, { ...pointIn(SECOND.object), shiftKey: true });
+    }
+    const [from, to] = [pointIn(NESTED.object), pointIn(SERVICES)];
+    drag(NESTED.object, to.clientX - from.clientX, to.clientY - from.clientY);
+    await answered(stored, 1);
+    expect(stored.childrenOf(SERVICES)).toEqual(
+      expect.arrayContaining([NESTED.object, SECOND.object]),
+    );
+    expect(connected(stored)).toEqual([
+      ['r1', HOLDER.object, NESTED.object],
+      ['r2', HOLDER.object, SECOND.object],
+    ]);
+  });
+
+  it.each([
+    ['no connection when the model uses no implicit ones', { useNestedConnections: false }, 0],
+    [
+      'the connection also when ARM offers no new relationship at a move',
+      { createRelationWhenMovingElement: false },
+      1,
+    ],
+  ])('adds %s', async (_name, settings, count) => {
+    server.use(
+      http.get('*/api/models/:modelId', () =>
+        HttpResponse.json({ ...fixtures.model, arm: { ...fixtures.model.arm, ...settings } }),
+      ),
+    );
+    const stored = await openView();
+    relate(stored, ['r1', HOLDER.concept, NESTED.concept]);
+    takeOut(NESTED.object);
+    await answered(stored, 1);
+    expect(connected(stored)).toHaveLength(count);
+  });
+
+  it('goes by the relationships that the model has by then', async () => {
+    const stored = await openView();
+    answersStayFresh();
+    relate(stored, ['r1', HOLDER.concept, NESTED.concept]);
+    takeOut('4093');
+    await answered(stored, 1);
+    // Deleted since, as in the model tree, while what was read of the parent is still fresh.
+    relationsOf(() => []);
+    takeOut(NESTED.object);
+    await answered(stored, 2);
+    expect(last(stored)).toEqual(['reparentComponents']);
+  });
+
+  it('waits for no read of the view for a relationship of the parent to another relationship', async () => {
+    const stored = await openView();
+    relate(
+      stored,
+      ['r1', PARENT.concept, CHILD.concept],
+      ['r2', HOLDER.concept, 'r1', 'AssociationRelationship'],
+      ['r3', HOLDER.concept, NESTED.concept],
+    );
+    // A move that had to read the view itself would add no connection.
+    viewUnreadable();
+    nest(CHILD.object);
+    takeOut(NESTED.object);
+    await answered(stored, 2);
+    expect(connected(stored)).toContainEqual(['r3', HOLDER.object, NESTED.object]);
+  });
+
+  it('moves it alone when the relationships cannot be read', async () => {
+    const stored = await openView();
+    server.use(
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', () =>
+        HttpResponse.json({ code: 'InternalError', message: 'Not now' }, { status: 500 }),
+      ),
+    );
+    takeOut(NESTED.object);
+    await answered(stored, 1);
+    expect(last(stored)).toEqual(['reparentComponents']);
   });
 });
 
