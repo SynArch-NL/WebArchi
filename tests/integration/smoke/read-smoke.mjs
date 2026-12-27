@@ -1078,6 +1078,10 @@ export async function readSmokeSteps({
           ...shared.need('viewVersions'),
         ]);
         const ids = [...versions.keys()];
+        assert(
+          ids.length === index.byId.size,
+          `${ids.length} versions were read of the ${index.byId.size} folders, concepts, and views`,
+        );
         let maxCalls = 0;
         // As a client asks for them: at most 100 IDs per read.
         for (let start = 0; start < ids.length; start += 100) {

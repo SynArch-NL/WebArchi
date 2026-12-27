@@ -3,6 +3,7 @@
 // they say of a model that no import gave.
 
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -13,6 +14,7 @@ import { ARCHI_LABELS, expectedLabels } from '../../tests/integration/smoke/arch
 import { MODEL_FILES } from '../../tests/integration/smoke/models.mjs';
 import { operationsSmokeSteps } from '../../tests/integration/smoke/operations-smoke.mjs';
 import { readSmokeSteps } from '../../tests/integration/smoke/read-smoke.mjs';
+import { REPO_ROOT } from './healthydata.mjs';
 import { createRunner } from './smoke-runner.mjs';
 import { APP, TRILIBRE, contextOver } from './smoke-testing.mjs';
 
@@ -196,6 +198,21 @@ describe('the callers of the read and the operations smoke', () => {
     expect(callers).toEqual(new Set([`${APP} as Bearer editor`]));
     // The three steps after the rename miss what it gives.
     expect(results.filter(({ status }) => status === 'skipped')).toHaveLength(3);
+  });
+
+  it.each([
+    ['read-smoke.mjs', ['reader', 'scripts']],
+    ['operations-smoke.mjs', ['editor']],
+  ])('are no others in %s, also in the calls after the first answer', (file, callers) => {
+    const source = readFileSync(join(REPO_ROOT, 'tests/integration/smoke', file), 'utf8');
+    // Every client comes out of the context by its name, in a pattern of a parameter or a constant.
+    const named = [...source.matchAll(/\bclients: \{([^}]*)\}/g)].flatMap(([, names = '']) =>
+      names.split(',').map((name) => name.trim()),
+    );
+    expect(new Set(named)).toEqual(new Set(callers));
+    expect(source).not.toMatch(
+      /\bclients(?:\.(?!mjs)|\[)|\bwith(?:Token|Cookie)\b|\bfetchWithOwnCredentials\b/,
+    );
   });
 });
 
