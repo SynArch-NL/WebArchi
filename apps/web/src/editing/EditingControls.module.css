@@ -45,6 +45,12 @@
   font-size: 0.875rem;
 }
 
+/* A question that waits for an answer, and no failure; its text says so too. */
+.question {
+  align-items: center;
+  border-left-color: var(--color-accent);
+}
+
 .text {
   flex: 1;
   min-width: 0;

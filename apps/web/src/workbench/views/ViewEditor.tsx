@@ -134,6 +134,7 @@ import { openFindReplace } from '../../model/findReplace.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import { menuProfiles, type MenuProfile } from '../tree/treeMenu.ts';
+import { useInSight } from '../../shells/inSight.tsx';
 import { ArmDialog } from '../../views/ArmDialog.tsx';
 import { storedGrid, storeGrid } from '../../views/grid.ts';
 import { LabelEditor } from '../../views/LabelEditor.tsx';
@@ -229,6 +230,8 @@ function ViewEditor({
   panel: DockviewPanelApi;
 }) {
   const { t } = useTranslation();
+  /** Whether the view shows, and is not behind another tab. */
+  const inSight = useInSight();
   const workbench = useWorkbench();
   const editing = useEditingActions();
   const queries = useQueryClient();
@@ -519,12 +522,15 @@ function ViewEditor({
       }),
   });
 
-  // The tab's title is the view's name.
+  // The tab's title is the view's name; it says too that the view asks something behind another tab
+  // (#573), in words, as the title is what a screen reader names the tab by.
+  const { asksUnseen } = edits;
   useEffect(() => {
     if (viewSelection !== undefined) {
-      panel.setTitle(viewSelection.label);
+      const name = viewSelection.label;
+      panel.setTitle(asksUnseen ? t('views.asksTitle', { name }) : name);
     }
-  }, [panel, viewSelection]);
+  }, [panel, viewSelection, asksUnseen, t]);
 
   /**
    * The workbench's selection for the engine's: the concept of each object or connection that
@@ -1634,7 +1640,8 @@ function ViewEditor({
           </div>
         </ConfirmDialog>
       )}
-      {magicMenu === undefined ? null : (
+      {/* A menu is drawn over the page: that of a view behind another tab waits until the view shows (#573). */}
+      {magicMenu === undefined || !inSight ? null : (
         <ContextMenu
           label={t('views.magic.menu')}
           entries={magicMenu.entries}

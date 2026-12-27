@@ -2,7 +2,8 @@
 // the parent to the child, as the model's ARM settings say, in the same edit as the nesting: after
 // a move, a new element of the palette, and a drop of several elements from the model tree; and
 // the settings in the model's properties; and a drag out of an element shows the relationship that the
-// nesting stood for (#604). On a copy of Archisurance that each test imports and
+// nesting stood for (#604). And the question of a view that is behind another tab: the user learns of it,
+// and answers it once the view shows (#573). On a copy of Archisurance that each test imports and
 // deletes again, never on the demo model.
 
 import { expect, test } from '../test.ts';
@@ -147,6 +148,71 @@ test('offers a relationship for each element dropped from the tree into an eleme
   await expect(page.getByRole('button', { name: 'Undo Add Elements' })).toBeVisible();
   await expect.poll(() => fromHandleClaim(request, modelId, '675')).toEqual(['AccessRelationship']);
   expect(await fromHandleClaim(request, modelId, '674')).toEqual([]);
+  await exportPassesTheChecker(request, modelId);
+});
+
+test('tells of a question of a view behind another tab, which opens there and lets go on what waits for it', async ({
+  page,
+  request,
+}) => {
+  const OTHER = '4165';
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  const dialog = page.getByRole('dialog', { name: 'New Relationship' });
+  const messages = page.getByRole('region', { name: 'Messages' });
+  await treeRow(page, 'Actor Cooperation view', 3).dblclick();
+  await expect(figure(page, OTHER, 'Customer')).toBeVisible();
+  await tab('Layered View').click();
+  await expect(figure(page, LAYERED, 'Handle Claim')).toBeVisible();
+
+  // The nesting reads the relationships before it asks, and the user goes to the other view meanwhile.
+  const { promise: read, resolve: letRead } = Promise.withResolvers<undefined>();
+  let reads = 0;
+  await page.route(/\/concepts\/[^/]+\/relations/, async (route) => {
+    reads += 1;
+    await read;
+    await route.continue();
+  });
+  await dragTo(
+    page,
+    viewCanvas(page, LAYERED).locator('[data-id="4080"]'),
+    await insideHandleClaim(page, LAYERED),
+  );
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await tab('Actor Cooperation view').click();
+  await expect(figure(page, OTHER, 'Customer')).toBeVisible();
+  letRead(undefined);
+  await expect(messages.getByRole('alert')).toContainText(
+    "The view 'Layered View' asks a question. Undo, Redo, and other changes may wait until you answer it.",
+  );
+  await expect(tab('Layered View (asks a question)')).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+
+  // An Undo waits for the answer, and so a drag is not made, which says for which view.
+  await page.keyboard.press('Control+z');
+  const customer = figure(page, OTHER, 'Customer');
+  const at = await middleOf(customer);
+  const drawnAt = await customer.getAttribute('transform');
+  await dragTo(page, customer, { x: at.x + 40, y: at.y + 24 });
+  await expect(
+    messages.getByRole('alert').filter({ hasText: 'The change was not made' }),
+  ).toContainText("waits for your answer to a question in the view 'Layered View'");
+  await expect(customer).toHaveAttribute('transform', drawnAt ?? '');
+
+  // The question opens as the view shows, as a modal dialog with the focus in it.
+  await messages.getByRole('button', { name: "Show the View 'Layered View'" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'OK' })).toBeFocused();
+  expect(await dialog.evaluate((element) => element.matches(':modal'))).toBe(true);
+  await expect(tab('Layered View')).toBeVisible();
+  await expect(messages.getByRole('alert').filter({ hasText: 'asks a question' })).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+
+  // The nesting is made with its relationship, and the Undo that waited undoes it.
+  await page.getByRole('button', { name: 'Redo Move/Resize' }).click();
+  await expect
+    .poll(() => fromHandleClaim(request, modelId, '1214'))
+    .toEqual(['RealizationRelationship']);
   await exportPassesTheChecker(request, modelId);
 });
 
