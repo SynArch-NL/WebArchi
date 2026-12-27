@@ -30,7 +30,7 @@ Refs #315: the second of five steps in which `apps/app-api/src/models/operations
 - **`profilesOfModel`, `conceptsWithProfile`, and `pathOfBytes`** take the client as a parameter, as `checkImage` does. The actor and the base of the IRIs come from the context.
 - **`ownTriples(…)`** was `client.triplesOfSubject(…)` by another name; the new image was its last user, and it is gone.
 - **`isImageResource`** is asked in `checkImage` too, which had the same test written out.
-- **Five casts through `unknown`** are gone: a specialization is read from a copy of the object (`{ ...object }`), the changed one has a type with the three attributes that it sets, and the specializations of a concept are read by a cast without `unknown`.
+- **Five casts through `unknown`** are gone: a specialization is read from a copy of the object (`{ ...object }`), the new one is cast without `unknown`, the changed one has a type with the three attributes that it sets, and the specializations of a concept are read by a cast without `unknown` at two places, where one is given and where one is taken away.
 
 ## Archi
 

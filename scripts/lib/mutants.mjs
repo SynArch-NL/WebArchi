@@ -67,6 +67,8 @@ const FROM_TRIPLES = 'packages/model-rdf/src/from-triples.ts';
 const TWO_MODELS_TESTS = 'apps/app-api/test/two-models.test.ts';
 /** The tests of the edits of images, of specializations, and of several property lists (#315). */
 const SEVERAL_EDITS_TESTS = 'apps/app-api/test/image-profile-property-edits.test.ts';
+/** The round trip, which holds the last change after an operation of every type (#315). */
+const ROUND_TRIP_TESTS = 'apps/app-api/test/round-trip.test.ts';
 /** The tests of the order of what HealthyData reads (#324). */
 const READ_ORDER_TESTS = 'apps/app-api/test/read-order.test.ts';
 const APP_API_TESTS = ['apps/app-api/test'];
@@ -1007,6 +1009,92 @@ export const MUTANTS = [
     find: 'if (!restore && className !== operation.conceptType) {',
     replace: 'if (className !== operation.conceptType) {',
     tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-profile-undo-id',
+    rule: 'The undo of a delete stores no second object under an ID that is taken',
+    file: PROFILES_PART,
+    find: 'if (taken.size > 0) {',
+    replace: 'if (taken.size > 0 && !restore) {',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-profile-undo-place',
+    rule: 'The undo of a delete stores no second specialization at a place',
+    file: PROFILES_PART,
+    find: 'operation.position !== undefined &&',
+    replace: 'operation.position !== undefined &&\n    !restore &&',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-profile-undo-type',
+    rule: 'The undo of another concept type is refused while concepts have the specialization',
+    file: PROFILES_PART,
+    find: 'if (users.length > 0) {',
+    replace: 'if (users.length > 0 && !restore) {',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-profile-same-type',
+    rule: 'A specialization that concepts have may be given the concept type that it has',
+    file: PROFILES_PART,
+    find: 'if (next.conceptType !== current.conceptType) {',
+    replace: 'if (operation.conceptType !== undefined) {',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-property-keys-same',
+    rule: 'A change of property keys that changes none reads nothing but the model',
+    file: PROPERTIES_PART,
+    find: 'if (!changesPropertyKeys(change)) {',
+    replace:
+      'await client.subjectGraphsMatching([inModel(model)]);\n  if (!changesPropertyKeys(change)) {',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-image-actor',
+    rule: 'The last change of a model names the signed-in user: after a new image',
+    file: IMAGES_PART,
+    find: 'by: context.actor(), at,',
+    replace: 'by: context.baseIri, at,',
+    of: 2,
+    occurrence: 1,
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-profile-time',
+    rule: 'The last change of a model has the time of the request: after a new specialization',
+    file: PROFILES_PART,
+    find: 'by: context.actor(), at,',
+    replace: 'by: context.actor(), at: new Date(0).toISOString(),',
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-property-lists-actor',
+    rule: 'The last change of a model names the signed-in user: after a change of several property lists',
+    file: PROPERTIES_PART,
+    find: 'by: context.actor(), at,',
+    replace: 'by: context.baseIri, at,',
+    of: 2,
+    occurrence: 2,
+    tests: [SEVERAL_EDITS_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'edit-object-actor',
+    rule: 'The last change of a model names the signed-in user: after an edit of one object',
+    file: OBJECT_EDIT,
+    find: 'by: context.actor(),',
+    replace: 'by: context.baseIri,',
+    tests: [ROUND_TRIP_TESTS],
     packages: APP_API_TESTS,
   },
   {

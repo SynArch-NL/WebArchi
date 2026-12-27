@@ -1,7 +1,8 @@
 // What the operations on images, on specializations, and on the properties of several objects
 // answer (ADR-0014; #315): the version of every object that they change, the inverse, which leaves
-// the model as it was, and each refusal with its words. The other tests of these operations say
-// what each stores and how it reads (`image-operations`, `profile-operations`, and
+// the model as it was, and each refusal with its words, also those of an undo; and what they store as
+// the last change of the model: who made it, when, and with which operation. The other tests of these
+// operations say what each stores and how it reads (`image-operations`, `profile-operations`, and
 // `property-key-operations`); this one holds what the editor's parts must keep saying, whichever
 // module builds the operation, as `one-object-edits.test.ts` does for the edits of one object.
 
@@ -21,8 +22,10 @@ import type {
 } from '../src/models/operations-contract.ts';
 import {
   BASE_IRI,
+  OWNER,
   operate,
   operationsApp,
+  storedLastChange,
   targetKey,
   unansweredChanges,
   versionsOfEveryObject,
@@ -122,6 +125,9 @@ const BROKEN = imageToTriples(M1, 'images/broken.png', png(4)).filter(
 /** The calls to Trilibre, each with what it asks. */
 const asked: string[] = [];
 
+/** The time of the requests, which moves on with each that `ok` sends. */
+let clock = Date.UTC(2026, 9, 11);
+
 let harness: OperationsApp;
 let app: AppInstance;
 beforeAll(async () => {
@@ -133,6 +139,7 @@ beforeAll(async () => {
     {
       images: { m1: IMAGES, m2: new Map([['images/other.png', png(5)]]) },
       stored: BROKEN,
+      now: () => new Date(clock),
       beforeCall: async (request) => {
         asked.push(`${request.url} ${await request.text()}`);
       },
@@ -160,12 +167,6 @@ const contents = () =>
     .map((triple) => JSON.stringify(triple))
     .sort();
 
-/** What the last change of the model says was done: one operation, whatever came before. */
-const lastOperations = () =>
-  ofModel()
-    .filter(({ predicate }) => predicate === RDF_TERMS.lastOperation)
-    .map(({ object }) => object.value);
-
 /** The versions of the objects of the model, as a client reads them. */
 type Versions = (target: VersionedTarget) => string;
 function versions(): Versions {
@@ -180,10 +181,20 @@ function versions(): Versions {
 }
 
 async function ok(operation: Operation, dryRun = false): Promise<OperationResult> {
+  clock += 1000;
   const response = await operate(app, operation, { dryRun });
   expect(response.statusCode, response.body).toBe(200);
   return response.json<OperationResult>();
 }
+
+/** The last change that the model holds: that of the signed-in user's request which `ok` sent last. */
+const expectLastChange = ({ type }: Operation) => {
+  expect(storedLastChange(harness.healthyData)).toEqual({
+    by: [OWNER],
+    at: [new Date(clock).toISOString()],
+    operation: [type],
+  });
+};
 
 async function refused(operation: Operation): Promise<OperationErrorResponse> {
   const before = contents();
@@ -538,14 +549,14 @@ describe('the inverse of an edit of images, specializations, or property lists',
     const result = await ok(edit);
     expect(result).toMatchObject({ changed: true, lastChange: { operation: edit.type } });
     expect(contents()).not.toEqual(before.contents);
-    expect(lastOperations()).toEqual([edit.type]);
+    expectLastChange(edit);
     const after = versionsOfEveryObject(harness.healthyData);
     expect(unansweredChanges(before.every, after, edit, result)).toEqual([]);
     expect(sorted(result.inverse)).toEqual(sorted(inverse(versions())));
 
     expect((await ok(result.inverse)).changed).toBe(true);
     expect(contents()).toEqual(before.contents);
-    expect(lastOperations()).toEqual([result.inverse.type]);
+    expectLastChange(result.inverse);
   });
 
   // Each part of the editor takes the client from its context, which in a compound is the overlay
@@ -590,17 +601,21 @@ describe('the inverse of an edit of images, specializations, or property lists',
 });
 
 describe('an edit of images, specializations, or property lists that changes nothing', () => {
-  /** What an edit that changes nothing answers, and how many calls to Trilibre a dry run takes. */
+  /**
+   * What an edit that changes nothing answers, and what a dry run of it asks of Trilibre. The dry
+   * run comes second: the first request of a user looks up the user and the user's roles, which
+   * are kept from then on.
+   */
   async function nothing(operation: Operation): Promise<{
     readonly answer: Partial<OperationResult>;
-    readonly calls: number;
+    readonly calls: readonly string[];
   }> {
-    const before = { stored: contents(), calls: harness.healthyData.calls() };
-    const answer = await ok(operation, true);
-    const calls = harness.healthyData.calls() - before.calls;
+    const before = contents();
     expect((await ok(operation)).changed).toBe(false);
-    expect(contents()).toEqual(before.stored);
-    return { answer, calls };
+    expect(contents()).toEqual(before);
+    asked.length = 0;
+    const answer = await ok(operation, true);
+    return { answer, calls: [...asked] };
   }
 
   it('answers the first path of the bytes that the model holds, and the edit as its inverse', async () => {
@@ -628,7 +643,12 @@ describe('an edit of images, specializations, or property lists that changes not
     const none = await nothing(same);
     const search = await nothing(absent);
     expect([none.answer, search.answer]).toMatchObject([answer, answer]);
-    expect(search.calls - none.calls).toBe(1);
+    const ofTheModel = `/triples?subjectType=uri&subjectValue=${encodeURIComponent(M1)}&`;
+    expect(none.calls).toEqual([expect.stringContaining(ofTheModel)]);
+    expect(search.calls).toEqual([
+      expect.stringContaining(ofTheModel),
+      expect.stringMatching(/\/triples\/subjects\/search .*"absent"/),
+    ]);
   });
 
   it('keeps the versions of the lists that it sets as they are', async () => {
@@ -644,10 +664,14 @@ describe('an edit of images, specializations, or property lists that changes not
     });
   });
 
-  it('keeps the version of a specialization that keeps its values', async () => {
+  it('keeps the version of a specialization that keeps its values, also its type while concepts have it', async () => {
     const target = profile('customer');
     const expected = versions()(target);
-    const values = { name: 'Customer', imagePath: 'images/customer.png' };
+    const values = {
+      name: 'Customer',
+      conceptType: 'BusinessActor',
+      imagePath: 'images/customer.png',
+    };
     const set: Operation = { type: 'setProfile', target, ...values, expected };
     expect((await nothing(set)).answer).toMatchObject({
       changed: false,
@@ -702,6 +726,11 @@ describe('the refusal of an edit of images', () => {
     [
       'a path that no file can hold',
       add('images/a\u0001.png', png(9)),
+      '400 InvalidText: The image path holds the character U+0001, which an .archimate file cannot hold',
+    ],
+    [
+      'a path that no file can hold, for a restore',
+      add('images/a\u0001.png', png(9), { restore: true }),
       '400 InvalidText: The image path holds the character U+0001, which an .archimate file cannot hold',
     ],
     [
@@ -780,6 +809,11 @@ describe('the refusal of an edit of specializations', () => {
     ],
     ['a name that no file can hold', { name: 'a\u0001' }, cannotHold('name')],
     [
+      'a name that no file can hold, for a restore',
+      { name: 'a\u0001', restore: true },
+      cannotHold('name'),
+    ],
+    [
       'a concept type that no file can hold',
       { conceptType: 'a\u0001', restore: true },
       cannotHold('concept type'),
@@ -791,12 +825,12 @@ describe('the refusal of an edit of specializations', () => {
     ],
     [
       'a feature whose name no file can hold',
-      { features: [{ name: 'a\u0001', value: '' }] },
+      { features: [{ name: 'a\u0001', value: '' }], restore: true },
       cannotHold('feature name'),
     ],
     [
       'a feature whose value no file can hold',
-      { features: [{ name: '', value: 'a\u0001' }] },
+      { features: [{ name: '', value: 'a\u0001' }], restore: true },
       cannotHold('feature value'),
     ],
     [
@@ -851,6 +885,12 @@ describe('the refusal of an edit of specializations', () => {
       '400 ProfileInUse: 2 concepts have profile customer, so its concept type stays',
     ],
     ['a name that no file can hold', 'spare', { name: 'a\u0001' }, cannotHold('name')],
+    [
+      'a name that no file can hold, for a restore',
+      'spare',
+      { name: 'a\u0001', restore: true },
+      cannotHold('name'),
+    ],
     [
       'a concept type that no file can hold',
       'spare',
@@ -909,6 +949,63 @@ describe('the refusal of an edit of specializations', () => {
       create([stale('actor'), { id: 'other-actor', expected: at(concept('other-actor')) }]),
     );
     expect(conflicts).toEqual([conflict('actor')]);
+  });
+});
+
+// A restore skips the rules of a new edit that an imported model may break already, and still asks
+// what keeps the model readable (ADR-0014). Here: no second object under an ID, no second
+// specialization at a place, and no specialization of another class than its concept has.
+describe('the refusal of an undo of an edit of specializations', () => {
+  it.each<
+    [
+      string,
+      (at: Versions) => SingleOperation,
+      (undo: SingleOperation, at: Versions) => SingleOperation,
+      string,
+    ]
+  >([
+    [
+      'of a delete, when it is undone already',
+      (at) => ({ type: 'deleteProfile', target: profile('spare'), expected: at(profile('spare')) }),
+      (undo) => undo,
+      '409 ObjectExists: The model has an object spare already',
+    ],
+    [
+      'of a delete, when a new one has the place',
+      (at) => ({
+        type: 'deleteProfile',
+        target: profile('imported-too'),
+        expected: at(profile('imported-too')),
+      }),
+      () => ({ type: 'createProfile', id: 'new', name: 'New', conceptType: 'BusinessActor' }),
+      '400 InvalidIndex: Another specialization has the place 6',
+    ],
+    [
+      'of another type, when a concept of that type has it',
+      (at) => ({
+        type: 'setProfile',
+        target: profile('spare'),
+        conceptType: 'BusinessActor',
+        expected: at(profile('spare')),
+      }),
+      (_undo, at) => ({
+        type: 'setSpecialization',
+        target: concept('other-actor'),
+        profile: 'spare',
+        expected: at(concept('other-actor')),
+      }),
+      '400 ProfileInUse: 1 concepts have profile spare, so its concept type stays',
+    ],
+  ])('says what no longer fits: that %s', async (_, edit, meanwhile, words) => {
+    const before = contents();
+    const undo = (await ok(edit(versions()))).inverse as SingleOperation;
+    const { inverse: back } = await ok(meanwhile(undo, versions()));
+    expect(undo).toMatchObject({ restore: true });
+    expect(await refusal(undo)).toBe(words);
+    // It fits again once the edit that came between is undone.
+    await ok(back);
+    await ok(undo);
+    expect(contents()).toEqual(before);
   });
 });
 

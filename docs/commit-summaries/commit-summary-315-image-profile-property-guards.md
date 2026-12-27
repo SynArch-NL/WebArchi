@@ -20,8 +20,8 @@ Nothing ported.
 ## Validation
 
 - The 87 tests pass on the code as it is.
-- **Mutations:** 170 one-line changes to the code that moves, each run against the test files of the operation that it changes. 72 went unnoticed. With the new tests, 12 are left, none of which changes an answer or a call for a model that an edit or an import stores:
-  - four leave out a filter that repeats what the search before it asked, such as the class among the resources with the bytes of an image;
+- **Mutations:** 170 one-line changes to the code that moves, each run against the test files of the operation that it changes. 72 went unnoticed. With the new tests, 12 are left, none of which changes an answer for a model that an edit or an import stores. Two change what a search asks of Trilibre: the class of the objects that show an image to delete, and the model of the concepts that have a specialization. The 12:
+  - three leave out a filter that repeats what the search before it asked, such as the class among the resources with the bytes of an image, and one leaves the model out of the search for the concepts that have a specialization, whose IRI names the model;
   - four leave out one of two checks of the same thing: that an image is no user of itself, by its class and by its IRI, and that each object is read once;
   - four concern what nothing stores: another resource at the IRI of an image, properties of a specialization, an object without triples, and a concept that names a specialization before it exists.
 - Not run for this commit: the smoke suite, as nothing but tests is added.
