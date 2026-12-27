@@ -8,8 +8,12 @@
 // And that a dialog answers its own `cancel` alone. The browser is imitated here, step by step; the GUI
 // flows of `templates.spec.ts` press Escape and leave a file chooser in a real one. What each dialog of
 // the web gives the hook as its Cancel is in `dialogCancel.test.tsx`.
+// Then the dialog of a panel that goes behind another tab, comes back, or is moved, with the real dock
+// for the last (#573), also when the browser closes it in between; `browserDialogs.ts` opens a dialog as
+// the browsers do.
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { DockviewReact, type DockviewApi, type IDockviewPanelProps } from 'dockview-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
@@ -18,9 +22,12 @@ import { FontDialog } from '../src/dialog/FontDialog.tsx';
 import { useModalDialog } from '../src/dialog/useModalDialog.ts';
 import { startI18n } from '../src/i18n/index.ts';
 import { ChangePasswordDialog } from '../src/session/ChangePasswordDialog.tsx';
+import { PanelInSight, type HideablePanel } from '../src/shells/inSight.tsx';
+import { useBrowserDialogs } from './browserDialogs.ts';
 import { renderWithProviders } from './render.tsx';
 
 startI18n();
+const { opened: timesOpened, names } = useBrowserDialogs();
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -319,20 +326,13 @@ describe('a modal dialog that the browser closes against its will (#595)', () =>
       </>,
     );
     const [lower, upper] = [opened('Lower'), opened('Upper')];
-    const shown: string[] = [];
-    for (const dialog of [lower, upper]) {
-      const showModal = dialog.showModal.bind(dialog);
-      vi.spyOn(dialog, 'showModal').mockImplementation(() => {
-        shown.push(dialog.getAttribute('aria-label') ?? '');
-        showModal();
-      });
-    }
+    expect(names()).toEqual(['Lower', 'Upper']);
     cancelled(upper);
     cancelled(lower);
     closed(upper);
     closed(lower);
     expect([lower.open, upper.open]).toEqual([true, true]);
-    expect(shown).toEqual(['Lower', 'Upper']);
+    expect(names().slice(2)).toEqual(['Lower', 'Upper']);
     // One that the page can prevent is prevented, and a `close` without one asks nothing either.
     expect(fireEvent(lower, new Event('cancel', { cancelable: true }))).toBe(false);
     lower.removeAttribute('open');
@@ -496,5 +496,352 @@ describe('Escape in a modal dialog (#595)', () => {
     }
     escape(screen.getByLabelText('Text of Names'));
     expect(ends).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a modal dialog of a panel behind another tab (#573)', () => {
+  /** A panel that the test shows and hides, as another tab does. */
+  const hideable = (isVisible: boolean) => {
+    const listeners = new Set<() => void>();
+    const panel = {
+      isVisible,
+      onDidVisibilityChange: (changed: () => void) => {
+        listeners.add(changed);
+        return {
+          dispose: () => {
+            listeners.delete(changed);
+          },
+        };
+      },
+    } satisfies HideablePanel;
+    const show = (visible: boolean) => {
+      act(() => {
+        panel.isVisible = visible;
+        listeners.forEach((changed) => {
+          changed();
+        });
+      });
+    };
+    return { panel, show };
+  };
+  const onClose = vi.fn();
+  const inPanel = (panel: HideablePanel, open: boolean) => (
+    <>
+      <input aria-label="Elsewhere" />
+      <PanelInSight panel={panel}>{open ? <TwoButtons onClose={onClose} /> : null}</PanelInSight>
+    </>
+  );
+  const dialog = () => document.querySelector('dialog');
+  const elsewhere = () => screen.getByLabelText('Elsewhere');
+
+  it('opens once the panel is in sight, and gives the focus back to what had it then', () => {
+    const { panel, show } = hideable(false);
+    const { rerender } = render(inPanel(panel, true));
+    expect(dialog()?.open).toBe(false);
+    elsewhere().focus();
+    show(true);
+    expect(dialog()?.open).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Second' }));
+    rerender(inPanel(panel, false));
+    expect(document.activeElement).toBe(elsewhere());
+  });
+
+  it('closes as the panel goes, without an answer, and opens again with it', () => {
+    const { panel, show } = hideable(true);
+    render(inPanel(panel, true));
+    const closed = vi.fn();
+    dialog()?.addEventListener('close', closed);
+    show(false);
+    expect(dialog()?.open).toBe(false);
+    show(true);
+    expect(dialog()?.open).toBe(true);
+    expect(timesOpened()).toBe(2);
+    expect(onClose).not.toHaveBeenCalled();
+    // Nobody takes it for an answer either.
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it('gives the focus back to what had it when it opened first, also after it opened again', () => {
+    const { panel, show } = hideable(true);
+    const page = (open: boolean) => (
+      <>
+        <button type="button">Opener</button>
+        {inPanel(panel, open)}
+      </>
+    );
+    const { rerender } = render(page(false));
+    screen.getByRole('button', { name: 'Opener' }).focus();
+    rerender(page(true));
+    show(false);
+    elsewhere().focus();
+    show(true);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Second' }));
+    rerender(page(false));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Opener' }));
+  });
+
+  it('leaves the focus where the user went, as the panel goes and as the dialog ends behind the other tab', () => {
+    const { panel, show } = hideable(true);
+    const page = (open: boolean) => (
+      <>
+        <button type="button">Opener</button>
+        {inPanel(panel, open)}
+      </>
+    );
+    const { rerender } = render(page(false));
+    screen.getByRole('button', { name: 'Opener' }).focus();
+    rerender(page(true));
+    elsewhere().focus();
+    show(false);
+    expect(document.activeElement).toBe(elsewhere());
+    rerender(page(false));
+    expect(document.activeElement).toBe(elsewhere());
+  });
+
+  /**
+   * A dialog in a panel in sight, with a text typed in it and the focus on its first control. It goes on
+   * when it is asked to end, as one that saves does; `asked` counts that.
+   */
+  const typedIn = () => {
+    const { panel, show } = hideable(true);
+    const asked = vi.fn();
+    render(
+      <>
+        <input aria-label="Elsewhere" />
+        <PanelInSight panel={panel}>
+          <Saving name="Names" onClose={asked} />
+        </PanelInSight>
+      </>,
+    );
+    const field = screen.getByLabelText<HTMLInputElement>('Text of Names');
+    fireEvent.change(field, { target: { value: 'typed' } });
+    field.focus();
+    const asItWas = (times: number) => {
+      expect(opened('Names').open).toBe(true);
+      expect(timesOpened()).toBe(times);
+      expect(field.value).toBe('typed');
+      expect(document.activeElement).toBe(field);
+    };
+    return { show, asked, asItWas, names: opened('Names') };
+  };
+  /** Lets the tasks run that the browser has, such as the one of a `close`. */
+  const tasks = () =>
+    act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve);
+      });
+    });
+
+  it('has its text and the focus as they were when it is back, and was not asked to end', async () => {
+    const { show, asked, asItWas } = typedIn();
+    show(false);
+    elsewhere().focus();
+    await tasks();
+    show(true);
+    await tasks();
+    asItWas(2);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('answers no Escape out of sight, which is for the page in front, and does once it is back', () => {
+    const { show, asked } = typedIn();
+    show(false);
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+    expect(asked).not.toHaveBeenCalled();
+    show(true);
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(false);
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it('is shown again when the browser closes it after it came back (#595)', () => {
+    const { show, asked, asItWas, names: dialogOfPanel } = typedIn();
+    show(false);
+    show(true);
+    cancelled(dialogOfPanel);
+    expect(asked).toHaveBeenCalledTimes(1);
+    closed(dialogOfPanel);
+    asItWas(3);
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes no `close` of the time before its panel went for an answer (#595)', () => {
+    const { show, asked, asItWas, names: dialogOfPanel } = typedIn();
+    // The browser closed it, and the panel went before the `close` came, which came out of sight.
+    dialogOfPanel.removeAttribute('open');
+    show(false);
+    closed(dialogOfPanel);
+    expect(dialogOfPanel.open).toBe(false);
+    show(true);
+    asItWas(2);
+    // And again, with the panel back before the `close` came.
+    dialogOfPanel.removeAttribute('open');
+    show(false);
+    show(true);
+    closed(dialogOfPanel);
+    asItWas(3);
+    expect(asked).not.toHaveBeenCalled();
+  });
+});
+
+describe('a modal dialog of a panel that is moved (#573)', () => {
+  const onClose = vi.fn();
+  /** What the dialog Named answered, for the panels that ask beside the first one. */
+  const onNamed = vi.fn();
+  const components = {
+    asking: ({ api }: IDockviewPanelProps) => (
+      <PanelInSight panel={api}>
+        <TwoButtons onClose={onClose} />
+      </PanelInSight>
+    ),
+    named: ({ api }: IDockviewPanelProps) => (
+      <PanelInSight panel={api}>
+        <Saving name="Named" onClose={onNamed} />
+      </PanelInSight>
+    ),
+    other: () => <input aria-label="Elsewhere" />,
+  };
+  /** The dock with a panel that asks, and another one as a tab in front of it or in an area beside it. */
+  const openDock = async (direction: 'within' | 'right') => {
+    let ready: DockviewApi | undefined;
+    render(
+      <DockviewReact
+        components={components}
+        onReady={({ api }) => {
+          ready = api;
+          api.addPanel({ id: 'asking', component: 'asking' });
+          api.addPanel({
+            id: 'other',
+            component: 'other',
+            position: { referencePanel: 'asking', direction },
+          });
+        }}
+      />,
+    );
+    const api = await waitFor(() => {
+      expect(document.querySelector('[aria-label="Elsewhere"]')).not.toBeNull();
+      return ready;
+    });
+    const panel = (id: string) => {
+      const found = api?.getPanel(id);
+      if (found === undefined) {
+        throw new Error(`No panel ${id}`);
+      }
+      return found;
+    };
+    return { api, panel };
+  };
+  /** The dialog is a modal one still: it was opened anew, with the focus in it and without an answer. */
+  const openedAnew = async (times: number, focused = 'Second') => {
+    await waitFor(() => {
+      expect(timesOpened()).toBe(times);
+    });
+    expect(screen.getByRole<HTMLDialogElement>('dialog').open).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: focused }));
+    expect(onClose).not.toHaveBeenCalled();
+  };
+
+  it('is one again when the panel goes to an area of its own, and from there to another place', async () => {
+    const { panel } = await openDock('within');
+    expect(timesOpened()).toBe(0);
+    const asking = panel('asking');
+    act(() => {
+      asking.api.setActive();
+    });
+    await openedAnew(1);
+    act(() => {
+      // As a drop of the tab at the edge of its area does.
+      asking.api.moveTo({ group: asking.group, position: 'right' });
+    });
+    await openedAnew(2);
+    act(() => {
+      asking.api.moveTo({ group: panel('other').group, position: 'left' });
+    });
+    await openedAnew(3);
+  });
+
+  it('is one again when its area moves whole, or is split by another panel', async () => {
+    const { api, panel } = await openDock('right');
+    await openedAnew(1);
+    act(() => {
+      // Dockview tells of no change of being in sight for these.
+      panel('asking').group.api.moveTo({ group: panel('other').group, position: 'bottom' });
+    });
+    await openedAnew(2);
+    act(() => {
+      api?.addPanel({
+        id: 'third',
+        component: 'other',
+        position: { referencePanel: 'asking', direction: 'right' },
+        inactive: true,
+      });
+    });
+    await openedAnew(3);
+  });
+
+  it('has the focus where it was, and is shown again when the browser closes it at its new place (#595)', async () => {
+    const { panel } = await openDock('right');
+    await openedAnew(1);
+    screen.getByRole('button', { name: 'First' }).focus();
+    const element = screen.getByRole<HTMLDialogElement>('dialog');
+    const move = (position: 'left' | 'bottom') => {
+      act(() => {
+        panel('asking').group.api.moveTo({ group: panel('other').group, position });
+      });
+    };
+    move('bottom');
+    await openedAnew(2, 'First');
+    // The browser closes it, and the panel is moved before the `close` comes.
+    element.removeAttribute('open');
+    move('left');
+    await openedAnew(3, 'First');
+    closed(element);
+    await openedAnew(3, 'First');
+    cancelled(element);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    closed(element);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    onClose.mockClear();
+    await openedAnew(4, 'First');
+  });
+
+  it('is on top of the dialog of another panel once it is opened anew, and is the one that is asked', async () => {
+    const { api, panel } = await openDock('right');
+    await openedAnew(1);
+    const element = screen.getByRole<HTMLDialogElement>('dialog');
+    act(() => {
+      api?.addPanel({
+        id: 'named',
+        component: 'named',
+        position: { referencePanel: 'other', direction: 'right' },
+        inactive: true,
+      });
+    });
+    const escape = () => {
+      act(() => {
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+      });
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+    };
+    await waitFor(() => {
+      expect(names()).toEqual([null, 'Named']);
+    });
+    escape();
+    expect(onNamed).toHaveBeenCalledTimes(1);
+    act(() => {
+      panel('asking').group.api.moveTo({ group: panel('other').group, position: 'bottom' });
+    });
+    await waitFor(() => {
+      expect(names()).toEqual([null, 'Named', null]);
+    });
+    escape();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // A request of the browser that it cannot prevent asks it too, and the one under it nothing.
+    cancelled(element);
+    closed(element);
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onNamed).toHaveBeenCalledTimes(1);
+    onClose.mockClear();
   });
 });

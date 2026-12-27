@@ -11,6 +11,7 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { folderQuery, viewQuery } from '../src/api/queries.ts';
+import { useEditingActions } from '../src/editing/EditingContext.tsx';
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
 import {
   useWorkbench,
@@ -19,7 +20,8 @@ import {
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { gate } from './gate.ts';
+import { OWNER, readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
 afterEach(() => {
@@ -81,15 +83,21 @@ function routes() {
 
 function Choose({ selection }: { selection: readonly Selected[] }) {
   const { select } = useWorkbench();
+  const { undo } = useEditingActions();
   return (
-    <button
-      type="button"
-      onClick={() => {
-        select(selection);
-      }}
-    >
-      Choose
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          select(selection);
+        }}
+      >
+        Choose
+      </button>
+      <button type="button" onClick={() => void undo()}>
+        Undo
+      </button>
+    </>
   );
 }
 
@@ -169,6 +177,32 @@ describe('the Label tab', () => {
       expect(sent).toHaveLength(1);
     });
     expect(sent[0]?.operation).toMatchObject({ type: 'setLabelExpression', expression: long });
+  });
+
+  it('applies once when the field is left after Ctrl+Enter, also after an Undo that waits (#573)', async () => {
+    const { sent } = routes();
+    const answer = gate();
+    server.use(
+      http.post('*/api/models/:modelId/operations', async () => {
+        await answer.passed;
+        return undefined;
+      }),
+    );
+    const field = await openLabel([client]);
+    fireEvent.change(field, { target: { value: '${name}' } });
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.focus(field);
+    fireEvent.blur(field);
+    answer.open();
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    await readsSettled();
+    expect(sent.map(({ operation }) => operation.type)).toEqual([
+      'setLabelExpression',
+      recorded.renameResult.inverse.type,
+    ]);
   });
 
   it('applies nothing when the expression is unchanged', async () => {

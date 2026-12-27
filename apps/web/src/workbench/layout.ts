@@ -12,7 +12,7 @@
 // that opens in a layout without an editor area gets one of its own, docked, also when a panel
 // floats (`editorAreaPosition`).
 
-import type { DockviewApi } from 'dockview-react';
+import type { DockviewApi, DockviewPanelApi } from 'dockview-react';
 
 import { readStoredJson, removeStored, writeStoredJson } from '../browserStorage.ts';
 
@@ -32,6 +32,32 @@ export function isPanelId(id: string): id is PanelId {
 
 /** The ID of a view's editor tab. */
 export const viewPanelId = (viewId: string) => `view:${viewId}`;
+
+/** The names of the views whose tabs were given a title, by the tab. */
+const viewNames = new WeakMap<Pick<DockviewPanelApi, 'setTitle'>, string>();
+
+/**
+ * Gives the tab of a view its title: the view's name, or for now something that says more, as while the
+ * view asks a question behind another tab (#573).
+ */
+export function titleView(
+  tab: Pick<DockviewPanelApi, 'setTitle'>,
+  name: string,
+  title: string = name,
+): void {
+  // Before the title, whose change saves the layout.
+  viewNames.set(tab, name);
+  tab.setTitle(title);
+}
+
+/**
+ * The title of a panel without what it says for the moment: what the kept layout has, and a tab that
+ * takes the place of this one.
+ */
+export const lastingTitle = (panel: {
+  readonly api: Pick<DockviewPanelApi, 'setTitle'>;
+  readonly title: string | undefined;
+}): string | undefined => viewNames.get(panel.api) ?? panel.title;
 
 /** A panel of the layout, as far as `viewInFront` reads it. */
 interface ShownPanel {
@@ -215,17 +241,24 @@ export function saveLayout(api: DockviewApi): void {
   try {
     const layout = api.toJSON();
     const panels = Object.fromEntries(
-      Object.entries(layout.panels).map(([id, panel]) => [
-        id,
-        panel.params === undefined
-          ? panel
-          : {
-              ...panel,
-              params: Object.fromEntries(
-                Object.entries(panel.params).filter(([key]) => !MOMENTARY_PARAMS.has(key)),
-              ),
-            },
-      ]),
+      Object.entries(layout.panels).map(([id, kept]) => {
+        const panel = api.getPanel(id);
+        const title = panel === undefined ? undefined : lastingTitle(panel);
+        return [
+          id,
+          {
+            ...kept,
+            ...(title === undefined ? {} : { title }),
+            ...(kept.params === undefined
+              ? {}
+              : {
+                  params: Object.fromEntries(
+                    Object.entries(kept.params).filter(([key]) => !MOMENTARY_PARAMS.has(key)),
+                  ),
+                }),
+          },
+        ];
+      }),
     );
     writeStoredJson('layout', { ...layout, panels });
   } catch {

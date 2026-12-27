@@ -668,6 +668,9 @@ describe("a question of `⊕`'s gesture when the view closes in the touch shell 
       await open();
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(held.sent).toEqual([]);
+      // The one view of this shell is in sight for as long as it can ask, so no message tells of the
+      // question, as the classic shell's does of one behind another tab (#573).
+      expect(screen.queryByRole('region', { name: 'Messages' })).toBeNull();
       await closed(how);
       await waitFor(() => {
         expect(held.sent.map((each) => each.operation.type)).toEqual(['setBounds']);

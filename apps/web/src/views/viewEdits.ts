@@ -41,7 +41,9 @@
 //   what each edit changed on the scene (`sceneChange.ts`). While one waits for its turn, so that what it
 //   leaves is not known, a gesture that is built on the scene is not made, with a notice;
 // - a question that an edit asks the user first ends with the view: once nobody can answer it any
-//   more, it has the answer that chooses nothing, and what waits behind it goes on (#510).
+//   more, it has the answer that chooses nothing, and what waits behind it goes on (#510). One of a view
+//   that is out of sight, behind another tab, opens once the view is in sight, and the user is told of it
+//   until then, as edits of every view may wait behind it (#573).
 // Each shell brings its presentation: the engine's mount with its own options, what a selection
 // does, the dialogs of the questions, and the palette, menus, and keys that ask for the edits.
 
@@ -131,6 +133,7 @@ import type { AskedEdit, Turn } from '../editing/askedOrder.ts';
 import { invalidateModel, type EditingActions } from '../editing/EditingContext.tsx';
 import type { HistoryStep, StepOnView } from '../editing/historySteps.ts';
 import { canEditWith } from '../model/access.ts';
+import { useInSight } from '../shells/inSight.tsx';
 import { OperationFailure } from '../editing/operations.ts';
 import { EDIT_ANSWER_MEASURE, EDIT_SHOWN_MEASURE, measuredSince } from './timeline.ts';
 import { deletedScene, storedBy, type OwnScene, type OwnStored } from './ownScene.ts';
@@ -465,6 +468,12 @@ export interface ViewEdits {
    * asked only once the one before it of its `kind` is answered or ended.
    */
   readonly ask: <T>(kind: QuestionKind, question: () => Promise<T>, none: T) => Promise<T>;
+  /**
+   * Whether a question of the view waits for the user's answer while the view is out of sight, behind
+   * another tab (#573). The editing of the model knows of it too (`EditingActions.asksUnseen`), for its
+   * notice.
+   */
+  readonly asksUnseen: boolean;
   /** Runs an edit of the view in turn, under its guard; nothing when it was dropped or not started. */
   readonly runEdit: (
     label: string,
@@ -645,8 +654,13 @@ export interface ViewEdits {
   ) => void;
 }
 
-/** Asks the questions of a view's edits for as long as the view is open (`ViewEdits.ask`). */
-function useAsk(): ViewEdits['ask'] {
+/**
+ * Asks the questions of a view's edits for as long as the view is open (`ViewEdits.ask`), and tells
+ * whether one of them waits for its answer.
+ */
+function useAsk(): { readonly ask: ViewEdits['ask']; readonly asking: boolean } {
+  /** How many questions wait for their answer: one of each kind at most. */
+  const [open, setOpen] = useState(0);
   /** Aborts when the view closes. */
   const life = useRef(new AbortController());
   useEffect(() => {
@@ -660,12 +674,13 @@ function useAsk(): ViewEdits['ask'] {
   }, []);
   /** The question of each kind asked for last, until it is answered or ended. */
   const last = useRef(new Map<QuestionKind, Promise<unknown>>());
-  return <T>(kind: QuestionKind, question: () => Promise<T>, none: T): Promise<T> => {
+  const ask = <T>(kind: QuestionKind, question: () => Promise<T>, none: T): Promise<T> => {
     const { signal } = life.current;
     const askNow = (): Promise<T> => {
       if (signal.aborted) {
         return Promise.resolve(none);
       }
+      setOpen((count) => count + 1);
       return new Promise((resolve, reject) => {
         const closed = () => {
           resolve(none);
@@ -675,6 +690,7 @@ function useAsk(): ViewEdits['ask'] {
           .then(resolve, reject)
           .finally(() => {
             signal.removeEventListener('abort', closed);
+            setOpen((count) => count - 1);
           });
       });
     };
@@ -689,6 +705,7 @@ function useAsk(): ViewEdits['ask'] {
     last.current.set(kind, answer);
     return answer;
   };
+  return { ask, asking: open > 0 };
 }
 
 /**
@@ -785,7 +802,12 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     if (!stepWaits()) {
       return false;
     }
-    editing.notice(t('editing.stepWaits'));
+    const question = editing.stepWaitsForAnswer();
+    editing.notice(
+      question === undefined
+        ? t('editing.stepWaits')
+        : t('editing.stepWaitsForAnswer', { view: question.view }),
+    );
     return true;
   };
   /**
@@ -862,7 +884,19 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     };
   };
 
-  const ask = useAsk();
+  const { ask, asking } = useAsk();
+  // A question of a view behind another tab opens once the view is in sight (`useModalDialog`, and the
+  // Magic Connector's menu of the shell). Edits of every view may wait behind it, so until then the
+  // model's editing says that the view asks (#573). It also lets the reads go that the edits of this view
+  // hold: what the user makes in the view in front shows, and this view keeps its scene while an edit of
+  // it is under way (`reads`), as one that asks ARM's question or warns before a reconnect is.
+  const asksUnseen = !useInSight() && asking;
+  const { asksUnseen: tellUnseen } = editing;
+  const viewName = textOf(view ?? {}, 'name') || t('properties.view');
+  useEffect(
+    () => (asksUnseen ? tellUnseen(order, { viewId, view: viewName }) : undefined),
+    [asksUnseen, tellUnseen, viewId, viewName],
+  );
 
   /** The edits that the engine shows and that wait for their turn, in the view's order. */
   const waitingShown = useRef<WaitingShown[]>([]);
@@ -1070,7 +1104,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * adds objects (#476).
    */
   const newGuard = (of: number, startedAt: number, asked: AskedEdit, adding?: Adding): Guard => {
-    const held = editing.hold();
+    const held = editing.hold(order);
     const release = () => {
       guardHolds.current.delete(release);
       held();
@@ -2927,6 +2961,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
 
   return {
     ask,
+    asksUnseen,
     runEdit,
     runShown,
     runOnChildren,

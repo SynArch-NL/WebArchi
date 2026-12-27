@@ -46,7 +46,7 @@ function LabelExpressionField<Version>({
   preview: PreviewScope;
 }) {
   const { t } = useTranslation();
-  const { draft: text, change, commit } = useDraft(expression, version, onCommit);
+  const { draft: text, change, commit, leave } = useDraft(expression, version, onCommit);
   const { modelId } = useWorkbench();
   const { settled, previewable, rendered } = useLabelPreview({ modelId, text, preview });
   const result = rendered.data;
@@ -66,7 +66,7 @@ function LabelExpressionField<Version>({
           onChange={(event) => {
             change(event.currentTarget.value);
           }}
-          onBlur={commit}
+          onBlur={leave}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
               event.preventDefault();
