@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { SMOKE_ADMIN_EMAIL, SMOKE_ADMIN_PASSWORD } from './app-api-secrets.mjs';
-import { ANONYMOUS_HEADER, anonymous, installSession, signIn } from './app-api-session.mjs';
+import {
+  ANONYMOUS_HEADER,
+  anonymous,
+  createSession,
+  installSession,
+  signIn,
+} from './app-api-session.mjs';
 
 const APP_API = 'http://localhost:3201';
 const WEB = 'https://localhost:5274';
@@ -114,6 +120,20 @@ describe('signIn', () => {
   });
 });
 
+describe('createSession', () => {
+  it('signs in at the first call that needs it, once, and again when it is renewed', async () => {
+    const fake = fakeFetch();
+    const session = createSession({ appApiUrl: APP_API, fetch: fake.fetch });
+    expect(fake.logins()).toBe(0);
+    const [first, second] = await Promise.all([session.current(), session.current()]);
+    expect([first.token, second.token]).toEqual(['v1.token1', 'v1.token1']);
+    expect((await session.renew()).token).toBe('v1.token2');
+    expect((await session.current()).token).toBe('v1.token2');
+    expect(fake.logins()).toBe(2);
+    expect(globalThis.fetch).toBe(originalFetch);
+  });
+});
+
 describe('installSession', () => {
   it('signs the calls to the app-api and to the web’s /api at the first call, once', async () => {
     const fake = fakeFetch();
@@ -153,22 +173,6 @@ describe('installSession', () => {
     ]);
     expect(fake.calls[3].headers[ANONYMOUS_HEADER]).toBeUndefined();
     expect(fake.calls[3].headers.accept).toBe('application/json');
-  });
-
-  it("sends another token while a role is in use, and the admin's again afterwards", async () => {
-    const fake = fakeFetch();
-    const handle = installSession({ appApiUrl: APP_API, fetch: fake.fetch });
-    await fetch(`${APP_API}/api/models`);
-    const restore = handle.useToken('v1.reader');
-    await fetch(`${APP_API}/api/models`);
-    restore();
-    await fetch(`${APP_API}/api/models`);
-    expect(
-      fake.calls
-        .filter((call) => call.url.endsWith('/api/models'))
-        .map((call) => call.headers.authorization),
-    ).toEqual(['Bearer v1.token1', 'Bearer v1.reader', 'Bearer v1.token1']);
-    expect(fake.logins()).toBe(1);
   });
 
   it('renews the session on request and restores fetch on uninstall', async () => {

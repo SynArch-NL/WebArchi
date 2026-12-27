@@ -19,7 +19,7 @@ import { writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
 import { buildLargeModel } from '../../packages/core/testing/index.ts';
 import { DEMO_MODEL_ID } from '../../packages/semantic-install/src/index.ts';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
-import { reportedCalls } from './read-smoke.mjs';
+import { reportedCalls } from './smoke/read-smoke.mjs';
 import { installSession } from '../../scripts/lib/app-api-session.mjs';
 
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';

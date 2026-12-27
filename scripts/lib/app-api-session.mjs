@@ -1,13 +1,12 @@
 // The session of the host-side callers (ADR-0016, iteration 20 workset 4b): the smoke suite, the
-// measurements, the fixture recorders, and the GUI tests' setup sign in to the app-api as the smoke
-// stack's first admin with the bearer form (POST /api/session with `bearer: true`) and send the
-// token as `Authorization: Bearer …`. `installSession` wraps this process's global `fetch`, so that
-// every call to the app-api (directly, or through the web's /api) carries the token unless the
-// caller sends its own `authorization` or `cookie` header or marks the call `anonymous`; the modules
-// the suite shares (read-smoke.mjs, operations-smoke.mjs) need no session of their own. The token is
-// taken at the first call that needs it, while the app-api's start may still be creating the first
-// admin (503 NoUsers), and again with `renew()` after "sign out everywhere" ended it; `useToken()`
-// lets a part of a suite run as another role.
+// measurements, and the fixture recorders sign in to the app-api as the smoke stack's first admin
+// with the bearer form (POST /api/session with `bearer: true`) and send the token as
+// `Authorization: Bearer …`. `createSession` holds that session: the token is taken at the first call
+// that needs it, while the app-api's start may still be creating the first admin (503 NoUsers), and
+// again with `renew()` after "sign out everywhere" ended it. The smoke suite hands it to its admin's
+// client. `installSession` is for the measurements and the recorders, until they take a client too
+// (#322): it wraps this process's global `fetch`, so that every call to the app-api carries the token
+// unless the caller sends its own `authorization` or `cookie` header or marks the call `anonymous`.
 
 import { SMOKE_ADMIN_EMAIL, SMOKE_ADMIN_PASSWORD } from './app-api-secrets.mjs';
 
@@ -27,6 +26,16 @@ export function anonymous(init = {}) {
  * is retried until `waitForUsersMs` have passed; a `403 EmailNotVerified` (a user an admin made,
  * at the first sign-in) is completed with the code that `codeOf(email, after)` reads from the mail
  * (scripts/lib/mailpit.mjs), when given; anything else but `200` is an error.
+ * @param {object} options
+ * @param {string} options.appApiUrl
+ * @param {string} [options.email]
+ * @param {string} [options.password]
+ * @param {(email: string, after: number) => Promise<string>} [options.codeOf]
+ * @param {typeof fetch} options.fetch
+ * @param {number} [options.waitForUsersMs]
+ * @param {number} [options.retryMs]
+ * @param {number} [options.timeoutMs] the limit of one call
+ * @returns {Promise<{ token: string, user: any, expiresAt: string }>}
  */
 export async function signIn({
   appApiUrl,
@@ -39,6 +48,7 @@ export async function signIn({
   timeoutMs = 10_000,
 }) {
   const deadline = Date.now() + waitForUsersMs;
+  /** @type {(path: string, body: object) => Promise<{ response: Response, json: any }>} */
   const post = async (path, body) => {
     const response = await doFetch(`${appApiUrl}${path}`, {
       method: 'POST',
@@ -72,6 +82,24 @@ export async function signIn({
   }
 }
 
+/**
+ * The session of one user: `current()` signs in at the first call that needs it, and answers the same
+ * session from then on; `renew()` signs in again, after "sign out everywhere" ended the token.
+ * @param {Parameters<typeof signIn>[0]} options
+ */
+export function createSession(options) {
+  /** @type {ReturnType<typeof signIn> | undefined} */
+  let pending;
+  const current = () => (pending ??= signIn(options));
+  return {
+    current,
+    async renew() {
+      pending = undefined;
+      return current();
+    },
+  };
+}
+
 function urlOf(input) {
   if (typeof input === 'string') {
     return input;
@@ -102,19 +130,15 @@ export function installSession({
   const previous = globalThis.fetch;
   const original = fetchOption ?? previous;
   const prefixes = [`${appApiUrl}/api/`, ...(webUrl === undefined ? [] : [`${webUrl}/api/`])];
-  let pending;
-  /** A token that takes the admin's place while a part of a suite runs as another role. */
-  let override;
-  const current = () =>
-    (pending ??= signIn({
-      appApiUrl,
-      email,
-      password,
-      codeOf,
-      fetch: original,
-      waitForUsersMs,
-      retryMs,
-    }));
+  const { current, renew } = createSession({
+    appApiUrl,
+    email,
+    password,
+    codeOf,
+    fetch: original,
+    waitForUsersMs,
+    retryMs,
+  });
   const wrapped = async (input, init) => {
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
@@ -136,7 +160,7 @@ export function installSession({
     ) {
       return original(input, init);
     }
-    const token = override ?? (await current()).token;
+    const { token } = await current();
     headers.set('authorization', `Bearer ${token}`);
     return original(input, { ...init, headers });
   };
@@ -145,21 +169,7 @@ export function installSession({
     /** The session, taken at the first call that needs it. */
     current,
     /** Signs in again, after "sign out everywhere" ended the token. */
-    async renew() {
-      pending = undefined;
-      return current();
-    },
-    /**
-     * Sends the given token instead of the admin's until the returned function is called: a part
-     * of a suite that runs as another role (the read smoke as a reader).
-     */
-    useToken(token) {
-      const previous = override;
-      override = token;
-      return () => {
-        override = previous;
-      };
-    },
+    renew,
     /** Restores the original `fetch`. */
     uninstall() {
       if (globalThis.fetch === wrapped) {

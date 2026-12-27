@@ -364,9 +364,10 @@ describe('the roles of the smoke suite', () => {
       [null, 'session=x'],
     ]);
     expect(admin.token).toBe('admin 2');
-    // The parts of the suite that take the tokens by role see the same ones.
-    expect(context.roles.tokens).toMatchObject({ reader: reader.token, admin: 'admin 2' });
-    expect(Object.keys(context.roles.tokens)).toHaveLength(SMOKE_ROLE_USERS.length + 2);
+    // Every role user holds a token of its own.
+    const { nobody, editor, owner, modeladmin } = context.clients;
+    const tokens = [nobody, reader, editor, owner, modeladmin].map(({ token }) => token);
+    expect(new Set(tokens).size).toBe(SMOKE_ROLE_USERS.length);
   });
 
   it('take their credential to the app-api and the web only, and a call without one anywhere', async () => {
@@ -651,7 +652,7 @@ describe('the modules of the smoke suite', () => {
   });
 
   it('take their step and their assert from the runner', () => {
-    expect(files.length).toBeGreaterThanOrEqual(21);
+    expect(files.length).toBeGreaterThanOrEqual(24);
     for (const file of files) {
       const text = readFileSync(join(REPO_ROOT, file), 'utf8');
       expect(text, file).not.toMatch(/function (assert|step|skip)\(/);
@@ -659,9 +660,15 @@ describe('the modules of the smoke suite', () => {
     }
   });
 
+  it('are called by a suite that puts no session into the global fetch either', () => {
+    const suite = readFileSync(join(REPO_ROOT, 'tests/integration/smoke-suite.mjs'), 'utf8');
+    expect(suite).toContain('adminSession: createSession({');
+    expect(suite).not.toMatch(/installSession|globalThis/);
+  });
+
   it('are given clients and mails that never send through the global fetch', async () => {
     vi.stubGlobal('fetch', () => {
-      throw new Error('the global fetch, which may be patched, was called');
+      throw new Error('the global fetch was called');
     });
     const { context, results } = suiteOver();
     await roleSteps(context);
@@ -799,7 +806,8 @@ describe('the lint rules of the smoke suite', { timeout: 120_000 }, () => {
     const places = [1, 2, 3, 4, 5].map((line) => [FETCH, line]);
     expect(await refused(`${MODULES}/users.mjs`, lines)).toEqual(places);
     expect(await refused('scripts/lib/mailpit.mjs', lines)).toEqual(places);
-    // The module that puts the session into the global one: its `signIn` has a test of its own.
+    // The module that puts a session into the global one for the measurements: its `signIn` has a test
+    // of its own.
     expect(await refused('scripts/lib/app-api-session.mjs', lines)).toEqual([]);
   });
 });

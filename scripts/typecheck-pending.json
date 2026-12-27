@@ -41,8 +41,5 @@
   "tests/integration/measure-reads.mjs",
   "tests/integration/measure-restore.mjs",
   "tests/integration/measure-storage.mjs",
-  "tests/integration/measure-validation.mjs",
-  "tests/integration/operations-smoke.mjs",
-  "tests/integration/read-smoke.mjs",
-  "tests/integration/smoke-suite.mjs"
+  "tests/integration/measure-validation.mjs"
 ]
