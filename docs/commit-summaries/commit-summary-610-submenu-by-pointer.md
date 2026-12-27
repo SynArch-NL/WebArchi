@@ -17,7 +17,7 @@ The Magic Connector's flow in `tests/gui/specs/connections.spec.ts` failed now a
 
 ## Choices
 
-- **The pointer alone, not a press as well.** With one gesture there is no order to get wrong. A press as a second way would hide it when the pointer no longer opens a submenu. The old flows hid that too, as a click does both. The press is held by the web's unit tests, which click the item without a pointer that arrives first.
+- **The pointer alone, not a press as well.** With one gesture there is no order to get wrong. A press as a second way would hide it when the pointer no longer opens a submenu. The old flows hid that too, as a click does both. The press is held by the web's unit tests, which click the item without a pointer that arrives first, and since the review also after one (`apps/web/test/contextMenu.test.tsx`).
 - **Over the edge of the menu, not in one jump.** The first version of the helper jumped to the item, and failed once on the smoke stack at New ▸. That run left no trace of the pointer, but the same failure came back without a stack, and there its cause showed: the tree had just read the folder and taken away its "Reading…", which was under the pointer. The browser then reports that the pointer enters the item without having left anything, and React passes that over, so the menu does not hear of it. After the edge, the pointer leaves something that is there.
 - **No check by Playwright that the item gets the pointer** (`force`), as the submenu may take the item's place at once. When something else lies over the item, no submenu opens and the helper fails, with a message that names the submenu.
 
