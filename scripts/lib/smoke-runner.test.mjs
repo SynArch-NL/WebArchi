@@ -332,9 +332,14 @@ describe('the smoke suite', () => {
 
   it('runs the steps of its modules, and none of its own', () => {
     expect(suite).not.toMatch(/\bstep\(/);
-    const functions = [...suite.matchAll(/^import \{([^}]*)\} from '\.\/smoke\/[\w-]+\.mjs';$/gm)]
-      .flatMap(([, names = '']) => names.split(','))
-      .map((name) => name.trim())
+    // From the modules, not from the imports of the suite, so that a part cannot leave the run together
+    // with its import.
+    const folder = join(REPO_ROOT, 'tests/integration/smoke');
+    const functions = readdirSync(folder)
+      .flatMap((name) => [
+        ...readFileSync(join(folder, name), 'utf8').matchAll(/^export (?:async )?function (\w+)/gm),
+      ])
+      .map(([, name = '']) => name)
       .filter((name) => /Steps?$/.test(name));
     expect(functions.length).toBeGreaterThan(30);
     // Each of them once, in a line of its own.

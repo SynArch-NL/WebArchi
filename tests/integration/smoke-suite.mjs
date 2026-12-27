@@ -62,7 +62,7 @@ const PLAIN_FETCH = globalThis.fetch;
  * Every route of the app-api but the public ones needs a session (ADR-0016). A step in a module under
  * smoke/ calls through the client of its caller. For the read and the operations smoke, the global
  * `fetch` is patched until they take a client too (#322): their calls to the app-api, through the
- * web's /api included, carry the smoke stack's admin token, taken at the first call.
+ * web's /api included, carry the token of the reader or the editor while its smoke runs (`useToken`).
  */
 const APP_API_SESSION = installSession({ appApiUrl: APP_API_URL, webUrl: WEB_URL });
 /**

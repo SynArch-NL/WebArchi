@@ -17,7 +17,7 @@ import {
   DEMO_MODEL_FILE_NAME,
   DEMO_MODEL_ID,
 } from '../../../packages/semantic-install/src/index.ts';
-import { assert } from '../../../scripts/lib/smoke-runner.mjs';
+import { NotGiven, assert } from '../../../scripts/lib/smoke-runner.mjs';
 import { MODEL_FILES } from './models.mjs';
 
 /** @typedef {import('./context.mjs').SmokeContext} SmokeContext */
@@ -25,6 +25,35 @@ import { MODEL_FILES } from './models.mjs';
 
 /** What the steps after these work on, by its name in `shared`. */
 const IMPORTED = Object.freeze(/** @type {const} */ (['archisurance', 'kitchenSink']));
+
+/** @typedef {typeof IMPORTED[number]} ImportedName */
+
+/**
+ * Checks each imported model that is there, and says after that which one is not, so that a failed
+ * import hides nothing of the other model.
+ * @param {SmokeContext['shared']} shared
+ * @param {(name: ImportedName, model: { id: string, counts: { images: number } }) => void | Promise<void>} check
+ */
+async function forEachImported(shared, check) {
+  /** @type {NotGiven | undefined} */
+  let missing;
+  for (const name of IMPORTED) {
+    let model;
+    try {
+      model = shared.need(name);
+    } catch (error) {
+      if (!(error instanceof NotGiven)) {
+        throw error;
+      }
+      missing ??= error;
+      continue;
+    }
+    await check(name, model);
+  }
+  if (missing !== undefined) {
+    throw missing;
+  }
+}
 
 /** The reference models that the steps above already import, by their name in REFERENCE_FILES. */
 const COVERED_REFERENCE_MODELS = Object.freeze(['Archisurance', 'kitchen sink']);
@@ -141,20 +170,18 @@ export async function importSteps({ step, appApiUrl, webUrl, clients: { admin },
 
   await step('app-api lists the imported models', async () => {
     const { json } = await admin.getJson(`${appApiUrl}/api/models`);
-    for (const key of IMPORTED) {
-      const model = shared.need(key);
+    await forEachImported(shared, (key, model) => {
       const item = json.items.find((/** @type {any} */ candidate) => candidate.id === model.id);
       assert(item !== undefined, `${key} is not listed`);
       assert(item.source === MODEL_FILES[key].name, `${key} is listed with source ${item.source}`);
-    }
+    });
     return `${json.items.length} models`;
   });
 
   await step('the exports equal the imported files', async () => {
     /** @type {string[]} */
     const durations = [];
-    for (const key of IMPORTED) {
-      const model = shared.need(key);
+    await forEachImported(shared, async (key, model) => {
       const { response, bytes, durationMs } = await models.exportModel(admin, model.id);
       durations.push(`${key} ${Math.round(durationMs)} ms`);
       const disposition = response.headers.get('content-disposition') ?? '';
@@ -166,7 +193,7 @@ export async function importSteps({ step, appApiUrl, webUrl, clients: { admin },
       const { problems, images } = exportDifferences(original, bytes);
       assert(problems.length === 0, `${key} differs: ${problems.join('; ')}`);
       assert(images === model.counts.images, `${key}: ${images} images exported`);
-    }
+    });
     return durations.join(', ');
   });
 

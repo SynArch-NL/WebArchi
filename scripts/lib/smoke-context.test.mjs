@@ -477,10 +477,12 @@ describe('the test scripts as a caller of Trilibre', () => {
       ['/triples', 'Bearer made.up', null, dispatcher],
       ['/health', null, null, dispatcher],
     ]);
-    for (const elsewhere of [`${APP}/api/models`, new Request(`${WEB}/api/models`)]) {
-      await expect(fetchWithOwnCredentials(elsewhere, init)).rejects.toThrow(
-        /a call with credentials of its own goes to https?:\/\/(app|web)\.test, not Trilibre/,
-      );
+    // Another scheme or port of its host is another service, as all of a stack are on one host.
+    for (const elsewhere of [APP, WEB, 'http://trilibre.test', `${TRILIBRE}:8443`]) {
+      const reason = `a call with credentials of its own goes to ${elsewhere}, not Trilibre`;
+      const url = `${elsewhere}/triples`;
+      await expect(fetchWithOwnCredentials(url, init)).rejects.toThrow(reason);
+      await expect(fetchWithOwnCredentials(new Request(url), init)).rejects.toThrow(reason);
     }
     expect(calls).toHaveLength(2);
   });
@@ -522,6 +524,20 @@ describe('the steps on the models of the smoke suite', () => {
         'an archive with an image of the largest size imports through the web and exports unchanged',
       ],
     ]);
+  });
+
+  it('check the imported model that is there, before they say that the other one is not', async () => {
+    const { step, results } = createRunner({ log: () => {}, logError: () => {} });
+    const { send } = fakeFetch(({ path }) =>
+      path === '/api/models' ? { json: { items: [] } } : { status: 500, json: {} },
+    );
+    const context = contextOver({ step, fetch: send });
+    context.shared.give('kitchenSink', { id: 'stored', counts: { images: 4 } });
+    await importSteps(context);
+    const said = (/** @type {string} */ name) =>
+      results.find((result) => result.name === name)?.error;
+    expect(said('app-api lists the imported models')).toBe('kitchenSink is not listed');
+    expect(said('the exports equal the imported files')).toBe('export of stored answered HTTP 500');
   });
 
   /**

@@ -210,10 +210,13 @@ export async function auditSteps(context) {
     if (applies !== true) {
       return skip(applies);
     }
+    // None when the step with that certificate failed before it had one: then nothing is refused on
+    // purpose, and the log is judged all the same.
+    const foreign = shared.withdraw('foreignCertificate');
     return checkAuditCredentials({
       entries: parseAuditLines(readHealthyDataLog('test')),
       since: startedAt,
-      deliberate: [shared.need('foreignCertificate')],
+      deliberate: foreign === undefined ? [] : [foreign],
     });
   });
 }
