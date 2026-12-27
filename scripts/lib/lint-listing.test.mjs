@@ -399,6 +399,23 @@ describe('what the rules refuse', () => {
     expect(refused(rule, 'element.show();\nelement.close();')).toEqual([]);
   });
 
+  it('an onCancel, an onKeyDown, and a ref on a dialog element, not what is in it or what the hook gives (#595)', () => {
+    const rule = 'webarchi/show-modal-in-dialog-hook';
+    expect(
+      refused(
+        rule,
+        'const a = <dialog\n  {...modal}\n  onCancel={close}\n  onKeyDown={keys}\n>text</dialog>;',
+      ),
+    ).toEqual([3, 4]);
+    expect(refused(rule, 'const a = <dialog ref={modal.ref} />;')).toEqual([1]);
+    expect(
+      refused(
+        rule,
+        'const a = <dialog {...modal}><Question onCancel={close} /><input ref={first} onKeyDown={keys} /></dialog>;',
+      ),
+    ).toEqual([]);
+  });
+
   it('a cast through unknown, not a cast to unknown or another cast', () => {
     const rule = 'webarchi/no-unknown-cast';
     expect(refused(rule, 'const a = value as unknown as View;')).toEqual([1]);

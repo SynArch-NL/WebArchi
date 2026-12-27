@@ -25,32 +25,16 @@ export function IdentitiesDialog({
   readonly onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const identities = useIdentities(user.id);
   const unlink = useUnlinkIdentity();
   const [failure, setFailure] = useState<string | undefined>();
   const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
-  useModalDialog(dialog, closeButton);
+  const modal = useModalDialog(onClose, { first: closeButton });
 
   return (
-    <dialog
-      ref={dialog}
-      className={dialogStyles.dialog}
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          onClose();
-        }
-      }}
-    >
+    <dialog {...modal} className={dialogStyles.dialog} aria-labelledby={titleId}>
       <h2 id={titleId} className={dialogStyles.title}>
         {t('admin.identities.title', { name: user.displayName })}
       </h2>

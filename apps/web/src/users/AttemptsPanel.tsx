@@ -34,7 +34,7 @@ function addressOf(
 }
 
 /** "Link to User...": the user chosen from those who may sign in. */
-function LinkAttemptDialog({
+export function LinkAttemptDialog({
   attempt,
   users,
   onClose,
@@ -46,32 +46,16 @@ function LinkAttemptDialog({
   readonly onLinked: (user: DirectoryEntry) => void;
 }) {
   const { t } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null);
   const select = useRef<HTMLSelectElement>(null);
   const titleId = useId();
   const [userId, setUserId] = useState(users[0]?.id ?? '');
   const [currentPassword, setCurrentPassword] = useState('');
   const own = useSessionUser()?.id === userId;
   const link = useLinkIdentity();
-  useModalDialog(dialog, select);
+  const modal = useModalDialog(onClose, { first: select });
 
   return (
-    <dialog
-      ref={dialog}
-      className={dialogStyles.dialog}
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          onClose();
-        }
-      }}
-    >
+    <dialog {...modal} className={dialogStyles.dialog} aria-labelledby={titleId}>
       <form
         className={sessionStyles.dialogForm}
         onSubmit={(event) => {

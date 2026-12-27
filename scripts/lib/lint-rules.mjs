@@ -110,11 +110,16 @@ export const rules = {
     ],
     'Call the app-api through its generated client (@webarchi/app-api-client), not with fetch (#318).',
   ),
-  // A modal dialog opens in one way for both shells (#305).
+  // A modal dialog opens in one way for both shells (#305), and is cancelled and keeps its keys in one
+  // way (#595). An `onCancel` on the element would also take the `cancel` of a file input or a question
+  // in it; an `onKeyDown`, or a `ref` without the rest of what the hook gives, would let its keys out.
   'show-modal-in-dialog-hook': syntaxRule(
-    'refuses showModal() outside the dialog hook apps/web/src/dialog/useModalDialog.ts (#305)',
-    ['CallExpression[callee.property.name="showModal"]'],
-    'Open a modal dialog with useModalDialog (apps/web/src/dialog/useModalDialog.ts, #305).',
+    'refuses showModal(), and an onCancel, an onKeyDown, and a ref on a <dialog>, outside the dialog hook apps/web/src/dialog/useModalDialog.ts (#305, #595)',
+    [
+      'CallExpression[callee.property.name="showModal"]',
+      'JSXOpeningElement[name.name="dialog"] > JSXAttribute[name.name=/^(onCancel|onKeyDown|ref)$/]',
+    ],
+    'Open a modal dialog, and take its Cancel and its keys, with useModalDialog, and spread what it gives (apps/web/src/dialog/useModalDialog.ts, #305, #595).',
   ),
   // `as unknown as` turns any type into any other: a contract that changes then compiles and
   // fails at run time (#314). One that has to stay gives its reason in a disable comment.
