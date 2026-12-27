@@ -12,6 +12,7 @@ import {
   exportPassesTheChecker,
   importArchisurance,
   openModel,
+  openSubmenu,
   treeRow,
 } from '../support.ts';
 
@@ -33,9 +34,8 @@ test("imports Archi's importer test model into a model, shows the Status Log, an
     await openModel(page, modelId);
 
     await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /^Import/ }).click();
-    await page
-      .getByRole('menu', { name: 'Import' })
+    const importMenu = await openSubmenu(page, 'Import');
+    await importMenu
       .getByRole('menuitem', { name: 'Another Model Into Selected Model...' })
       // A click without moving the pointer, which would open the other submenu on its way.
       .dispatchEvent('click');
