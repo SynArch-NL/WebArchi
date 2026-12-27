@@ -49,8 +49,8 @@ await withCleanUp(
   async () => {
     const measured = await measureModel(`the large model (${triples} triples)`, large.id);
     results.push({ ...measured, triples });
+    // Before the delete, whose failure ends the script.
+    writeResults('validation', { healthyData, results });
   },
   () => admin.deleteModel(large.id),
 );
-
-writeResults('validation', { healthyData, results });

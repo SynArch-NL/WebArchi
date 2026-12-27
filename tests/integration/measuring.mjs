@@ -44,6 +44,9 @@ export const log = (message) => {
   console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
 };
 
+/** How much of a refusal an error quotes: its code, its message, and the first of what it names. */
+const QUOTED_CHARACTERS = 1_000;
+
 /**
  * An answer that has to have this status.
  * @param {Answer} answer
@@ -52,8 +55,8 @@ export const log = (message) => {
  */
 export function answered(answer, status, what) {
   if (answer.status !== status) {
-    const code = typeof answer.json?.code === 'string' ? `: ${answer.json.code}` : '';
-    throw new Error(`${what} answered HTTP ${answer.status}${code}`);
+    const said = answer.json === undefined ? '' : `: ${JSON.stringify(answer.json)}`;
+    throw new Error(`${what} answered HTTP ${answer.status}${said.slice(0, QUOTED_CHARACTERS)}`);
   }
   return answer;
 }
@@ -206,16 +209,16 @@ export function createMeasuring({ fetch: send, appApiUrl }) {
       return ms;
     },
     /**
-     * Applies an operation (ADR-0014).
+     * Applies an operation (ADR-0014). `what` tells it from others of its type in an error.
      * @param {string} modelId
      * @param {Operation} operation
-     * @param {{ dryRun?: boolean }} [options]
+     * @param {{ dryRun?: boolean, what?: string }} [options]
      */
-    operate: async (modelId, operation, options = {}) =>
+    operate: async (modelId, operation, { what, ...options } = {}) =>
       answered(
         await request('POST', `/api/models/${modelId}/operations`, { operation, ...options }),
         200,
-        operation.type,
+        what === undefined ? operation.type : `${what} (${operation.type})`,
       ),
   };
   return {

@@ -190,7 +190,6 @@ async function measureModel(label, id, model) {
     id,
     folders: folders.length,
     concepts: concepts.length,
-    views: views.length,
     model: { ms: details.ms, calls: details.calls },
     tree: { ms: tree.ms, calls: tree.calls },
     folder,

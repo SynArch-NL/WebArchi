@@ -195,7 +195,7 @@ async function recordOperations(copy) {
   }
   /** @type {(name: string, operation: Operation, options?: { dryRun: boolean }) => Promise<any>} */
   const operate = async (name, operation, options) => {
-    const { json } = await admin.operate(copy, operation, options);
+    const { json } = await admin.operate(copy, operation, { ...options, what: name });
     operations[name] = json;
     return json;
   };

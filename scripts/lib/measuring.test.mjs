@@ -34,7 +34,7 @@ afterEach(() => {
 
 /**
  * The callers over a `fetch` that signs the admin in, which takes 500 ms, and answers any other call
- * with what `answer` says, after 12.34 ms.
+ * with what `answer` says: its headers after 12.34 ms, and its body, if it has one, 100 ms later.
  * @param {(call: Call) => Response} answer
  */
 function measuringOver(answer) {
@@ -55,7 +55,21 @@ function measuringOver(answer) {
       return Response.json({ token: 'the admin' });
     }
     clock += 12.34;
-    return answer(call);
+    const response = answer(call);
+    // The rest of an answer comes after its headers, and takes 100 ms.
+    return response.body === null
+      ? response
+      : new Response(
+          response.body.pipeThrough(
+            new TransformStream({
+              transform(chunk, controller) {
+                clock += 100;
+                controller.enqueue(chunk);
+              },
+            }),
+          ),
+          response,
+        );
   };
   return { calls, ...createMeasuring({ fetch: send, appApiUrl: APP }) };
 }
@@ -64,11 +78,11 @@ function measuringOver(answer) {
 const logged = () => vi.mocked(console.log).mock.calls.map(([line]) => String(line).slice(9));
 
 describe('the admin of the measurements', () => {
-  it('signs in once, before the clock of the first request starts', async () => {
+  it('signs in once, before the clock of the first request starts, and stops it with the last of the body', async () => {
     const { admin, calls } = measuringOver(() => Response.json({ items: [] }));
     const first = await admin.read('/api/models');
     const second = await admin.read('/api/models');
-    expect([first.ms, second.ms]).toEqual([12.3, 12.3]);
+    expect([first.ms, second.ms]).toEqual([112.3, 112.3]);
     expect(calls.map(({ url, headers }) => [url, headers.get('authorization')])).toEqual([
       [`${APP}/api/session`, null],
       [`${APP}/api/models`, 'Bearer the admin'],
@@ -114,12 +128,15 @@ describe('the admin of the measurements', () => {
 
   it('answers a request whatever its status, and fails anything else that is refused', async () => {
     const { admin } = measuringOver(() =>
-      Response.json({ code: 'ConflictingChange' }, { status: 409 }),
+      Response.json({ code: 'ConflictingChange', message: 'It changed since' }, { status: 409 }),
     );
     expect((await admin.request('GET', '/api/models')).status).toBe(409);
-    const refused = 'answered HTTP 409: ConflictingChange';
+    const refused = 'answered HTTP 409: {"code":"ConflictingChange","message":"It changed since"}';
     await expect(admin.read('/api/models')).rejects.toThrow(`GET /api/models ${refused}`);
     await expect(admin.operate('one', { type: 'rename' })).rejects.toThrow(`rename ${refused}`);
+    await expect(admin.operate('one', { type: 'rename' }, { what: 'a view' })).rejects.toThrow(
+      `a view (rename) ${refused}`,
+    );
     await expect(admin.importFile(new Uint8Array(), 'a.xml')).rejects.toThrow(
       `the import of a.xml ${refused}`,
     );
@@ -130,13 +147,17 @@ describe('the admin of the measurements', () => {
     const answer = /** @type {Answer} */ ({ status: 200, json: undefined });
     expect(answered(answer, 200, 'the read')).toBe(answer);
     expect(() => answered(answer, 201, 'the import')).toThrow('the import answered HTTP 200');
+    const long = { ...answer, json: { issues: 'x'.repeat(5_000) } };
+    expect(() => answered(long, 201, 'the import')).toThrow(
+      /^the import answered HTTP 200: .{998}$/,
+    );
   });
 
   it('applies an operation, also as a dry run', async () => {
     const { admin, calls } = measuringOver(() => Response.json({ changed: true }));
     const operation = { type: 'rename', name: 'New' };
     await admin.operate('one', operation);
-    await admin.operate('one', operation, { dryRun: true });
+    await admin.operate('one', operation, { dryRun: true, what: 'only for an error' });
     expect(calls.slice(1).map(({ method, url, body }) => [method, url, JSON.parse(body)])).toEqual([
       ['POST', `${APP}/api/models/one/operations`, { operation }],
       ['POST', `${APP}/api/models/one/operations`, { operation, dryRun: true }],
@@ -156,9 +177,11 @@ describe('the admin of the measurements', () => {
     expect(post?.url).toBe(`${APP}/api/models/import?fileName=a%20model.archimate`);
     expect(new TextDecoder().decode(post?.body)).toContain('<archimate:model');
     expect([remove?.method, remove?.url]).toEqual(['DELETE', `${APP}/api/models/one`]);
+    // A call without a body names no type of one: the app-api answers a DELETE that does with 400.
+    expect(remove?.headers.get('content-type')).toBeNull();
     expect(logged()).toEqual([
       `import of a model.archimate (${post?.body.length} bytes)`,
-      'imported 7 triples in 12 ms',
+      'imported 7 triples in 112 ms',
       'deleted model one in 12.3 ms',
     ]);
   });
@@ -172,7 +195,7 @@ describe('the test scripts as a caller of Trilibre', () => {
     const scripts = trilibre(TRILIBRE, certificate);
     await scripts.read('/validation/capabilities');
     const { json, ms } = await scripts.request('POST', '/validation/dataset');
-    expect([json, ms]).toEqual([{ valid: true }, 12.3]);
+    expect([json, ms]).toEqual([{ valid: true }, 112.3]);
     expect(calls.map(({ url, headers }) => [url, headers.get('authorization')])).toEqual([
       [`${TRILIBRE}/validation/capabilities`, null],
       [`${TRILIBRE}/validation/dataset`, null],

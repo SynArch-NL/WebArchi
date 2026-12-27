@@ -663,10 +663,10 @@ The measurements of the app-api and of storage are scripts of their own, `tests/
 
 - **Who calls:** `admin`, the first admin of the smoke stack, through a client as in the smoke suite. The storage measurements also call Trilibre, as `scripts`, with the test scripts' certificate.
 - **A duration** runs from the moment that a request is sent until its whole answer is read. The sign-in comes before the first one and is part of none. An answer also says how long a call to Trilibre was open, and how many calls there were (`Server-Timing`).
-- **A refusal ends the script:** `read`, `operate`, `importFile`, `importModel`, and `deleteModel` fail on any status but that of success, and name the code. `request` answers whatever comes back; the storage measurements take the refusal of an import as a result that way.
+- **A refusal ends the script:** `read`, `operate`, `importFile`, `importModel`, and `deleteModel` fail on any status but that of success, and quote what the app-api said. `request` answers whatever comes back; the storage measurements take the refusal of an import as a result that way.
 - **A limit only ends a request that hangs:** 30 s for a `GET`, 330 s for anything else.
 - **The numbers:** `summaryOf` gives the least, the median, the 95th percentile, and the greatest. The median of an even number of durations is the upper of the two in the middle.
-- **The large model** of the measurements is `largeModel()`, the largest generated one within the capacity budget. The results go to `test-results/measurements/`, by `writeResults`.
+- **The large model** of the measurements is `largeModel()`, the largest generated one within the capacity budget. The results go to `test-results/measurements/`, by `writeResults`, before the delete of the last measured model, so that a delete that fails takes none of them along; `mutations.json` holds how long that delete took, and is written after it.
 
 ## Storage measurements
 

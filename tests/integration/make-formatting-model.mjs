@@ -123,7 +123,7 @@ async function formatModel(modelId) {
         expected: view.versions[id],
       })),
     ];
-    await admin.operate(modelId, { type: 'compound', operations });
+    await admin.operate(modelId, { type: 'compound', operations }, { what: `view ${viewId}` });
     console.log(`formatted view ${viewId}: ${String(operations.length)} operations`);
   }
   const { bytes } = await admin.read(`/api/models/${modelId}/export`);

@@ -96,7 +96,16 @@ const { json: health } = await admin.read('/api/health');
 const revision = health.appApi?.revision ?? health.revision ?? 'unknown';
 log(`app-api revision ${revision}`);
 
+/** @type {object[]} */
 const results = [];
+/** Writes what is measured so far: before each delete of a model, whose failure ends the script. */
+const writeMeasured = () => {
+  writeResults(LABEL === undefined ? 'restore' : `restore-${LABEL}`, {
+    healthyData,
+    appApi: revision,
+    results,
+  });
+};
 {
   const { model } = loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path));
   const { json: imported } = await admin.importModel(model, MODEL_FILES.archisurance.name);
@@ -104,6 +113,7 @@ const results = [];
     model: 'Archisurance',
     ...(await measureRestore('Archisurance', imported.id, model, TIMES)),
   });
+  writeMeasured();
   await admin.deleteModel(imported.id);
 }
 if (LARGE) {
@@ -114,11 +124,6 @@ if (LARGE) {
     model: `large (${imported.counts.triples} triples)`,
     ...(await measureRestore('the large model', imported.id, model, times)),
   });
+  writeMeasured();
   await admin.deleteModel(imported.id);
 }
-
-writeResults(LABEL === undefined ? 'restore' : `restore-${LABEL}`, {
-  healthyData,
-  appApi: revision,
-  results,
-});

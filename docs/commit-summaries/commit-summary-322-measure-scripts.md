@@ -5,7 +5,7 @@ Closes #322: the last part of the plan in the issue. It builds on `docs/commit-s
 ## Scope
 
 - The eight measure scripts, `make-formatting-model.mjs`, and `scripts/record-web-fixtures.mjs` take from one module what each wrote for itself.
-- Nothing patches the global `fetch` any more, and no script or suite calls through it by itself.
+- Nothing patches the global `fetch` any more, and no measurement, no module of the smoke suite, and no shared helper calls through it by itself.
 - The read measurements report how many matches a search found, not how many its page holds.
 - Nothing of the app-api, the web, or the steps of the smoke suite changes.
 
@@ -30,7 +30,8 @@ A search answers a page of 1,000 matches when it asks for no other number, and s
 ## What differs in what a script reports
 
 - **The sign-in is in no duration.** It was in the first one of each script, about 0.3 s: the read of the demo model, which `reads.json` reports by itself, took 324 ms before and 17 ms after.
-- **The median of an even number of runs in `restore.json`** is the upper of the two in the middle, as in the other scripts; it was the lower one. That is one rank of the thirty runs on Archisurance, and of the ten on the large model.
+- **The parsing of a JSON answer is in no duration.** It was in those of the reads, the restore, the images, the key rename, and the imports and templates of the exchange measurements. It is little: about 12 ms for an answer with 8 MiB of image data.
+- **The median of an even number of runs in `restore.json`** is the upper of the two in the middle, as in the other scripts; it was the lower one. That is one rank of the thirty runs on Archisurance, and of the ten on the large model. The 95th percentile is one rank higher for some numbers of runs, such as 20, 40, and 60 (`WEBARCHI_RESTORE_TIMES`), and the same for thirty and ten.
 - **A set-up call that fails ends the mutation measurements.** Eleven of them were not looked at. None failed in the run before.
 - **An error of a clean-up** no longer takes the place of the error before it (`withCleanUp`), and a model that is not deleted ends the script everywhere; six scripts only logged the status or did not look.
 - **The copy of Archisurance that `record-web-fixtures.mjs` imports is deleted.** Its `DELETE` named a JSON body and had none, which the app-api answers with `400`, and nothing looked at the answer: each recording left a model on the smoke stack.

@@ -88,10 +88,12 @@ async function measure(modelId, label, times, build, check) {
   const undone = [];
   for (let run = 0; run < times; run++) {
     const operation = await build(run);
-    const applied = await admin.operate(modelId, operation);
+    const applied = await admin.operate(modelId, operation, { what: label });
     done.push(applied);
     await check?.(operation);
-    undone.push(await admin.operate(modelId, applied.json.inverse));
+    undone.push(
+      await admin.operate(modelId, applied.json.inverse, { what: `the inverse of ${label}` }),
+    );
   }
   const reported = done.flatMap(({ trilibre }) => (trilibre === undefined ? [] : [trilibre]));
   const result = {

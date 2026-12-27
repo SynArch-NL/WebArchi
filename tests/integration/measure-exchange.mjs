@@ -157,8 +157,8 @@ await withCleanUp(
   async () => {
     const { result } = await measureExports(`the large model (${triples} triples)`, large.id);
     results.push({ ...result, triples });
+    // Before the delete, whose failure ends the script.
+    writeResults('exchange', { healthyData, results });
   },
   () => admin.deleteModel(large.id),
 );
-
-writeResults('exchange', { healthyData, results });
