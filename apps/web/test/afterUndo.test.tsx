@@ -13,7 +13,7 @@ import type { Operation } from '@webarchi/app-api-client';
 import { NUDGE_REST_MS } from '@webarchi/diagram';
 import { TREE_DRAG_FORMAT, treeDragModelFormat } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { painterSourceOf, setPainterSource } from '../src/views/formatPainter.ts';
 import * as fixtures from './fixtures/archisurance.ts';
@@ -24,15 +24,18 @@ import {
   canvas,
   choose,
   click,
+  closeView,
   deleteKeeping,
   drag,
   drawnOf,
   drawNote,
   figure,
   FIRST,
+  forgetRead,
   HOLDING,
   holdStaleReads,
   host,
+  openAgain,
   openView,
   point,
   pointIn,
@@ -84,6 +87,17 @@ const middleOf = (id: string) => {
 /** The bounds that an edit was sent for each object that it moves within its container. */
 const boundsSent = (operation: Operation | undefined) =>
   operation?.type === 'setBounds' ? operation.changes.map(({ bounds }) => bounds) : [];
+/** Someone else gives the third object the bounds that an edit was sent for it, as the stream tells. */
+const placedByAnother = (stored: StoredView, sentBefore: Operation | undefined) => {
+  const [bounds] = boundsSent(sentBefore);
+  if (bounds === undefined) {
+    throw new Error('No bounds were sent');
+  }
+  stored.byAnother.place(THIRD, bounds);
+  act(() => {
+    tellChange('setBounds');
+  });
+};
 /** Waits until moves by the keys would have come to rest and been reported. */
 const keysRest = () =>
   act(
@@ -112,18 +126,27 @@ const sent = (stored: StoredView, count: number) =>
   waitFor(() => {
     expect(stored.sent).toHaveLength(count);
   });
+/** Selects the group, and gives what sets its line width in the Properties. */
+const lineWidth = async () => {
+  click(SERVICES);
+  // The Properties of what was selected before may have the tab too.
+  await screen.findByRole('heading', { name: 'External Business Services' });
+  fireEvent.click(await screen.findByRole('tab', { name: 'Appearance' }));
+  const width = await screen.findByRole('combobox', { name: 'Line Width' });
+  await readsSettled();
+  return () => {
+    fireEvent.change(width, { target: { value: '3' } });
+  };
+};
 /**
  * A format of the group in the Properties, which the view does not show at once, nor knows as its own;
  * the answer sends it, and holds it until the gate that it gives is opened.
  */
 const formatInProperties = async (stored: StoredView) => {
-  click(SERVICES);
-  fireEvent.click(await screen.findByRole('tab', { name: 'Appearance' }));
-  const width = await screen.findByRole('combobox', { name: 'Line Width' });
-  await readsSettled();
+  const setFormat = await lineWidth();
   return async () => {
     const store = stored.holdStore('setFormat');
-    fireEvent.change(width, { target: { value: '3' } });
+    setFormat();
     await waitFor(() => {
       expect(types(stored).at(-1)).toBe('setFormat');
     });
@@ -579,6 +602,119 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     },
   );
 
+  it('waits with the Undos after it, also when a format in the Properties came in between, which the first one undoes at once', async () => {
+    const stored = await openView();
+    const start = drawnPlace(THIRD);
+    await storedAndRead(stored, () => {
+      drag(THIRD, 700, 0);
+    });
+    const place = drawnPlace(THIRD);
+    const answer = stored.holdAnswer('delete');
+    click(BEFORE);
+    fireEvent.keyDown(host(), { key: 'Delete' });
+    await sent(stored, 2);
+    drag(THIRD, 8, 6);
+    // It goes to the command stack at once, and so in front of the drag that waits.
+    (await lineWidth())();
+    undo();
+    undo();
+    undo();
+    // The second and the third wait, so neither the deletion nor the first drag is undone yet.
+    expect(drawnPlace(THIRD)).toEqual({ x: place.x + 8, y: place.y + 6 });
+    expect(figure(BEFORE)).toBeNull();
+    answer.open();
+    await answered(stored, 7);
+    expect(types(stored)).toEqual([
+      'reparentComponents',
+      'delete',
+      'setFormat',
+      'setFormat',
+      'setBounds',
+      'setBounds',
+      'restore',
+    ]);
+    expect(stored.statuses).toEqual(Array(7).fill(200));
+    expect(stored.containerOf(THIRD)).toBe(LAYERED);
+    expect(stored.placeOf(THIRD)).toEqual(place);
+    expect(stored.containerOf(BEFORE)).toBe(PROCESSES);
+    expect(notices()).toEqual([]);
+    await readsSettled();
+    // The fourth undoes the drag out of the group.
+    await storedAndRead(stored, undo);
+    expect(drawnPlace(THIRD)).toEqual(start);
+    expect(stored.containerOf(THIRD)).toBe(SERVICES);
+  });
+
+  it('that waits is undone before a format that is asked for after the Undo is stored', async () => {
+    const stored = await openView();
+    const place = drawnPlace(THIRD);
+    const answer = stored.holdAnswer('delete');
+    click(BEFORE);
+    fireEvent.keyDown(host(), { key: 'Delete' });
+    await sent(stored, 1);
+    drag(THIRD, 8, 6);
+    undo();
+    (await lineWidth())();
+    answer.open();
+    await answered(stored, 4);
+    expect(types(stored)).toEqual(['delete', 'setBounds', 'setBounds', 'setFormat']);
+    expect(stored.placeOf(THIRD)).toEqual(place);
+  });
+
+  it('that waits when the Undo of a format is asked for is dropped, with a notice, when the format is refused and the Undo is of a deletion before it', async () => {
+    const stored = await openView();
+    await storedAndRead(stored, () => {
+      drag(THIRD, 700, 0);
+    });
+    const place = drawnPlace(THIRD);
+    const answer = stored.holdAnswer('delete');
+    click(BEFORE);
+    fireEvent.keyDown(host(), { key: 'Delete' });
+    await sent(stored, 2);
+    drag(THIRD, 8, 6);
+    stored.refuse('setFormat');
+    (await lineWidth())();
+    undo();
+    answer.open();
+    await screen.findByText('The edit of this view after it was not done either.');
+    await answered(stored, 4);
+    expect(types(stored)).toEqual(['reparentComponents', 'delete', 'setFormat', 'restore']);
+    await readsSettled();
+    expect(stored.placeOf(THIRD)).toEqual(place);
+    expect(drawnPlace(THIRD)).toEqual(place);
+    expect(stored.containerOf(BEFORE)).toBe(PROCESSES);
+  });
+
+  it('that waits is not overtaken by a Redo after the Undo of a format: the Redo makes the format again', async () => {
+    const stored = await openView();
+    const place = drawnPlace(THIRD);
+    const answer = stored.holdAnswer('delete');
+    click(BEFORE);
+    fireEvent.keyDown(host(), { key: 'Delete' });
+    await sent(stored, 1);
+    drag(THIRD, 8, 6);
+    (await lineWidth())();
+    undo();
+    redo();
+    // Nothing is left to redo, and the drag, which was asked for before the format, still waits.
+    redo();
+    undo();
+    undo();
+    answer.open();
+    await answered(stored, 7);
+    expect(types(stored)).toEqual([
+      'delete',
+      'setFormat',
+      'setFormat',
+      'setFormat',
+      'setFormat',
+      'setBounds',
+      'setBounds',
+    ]);
+    expect(stored.placeOf(THIRD)).toEqual(place);
+    expect(stored.containerOf(BEFORE)).toBeUndefined();
+  });
+
   it.each([
     ['the Order ▸ after the Undo', [FIRST, SECOND, THIRD], [200, 200, 200, 409]],
     ['the Undo of the first Order ▸', [SECOND, THIRD, FIRST], [200, 200, 409]],
@@ -679,16 +815,52 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
         await storedAndRead(stored, () => {
           drag(THIRD, 16, 12);
         });
-        const { x, y } = stored.placeOf(SERVICES);
         const moved = stored.placeOf(THIRD);
-        const [{ width, height } = { width: 0, height: 0 }] = boundsSent(stored.sent[0]);
         await storedAndRead(stored, undo);
-        const again = { x: moved.x - x, y: moved.y - y, width, height };
-        stored.byAnother.place(THIRD, again);
-        act(() => {
-          tellChange('setBounds');
-        });
+        placedByAnother(stored, stored.sent[0]);
         return moved;
+      },
+    ],
+    [
+      'someone else gives the object the place that it was dragged to before the view has read its Undo',
+      async (stored: StoredView) => {
+        await storedAndRead(stored, () => {
+          drag(THIRD, 16, 12);
+        });
+        const moved = stored.placeOf(THIRD);
+        const onScreen = await storedUnread(stored, undo);
+        placedByAnother(stored, stored.sent[0]);
+        onScreen.open();
+        return moved;
+      },
+    ],
+    [
+      'the same drag is made again before the view has read its Undo, and its answer is lost',
+      async (stored: StoredView) => {
+        await storedAndRead(stored, () => {
+          drag(THIRD, 16, 12);
+        });
+        const moved = stored.placeOf(THIRD);
+        const onScreen = await storedUnread(stored, undo);
+        stored.loseAnswer('setBounds');
+        drag(THIRD, 16, 12);
+        await answered(stored, 3);
+        onScreen.open();
+        return moved;
+      },
+    ],
+    [
+      'a drag back to where the object was is stored before the view has read the drag, and its answer is lost',
+      async (stored: StoredView) => {
+        const place = stored.placeOf(THIRD);
+        const onScreen = await storedUnread(stored, () => {
+          drag(THIRD, 16, 12);
+        });
+        stored.loseAnswer('setBounds');
+        drag(THIRD, -16, -12);
+        await answered(stored, 2);
+        onScreen.open();
+        return place;
       },
     ],
     [
@@ -736,6 +908,38 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
   );
 
   it.each([
+    ['after the Undo of its drag, to where it was dragged', true],
+    ['after its drag, back to where it was', false],
+  ] as const)(
+    'of an object that someone else moved %s, while the view was closed, is stored where it was dropped once the view is opened again',
+    async (_how, undone) => {
+      const stored = await openView();
+      const start = stored.placeOf(THIRD);
+      await storedAndRead(stored, () => {
+        drag(THIRD, 16, 12);
+      });
+      const moved = stored.placeOf(THIRD);
+      await storedAndRead(stored, undo);
+      if (!undone) {
+        await storedAndRead(stored, redo);
+      }
+      await closeView();
+      placedByAnother(stored, stored.sent[undone ? 0 : 1]);
+      await readsSettled();
+      // So the view opens on a read of what is stored now, and not on the one from before.
+      forgetRead();
+      await openAgain();
+      const place = undone ? moved : start;
+      expect(drawnPlace(THIRD)).toEqual(place);
+      await storedAndRead(stored, () => {
+        drag(THIRD, 8, 6);
+      });
+      expect(stored.statuses.at(-1)).toBe(200);
+      expect(stored.placeOf(THIRD)).toEqual({ x: place.x + 8, y: place.y + 6 });
+    },
+  );
+
+  it.each([
     ['once the view has read it', storedAndRead],
     ['before the view has read it', storedUnread],
   ] as const)(
@@ -770,6 +974,70 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
       onScreen.open();
     },
   );
+
+  it('of an image object and its container, which Delete from View (keep children) changed on the view as stored, finds both drawn as before the edit, with their images', async () => {
+    /** Each image of the view, which is 300 by 100. */
+    class LoadedImage {
+      src = '';
+      naturalWidth = 300;
+      naturalHeight = 100;
+      decode(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+    // The stubs end with the test (`useLayeredView`).
+    vi.stubGlobal('Image', LoadedImage);
+    const stored = await openView();
+    const [image = '', sibling = ''] = stored.childrenOf(HOLDING);
+    const { x, y } = stored.placeOf(HOLDING);
+    const at = stored.placeOf(image);
+    stored.byAnother.change(image, {
+      eClass: 'DiagramModelImage',
+      archimateElement: undefined,
+      imagePath: 'images/map.png',
+      bounds: { eClass: 'Bounds', x: at.x - x, y: at.y - y, width: -1, height: -1 },
+    });
+    // An element shows an image of its own when its feature says so.
+    stored.byAnother.change(HOLDING, {
+      imagePath: 'images/own.png',
+      features: [{ eClass: 'Feature', name: 'imageSource', value: '1' }],
+    });
+    act(() => {
+      tellChange('setFormat');
+    });
+    await waitFor(() => {
+      expect(figure(image)?.querySelector('image')?.getAttribute('width')).toBe('300');
+    });
+    const drawnBefore = [HOLDING, image].map((id) => figure(id)?.outerHTML);
+    expect(drawnBefore[0]).toContain('<image');
+    // With a note that the view has not read, the edit is made on the view as stored.
+    const unread = await storedUnread(stored, drawNote);
+    await storedUnread(stored, async () => {
+      await deleteKeeping(HOLDING);
+      unread.open();
+    });
+    expect(stored.containerOf(image)).toBe(PROCESSES);
+    const onScreen = await storedUnread(stored, undo);
+    expect([HOLDING, image].map((id) => figure(id)?.outerHTML)).toEqual(drawnBefore);
+    // Its right edge is the one that the view shows, which is that of the image.
+    click(sibling);
+    fireEvent.contextMenu(canvas() ?? host(), clickAlso(image));
+    for (const [menu, entry] of [
+      ['View menu', /^Position/],
+      ['Position', /^Align Right/],
+    ] as const) {
+      fireEvent.click(
+        within(await screen.findByRole('menu', { name: menu })).getByRole('menuitem', {
+          name: entry,
+        }),
+      );
+    }
+    await answered(stored, 4);
+    expect(stored.statuses).toEqual(Array(4).fill(200));
+    const [aligned] = boundsSent(stored.sent[3]);
+    expect(stored.placeOf(sibling).x + (aligned?.width ?? 0)).toBe(at.x + 300);
+    onScreen.open();
+  });
 
   it('of a new object that an Order ▸ counted unseen stands in the order that is stored after the Undo and the Redo', async () => {
     const stored = await openView();
@@ -839,6 +1107,23 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
       expect(stored.statuses).toEqual([200, 200, 200]);
     });
     expect(boundsSent(stored.sent[2])).toMatchObject([{ width: -1, height: -1 }]);
+  });
+
+  it('keeps the default size that the view reads as before, when someone else gave it back after a Match Size whose answer was lost', async () => {
+    const stored = await openWithDefaultSize();
+    const [{ x, y }, group] = [stored.placeOf(SECOND), stored.placeOf(SERVICES)];
+    const reads = holdStaleReads(stored);
+    stored.loseAnswer('setBounds');
+    await matchSize();
+    await answered(stored, 1);
+    stored.byAnother.place(SECOND, { x: x - group.x, y: y - group.y, width: -1, height: -1 });
+    reads.open();
+    await readsSettled();
+    click(BEFORE);
+    drag(SECOND, 8, 6);
+    await answered(stored, 2);
+    expect(boundsSent(stored.sent[1])).toMatchObject([{ width: -1, height: -1 }]);
+    expect(stored.statuses).toEqual([0, 200]);
   });
 
   it('keeps that size when an Order ▸ behind the Undo is refused, which goes back to what the Undo leaves', async () => {
@@ -1145,6 +1430,7 @@ describe('a gesture while an Undo waits for its turn (#566)', () => {
       },
     ],
     ['a drop from the model tree', dropFromTree],
+    ['Delete from View (keep children)', () => deleteKeeping(SERVICES)],
     [
       'Invert Connection Direction',
       () => {

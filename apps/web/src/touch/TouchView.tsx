@@ -473,6 +473,7 @@ export function TouchView({
             view: content.data.view as unknown as AnyDiagramModel,
             source: findSourceOf(content.data, hiddenConnection),
           },
+    afterSteps: () => edits.afterSteps(),
     // A read of its own, not one under way that began before the versions were read.
     readAgain: () => readView(modelId, viewId),
     hidden: hiddenConnection,

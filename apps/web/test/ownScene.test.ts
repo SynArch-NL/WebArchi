@@ -27,7 +27,7 @@ import {
   reorderedScene,
   routerScene,
 } from '../src/views/ownScene.ts';
-import { changedScene, knowsAllOf, sceneChange } from '../src/views/sceneChange.ts';
+import { changedScene, drawnAsShown, knowsAllOf, sceneChange } from '../src/views/sceneChange.ts';
 
 const CONCEPTS: ReadonlyMap<string, SceneConcept> = new Map([
   ['x', { type: 'BusinessActor', name: 'X' }],
@@ -474,5 +474,70 @@ describe('what an own edit changed on the scene, both ways (#566)', () => {
     const change = sceneChange(before, deletedScene(before, ['a']));
     const other = build({ ...stored(), id: 'other' });
     expect(change && changedScene(other, change, 'after')).toBe(other);
+  });
+});
+
+describe('the view as stored, drawn as the screen draws it (#566)', () => {
+  /** The view with an image object at its default size in the group. */
+  const withImage = (change?: (view: DraftView) => void) =>
+    stored((view) => {
+      groupOf(view).children.push({
+        eClass: 'DiagramModelImage',
+        id: 'i',
+        imagePath: 'images/map.png',
+        bounds: at(10, 200, -1, -1),
+      } as DraftNode);
+      change?.(view);
+    });
+  const images = new Map([['images/map.png', { href: 'map.png', width: 300, height: 100 }]]);
+  const shown = buildScene(withImage(), CONCEPTS, APPROXIMATE_MEASURE, { images });
+  const sizeOf = (view: ViewInput) => {
+    const copy = JSON.parse(JSON.stringify(view)) as DraftView;
+    return (id: string) => nodeIn(copy, id).bounds ?? {};
+  };
+  const objectOf = (scene: Scene, id: string) => scene.objects.find((each) => each.id === id);
+
+  it('is the scene on the screen when nothing is stored otherwise', () => {
+    const view = withImage();
+    // The stored view has no images, so the image object has another size in it.
+    expect(objectOf(build(view), 'i')?.bounds).not.toMatchObject({ width: 300, height: 100 });
+    expect(drawnAsShown(build(view), shown, sizeOf(view))).toBe(shown);
+  });
+
+  it('has what is stored where it is stored, with the images and the default sizes of the screen', () => {
+    const view = withImage((changed) => {
+      nodeIn(changed, 'g').bounds = at(70, 60, 400, 300);
+      nodeIn(changed, 'b').bounds = at(5, 5, 200, 80);
+      const group = groupOf(changed);
+      group.children = [...group.children].reverse();
+      group.children.push({
+        eClass: 'DiagramModelNote',
+        id: 'n',
+        content: '',
+        bounds: at(5, 5),
+      } as DraftNode);
+    });
+    const asStored = build(view);
+    const scene = drawnAsShown(asStored, shown, sizeOf(view));
+    const places = ({ objects }: Scene) =>
+      objects.map(({ id, parentId, bounds }) => ({ id, parentId, x: bounds.x, y: bounds.y }));
+    expect(places(scene)).toEqual(places(asStored));
+    expect(objectOf(scene, 'i')?.bounds).toMatchObject({ width: 300, height: 100 });
+    expect(objectOf(scene, 'i')?.drawing.image).toMatchObject({ href: 'map.png' });
+    // A size that is stored is no default one.
+    expect(objectOf(scene, 'b')?.bounds).toMatchObject({ width: 200, height: 80 });
+    expect(objectOf(scene, 'n')).toEqual(objectOf(asStored, 'n'));
+  });
+
+  it('lacks what is not stored any more', () => {
+    const view = withImage((changed) => {
+      const group = groupOf(changed);
+      group.children = group.children.filter(({ id }) => id !== 'a');
+    });
+    const scene = drawnAsShown(build(view), shown, sizeOf(view));
+    expect(objectOf(scene, 'a')).toBeUndefined();
+    expect(scene.connections.map(({ id }) => id)).toEqual(
+      build(view).connections.map(({ id }) => id),
+    );
   });
 });

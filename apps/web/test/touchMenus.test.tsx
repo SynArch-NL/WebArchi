@@ -684,6 +684,35 @@ describe("the rest of the touch shell's menus", () => {
     expect(stored.statuses).not.toContain(409);
   });
 
+  it('Delete from View (keep children) is not made, with a notice, while an Undo waits for its turn (#566)', async () => {
+    withRole('editor');
+    const stored = storedView();
+    const svg = await showLayered();
+    const [first = '', , third = ''] = stored.childrenOf(SERVICES);
+    const answer = stored.holdAnswer('delete');
+    rightClick(svg, pointOf(svg, third));
+    await choose('Customer Information Service', 'Delete from View');
+    await waitFor(() => {
+      expect(stored.sent).toHaveLength(1);
+    });
+    // Moved by the keys, which waits for the deletion, and an Undo behind it.
+    rightClick(svg, pointOf(svg, first));
+    fireEvent.keyDown(await screen.findByRole('menu'), { key: 'Escape' });
+    fireEvent.keyDown(svg.parentElement?.parentElement ?? svg, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    rightClick(svg, pointOf(svg, SERVICES));
+    await choose('External Business Services', 'Delete from View (keep children)');
+    await screen.findByText(/an Undo or a Redo before it still waits for its turn/);
+    expect(svg.querySelector(`[data-id="${SERVICES}"]`)).not.toBeNull();
+    answer.open();
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200, 200, 200]);
+    });
+    await readsSettled();
+    expect(stored.sent.map(({ type }) => type)).toEqual(['delete', 'setBounds', 'setBounds']);
+    expect(stored.containerOf(first)).toBe(SERVICES);
+  });
+
   it('Order ▸ right after the Undo of a drag of a sibling is stored, and not refused (#585)', async () => {
     withRole('editor');
     const stored = storedView();

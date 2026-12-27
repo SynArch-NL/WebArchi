@@ -85,6 +85,8 @@ export interface StoredView {
     readonly addNote: (id: string, container: string) => void;
     /** New bounds of an object, and with a container a place at the end of it. */
     readonly place: (id: string, bounds: Bounds, container?: string) => void;
+    /** Other values of an object itself, such as its image. */
+    readonly change: (id: string, values: Readonly<Record<string, unknown>>) => void;
     /** An object taken out of the view, with what it holds. */
     readonly remove: (id: string) => void;
   };
@@ -383,6 +385,13 @@ export function storedView(): StoredView {
       position: container === undefined ? object.position : placeAtEnd(container),
     });
   };
+  const change = (id: string, values: Readonly<Record<string, unknown>>) => {
+    const object = objects.get(id);
+    if (object === undefined) {
+      throw new Error(`The view has no ${id}`);
+    }
+    objects.set(id, { ...object, own: { ...object.own, ...values } });
+  };
   const applyAll = (operation: Operation): Operation => {
     if (operation.type !== 'compound') {
       return apply(operation);
@@ -546,6 +555,6 @@ export function storedView(): StoredView {
         tellRead.delete(tell);
       };
     },
-    byAnother: { addNote, place, remove: forget },
+    byAnother: { addNote, place, change, remove: forget },
   };
 }

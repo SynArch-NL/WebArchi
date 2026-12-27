@@ -32,7 +32,7 @@ import { Workbench } from '../src/workbench/Workbench.tsx';
 import { invalidateReads } from '../src/editing/EditingContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 const LAYOUT_KEY = 'webarchi.workbench.layout.v1';
@@ -5393,6 +5393,52 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     expect(drawnAt(handleClaim)).toEqual(before);
   });
 
+  it.each([
+    ['a new object behind it is refused', true],
+    ['the drag ends without a result', false],
+  ])(
+    'a reconnect that is shown during a drag leaves nothing of the drag on the screen when %s',
+    async (_how, refused) => {
+      await openLayeredView();
+      const handleClaim = componentShowing('556').id;
+      const before = drawnAt(handleClaim);
+      const line = pointsOf(SERVING);
+      const route = versionedRoute(
+        {},
+        { holdDryRun: true, refuse: (body) => body.operation.type === 'addComponents' },
+      );
+      reconnectServing();
+      await waitFor(() => {
+        expect(route.sent).toHaveLength(1);
+      });
+      if (refused) {
+        // It waits for the reconnect. The tool is put away after it.
+        createNoteAt(620, 230);
+        await nextTask();
+      }
+      const at = { x: (before?.x ?? 0) + 20, y: (before?.y ?? 0) + 20 };
+      pointer('pointerdown', at.x, at.y);
+      pointer('pointermove', at.x + 60, at.y + 40);
+      await waitFor(() => {
+        expect(drawnAt(handleClaim)).not.toEqual(before);
+      });
+      readsHang();
+      route.release();
+      if (refused) {
+        await waitFor(() => {
+          expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+        });
+      } else {
+        await waitFor(() => {
+          expect(route.answers.filter(({ dryRun }) => !dryRun)).toHaveLength(1);
+        });
+        pointer('pointercancel', at.x + 60, at.y + 40);
+      }
+      expect(drawnAt(handleClaim)).toEqual(before);
+      expect(pointsOf(SERVING)).not.toEqual(line);
+    },
+  );
+
   it('a turn of a relationship right after an own turn of it reads the ends that the first stored', async () => {
     await openLayeredView();
     const route = versionedRoute({ '657': 'v-657' });
@@ -7740,6 +7786,124 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
   );
 
   it.each(waitingGestures)(
+    'of two Undos after a drag in another open view, while %s, the first undoes the drag at once, and the second waits and undoes the gesture (#566)',
+    async (_name, start, { before, after }) => {
+      await openBothViews();
+      const { route, goOn } = await start();
+      await showOther();
+      dragOther(12, 12);
+      await nextTask();
+      undoByKeys();
+      undoByKeys();
+      const drags = ['other setBounds', 'other setBounds'];
+      // The Order waits for a new object whose answer is held, and so do the drags behind that answer.
+      const goAtOnce = before.length === 0 ? drags : [];
+      await allMade(route, goAtOnce.length);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(typesByView(route.sent)).toEqual([...before, ...goAtOnce]);
+      goOn();
+      // The app-api of this test answers an edit as its own inverse.
+      await allMade(route, before.length + drags.length + 2 * after.length);
+      expect(typesByView(route.sent)).toEqual([...before, ...drags, ...after, ...after]);
+    },
+  );
+
+  it('Undo behind a drag in another open view that is dropped waits for the gesture that was asked for before that, and undoes it (#566)', async () => {
+    await openBothViews();
+    const route = knowingOther(versionedRoute());
+    route.release();
+    // An older edit, which the Undo would undo if it went when its turn in the other view came.
+    dragComponent(componentShowing('1226').id, 8, 6);
+    await allMade(route, 1);
+    const read = relationsHeld('521');
+    dropFromTree([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
+    await showOther();
+    // The router of the other view is refused, and drops the drag that waits for its answer.
+    let refuse: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      refuse = resolve;
+    });
+    let begun = false;
+    server.use(
+      http.post(
+        '*/api/models/:modelId/operations',
+        async () => {
+          begun = true;
+          await held;
+          return HttpResponse.json(recorded.conflictError, { status: 409 });
+        },
+        { once: true },
+      ),
+    );
+    fireEvent.contextMenu(otherHost()?.querySelector('svg') ?? document.body, {
+      clientX: 600,
+      clientY: 400,
+    });
+    for (const [menu, role, entry] of [
+      ['View menu', 'menuitem', /^Connection Router/],
+      ['Connection Router', 'menuitemradio', 'Manhattan'],
+    ] as const) {
+      fireEvent.click(
+        within(await screen.findByRole('menu', { name: menu })).getByRole(role, { name: entry }),
+      );
+    }
+    await waitFor(() => {
+      expect(begun).toBe(true);
+    });
+    dragOther(12, 12);
+    undoByKeys();
+    refuse();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(
+        expect.stringContaining('The edit of this view after it was not done either.'),
+      );
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(typesByView(route.sent)).toEqual(['setBounds']);
+    read();
+    await waitFor(() => {
+      expect(route.answers.map(({ status }) => status)).toEqual([200, 200, 200]);
+    });
+    expect(typesByView(route.sent)).toEqual(['setBounds', 'addComponents', 'addComponents']);
+  });
+
+  it.each([
+    ['with nothing after it', []],
+    ['with a format in the Properties after it, which goes at once', ['setFormat', 'setFormat']],
+  ] as const)(
+    'Undo behind a connection drawn that still reads undoes the connection, %s (#566)',
+    async (_how, formats) => {
+      await openLayeredView();
+      const read = relationsHeld('1202');
+      const route = versionedRoute();
+      route.release();
+      // An older edit, which an Undo that did not wait would undo.
+      dragComponent(componentShowing('1226').id, 8, 6);
+      await allMade(route, 1);
+      fireEvent.click(
+        within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', {
+          name: 'Association relation',
+        }),
+      );
+      clickComponent(componentShowing('1202').id);
+      clickComponent(componentShowing('1214').id);
+      if (formats.length > 0) {
+        // Once the tool is put away.
+        await nextTask();
+        await setLineWidth('External Application Services');
+        undoByKeys();
+      }
+      undoByKeys();
+      await allMade(route, 1 + formats.length);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(types(route.sent)).toEqual(['setBounds', ...formats]);
+      read();
+      await allMade(route, 3 + formats.length);
+      expect(types(route.sent)).toEqual(['setBounds', ...formats, 'compound', 'compound']);
+    },
+  );
+
+  it.each(waitingGestures)(
     'Undo after a drag in another open view and an edit in the view where %s waits for its turn there (#510)',
     async (_name, start, { before, after }) => {
       await openBothViews();
@@ -8147,12 +8311,22 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       });
     });
 
-    /** A relationship that the model has until the second answer, which is that of an Undo. */
-    const relationUntilUndone = (
+    /** What is read stays fresh, as in the app, so that a gesture takes it from the cache. */
+    const answersStayFresh = (client: QueryClient) => {
+      client.setDefaultOptions({ queries: { retry: false, staleTime: FRESH_FOR_MS } });
+    };
+    /**
+     * A relationship that the model has until the second answer, which is that of an Undo. The
+     * relationships of its ends are read before that, and stay fresh, as in the app; the answer names
+     * the concepts whose relationships are read again once the Undo is stored.
+     */
+    const relationUntilUndone = async (
+      client: QueryClient,
       route: ReturnType<typeof versionedRoute>,
       relation: { readonly id: string; readonly type: string },
       [source, target]: readonly [string, string],
-    ) => {
+    ): Promise<readonly string[]> => {
+      const readAnew: string[] = [];
       const end = (id: string) => ({
         id,
         kind: 'element',
@@ -8161,10 +8335,15 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
         label: id,
       });
       server.use(
-        http.get('*/api/models/:modelId/concepts/:conceptId/relations', ({ params }) =>
-          HttpResponse.json({
+        http.get('*/api/models/:modelId/concepts/:conceptId/relations', ({ params }) => {
+          const id = params.conceptId as string;
+          const undone = route.answers.length >= 2;
+          if (undone) {
+            readAnew.push(id);
+          }
+          return HttpResponse.json({
             items:
-              route.answers.length < 2 && [source, target].includes(params.conceptId as string)
+              !undone && [source, target].includes(id)
                 ? [
                     {
                       relationship: { ...end(relation.id), ...relation, kind: 'relationship' },
@@ -8173,9 +8352,14 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
                     },
                   ]
                 : [],
-          }),
-        ),
+          });
+        }),
       );
+      answersStayFresh(client);
+      for (const id of [source, target]) {
+        await client.query({ ...relationsQuery(fixtures.MODEL_ID, id), staleTime: 0 });
+      }
+      return readAnew;
     };
     const newRelationship = () => screen.findByRole('dialog', { name: 'New Relationship' });
     /**
@@ -8191,15 +8375,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       nestService();
       fireEvent.click(within(await newRelationship()).getByRole('button', { name: 'OK' }));
       await allMade(route, 1);
-      relationUntilUndone(route, { id: 'composed', type: 'CompositionRelationship' }, [
-        '1202',
-        '1214',
-      ]);
-      // They were read before the Undo, and stay fresh, as in the app.
-      client.setDefaultOptions({ queries: { retry: false, staleTime: FRESH_FOR_MS } });
-      for (const id of ['1202', '1214']) {
-        await client.query({ ...relationsQuery(fixtures.MODEL_ID, id), staleTime: 0 });
-      }
+      const composed = { id: 'composed', type: 'CompositionRelationship' };
+      await relationUntilUndone(client, route, composed, ['1202', '1214']);
       const goOn = await undoHeld();
       nestService();
       await nextTask();
@@ -8241,17 +8418,27 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       expect(types(route.sent)).toEqual(['compound', 'compound']);
     });
 
+    /** Draws the Magic Connector from one service to another. */
+    const drawMagic = () => {
+      fireEvent.click(
+        within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', {
+          name: 'Magic Connector',
+        }),
+      );
+      clickComponent(componentShowing('1202').id);
+      clickComponent(componentShowing('1214').id);
+    };
     /** An own edit, answered, whose Undo is held on its way, over a relationship that it deletes. */
     const undoOfRelation = async (type: string, ends: readonly [string, string]) => {
-      await openLayeredView();
+      const client = await openLayeredView();
       relationsHeld('')();
       const route = versionedRoute();
       route.release();
       readsHang();
       dragComponent(componentShowing('1226').id, 8, 6);
       await allMade(route, 1);
-      relationUntilUndone(route, { id: 'undone', type }, ends);
-      return { route, goOn: await undoHeld() };
+      const readAnew = await relationUntilUndone(client, route, { id: 'undone', type }, ends);
+      return { route, readAnew, goOn: await undoHeld() };
     };
 
     it('a drop from the model tree while an Undo is under way brings no relationship that the Undo deletes', async () => {
@@ -8263,6 +8450,32 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       const added = route.sent[2]?.operation as Extract<Operation, { type: 'addComponents' }>;
       expect(added.components.map(({ object }) => object.eClass)).toEqual([
         'DiagramModelArchimateObject',
+      ]);
+    });
+
+    it('a drop of a relationship while the Undo of its turn is under way connects its ends as the Undo leaves them', async () => {
+      const client = await openLayeredView();
+      const route = versionedRoute({ '657': 'v-657' });
+      route.release();
+      turnsStored(route);
+      readsHang();
+      await turn();
+      await allMade(route, 1);
+      answersStayFresh(client);
+      const read = await client.query({ ...conceptQuery(fixtures.MODEL_ID, '657'), staleTime: 0 });
+      expect(read.source?.id).toBe('572');
+      const goOn = await undoHeld();
+      dropFromTree([{ id: '657', kind: 'relationship', type: 'TriggeringRelationship' }]);
+      // It waits for the drop.
+      dragComponent(componentShowing('1226').id, 8, 6);
+      await nextTask();
+      goOn();
+      await allMade(route, 3);
+      // The view has the connection that way already; one the other way round would be a second one.
+      expect(types(route.sent)).toEqual([
+        'invertRelationships',
+        'invertRelationships',
+        'setBounds',
       ]);
     });
 
@@ -8283,18 +8496,58 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     });
 
     it("the Magic Connector's menu opens once an Undo under way is stored, with what the model has then", async () => {
-      const { goOn } = await undoOfRelation('AssociationRelationship', ['1202', '1214']);
-      fireEvent.click(
-        within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', {
-          name: 'Magic Connector',
-        }),
-      );
-      clickComponent(componentShowing('1202').id);
-      clickComponent(componentShowing('1214').id);
+      const { goOn, readAnew } = await undoOfRelation('AssociationRelationship', ['1202', '1214']);
+      drawMagic();
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(screen.queryByRole('menu', { name: 'Magic Connector' })).toBeNull();
       goOn();
       expect(await screen.findByRole('menu', { name: 'Magic Connector' })).toBeTruthy();
+      expect([...readAnew].sort()).toEqual(['1202', '1214']);
+    });
+
+    it('once the view has read an Undo, a gesture takes the relationships that are read already', async () => {
+      const client = await openLayeredView();
+      relationsHeld('')();
+      const route = versionedRoute();
+      route.release();
+      dragComponent(componentShowing('1226').id, 8, 6);
+      await allMade(route, 1);
+      undoByKeys();
+      await allMade(route, 2);
+      await readsSettled();
+      const readAnew = await relationUntilUndone(client, route, { id: 'none', type: '' }, [
+        '1202',
+        '1214',
+      ]);
+      const read = readAnew.length;
+      drawMagic();
+      expect(await screen.findByRole('menu', { name: 'Magic Connector' })).toBeTruthy();
+      expect(readAnew).toHaveLength(read);
+    });
+
+    it('a rename in place while the Undo of a turn is under way expects the version that the Undo leaves', async () => {
+      await openLayeredView();
+      const route = versionedRoute({ '657': 'v-657' });
+      route.release();
+      turnsStored(route);
+      readsHang();
+      await turn();
+      await allMade(route, 1);
+      const goOn = await undoHeld();
+      const middle = middleOf(TRIGGERING);
+      pointer('pointerdown', middle.x, middle.y);
+      pointer('pointerup', middle.x, middle.y);
+      fireEvent.keyDown(canvasHost(), { key: 'F2' });
+      const editor = screen.getByRole('textbox', { name: 'Label' });
+      fireEvent.change(editor, { target: { value: 'Starts' } });
+      fireEvent.keyDown(editor, { key: 'Enter' });
+      await nextTask();
+      goOn();
+      await allMade(route, 3);
+      expect(types(route.sent)).toEqual(['invertRelationships', 'invertRelationships', 'rename']);
+      expect(route.sent[2]?.operation).toMatchObject({ name: 'Starts', expected: 'v-657' });
+      expect(route.answers.map(({ status }) => status)).toEqual([200, 200, 200]);
+      expect(notices().join('')).toBe('');
     });
 
     it('Delete from Model while the Undo of a turn is under way expects the version that the Undo leaves', async () => {

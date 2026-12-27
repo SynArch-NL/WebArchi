@@ -301,3 +301,33 @@ export function changedScene(scene: Scene, change: SceneChange, to: 'before' | '
     ? scene
     : routed(scene, objects, connections, router);
 }
+
+/**
+ * The view as stored (`stored`), drawn as the screen draws what it has of it: which objects and connections
+ * there are, where they are, and in which order come from the stored view, whose own scene is not for
+ * drawing, as it has no images (`storedScene`). So an object at a default size, a width or height of -1
+ * by `storedSizeOf`, has the size that it has on the screen, which may be that of its image. What the
+ * screen lacks is as the stored view has it.
+ */
+export function drawnAsShown(
+  stored: Scene,
+  shown: Scene,
+  storedSizeOf: (id: string) => { readonly width?: unknown; readonly height?: unknown },
+): Scene {
+  const sizes = new Map(shown.objects.map(({ id, bounds }) => [id, bounds]));
+  const objects = stored.objects.map((object) => {
+    const size = sizes.get(object.id);
+    if (size === undefined) {
+      return object;
+    }
+    const { width, height } = storedSizeOf(object.id);
+    const bounds = {
+      ...object.bounds,
+      ...(width === -1 ? { width: size.width } : {}),
+      ...(height === -1 ? { height: size.height } : {}),
+    };
+    return { ...object, bounds };
+  });
+  const change = sceneChange(shown, { ...stored, objects });
+  return change === undefined ? shown : changedScene(shown, change, 'after');
+}

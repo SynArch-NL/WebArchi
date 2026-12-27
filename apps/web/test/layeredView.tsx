@@ -7,6 +7,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 
+import { queryKeys } from '../src/api/queries.ts';
 import { closeExchangeDialog } from '../src/exchange/exchangeDialogs.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import { FakeEventSource } from './fakeEventSource.ts';
@@ -150,8 +151,8 @@ export async function openView(): Promise<StoredView> {
   await readsSettled();
   return stored;
 }
-/** Closes the view's tab and opens the view again. */
-export const reopenView = async () => {
+/** Closes the view's tab. */
+export const closeView = async () => {
   const tab = [...document.querySelectorAll('.dv-default-tab')].find(
     (each) => each.textContent === 'Layered View',
   );
@@ -159,11 +160,22 @@ export const reopenView = async () => {
   await waitFor(() => {
     expect(document.querySelector(`[data-view="${LAYERED}"]`)).toBeNull();
   });
+};
+/** Opens the view again, once its tab was closed. */
+export const openAgain = async () => {
   await open('Layered View');
   await waitFor(() => {
     expect(figure(FIRST)).not.toBeNull();
   });
   await readsSettled();
+};
+export const reopenView = async () => {
+  await closeView();
+  await openAgain();
+};
+/** Lets the client forget what it read of the view, as it does a while after the view closed. */
+export const forgetRead = () => {
+  client.removeQueries({ queryKey: queryKeys.view(fixtures.MODEL_ID, LAYERED) });
 };
 /** Makes an edit, or undoes one, and waits until the view has read itself after its answer. */
 export const storedAndRead = (stored: StoredView, make: () => void | Promise<void>) =>
