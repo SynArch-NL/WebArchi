@@ -336,7 +336,15 @@ describe('the modules of the smoke suite', () => {
 });
 
 describe('the lint rules of the smoke suite', { timeout: 120_000 }, () => {
-  const eslint = new ESLint({ cwd: REPO_ROOT });
+  // With `CI=true` typescript-eslint would lint the file on disk, not the text that a test gives it
+  // (scripts/lib/typecheck-scripts.test.mjs says why).
+  const eslint = new ESLint({
+    cwd: REPO_ROOT,
+    overrideConfig: {
+      files: ['scripts/**/*.mjs', 'tests/integration/**/*.mjs'],
+      languageOptions: { parserOptions: { disallowAutomaticSingleRunInference: true } },
+    },
+  });
   const STATE = 'webarchi/no-state-beside-steps';
   const FETCH = 'no-restricted-globals';
 
