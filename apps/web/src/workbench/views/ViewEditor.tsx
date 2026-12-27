@@ -133,6 +133,7 @@ import { heldCopy, useHeldCopy, whenCopied } from '../../views/clipboard.ts';
 import { openFindReplace } from '../../model/findReplace.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
+import { titleView } from '../layout.ts';
 import { menuProfiles, type MenuProfile } from '../tree/treeMenu.ts';
 import { useInSight } from '../../shells/inSight.tsx';
 import { ArmDialog } from '../../views/ArmDialog.tsx';
@@ -523,12 +524,13 @@ function ViewEditor({
   });
 
   // The tab's title is the view's name; it says too that the view asks something behind another tab
-  // (#573), in words, as the title is what a screen reader names the tab by.
+  // (#573), in words, as the title is what a screen reader names the tab by. That is of the moment: the
+  // kept layout has the name alone.
   const { asksUnseen } = edits;
   useEffect(() => {
     if (viewSelection !== undefined) {
       const name = viewSelection.label;
-      panel.setTitle(asksUnseen ? t('views.asksTitle', { name }) : name);
+      titleView(panel, name, asksUnseen ? t('views.asksTitle', { name }) : name);
     }
   }, [panel, viewSelection, asksUnseen, t]);
 

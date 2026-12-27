@@ -187,7 +187,25 @@ test('tells of a question of a view behind another tab, which opens there and le
   await expect(tab('Layered View (asks a question)')).toBeVisible();
   await expect(dialog).toHaveCount(0);
 
-  // An Undo waits for the answer, and so a drag is not made, which says for which view.
+  // What the user makes in the view in front shows while the question waits: a note, whose text is
+  // edited once the view has read it. An Undo of it goes at once.
+  const canvas = viewCanvas(page, OTHER);
+  const drawn = await canvas.locator('[data-id]').count();
+  const area = await boxOf(canvas);
+  await page
+    .getByRole('complementary', { name: 'Palette' })
+    .getByRole('button', { name: 'Note' })
+    .click();
+  await page.mouse.click(area.x + area.width - 200, area.y + area.height - 100);
+  const editor = page.getByRole('textbox', { name: 'Label' });
+  await expect(editor).toBeFocused();
+  await editor.press('Escape');
+  await expect(canvas.locator('[data-id]')).toHaveCount(drawn + 1);
+  await page.keyboard.press('Control+z');
+  await expect(canvas.locator('[data-id]')).toHaveCount(drawn);
+  await expect(messages.getByRole('alert')).toHaveCount(1);
+
+  // The next Undo waits for the answer, and so a drag is not made, which says for which view.
   await page.keyboard.press('Control+z');
   const customer = figure(page, OTHER, 'Customer');
   const at = await middleOf(customer);

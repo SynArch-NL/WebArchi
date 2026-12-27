@@ -27,6 +27,7 @@ import {
   restorePanel,
   isPanelId,
   keepEditorArea,
+  lastingTitle,
   saveLayout,
   savedLayout,
   viewInFront,
@@ -158,7 +159,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
       api.addPanel({
         id: viewPanelId(to),
         component: 'view',
-        title: old.title ?? t('views.loading'),
+        title: lastingTitle(old) ?? t('views.loading'),
         params: { viewId: to, modelId, request: requests.current, select },
         position: { referencePanel: old.id, index: group.panels.indexOf(old) },
         inactive: !active,

@@ -887,7 +887,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const { ask, asking } = useAsk();
   // A question of a view behind another tab opens once the view is in sight (`useModalDialog`, and the
   // Magic Connector's menu of the shell). Edits of every view may wait behind it, so until then the
-  // model's editing says that the view asks (#573).
+  // model's editing says that the view asks (#573). It also lets the reads go that the edits of this view
+  // hold: what the user makes in the view in front shows, and this view keeps its scene (`reads`).
   const asksUnseen = !useInSight() && asking;
   const { asksUnseen: tellUnseen } = editing;
   const viewName = textOf(view ?? {}, 'name') || t('properties.view');
@@ -1102,7 +1103,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * adds objects (#476).
    */
   const newGuard = (of: number, startedAt: number, asked: AskedEdit, adding?: Adding): Guard => {
-    const held = editing.hold();
+    const held = editing.hold(order);
     const release = () => {
       guardHolds.current.delete(release);
       held();

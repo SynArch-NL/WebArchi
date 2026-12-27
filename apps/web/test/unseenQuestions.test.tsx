@@ -8,10 +8,12 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Operation, OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { Workbench } from '../src/workbench/Workbench.tsx';
+import { useBrowserDialogs } from './browserDialogs.ts';
 import * as fixtures from './fixtures/archisurance.ts';
+import { validation } from './fixtures/validation.ts';
 import { gate, type Gate } from './gate.ts';
 import {
   bringToFront,
@@ -19,6 +21,8 @@ import {
   click,
   drag,
   drawNote,
+  drawnAt,
+  figure,
   FIRST,
   host,
   nextTask,
@@ -27,6 +31,7 @@ import {
   point,
   pointIn,
   SECOND,
+  tellChange,
   THIRD,
   types,
   undo,
@@ -43,24 +48,7 @@ const [LAYERED_NAME, OTHER_NAME] = ['Layered View', 'Actor Cooperation view'];
 const LAYOUT_KEY = 'webarchi.workbench.layout.v1';
 
 useLayeredView();
-/** How many modal dialogs the test has opened. */
-let opened = 0;
-beforeEach(() => {
-  opened = 0;
-  // As the browsers do: a dialog that is not on the page cannot open.
-  const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function (
-    this: HTMLDialogElement,
-  ) {
-    if (!this.isConnected) {
-      throw new DOMException('The element is not in a Document.', 'InvalidStateError');
-    }
-    opened += 1;
-    this.setAttribute('open', '');
-  });
-  return () => {
-    showModal.mockRestore();
-  };
-});
+const { opened } = useBrowserDialogs();
 
 const element = (id: string, concept: string, x: number) => ({
   eClass: 'DiagramModelArchimateObject',
@@ -102,6 +90,32 @@ const secondView = (relations: Gate, ofClient: readonly unknown[] = []) => {
   );
 };
 const otherCanvas = () => document.querySelector(`[data-view="${OTHER}"] svg`);
+/** Presses, moves, and releases the pointer in the second view. */
+const pointOther = (...steps: readonly (readonly ['down' | 'move' | 'up', number, number])[]) => {
+  for (const [type, clientX, clientY] of steps) {
+    otherCanvas()?.dispatchEvent(
+      new PointerEvent(`pointer${type}`, {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX,
+        clientY,
+      }),
+    );
+  }
+};
+/** Drags the group of the second view. */
+const dragOther = () => {
+  pointOther(['down', 300, 120], ['move', 312, 132], ['up', 312, 132]);
+};
+/** Presses an element of the second view. */
+const clickOther = (x: number) => {
+  pointOther(['down', x, 265], ['up', x, 265]);
+};
+/** Nests Client in ArchiSurance in the second view, for which ARM asks. */
+const nestOther = () => {
+  pointOther(['down', 60, 250], ['move', 330, 256], ['up', 330, 256]);
+};
 const tabs = () =>
   [...document.querySelectorAll('.dv-default-tab-content')].map((each) => each.textContent);
 /** Shows the tab of a view by a press on it, as the user does. */
@@ -376,25 +390,6 @@ describe('a question of a view behind another tab (#573)', () => {
     await answerNone(stored, 2);
   });
 
-  /** Drags the group of the other view. */
-  const dragOther = () => {
-    for (const [type, x, y] of [
-      ['pointerdown', 300, 120],
-      ['pointermove', 312, 132],
-      ['pointerup', 312, 132],
-    ] as const) {
-      otherCanvas()?.dispatchEvent(
-        new PointerEvent(type, {
-          bubbles: true,
-          button: 0,
-          pointerId: 1,
-          clientX: x,
-          clientY: y,
-        }),
-      );
-    }
-  };
-
   it('holds an Undo, and a gesture that is not made for it says which view waits for an answer', async () => {
     const { stored } = await askBehindTab(ARM);
     undo();
@@ -439,21 +434,6 @@ describe('a question of a view behind another tab (#573)', () => {
       expect(stored.statuses).toHaveLength(3);
     });
   });
-
-  /** Presses an element of the other view. */
-  const clickOther = (x: number) => {
-    for (const type of ['pointerdown', 'pointerup']) {
-      otherCanvas()?.dispatchEvent(
-        new PointerEvent(type, {
-          bubbles: true,
-          button: 0,
-          pointerId: 1,
-          clientX: x,
-          clientY: 265,
-        }),
-      );
-    }
-  };
 
   it('of two views is told of for each, with a way to each', async () => {
     const reads = gate();
@@ -523,24 +503,285 @@ describe('a question of a view behind another tab (#573)', () => {
     expect(types(stored)).toEqual(['setBounds']);
   });
 
-  it('is told of too when its view goes behind another tab while it is open, and opens again with it', async () => {
+  it.each(kinds.map((kind) => [kind.name, kind] as const))(
+    '%s goes with its view behind another tab, is told of then, and opens again with it',
+    async (_name, kind) => {
+      const reads = gate();
+      reads.open();
+      const reconnected: Operation[] = [];
+      const stored = await openBoth(reads, [association]);
+      reconnects(reads, reconnected);
+      kind.ask();
+      await screen.findByRole(kind.role, { name: kind.title });
+      expect(asking(LAYERED_NAME)).toBeUndefined();
+      // As the browser's Back does, which an open question does not stop: the view opens without a press
+      // on the page, which would close the menu.
+      await open(OTHER_NAME);
+      const message = await found(LAYERED_NAME);
+      expect(screen.queryByRole(kind.role, { name: kind.title })).toBeNull();
+      fireEvent.click(within(message).getByRole('button'));
+      const again = await screen.findByRole(kind.role, { name: kind.title });
+      // Opened as a modal dialog once more: off the page it was one no more.
+      expect(opened()).toBe(kind.role === 'dialog' ? 2 : 0);
+      const [role, name] = kind.answer;
+      fireEvent.click(within(again).getByRole(role, { name }));
+      await waitFor(() => {
+        expect([...types(stored), ...reconnected.map(({ type }) => type)]).toEqual([kind.stores]);
+      });
+    },
+  );
+
+  it('is told of still when another one of its view is answered', async () => {
     const reads = gate();
-    reads.open();
-    const stored = await openBoth(reads);
+    const stored = await openBoth(reads, [association]);
+    // ARM's question and Archi's New Connection question: neither waits for the other.
+    const [, connection] = kinds;
     nest();
-    await screen.findByRole('dialog', { name: 'New Relationship' });
-    expect(asking(LAYERED_NAME)).toBeUndefined();
-    // As the browser's Back does, which the open question does not stop.
+    connection?.ask();
     await showOther();
+    reads.open();
     await found(LAYERED_NAME);
     await showLayered();
-    const again = await screen.findByRole<HTMLDialogElement>('dialog', {
-      name: 'New Relationship',
+    const newConnection = await screen.findByRole('dialog', { name: 'New Connection' });
+    expect(await screen.findByRole('dialog', { name: 'New Relationship' })).toBeTruthy();
+    fireEvent.click(within(newConnection).getByRole('button', { name: 'New' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'New Connection' })).toBeNull();
     });
-    expect(again.open).toBe(true);
-    // Opened as a modal dialog once more: off the page it was one no more.
-    expect(opened).toBe(2);
-    await answerNone(stored, 1);
+    expect(asking(LAYERED_NAME)).toBeUndefined();
+    await showOther();
+    await found(LAYERED_NAME);
+    expect(tabs()).toContain('Layered View (asks a question)');
+    await showLayered();
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'New Relationship' })).getByRole('button', {
+        name: 'None',
+      }),
+    );
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['reparentComponents', 'compound']);
+    });
+    expect(asking(LAYERED_NAME)).toBeUndefined();
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200, 200]);
+    });
+  });
+});
+
+describe('what is made while a view asks behind another tab (#573)', () => {
+  it('shows in the view in front, and the question is answered on what its own view shows', async () => {
+    const reads = gate();
+    const stored = await openBoth(reads);
+    // The stored view knows the Layered View alone; the edits of the other one are answered here.
+    const ofOther: Operation[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { operation } = (await request.clone().json()) as OperationRequest;
+        if (!JSON.stringify(operation).includes('"other-')) {
+          return undefined;
+        }
+        ofOther.push(operation);
+        return HttpResponse.json({
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [],
+          inverse: operation,
+        } satisfies OperationResult);
+      }),
+    );
+    await showOther();
+    nestOther();
+    // An edit of the view behind it, which waits for the answer and holds the reads as well.
+    dragOther();
+    await showLayered();
+    const noteOf = (operation: Operation | undefined) =>
+      String(
+        operation?.type === 'addComponents' ? operation.components[0]?.object.id : 'no new object',
+      );
+    // A note made before the question comes, and one while it waits: each shows.
+    drawNote();
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200]);
+    });
+    reads.open();
+    await found(OTHER_NAME);
+    await waitFor(() => {
+      expect(figure(noteOf(stored.sent[0]))).not.toBeNull();
+    });
+    drawNote();
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200, 200]);
+    });
+    await waitFor(() => {
+      expect(figure(noteOf(stored.sent[1]))).not.toBeNull();
+    });
+    expect(asking(OTHER_NAME)).toBeDefined();
+    expect(ofOther).toEqual([]);
+    await showOther();
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'New Relationship' })).getByRole('button', {
+        name: 'None',
+      }),
+    );
+    await waitFor(() => {
+      expect(ofOther.map(({ type }) => type)).toEqual(['reparentComponents', 'setBounds']);
+    });
+    await settle();
+  });
+
+  /** Asks ARM's question of the Layered View behind the other tab, lets someone else change the view, and waits for its read. */
+  const changedByAnother = async (change: (stored: StoredView) => void) => {
+    const reads = gate();
+    const stored = await openBoth(reads);
+    nest();
+    const nested = drawnAt(THIRD);
+    await showOther();
+    reads.open();
+    await found(LAYERED_NAME);
+    let read = false;
+    const end = stored.onRead(() => {
+      read = true;
+    });
+    change(stored);
+    tellChange('addComponents');
+    await waitFor(() => {
+      expect(read).toBe(true);
+    });
+    end();
+    await settle();
+    await showLayered();
+    const question = await screen.findByRole('dialog', { name: 'New Relationship' });
+    // The view has the scene of its gesture, and nothing of what was read since.
+    expect(drawnAt(THIRD)).toBe(nested);
+    expect(figure('their-note')).toBeNull();
+    fireEvent.click(within(question).getByRole('button', { name: 'None' }));
+    await waitFor(() => {
+      expect(stored.statuses).toHaveLength(1);
+    });
+    return stored;
+  };
+
+  it('leaves the view that asks as it was, also when someone else changes it, until the answer', async () => {
+    const stored = await changedByAnother(({ byAnother }) => {
+      byAnother.addNote('their-note', SECOND);
+    });
+    expect(stored.statuses).toEqual([200]);
+    expect(stored.containerOf(THIRD)).toBe(SECOND);
+    await waitFor(() => {
+      expect(figure('their-note')).not.toBeNull();
+    });
+  });
+
+  it('is a conflict when someone else changed what the question is about', async () => {
+    const stored = await changedByAnother(({ byAnother }) => {
+      byAnother.place(THIRD, { x: 10, y: 10, width: 120, height: 55 });
+    });
+    expect(stored.statuses).toEqual([409]);
+    await settle();
+  });
+});
+
+describe('the mark on the tab of a view that asks behind another tab (#573)', () => {
+  const MARKED = 'Layered View (asks a question)';
+  const askAndGo = async () => {
+    const reads = gate();
+    const stored = await openBoth(reads);
+    nest();
+    await showOther();
+    reads.open();
+    await found(LAYERED_NAME);
+    expect(tabs()).toContain(MARKED);
+    return stored;
+  };
+  const kept = () => window.localStorage.getItem(LAYOUT_KEY) ?? '';
+
+  it('is not in the kept layout, so a tab has none when the view opens again and cannot be read', async () => {
+    const stored = await askAndGo();
+    await waitFor(() => {
+      expect(kept()).toContain(`view:${OTHER}`);
+    });
+    await settle();
+    expect(kept()).toContain(`"title":"${LAYERED_NAME}"`);
+    expect(kept()).not.toContain('asks a question');
+    // The question ends with the workbench, and the nesting is stored without a relationship.
+    cleanup();
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200]);
+    });
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId', () =>
+        HttpResponse.json({ code: 'StorageUnavailable', message: 'down' }, { status: 503 }),
+      ),
+    );
+    renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
+    await waitFor(() => {
+      expect(tabs()).toContain(LAYERED_NAME);
+    });
+    await settle();
+    expect(tabs()).toContain(LAYERED_NAME);
+    expect(tabs()).not.toContain(MARKED);
+  });
+
+  it('does not go to the tab that takes its place when the view gets a new ID', async () => {
+    const stored = await askAndGo();
+    const read = gate();
+    let newId = '';
+    server.use(
+      http.get('*/api/models/:modelId/validation', () =>
+        HttpResponse.json({
+          ...validation,
+          invalidIds: [
+            {
+              kind: 'view',
+              id: '4056',
+              type: 'ArchimateDiagramModel',
+              name: LAYERED_NAME,
+              problem: 'WhiteSpace',
+              version: 'v-view',
+            },
+          ],
+        }),
+      ),
+      http.get('*/api/models/:modelId/views/:viewId', async ({ params }) => {
+        if (params.viewId !== newId) {
+          return undefined;
+        }
+        await read.passed;
+        return HttpResponse.json({ code: 'ViewNotFound', message: 'gone' }, { status: 404 });
+      }),
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { operation } = (await request.clone().json()) as OperationRequest;
+        if (operation.type !== 'changeId') {
+          return undefined;
+        }
+        newId = operation.id;
+        return HttpResponse.json({
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [{ target: { kind: 'view', id: newId }, version: 'v-new' }],
+          inverse: { ...operation, id: '4056', restore: true },
+        } satisfies OperationResult);
+      }),
+    );
+    fireEvent.keyDown(window, { code: 'Digit8', ctrlKey: true, shiftKey: true });
+    const list = await screen.findByRole('region', { name: 'IDs to repair' });
+    fireEvent.click(within(list).getByRole('button', { name: 'New ID for Layered View' }));
+    // The question ends with the old tab, and the new one has not read the view yet.
+    await waitFor(() => {
+      expect(asking(LAYERED_NAME)).toBeUndefined();
+    });
+    expect(newId).not.toBe('');
+    expect(tabs()).toContain(LAYERED_NAME);
+    expect(tabs()).not.toContain(MARKED);
+    read.open();
+    await waitFor(() => {
+      expect(stored.statuses).toHaveLength(1);
+    });
+    await settle();
   });
 });
 

@@ -232,8 +232,9 @@ export interface EditingActions {
    */
   readonly turnBehind: () => Turn | undefined;
   /**
-   * Tells that the view `owner`, by the order that it gives `queueBehind` and `askedIn`, asks a question
-   * that the user does not see (#573); the answer ends that, once.
+   * Tells that the view `owner`, by the order that it gives `queueBehind`, `askedIn`, and `hold`, asks a
+   * question that the user does not see (#573); the answer ends that, once. Until then its preparations
+   * hold no reads, so that what the user does elsewhere shows.
    */
   readonly asksUnseen: (owner: object, question: UnseenQuestion) => () => void;
   /** The question out of sight that an Undo or a Redo waits behind now, if any (#573). */
@@ -275,9 +276,10 @@ export interface EditingActions {
   /**
    * Keeps the reads after the edits waiting while a gesture or the preparation of an edit is
    * under way in a view, so that they start when the user's hand is still (performance plan,
-   * phase C); the answer releases the hold, once.
+   * phase C); the answer releases the hold, once. That of a view `owner` holds nothing while the view
+   * asks a question that the user does not see (`asksUnseen`), as the user's hand is elsewhere then.
    */
-  readonly hold: () => () => void;
+  readonly hold: (owner?: object) => () => void;
   /** Shows a message, as a refused edit shows its reason. */
   readonly notice: (text: string) => void;
   readonly dismiss: (id: number) => void;
@@ -618,8 +620,12 @@ export function EditingProvider({
   const [{ stack, hold, tryFlush, remote, reread, takeLastChange, life, check }] = useState(() => {
     /** The reads marked stale by the edits since the last flush. */
     let stale: Stale | undefined;
-    /** The gestures and preparations of the views that hold the reads. */
-    let holds = 0;
+    /** The gestures and preparations that hold the reads, a preparation with its view. */
+    const holds = new Set<{ readonly owner: object | undefined }>();
+    /** The views whose holds count for nothing, as they ask a question out of sight (#573). */
+    const letGo = new Set<object>();
+    const readsHeld = () =>
+      [...holds].some(({ owner }) => owner === undefined || !letGo.has(owner));
     /** When the last answer came or the last hold was released. */
     let lastEventAt = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -707,7 +713,7 @@ export function EditingProvider({
         flush();
         return;
       }
-      if (stale === undefined || holds > 0 || stack.getState().busy) {
+      if (stale === undefined || readsHeld() || stack.getState().busy) {
         return;
       }
       if (stale.confirmsOnly) {
@@ -896,6 +902,17 @@ export function EditingProvider({
         own.seen({ kind: id === viewId ? 'view' : 'component', id }, version, began);
       }
     };
+    /**
+     * Lets the reads go that only the view `owner` holds, until the answer is called: the view itself
+     * shows none of them while its edit is under way (ADR-0008), and the others show them (#573).
+     */
+    const letReadsGo = (owner: object) => {
+      letGo.add(owner);
+      tryFlush();
+      return () => {
+        letGo.delete(owner);
+      };
+    };
     const life = {
       begin,
       end,
@@ -909,18 +926,16 @@ export function EditingProvider({
       follow: (view: HistoryView) => steps.open(view),
       stepUnread: () => stepped,
       versionsRead,
+      letReadsGo,
     };
-    const hold = () => {
-      holds += 1;
-      let released = false;
+    const hold = (owner?: object) => {
+      const held = { owner };
+      holds.add(held);
       return () => {
-        if (released) {
-          return;
+        if (holds.delete(held)) {
+          lastEventAt = Date.now();
+          tryFlush();
         }
-        released = true;
-        holds -= 1;
-        lastEventAt = Date.now();
-        tryFlush();
       };
     };
     const execute: Executor<Operation, OperationResult> = async (operation, step, group, edit) => {
@@ -1110,14 +1125,19 @@ export function EditingProvider({
   /** The questions out of sight, by the order of their view. */
   const unseen = useRef(new Map<object, UnseenQuestion>());
   const [questions, setQuestions] = useState<readonly UnseenQuestion[]>([]);
-  const asksUnseen = useCallback((owner: object, question: UnseenQuestion) => {
-    unseen.current.set(owner, question);
-    setQuestions([...unseen.current.values()]);
-    return () => {
-      unseen.current.delete(owner);
+  const asksUnseen = useCallback(
+    (owner: object, question: UnseenQuestion) => {
+      const holdReads = life.letReadsGo(owner);
+      unseen.current.set(owner, question);
       setQuestions([...unseen.current.values()]);
-    };
-  }, []);
+      return () => {
+        holdReads();
+        unseen.current.delete(owner);
+        setQuestions([...unseen.current.values()]);
+      };
+    },
+    [life],
+  );
 
   /** What waits in the views before it reaches the stack (`queueBehind`). */
   const waits = useRef(new Set<{ readonly owner: object; readonly take: () => Turn }>());
