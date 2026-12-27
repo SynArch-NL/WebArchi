@@ -594,7 +594,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     );
     if (options.length === 0 || hasFolder !== true) {
       opened.gesture.end();
-      editing.notice(t('touch.add.notCreated'));
+      editing.notice(t('touch.add.noFolder'));
       return false;
     }
     const { gesture } = opened;

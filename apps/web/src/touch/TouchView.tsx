@@ -1581,6 +1581,7 @@ export function TouchView({
           connect={connect.picking?.mode}
           viewpoint={viewpoint}
           profiles={profiles}
+          foldersRead={tree.data !== undefined}
           inView={inView}
           viewId={viewId}
           onClose={() => {
@@ -1642,8 +1643,10 @@ export function TouchView({
               },
             );
             if (asked === 'unready') {
-              // The model's folders are still read; a frozen view said why already.
-              editing.notice(t('touch.add.notCreated'));
+              // The picker waited for the model's folders; a frozen view said why already.
+              editing.notice(
+                t(diagram.current === undefined ? 'touch.add.noView' : 'touch.add.noFolder'),
+              );
             }
             return asked === 'asked';
           }}

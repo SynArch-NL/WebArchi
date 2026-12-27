@@ -1,8 +1,9 @@
 // The views in the touch shell (#174, touch-shell-plan §2.2 and §2.7), in the projects of a phone,
 // a tablet, and a PC with touch, on copies of Archisurance:
-// - New View in the view picker creates an ArchiMate view with its viewpoint, which opens; the
-//   picker adds a note, a group, a legend, and a reference to the Layered View to it; a double tap
-//   on the reference opens the Layered View, which is exported as an image from its menu;
+// - New View in the view picker creates an ArchiMate view with its viewpoint, which opens. The flow
+//   holds the read of the model's folders back until after Create, which waits for them (#598). The
+//   picker adds a note, a group, a legend, and a reference to the Layered View to the view; a double
+//   tap on the reference opens the Layered View, which is exported as an image from its menu;
 // - a view's sheet in the view picker renames the view and deletes it.
 // After every flow the export passes Archi's checker.
 
@@ -58,6 +59,19 @@ async function openModel(page: Page, view?: string) {
   );
 }
 
+/** Holds the reads of the model's top-level folders back until the answer is called (#598). */
+async function holdFolders(page: Page): Promise<() => void> {
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/api\/models\/[^/]+\/tree$/, async (route) => {
+    await released;
+    await route.continue();
+  });
+  return release;
+}
+
 /** What attaches the record of the details sheet and the history to a failed flow (#262). */
 let attachRecord: ((testInfo: TestInfo) => Promise<void>) | undefined;
 
@@ -84,16 +98,25 @@ test('creates a view with its viewpoint and builds it with the view objects, a r
   request,
 }) => {
   modelId = await importArchisurance(request);
+  const releaseFolders = await holdFolders(page);
   await openModel(page);
 
-  // Without a view, the picker opens: New View, an ArchiMate view of the Layered viewpoint.
+  // Without a view, the picker opens: New View, an ArchiMate view of the Layered viewpoint. Create
+  // waits for the folder of the views, with the sheet open and one view for two taps.
   const views = page.getByRole('dialog', { name: 'Views' });
   await views.getByRole('button', { name: 'New View' }).tap();
   const sheet = page.getByRole('dialog', { name: 'New View' });
   await sheet.getByRole('textbox', { name: 'Name' }).fill('Touch Landscape');
   await sheet.getByRole('combobox', { name: 'Viewpoint' }).selectOption('layered');
   await sheet.getByRole('button', { name: 'Create' }).tap();
+  await expect(sheet.getByRole('status')).toHaveText(
+    'Reading the folders of the model, then creating the view…',
+  );
+  await sheet.getByRole('button', { name: 'Create' }).tap();
+  await expect(sheet.getByRole('textbox', { name: 'Name' })).toHaveValue('Touch Landscape');
+  releaseFolders();
   await expect(page).toHaveURL(/\/views\//);
+  await expect(sheet).toBeHidden();
   const viewId = decodeURIComponent(page.url().split('/views/')[1] ?? '');
   await expect(page.locator(`[data-view="${viewId}"] > div > svg`)).toBeVisible();
   await expect
@@ -103,6 +126,10 @@ test('creates a view with its viewpoint and builds it with the view objects, a r
       return [view.name, view.viewpoint];
     })
     .toEqual(['Touch Landscape', 'layered']);
+  const found = await request.get(
+    `/api/models/${modelId}/search?text=Touch%20Landscape&views=true`,
+  );
+  expect(((await found.json()) as { matches: unknown[] }).matches).toHaveLength(1);
 
   // A note, named in place; a group, named in place; a legend.
   await (
