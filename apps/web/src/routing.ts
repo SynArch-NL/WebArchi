@@ -6,6 +6,7 @@
 import { isDotSegment } from '@webarchi/app-api-client';
 import { useEffect, useState } from 'react';
 
+import { userWentOn } from './model/wentOn.ts';
 import { openWithinPage } from './shells/backLayers.tsx';
 
 export type Route =
@@ -72,6 +73,9 @@ export function useRoute(): { readonly route: Route; readonly moves: number } {
     const onChange = () => {
       const made = wentByItself() ? 0 : 1;
       ownMove = undefined;
+      if (made === 1) {
+        userWentOn();
+      }
       setNow(({ moves }) => ({ route: routeOf(window.location.hash), moves: moves + made }));
     };
     window.addEventListener('hashchange', onChange);

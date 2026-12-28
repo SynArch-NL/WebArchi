@@ -17,6 +17,7 @@ import { useKept } from '../../KeptContent.tsx';
 import { useDraft } from '../../model/draft.ts';
 import { markdownQuery, savedPreview, savePreview } from '../../model/markdownPreview.ts';
 import { PreviewCut } from '../../model/PreviewCut.tsx';
+import { movedSinceNow } from '../../model/wentOn.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
 
@@ -249,7 +250,7 @@ export function Documentation({
  * Shows objects in the model tree: their folders open, they are selected, and the first is scrolled
  * to. An object whose place cannot be read, such as one deleted meanwhile, is left out; when none
  * can be read, the first failure is the answer. `kept` for the linked tree, which follows what the
- * user selected elsewhere.
+ * user or the app selected elsewhere, unless the user went on while the place was read (#602).
  */
 export function useRevealInTree(): (
   ids: string | readonly string[],
@@ -258,6 +259,7 @@ export function useRevealInTree(): (
   const { modelId, reveal } = useWorkbench();
   const client = useQueryClient();
   return async (ids, kept) => {
+    const wentOn = movedSinceNow();
     const all = typeof ids === 'string' ? [ids] : ids;
     const reads = await Promise.allSettled(
       all.map((id) => readQuery(client, treePathQuery(modelId, id))),
@@ -268,7 +270,9 @@ export function useRevealInTree(): (
     });
     const [first, ...others] = found;
     if (first !== undefined) {
-      reveal(first.id, first.path, others, kept);
+      if (kept !== true || !wentOn()) {
+        reveal(first.id, first.path, others, kept);
+      }
       return;
     }
     const failed = reads.find((read) => read.status === 'rejected');

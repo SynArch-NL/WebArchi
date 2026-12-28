@@ -11,8 +11,8 @@
 //   page, and the open group of the default colours; a control that stays for several objects names
 //   the one that it shows by `of`.
 // - What the app does by itself is no such choice: it goes from a view that is gone (`navigate`),
-//   takes what is gone out of the selection, follows a new ID, or selects a new object once it shows.
-//   That last one still takes the user's own selection away, and what is typed there with it (#602).
+//   takes what is gone out of the selection, follows a new ID, or selects a new object or opens a new view
+//   once that is there, which it does only when the user did not go on since (`wentOn.ts`, #602).
 // - A field that goes while its places are as they were, or together with them, sends nothing. A short
 //   notice says that what was typed there was dropped, and what it was (decided by the owner on
 //   2026-12-28, `editing/droppedTyping.ts`): its object was deleted, the user may only read by now or
@@ -54,6 +54,7 @@ import { useEditingActions, useEditingRest } from '../editing/EditingContext.tsx
 import { useKept } from '../KeptContent.tsx';
 import { wentByItself } from '../routing.ts';
 import { useBackLayer } from '../shells/backLayers.tsx';
+import { userWentOn } from './wentOn.ts';
 
 /** A place as it is now: the user's choice, and whether the place itself still shows. */
 interface PlaceNow {
@@ -115,6 +116,9 @@ export function useUserSelection<T>(keyOf: (object: T) => string): {
   }>({ selection: [], made: '', fields: '', times: 0 });
   const select = useCallback(
     (next: readonly T[], kept = false) => {
+      if (!kept && next.length > 0) {
+        userWentOn();
+      }
       setState((before) => {
         const keys = next.map(keyOf);
         if (!kept) {
@@ -224,10 +228,10 @@ export function Leave({ of, ...field }: LeftField & { readonly of?: unknown }) {
 
 /**
  * A field in which something is typed while `typed`. Back gives it up while the screen stays (#220). A
- * move to another screen, such as a view that opens after the user created it, comes to the layers of
- * back in the same way, before the address is a place that changed, and leaves the field. A move of the
- * app itself does neither: the typing goes on where its sheet stays, as that of an object over a view
- * that is gone. Answers what gives a typing up, as Escape does.
+ * move to another screen, such as a view that a link opens, comes to the layers of back in the same way,
+ * before the address is a place that changed, and leaves the field. A move of the app itself does neither:
+ * the typing goes on where its sheet stays, as that of an object over a view that is gone. Answers what
+ * gives a typing up, as Escape does.
  */
 export function useTyping(typed: boolean, field: LeftField): () => void {
   const { leaving } = useEditingActions();

@@ -2236,23 +2236,25 @@ describe('what the app does by itself while something is typed in the touch shel
     await expectSent(sent, { type: 'rename', name: HALF, target: { kind: 'model' } });
   });
 
-  it('a view that opens once the user created it leaves the field', async () => {
-    popstateFirst();
-    viewsByAnyId();
-    const sent = operations();
-    const stored = gate();
+  /** Holds each new object until its gate opens, in the order asked for, and tells what was sent. */
+  function creations() {
+    const sent: { readonly operation: Operation; readonly stored: ReturnType<typeof gate> }[] = [];
     server.use(
       http.post('*/api/models/:modelId/operations', async ({ request }) => {
-        const { operation } = (await request.clone().json()) as OperationRequest;
-        if (operation.type !== 'createView') {
-          return undefined;
-        }
+        const { operation } = (await request.json()) as OperationRequest;
+        const stored = gate();
+        sent.push({ operation, stored });
         await stored.passed;
-        const versions = [{ target: { kind: 'view', id: operation.id }, version: 'v-new' }];
+        const id = 'id' in operation ? operation.id : '';
+        const kind = operation.type === 'createElement' ? 'concept' : 'view';
+        const versions = [{ target: { kind, id }, version: 'v-new' }];
         return HttpResponse.json({ ...recorded.renameResult, versions, inverse: operation });
       }),
     );
-    await showTouch();
+    return sent;
+  }
+  /** Asks for a new view in the picker of the views, and closes that. */
+  async function newView() {
     fireEvent.click(screen.getByRole('button', { name: /Layered View/ }));
     const picker = await screen.findByRole('dialog', { name: 'Views' });
     fireEvent.click(await within(picker).findByRole('button', { name: 'New View' }));
@@ -2262,9 +2264,127 @@ describe('what the app does by itself while something is typed in the touch shel
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    await typedForModel();
-    stored.open();
-    await expectSent(sent, { type: 'rename', name: HALF, target: { kind: 'model' } });
+  }
+  /** Asks for a new element in the picker of `New Element`, whose sheet opens once it is stored. */
+  async function newElement() {
+    fireEvent.click(screen.getByRole('button', { name: 'New Element' }));
+    const picker = await screen.findByRole('dialog', { name: 'New Element' });
+    fireEvent.click(await within(picker).findByRole('button', { name: 'Business Actor' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  }
+
+  /** Asks for a view generated for Client. */
+  async function generatedView(press: Awaited<ReturnType<typeof showTouch>>['press']) {
+    press(CLIENT);
+    const canvas = document.querySelector(`[data-view="${LAYERED}"]`) ?? document.body;
+    fireEvent.keyDown(canvas, { key: 'g', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Generate View' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  }
+
+  it.each([
+    { what: 'view', ask: newView },
+    { what: 'element', ask: newElement },
+    { what: 'generated view', ask: generatedView },
+  ])(
+    'the typing goes on in a sheet that the user went to since they asked for a new $what (#602)',
+    async ({ ask }) => {
+      popstateFirst();
+      viewsByAnyId();
+      const sent = creations();
+      const { press } = await showTouch();
+      await ask(press);
+      const { field } = await typedForModel();
+      sent[0]?.stored.open();
+      await settled();
+      goesOn(field);
+      expect(window.location.hash).toBe(`#/models/${MODEL}/views/${LAYERED}`);
+      expect(screen.getAllByRole('dialog')).toHaveLength(1);
+      expect(sent).toHaveLength(1);
+      expect(notices()).toEqual([]);
+    },
+  );
+
+  it('a new view does not open once the user went to another one (#602)', async () => {
+    const sent = creations();
+    await showTouch();
+    await newView();
+    openOtherView();
+    sent[0]?.stored.open();
+    await settled();
+    expect(window.location.hash).toBe(`#/models/${MODEL}/views/${OTHER_VIEW}`);
+  });
+
+  it.each([
+    { first: 'a new view', then: 'a new view', ask: newView, next: newView },
+    { first: 'a generated view', then: 'a new view', ask: generatedView, next: newView },
+    { first: 'a generated view', then: 'a new element', ask: generatedView, next: newElement },
+  ])(
+    'of $first and $then asked for one after the other, the last one shows (#602)',
+    async ({ ask, next }) => {
+      popstateFirst();
+      viewsByAnyId();
+      const sent = creations();
+      const { press } = await showTouch();
+      await ask(press);
+      await next();
+      const opened = async (index: number) => {
+        const created = sent[index];
+        created?.stored.open();
+        const operation = created?.operation;
+        if (operation?.type === 'createElement') {
+          await screen.findByRole('dialog', { name: 'Business Actor' });
+        } else {
+          const id = operation !== undefined && 'id' in operation ? operation.id : undefined;
+          await at(`#/models/${MODEL}/views/${String(id)}`);
+        }
+        await settled();
+      };
+      await opened(0);
+      await opened(1);
+    },
+  );
+
+  it('a view generated from the sheet of an element opens once that sheet is closed, and a new view after it (#602)', async () => {
+    popstateFirst();
+    viewsByAnyId();
+    const sent = creations();
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+    );
+    await showTouch();
+    fireEvent.click(screen.getByRole('button', { name: 'Search the Model' }));
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'Client' } });
+    const matches = await screen.findByRole('list', { name: 'Matches' }, { timeout: 5000 });
+    fireEvent.click(within(matches).getByRole('button', { name: /^Client/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Client' });
+    fireEvent.click(await within(sheet).findByRole('button', { name: /^Generate View/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Generate View' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // The sheet, and then the search that it was opened from.
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close' }),
+    );
+    await newView();
+    for (const index of [0, 1]) {
+      const created = sent[index];
+      created?.stored.open();
+      const operation = created?.operation;
+      const id = operation !== undefined && 'id' in operation ? operation.id : undefined;
+      await at(`#/models/${MODEL}/views/${String(id)}`);
+      await settled();
+    }
   });
 
   it('what is typed for two figures goes on when one of them gets its new ID', async () => {
@@ -2309,18 +2429,10 @@ describe('what the app does by itself while something is typed in the touch shel
   };
 
   it.each([
-    { how: 'gives way to that of a copy', make: () => typedForView(chosen('Duplicate')) },
     {
-      how: 'gives way to that of a new element',
-      make: async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'New Element' }));
-        const picker = await screen.findByRole('dialog', { name: 'New Element' });
-        fireEvent.click(await within(picker).findByRole('button', { name: 'Business Actor' }));
-        await waitFor(() => {
-          expect(screen.queryByRole('dialog')).toBeNull();
-        });
-        return (await typedForModel()).field;
-      },
+      how: 'stays as its object was duplicated before that (#602)',
+      make: () => typedForView(chosen('Duplicate')),
+      stays: true,
     },
     { how: 'follows the new ID of its object', make: () => typedForView(giveNewId) },
     {
@@ -2331,7 +2443,7 @@ describe('what the app does by itself while something is typed in the touch shel
           chosen('Yes')(await screen.findByRole('dialog', { name: 'Delete' }));
         }),
     },
-  ])('nothing is sent when a sheet that is typed in $how', async ({ make }) => {
+  ])('nothing is sent when a sheet that is typed in $how', async ({ make, stays = false }) => {
     popstateFirst();
     viewsByAnyId();
     const sent: Operation[] = [];
@@ -2366,19 +2478,21 @@ describe('what the app does by itself while something is typed in the touch shel
     });
     stored.open();
     await waitFor(() => {
-      expect(field.isConnected).toBe(false);
+      expect(field.isConnected).toBe(stays);
     });
     await settled();
+    expect(field.isConnected).toBe(stays);
     expect(sent.map(({ type }) => type)).not.toContain('rename');
     expect(sent).toHaveLength(1);
-    expect(notices()).toEqual([dropped(`Name "${HALF}"`)]);
+    expect(notices()).toEqual(stays ? [] : [dropped(`Name "${HALF}"`)]);
   });
 
+  // A new object that the user selected another one after is in `touchConnectDropped.test.tsx`.
   it.each([
     { tab: 'Details', name: 'Name', text: HALF },
     { tab: 'Style', name: 'Fill Opacity', text: '1' },
   ] as const)(
-    'nothing of $name is sent when a new object is selected as it shows, nor taken along to that',
+    'what is typed in $name goes on when a new object shows that was asked for before (#602)',
     async ({ tab, name, text }) => {
       const sent = operations();
       const { press, openSheet, sheet } = await showTouch();
@@ -2394,6 +2508,7 @@ describe('what the app does by itself while something is typed in the touch shel
           return HttpResponse.json({ ...read, view: { ...read?.view, children } });
         }),
       );
+      press(CLIENT);
       const canvas = document.querySelector(`[data-view="${LAYERED}"] > div > svg`);
       fireEvent.contextMenu(canvas ?? document.body, { clientX: 1, clientY: 1 });
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
@@ -2402,19 +2517,16 @@ describe('what the app does by itself while something is typed in the touch shel
       await waitFor(() => {
         expect(sent).toMatchObject([{ type: 'addComponents' }]);
       });
-      press(CLIENT);
       const field = await within(await openSheet(tab)).findByLabelText(name);
       field.focus();
       type(field, text);
       shown.open();
-      await waitFor(() => {
-        expect(field.isConnected).toBe(false);
-      });
       await settled();
-      expect(within(sheet()).queryByDisplayValue(text)).toBeNull();
-      press(INSURANT);
+      expect(field.isConnected).toBe(true);
+      expect(document.activeElement).toBe(field);
+      expect(within(sheet()).queryByDisplayValue(text)).toBe(field);
+      expect(notices()).toEqual([]);
       await expectSent(sent, { type: 'addComponents' });
-      expect(notices()).toEqual([dropped(`${name} "${text}"`)]);
     },
   );
 });

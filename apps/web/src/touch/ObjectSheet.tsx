@@ -72,8 +72,8 @@ interface SheetActions {
   /** A copy made by Duplicate, to show in place of its original's sheet. */
   readonly onCopied: (original: ModelObject, copy: ModelObject) => void;
   readonly onAddToView: (object: ModelObject) => void;
-  /** Opens a view, also one just generated. */
-  readonly onOpenView: (viewId: string) => void;
+  /** Opens a view; `byItself` for one just generated, to which the app goes and not the user. */
+  readonly onOpenView: (viewId: string, byItself?: boolean) => void;
   /** The views that a delete took along or an undo removed, to leave the one that is open. */
   readonly onViewsGone: (viewIds: readonly string[]) => void;
 }
@@ -149,7 +149,9 @@ function SheetContent({
   });
   const generate = useGenerateView({
     openView: (view) => {
-      onOpenView(view.id);
+      if (view.inactive !== true) {
+        onOpenView(view.id, true);
+      }
     },
   });
   const item = itemOf(object);

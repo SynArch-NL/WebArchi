@@ -129,6 +129,7 @@ import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { addressable } from '../../model/idRepair.ts';
 import { useDelete } from '../../model/removeAndDuplicate.tsx';
+import { userWentOn } from '../../model/wentOn.ts';
 import { heldCopy, useHeldCopy, whenCopied } from '../../views/clipboard.ts';
 import { openFindReplace } from '../../model/findReplace.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
@@ -379,7 +380,7 @@ function ViewEditor({
       }
     },
     editName: (id) => {
-      editLabel.current(id);
+      openLabelEditor(id);
     },
     leaveGone: () => {
       editing.notice(t('editing.viewGone'));
@@ -785,7 +786,7 @@ function ViewEditor({
    * Ctrl+Enter the content of a note (Enter is a new line there), Escape cancels, and the editor
    * commits when it loses the focus. A name is one line; the edit is one rename or setContent.
    */
-  const startLabelEdit = (id: string) => {
+  const openLabelEditor = (id: string) => {
     if (diagram.current === undefined || !workbench.canEdit) {
       return;
     }
@@ -795,6 +796,11 @@ function ViewEditor({
     }
     editingLabel.current = true;
     setLabelEdit({ ...edit, value: edit.text });
+  };
+  /** The same, begun by the user, who goes on by it (`model/wentOn.ts`); not for a new object. */
+  const startLabelEdit = (id: string) => {
+    userWentOn();
+    openLabelEditor(id);
   };
   const commitLabelEdit = () => {
     const edit = labelEdit;
