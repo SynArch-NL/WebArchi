@@ -1,12 +1,12 @@
 // Prints the fingerprint of a stack's whole dataset (`datasetFingerprint` of
-// tests/integration/read-smoke.mjs: the number of triples, the highest triple ID, and a SHA-256 of
-// all triple IDs), read with the test scripts' client certificate, which HealthyData requires since
-// W5d (taken again from the stack's sidecar when due). Reads only; for the steps of a rollout that
-// compare the dataset before and after.
+// tests/integration/smoke/read-smoke.mjs: the number of triples, the highest triple ID, and a
+// SHA-256 of all triple IDs), read with the test scripts' client certificate, which HealthyData
+// requires since W5d (taken again from the stack's sidecar when due). Reads only; for the steps of a
+// rollout that compare the dataset before and after.
 //
 //   pnpm healthydata:fingerprint -- preview      (or test; default preview)
 
-import { datasetFingerprint } from '../tests/integration/read-smoke.mjs';
+import { datasetFingerprint } from '../tests/integration/smoke/read-smoke.mjs';
 import { healthyDataAccess, trustStackRoot } from './lib/healthydata-access.mjs';
 import { STACKS } from './lib/healthydata.mjs';
 
@@ -28,7 +28,7 @@ try {
     );
   }
   const fingerprint = await datasetFingerprint(access.url, {
-    dispatcher: () => certificate.dispatcher(),
+    fetch: (url, init) => fetch(url, { ...init, dispatcher: certificate.dispatcher() }),
   });
   console.log(JSON.stringify(fingerprint));
 } catch (error) {

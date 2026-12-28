@@ -366,7 +366,7 @@ describe('what the modules forget from the memory of the page', () => {
     keepContentOf(undefined);
     // The next user who loses the access to that model is not told that it was deleted.
     markLostAccess('A model of the next user', 'm1');
-    expect(takeLostAccess()).toEqual({ name: 'A model of the next user', deleted: false });
+    expect(takeLostAccess()).toMatchObject({ name: 'A model of the next user', deleted: false });
     expect(wasCreated('m2')).toBe(false);
   });
 

@@ -1,60 +1,39 @@
 // The operations smoke (ADR-0014): edits of an imported model through the operations route of the
-// app-api, against a stack with HealthyData's real transaction and validation. It never edits the
-// demo model, whose steps expect it as installed. Runs after the read smoke, outside its window of
-// a dataset fingerprint.
+// app-api, as the editor, against a stack with HealthyData's real transaction and validation. It
+// never edits the demo model, whose steps expect it as installed. Runs after the read smoke, outside
+// its window of a dataset fingerprint.
 
 import { readFileSync } from 'node:fs';
 
-import { MAX_IMAGE_BYTES } from '../../packages/core/src/index.ts';
-import { withCleanUp } from '../../scripts/lib/smoke-runner.mjs';
+import { loadArchimateFile, writeArchimateFile } from '../../../packages/archimate-io/src/index.ts';
+import { MAX_IMAGE_BYTES } from '../../../packages/core/src/index.ts';
+import { assert, withCleanUp } from '../../../scripts/lib/smoke-runner.mjs';
+import { ARCHI_TESTS, MODEL_FILES } from './models.mjs';
 import { reportedCalls } from './read-smoke.mjs';
 
-/** An image of Archi's tests (26 KB), and an SVG image, for the image steps. */
-const PNG = new Uint8Array(
-  readFileSync(
-    new URL(
-      '../../archi-master/tests/com.archimatetool.editor.tests/testdata/img/img2.png',
-      import.meta.url,
-    ),
-  ),
-);
-const SVG = new TextEncoder().encode(
+/** @typedef {import('./context.mjs').SmokeContext} SmokeContext */
+
+/** The SVG image of the image steps. */
+const SVG_TEXT =
   '<?xml version="1.0" encoding="UTF-8"?>\n' +
-    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">' +
-    '<circle cx="12" cy="12" r="10" fill="#ffb000"/></svg>\n',
-);
-const base64 = (bytes) => Buffer.from(bytes).toString('base64');
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">' +
+  '<circle cx="12" cy="12" r="10" fill="#ffb000"/></svg>\n';
+
+const base64 = (/** @type {Uint8Array} */ bytes) => Buffer.from(bytes).toString('base64');
+const load = (/** @type {Uint8Array} */ bytes) => loadArchimateFile(bytes).model;
 
 /**
- * @param {object} options
- * @param {(name: string, run: () => Promise<string | void> | string | void) => Promise<void>} options.step
- * @param {(condition: unknown, message: string) => void} options.assert
- * @param {string} options.appApiUrl
- * @param {number} options.writeBudgetMs the hard limit of one operation
- * @param {string} options.modelId the imported Archisurance
- * @param {import('@webarchi/core').ArchimateModel} options.model its file
- * @param {(bytes: Uint8Array) => import('@webarchi/core').ArchimateModel} options.load
- * @param {(bytes: Uint8Array) => { model: import('@webarchi/core').ArchimateModel, images: ReadonlyMap<string, Uint8Array>, modelCheck: unknown[] }} options.loadFile
- * @param {(bytes: Uint8Array, fileName: string) => Promise<{ response: Response, json: any }>} options.importModel
- * @param {(model: import('@webarchi/core').ArchimateModel) => Uint8Array} options.save
+ * What a step edits: the imported Archisurance, what its file holds, its first business actor, and the
+ * calls of the editor on it. Each step asks for it anew, so that it says when no import gave the model.
+ * @param {SmokeContext} context
  */
-export async function operationsSmoke({
-  step,
-  assert,
-  appApiUrl,
-  writeBudgetMs,
-  modelId,
-  model,
-  load,
-  loadFile,
-  importModel,
-  save,
-}) {
-  const base = `${appApiUrl}/api/models/${modelId}`;
-  const find = (className) => {
+function editedModel({ appApiUrl, writeBudgetMs, clients: { editor }, models, shared }) {
+  const base = `${appApiUrl}/api/models/${shared.need('archisurance').id}`;
+  const model = load(readFileSync(MODEL_FILES.archisurance.path));
+  const find = (/** @type {string} */ className) => {
     /** @type {any[]} */
     const found = [];
-    const visit = (object) => {
+    const visit = (/** @type {any} */ object) => {
       if (object?.eClass === className) {
         found.push(object);
       }
@@ -77,39 +56,65 @@ export async function operationsSmoke({
    * HealthyData's shapes accept it. This is where the tests take an edited model's export back; the
    * GUI flows check theirs with Archi's checker only. The suite deletes the copy with its other
    * models.
+   * @param {ArrayBuffer} exported
+   * @param {string} what
    */
   async function importsAgain(exported, what) {
-    const again = await importModel(new Uint8Array(exported), 'Edited.archimate');
+    const again = await models.importModel(editor, new Uint8Array(exported), 'Edited.archimate');
     assert(
       again.response.status === 201,
       `the export ${what} imports again with HTTP ${again.response.status}: ${again.json.code ?? ''}`,
     );
   }
 
+  /**
+   * @param {string} url
+   * @returns {Promise<any>}
+   */
   async function readJson(url) {
-    const response = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
+    const response = await editor.fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
     assert(response.ok, `GET ${url} answered HTTP ${response.status}`);
     return response.json();
   }
 
+  /**
+   * @param {any} operation
+   * @param {boolean} [dryRun]
+   * @param {string} [modelBase] the address of another model than the edited one
+   */
   async function operate(operation, dryRun, modelBase = base) {
     const started = performance.now();
-    const response = await fetch(`${modelBase}/operations`, {
+    const response = await editor.fetch(`${modelBase}/operations`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ operation, ...(dryRun === undefined ? {} : { dryRun }) }),
       signal: AbortSignal.timeout(writeBudgetMs),
     });
-    return { response, json: await response.json(), durationMs: performance.now() - started };
+    const json = /** @type {any} */ (await response.json());
+    return { response, json, durationMs: performance.now() - started };
   }
 
   const concept = () => readJson(`${base}/concepts/${encodeURIComponent(actor.id)}`);
-  /** @type {{ version: string, inverse: unknown } | undefined} */
-  let renamed;
-  let before = '';
+  return { base, model, find, actor, actorTarget, concept, importsAgain, readJson, operate };
+}
+
+/**
+ * The steps of the operations smoke, as the editor.
+ * @param {SmokeContext} context
+ */
+export async function operationsSmokeSteps(context) {
+  const {
+    step,
+    appApiUrl,
+    writeBudgetMs,
+    clients: { editor },
+    models,
+    shared,
+  } = context;
 
   await step('app-api renames a concept, with its new version and inverse', async () => {
-    before = (await concept()).version;
+    const { base, actorTarget, concept, readJson, operate } = editedModel(context);
+    const before = (await concept()).version;
     const { response, json, durationMs } = await operate({
       type: 'rename',
       target: actorTarget,
@@ -124,11 +129,13 @@ export async function operationsSmoke({
     assert(after.version !== before, 'the version did not change');
     const details = await readJson(base);
     assert(details.lastChange?.operation === 'rename', 'the model has no last change');
-    renamed = { version: after.version, inverse: json.inverse };
+    shared.give('rename', { before, version: after.version, inverse: json.inverse });
     return `${Math.round(durationMs)} ms`;
   });
 
   await step('app-api answers 409 to an edit that expects an outdated version', async () => {
+    const { actorTarget, concept, operate } = editedModel(context);
+    const { before, version } = shared.need('rename');
     const { response, json } = await operate({
       type: 'setDocumentation',
       target: actorTarget,
@@ -137,24 +144,28 @@ export async function operationsSmoke({
     });
     assert(response.status === 409, `answered HTTP ${response.status}`);
     assert(json.code === 'ConflictingChange', `answered ${json.code}`);
-    assert(json.conflicts?.[0]?.version === renamed?.version, 'the conflict lacks the version');
+    assert(json.conflicts?.[0]?.version === version, 'the conflict lacks the version');
     assert((await concept()).documentation !== 'Lost update', 'the outdated edit was written');
   });
 
   await step('a dry run of an operation writes nothing', async () => {
+    const { actorTarget, concept, operate } = editedModel(context);
+    const { version } = shared.need('rename');
     const { response, json } = await operate(
-      { type: 'rename', target: actorTarget, name: 'Dry run', expected: renamed?.version },
+      { type: 'rename', target: actorTarget, name: 'Dry run', expected: version },
       true,
     );
     assert(response.status === 200 && json.dryRun === true, `answered HTTP ${response.status}`);
     assert(json.valid === true, `the dry run found ${JSON.stringify(json.violations)}`);
     const current = await concept();
     assert(current.name === 'Renamed by the smoke suite', 'the dry run wrote the name');
-    assert(current.version === renamed?.version, 'the dry run changed the version');
+    assert(current.version === version, 'the dry run changed the version');
   });
 
   await step('the inverse of an operation undoes it, with the earlier version', async () => {
-    const { response, json } = await operate(renamed?.inverse);
+    const { actor, concept, operate } = editedModel(context);
+    const { before, inverse } = shared.need('rename');
+    const { response, json } = await operate(inverse);
     assert(
       response.status === 200,
       `the undo answered HTTP ${response.status}: ${json.code ?? ''}`,
@@ -165,6 +176,7 @@ export async function operationsSmoke({
   });
 
   await step('app-api refuses to rename a top-level folder, and an unknown object', async () => {
+    const { base, readJson, operate } = editedModel(context);
     const tree = await readJson(`${base}/tree`);
     const [top] = tree.items;
     const folder = await readJson(`${base}/tree/${encodeURIComponent(top.id)}`);
@@ -187,6 +199,7 @@ export async function operationsSmoke({
   });
 
   await step('the edited model exports with the edit', async () => {
+    const { base, readJson, operate } = editedModel(context);
     const details = await readJson(base);
     const { response, json } = await operate({
       type: 'setPurpose',
@@ -197,7 +210,9 @@ export async function operationsSmoke({
       response.status === 200,
       `setPurpose answered HTTP ${response.status}: ${json.code ?? ''}`,
     );
-    const exported = await fetch(`${base}/export`, { signal: AbortSignal.timeout(writeBudgetMs) });
+    const exported = await editor.fetch(`${base}/export`, {
+      signal: AbortSignal.timeout(writeBudgetMs),
+    });
     assert(exported.ok, `the export answered HTTP ${exported.status}`);
     const file = load(new Uint8Array(await exported.arrayBuffer()));
     assert(
@@ -207,6 +222,7 @@ export async function operationsSmoke({
   });
 
   await step('a dry run of a delete reports what it takes along, and writes nothing', async () => {
+    const { actor, actorTarget, concept, operate } = editedModel(context);
     const current = await concept();
     const { response, json } = await operate(
       { type: 'delete', targets: [{ target: actorTarget, expected: current.version }] },
@@ -218,7 +234,7 @@ export async function operationsSmoke({
     );
     assert(json.valid === true, `the dry run found ${JSON.stringify(json.violations)}`);
     assert(
-      json.impact?.concepts.some((item) => item.id === actor.id) === true,
+      json.impact?.concepts.some((/** @type {any} */ item) => item.id === actor.id) === true,
       'the impact lacks the concept',
     );
     assert((await concept()).version === current.version, 'the dry run deleted');
@@ -228,6 +244,7 @@ export async function operationsSmoke({
   await step(
     'app-api deletes a concept with what shows it, and the restore brings it back',
     async () => {
+      const { base, actor, actorTarget, concept, importsAgain, operate } = editedModel(context);
       const current = await concept();
       const deleted = await operate({
         type: 'delete',
@@ -237,11 +254,11 @@ export async function operationsSmoke({
         deleted.response.status === 200,
         `the delete answered HTTP ${deleted.response.status}: ${deleted.json.code ?? ''}`,
       );
-      const gone = await fetch(`${base}/concepts/${encodeURIComponent(actor.id)}`, {
+      const gone = await editor.fetch(`${base}/concepts/${encodeURIComponent(actor.id)}`, {
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(gone.status === 404, `the deleted concept answered HTTP ${gone.status}`);
-      const exported = await fetch(`${base}/export`, {
+      const exported = await editor.fetch(`${base}/export`, {
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(exported.ok, `the export after the delete answered HTTP ${exported.status}`);
@@ -263,8 +280,9 @@ export async function operationsSmoke({
   await step(
     'app-api creates an element at the end of its folder, and its inverse deletes it',
     async () => {
+      const { base, readJson, operate } = editedModel(context);
       const tree = await readJson(`${base}/tree`);
-      const business = tree.items.find((item) => item.folderType === 'business');
+      const business = tree.items.find((/** @type {any} */ item) => item.folderType === 'business');
       assert(business !== undefined, 'the model has no Business folder');
       const { response, json, durationMs } = await operate({
         type: 'createElement',
@@ -281,7 +299,7 @@ export async function operationsSmoke({
       assert(created.folderId === business.id, 'the new element is in another folder');
       const undone = await operate(json.inverse);
       assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
-      const gone = await fetch(`${base}/concepts/${encodeURIComponent(id)}`, {
+      const gone = await editor.fetch(`${base}/concepts/${encodeURIComponent(id)}`, {
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(gone.status === 404, `the undone element answered HTTP ${gone.status}`);
@@ -290,6 +308,7 @@ export async function operationsSmoke({
   );
 
   await step('app-api adds a property to a concept, and its inverse removes it', async () => {
+    const { actorTarget, concept, operate } = editedModel(context);
     const before = await concept();
     const { response, json, durationMs } = await operate({
       type: 'addProperty',
@@ -311,9 +330,10 @@ export async function operationsSmoke({
   await step(
     'app-api moves a concept to another folder, and its inverse moves it back',
     async () => {
+      const { base, actorTarget, concept, readJson, operate } = editedModel(context);
       const before = await concept();
       const tree = await readJson(`${base}/tree`);
-      const business = tree.items.find((item) => item.folderType === 'business');
+      const business = tree.items.find((/** @type {any} */ item) => item.folderType === 'business');
       assert(business !== undefined, 'the model has no Business folder');
       const folder = await operate({ type: 'createFolder', parent: business.id, name: 'Smoke' });
       assert(
@@ -345,9 +365,12 @@ export async function operationsSmoke({
   );
 
   await step('app-api undoes and redoes a reversal of nested folders', async () => {
+    const { base, readJson, operate } = editedModel(context);
     const tree = await readJson(`${base}/tree`);
-    const business = tree.items.find((item) => item.folderType === 'business')?.id;
-    const apply = async (operation) => {
+    const business = tree.items.find(
+      (/** @type {any} */ item) => item.folderType === 'business',
+    )?.id;
+    const apply = async (/** @type {any} */ operation) => {
       const result = await operate(operation);
       assert(
         result.response.status === 200,
@@ -359,7 +382,7 @@ export async function operationsSmoke({
     await apply({ type: 'createFolder', parent: 'smoke-parent', id: 'smoke-child' });
     const parent = { kind: 'folder', id: 'smoke-parent' };
     const child = { kind: 'folder', id: 'smoke-child' };
-    const details = (id) => readJson(`${base}/tree/${id}`);
+    const details = (/** @type {string} */ id) => readJson(`${base}/tree/${id}`);
     const before = [(await details(parent.id)).version, (await details(child.id)).version];
     const moved = await apply({
       type: 'move',
@@ -376,7 +399,7 @@ export async function operationsSmoke({
     );
     await apply(undone.inverse);
     assert(
-      (await details(child.id)).items.some((item) => item.id === parent.id),
+      (await details(child.id)).items.some((/** @type {any} */ item) => item.id === parent.id),
       'redo did not reverse the nesting',
     );
     await apply({
@@ -386,9 +409,12 @@ export async function operationsSmoke({
   });
 
   await step('app-api refuses an undo whose relationship endpoint was deleted', async () => {
+    const { base, readJson, operate } = editedModel(context);
     const tree = await readJson(`${base}/tree`);
-    const business = tree.items.find((item) => item.folderType === 'business')?.id;
-    const apply = async (operation) => {
+    const business = tree.items.find(
+      (/** @type {any} */ item) => item.folderType === 'business',
+    )?.id;
+    const apply = async (/** @type {any} */ operation) => {
       const result = await operate(operation);
       assert(
         result.response.status === 200,
@@ -398,8 +424,8 @@ export async function operationsSmoke({
     };
     const first = { kind: 'concept', id: 'smoke-undo-actor' };
     const second = { kind: 'concept', id: 'smoke-undo-role' };
-    const details = (target) => readJson(`${base}/concepts/${target.id}`);
-    const remove = async (target) =>
+    const details = (/** @type {any} */ target) => readJson(`${base}/concepts/${target.id}`);
+    const remove = async (/** @type {any} */ target) =>
       apply({ type: 'delete', targets: [{ target, expected: (await details(target)).version }] });
     await apply({
       type: 'createElement',
@@ -432,7 +458,9 @@ export async function operationsSmoke({
         `restore: HTTP ${refused.response.status}, ${refused.json.code ?? ''}`,
       );
     }
-    const exported = await fetch(`${base}/export`, { signal: AbortSignal.timeout(writeBudgetMs) });
+    const exported = await editor.fetch(`${base}/export`, {
+      signal: AbortSignal.timeout(writeBudgetMs),
+    });
     assert(exported.ok, `export after the refused undo: HTTP ${exported.status}`);
     await apply(deletedSecond.inverse);
     await apply(deletedFirst.inverse);
@@ -443,6 +471,7 @@ export async function operationsSmoke({
   await step(
     'app-api creates a relationship under the installed rules, edits it, and undoes both',
     async () => {
+      const { base, find, actor, readJson, operate } = editedModel(context);
       const [role] = find('BusinessRole');
       assert(role !== undefined, 'the model has no business role');
       const refused = await operate({
@@ -494,7 +523,7 @@ export async function operationsSmoke({
         removed.response.status === 200,
         `the delete answered HTTP ${removed.response.status}`,
       );
-      const gone = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
+      const gone = await editor.fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
       assert(gone.status === 404, `the deleted relationship answered HTTP ${gone.status}`);
       return `create ${Math.round(durationMs)} ms`;
     },
@@ -503,15 +532,20 @@ export async function operationsSmoke({
   await step(
     'app-api gives a concept a specialization, creates an element of it, and their inverses undo them',
     async () => {
+      const { model, actor, actorTarget, readJson, operate } = editedModel(context);
       // No reference model that Archi's checker accepts has a profile, and profiles are managed in
       // iteration 15: the step imports Archisurance with one.
-      const profiled = {
+      const profiled = /** @type {any} */ ({
         ...model,
         profiles: [
           { eClass: 'Profile', id: 'smoke-profile', name: 'Smoke', conceptType: 'BusinessActor' },
         ],
-      };
-      const imported = await importModel(save(profiled), 'specializations.archimate');
+      });
+      const imported = await models.importModel(
+        editor,
+        writeArchimateFile(profiled),
+        'specializations.archimate',
+      );
       assert(
         imported.response.status === 201,
         `the import answered HTTP ${imported.response.status}: ${imported.json.code ?? ''}`,
@@ -547,7 +581,9 @@ export async function operationsSmoke({
       // Archi's New menu offers the specializations of the layer: the new element is named after
       // the profile and has it.
       const tree = await readJson(`${modelBase}/tree`);
-      const business = tree.items.find((item) => item.folderType === 'business')?.id;
+      const business = tree.items.find(
+        (/** @type {any} */ item) => item.folderType === 'business',
+      )?.id;
       const created = await operate(
         {
           type: 'createElement',
@@ -596,6 +632,7 @@ export async function operationsSmoke({
   await step(
     'app-api duplicates a view with its contents, and its inverse deletes the copy',
     async () => {
+      const { base, find, readJson, operate } = editedModel(context);
       const [view] = find('ArchimateDiagramModel').filter((candidate) =>
         JSON.stringify(candidate).includes('DiagramModelArchimateConnection'),
       );
@@ -625,7 +662,7 @@ export async function operationsSmoke({
         removed.response.status === 200,
         `the delete answered HTTP ${removed.response.status}`,
       );
-      const gone = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
+      const gone = await editor.fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
       assert(gone.status === 404, `the deleted copy answered HTTP ${gone.status}`);
       return `duplicate ${Math.round(durationMs)} ms`;
     },
@@ -634,14 +671,15 @@ export async function operationsSmoke({
   await step(
     'app-api copies the components of a view, pastes them into a new view and another model, and undoes it',
     async () => {
+      const { base, model, find, readJson, operate } = editedModel(context);
       const [view] = find('ArchimateDiagramModel').filter((candidate) =>
         JSON.stringify(candidate).includes('DiagramModelArchimateConnection'),
       );
       assert(view !== undefined, 'the model has no view with connections');
       const original = await readJson(`${base}/views/${encodeURIComponent(view.id)}`);
-      const count = (container) => {
+      const count = (/** @type {any} */ container) => {
         let total = 0;
-        const visit = (item) => {
+        const visit = (/** @type {any} */ item) => {
           total++;
           (item.sourceConnections ?? []).forEach(visit);
           (item.children ?? []).forEach(visit);
@@ -649,19 +687,21 @@ export async function operationsSmoke({
         (container.children ?? []).forEach(visit);
         return total;
       };
-      const snapshotResponse = await fetch(
+      const snapshotResponse = await editor.fetch(
         `${base}/views/${encodeURIComponent(view.id)}/snapshot`,
         {
           method: 'POST',
           headers: { 'content-type': 'application/json', accept: 'application/json' },
-          body: JSON.stringify({ components: original.view.children.map((child) => child.id) }),
+          body: JSON.stringify({
+            components: original.view.children.map((/** @type {any} */ child) => child.id),
+          }),
           signal: AbortSignal.timeout(writeBudgetMs),
         },
       );
       assert(snapshotResponse.ok, `the snapshot answered HTTP ${snapshotResponse.status}`);
       const snapshot = await snapshotResponse.json();
       // The bound of ADR-0011: the reads of the view, plus one for what the concepts hold.
-      const viewRead = await fetch(`${base}/views/${encodeURIComponent(view.id)}`, {
+      const viewRead = await editor.fetch(`${base}/views/${encodeURIComponent(view.id)}`, {
         headers: { accept: 'application/json' },
         signal: AbortSignal.timeout(writeBudgetMs),
       });
@@ -671,9 +711,13 @@ export async function operationsSmoke({
         snapshotCalls <= reportedCalls(viewRead) + 1,
         `the snapshot took ${snapshotCalls} calls, more than the view read and one`,
       );
-      const views = model.folders.find((folder) => folder.type === 'diagrams');
+      const views = /** @type {any} */ (model.folders.find((folder) => folder.type === 'diagrams'));
 
-      /** Pastes into a new view of a model, and answers the view read after it. */
+      /**
+       * Pastes into a new view of a model, and answers the view read after it.
+       * @param {string} modelBase
+       * @param {string} folder
+       */
       async function pasteInto(modelBase, folder) {
         const created = await operate(
           { type: 'createView', folder, viewType: 'ArchimateDiagramModel', name: 'Smoke paste' },
@@ -708,9 +752,9 @@ export async function operationsSmoke({
 
       // Into a new view of the model: references to the same concepts.
       const same = await pasteInto(base, views.id);
-      const shown = new Set(original.concepts.map((item) => item.id));
+      const shown = new Set(original.concepts.map((/** @type {any} */ item) => item.id));
       assert(
-        same.after.concepts.every((item) => shown.has(item.id)),
+        same.after.concepts.every((/** @type {any} */ item) => shown.has(item.id)),
         'a paste into a new view of the model copied concepts',
       );
       const undone = await operate(same.pasted.json.inverse);
@@ -720,7 +764,11 @@ export async function operationsSmoke({
       await operate(same.created.json.inverse);
 
       // Into another model: copies with new IDs.
-      const imported = await importModel(save(model), 'paste-target.archimate');
+      const imported = await models.importModel(
+        editor,
+        writeArchimateFile(model),
+        'paste-target.archimate',
+      );
       assert(
         imported.response.status === 201,
         `the import answered HTTP ${imported.response.status}`,
@@ -729,7 +777,7 @@ export async function operationsSmoke({
       const otherBase = `${appApiUrl}/api/models/${imported.json.id}`;
       const other = await pasteInto(otherBase, views.id);
       assert(
-        other.after.concepts.every((item) => !shown.has(item.id)),
+        other.after.concepts.every((/** @type {any} */ item) => !shown.has(item.id)),
         'a paste into another model kept the IDs of the concepts',
       );
       return `paste ${Math.round(same.pasted.durationMs)} ms, into another model ${Math.round(other.pasted.durationMs)} ms`;
@@ -739,6 +787,7 @@ export async function operationsSmoke({
   await step(
     'app-api generates a view for an element, laid out without overlap, and its inverse deletes it',
     async () => {
+      const { base, actor, readJson, operate } = editedModel(context);
       const { response, json, durationMs } = await operate({
         type: 'generateView',
         elements: [actor.id],
@@ -768,7 +817,7 @@ export async function operationsSmoke({
       }
       const removed = await operate(json.inverse);
       assert(removed.response.status === 200, `the undo answered HTTP ${removed.response.status}`);
-      const gone = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
+      const gone = await editor.fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
       assert(gone.status === 404, `the deleted view answered HTTP ${gone.status}`);
       return `generateView of ${objects.length} objects ${Math.round(durationMs)} ms`;
     },
@@ -777,6 +826,7 @@ export async function operationsSmoke({
   await step(
     'app-api applies a compound of renames in one edit, and its inverse undoes it',
     async () => {
+      const { base, find, readJson, operate } = editedModel(context);
       const targets = find('BusinessActor')
         .slice(0, 3)
         .map((item) => ({ kind: 'concept', id: item.id }));
@@ -818,6 +868,7 @@ export async function operationsSmoke({
   await step(
     'two edits at the same moment: one of the same version wins, the other gets 409',
     async () => {
+      const { base, find, actorTarget, concept, readJson, operate } = editedModel(context);
       const before = await concept();
       const responses = await Promise.all(
         ['Left', 'Right'].map((name) =>
@@ -831,8 +882,11 @@ export async function operationsSmoke({
       );
       const winner = responses.find(({ response }) => response.status === 200);
       const loser = responses.find(({ response }) => response.status === 409);
-      assert(loser.json.code === 'ConflictingChange', `the other edit answered ${loser.json.code}`);
-      const undone = await operate(winner.json.inverse);
+      assert(
+        loser?.json.code === 'ConflictingChange',
+        `the other edit answered ${loser?.json.code}`,
+      );
+      const undone = await operate(winner?.json.inverse);
       assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
       assert(
         (await concept()).version === before.version,
@@ -870,6 +924,7 @@ export async function operationsSmoke({
   await step(
     'app-api refuses an operation whose objects nest deeper than a model file may, with 400',
     async () => {
+      const { base, find } = editedModel(context);
       // A restore of a group with five thousand groups inside one another, some hundred
       // kilobytes: it overflowed the stack of the walks over the model and answered 500 (issue
       // #294). As text, since a serialiser may refuse to write what nests this deep.
@@ -883,7 +938,7 @@ export async function operationsSmoke({
           '"bounds":{"eClass":"Bounds","x":1,"y":1,"width":10,"height":10},"children":[';
       }
       object += ']}'.repeat(depth);
-      const response = await fetch(`${base}/operations`, {
+      const response = await editor.fetch(`${base}/operations`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body:
@@ -893,7 +948,7 @@ export async function operationsSmoke({
           `"object":${object}}],"targetPositions":{}}}`,
         signal: AbortSignal.timeout(writeBudgetMs),
       });
-      const json = await response.json();
+      const json = /** @type {any} */ (await response.json());
       assert(
         response.status === 400 && json.code === 'InvalidObject',
         `the operation answered HTTP ${response.status}: ${json.code ?? ''}`,
@@ -905,6 +960,7 @@ export async function operationsSmoke({
   await step(
     'app-api sets the viewpoint of a view to an installed one, and refuses one that is not',
     async () => {
+      const { base, find, readJson, operate } = editedModel(context);
       const [view] = find('ArchimateDiagramModel');
       assert(view !== undefined, 'the model has no ArchiMate view');
       const target = { kind: 'view', id: view.id };
@@ -941,8 +997,9 @@ export async function operationsSmoke({
   await step(
     'app-api answers the versions of a selection as the read models do, and the values of a key',
     async () => {
+      const { base, find, actor, actorTarget, concept, readJson, operate } = editedModel(context);
       const tree = await readJson(`${base}/tree`);
-      const folder = tree.items.find((item) => item.folderType === 'business');
+      const folder = tree.items.find((/** @type {any} */ item) => item.folderType === 'business');
       const [view] = find('ArchimateDiagramModel');
       const expected = new Map([
         [actor.id, (await concept()).version],
@@ -954,7 +1011,7 @@ export async function operationsSmoke({
         `${base}/versions?${ids.map((id) => `ids=${encodeURIComponent(id)}`).join('&')}`,
       );
       for (const [id, version] of expected) {
-        const item = versions.items.find((each) => each.target.id === id);
+        const item = versions.items.find((/** @type {any} */ each) => each.target.id === id);
         assert(item?.version === version, `the version of ${id} differs from its read model`);
       }
       assert(
@@ -962,7 +1019,7 @@ export async function operationsSmoke({
         `missing: ${JSON.stringify(versions.missing)}`,
       );
 
-      const add = async (value) => {
+      const add = async (/** @type {string} */ value) => {
         const { response } = await operate({
           type: 'addProperty',
           target: actorTarget,
@@ -995,6 +1052,7 @@ export async function operationsSmoke({
   await step(
     'app-api versions diagram components, renames a group and edits its properties, and refuses what a concept takes from it',
     async () => {
+      const { base, readJson, operate } = editedModel(context);
       // The "Goal and Principle View" of Archisurance: a group with diagram objects in it.
       const viewId = '16fe3cf9';
       const groupTarget = { kind: 'component', id: 'ecc8b6ec' };
@@ -1018,8 +1076,9 @@ export async function operationsSmoke({
         'the versions route answers components differently from the view read',
       );
 
+      /** @type {any[]} */
       const inverses = [];
-      const apply = async (operation) => {
+      const apply = async (/** @type {any} */ operation) => {
         const { response, json } = await operate(operation);
         assert(
           response.status === 200,
@@ -1057,7 +1116,7 @@ export async function operationsSmoke({
         expected: (await view()).versions[groupTarget.id],
       });
 
-      for (const [operation, code] of [
+      for (const [operation, code] of /** @type {[any, string][]} */ ([
         [
           {
             type: 'rename',
@@ -1081,7 +1140,7 @@ export async function operationsSmoke({
           { type: 'rename', target: groupTarget, name: 'Stale', expected: groupVersion },
           'ConflictingChange',
         ],
-      ]) {
+      ])) {
         const { response, json } = await operate(operation);
         assert(
           json.code === code,
@@ -1108,15 +1167,18 @@ export async function operationsSmoke({
   await step(
     'app-api adds an object to a view, moves, resizes, nests, reorders, and deletes it, and undoes it all',
     async () => {
+      const { base, actor, readJson, operate } = editedModel(context);
       // The "Goal and Principle View" of Archisurance, with its first group.
       const viewId = '16fe3cf9';
       const groupId = 'ecc8b6ec';
       const objectTarget = { kind: 'component', id: 'smoke-object' };
       const view = () => readJson(`${base}/views/${viewId}`);
       const start = await view();
+      /** @type {string[]} */
       const timings = [];
+      /** @type {any[]} */
       const inverses = [];
-      const apply = async (operation) => {
+      const apply = async (/** @type {any} */ operation) => {
         const { response, json, durationMs } = await operate(operation);
         assert(
           response.status === 200,
@@ -1171,7 +1233,7 @@ export async function operationsSmoke({
         changes: [{ target: objectTarget, expected: await versionOfObject(), position: 9 }],
       });
       const nested = await view();
-      const group = nested.view.children.find((child) => child.id === groupId);
+      const group = nested.view.children.find((/** @type {any} */ child) => child.id === groupId);
       assert(
         group?.children?.at(-1)?.id === objectTarget.id,
         'the object is not the last child of the group',
@@ -1181,7 +1243,9 @@ export async function operationsSmoke({
         true,
       );
       assert(
-        dryRun.impact?.components?.some((component) => component.id === objectTarget.id) === true,
+        dryRun.impact?.components?.some(
+          (/** @type {any} */ component) => component.id === objectTarget.id,
+        ) === true,
         'the dry run of a delete from the view does not report the object',
       );
       await apply({
@@ -1213,15 +1277,18 @@ export async function operationsSmoke({
   await step(
     'app-api draws connections: a new relationship with its connection, plain and circular connections, bendpoints, and Manhattan routing, and undoes it all',
     async () => {
+      const { base, readJson, operate } = editedModel(context);
       // The "Goal and Principle View" of Archisurance, with two of its goals.
       const viewId = '16fe3cf9';
       const goal = { object: '859942c2', element: 'f5674126' };
       const secondGoal = { object: 'da42643d', element: '3938617c' };
       const view = () => readJson(`${base}/views/${viewId}`);
       const start = await view();
+      /** @type {string[]} */
       const timings = [];
+      /** @type {any[]} */
       const inverses = [];
-      const apply = async (operation) => {
+      const apply = async (/** @type {any} */ operation) => {
         const { response, json, durationMs } = await operate(operation);
         assert(
           response.status === 200,
@@ -1231,7 +1298,7 @@ export async function operationsSmoke({
         inverses.unshift(json.inverse);
         return json;
       };
-      const versionOf = async (id) => (await view()).versions[id];
+      const versionOf = async (/** @type {string} */ id) => (await view()).versions[id];
       // A new relationship with its connection, as the palette's relationship tools create them.
       await apply({
         type: 'compound',
@@ -1306,11 +1373,15 @@ export async function operationsSmoke({
         ],
       });
       const drawn = await view();
-      const targetOf = drawn.view.children.find((child) => child.id === secondGoal.object);
-      const groupOf = drawn.view.children.find((child) =>
-        child.children?.some((nested) => nested.id === secondGoal.object),
+      const targetOf = drawn.view.children.find(
+        (/** @type {any} */ child) => child.id === secondGoal.object,
       );
-      const shown = targetOf ?? groupOf?.children.find((child) => child.id === secondGoal.object);
+      const groupOf = drawn.view.children.find((/** @type {any} */ child) =>
+        child.children?.some((/** @type {any} */ nested) => nested.id === secondGoal.object),
+      );
+      const shown =
+        targetOf ??
+        groupOf?.children.find((/** @type {any} */ child) => child.id === secondGoal.object);
       assert(
         JSON.stringify(shown?.targetConnections) ===
           JSON.stringify(['smoke-connection', 'smoke-plain']),
@@ -1381,6 +1452,7 @@ export async function operationsSmoke({
   await step(
     'app-api reconnects a connection across views, turns a relationship round, sets the ARM settings, and undoes it all',
     async () => {
+      const { base, readJson, operate } = editedModel(context);
       // The "Goal and Principle View" of Archisurance, with three of its goals, and a new view
       // that shows the first two only.
       const viewId = '16fe3cf9';
@@ -1391,10 +1463,14 @@ export async function operationsSmoke({
       const start = await view();
       const startModel = await readJson(base);
       const tree = await readJson(`${base}/tree`);
-      const viewsFolder = tree.items.find((item) => item.folderType === 'diagrams')?.id;
+      const viewsFolder = tree.items.find(
+        (/** @type {any} */ item) => item.folderType === 'diagrams',
+      )?.id;
+      /** @type {string[]} */
       const timings = [];
+      /** @type {any[]} */
       const inverses = [];
-      const apply = async (operation) => {
+      const apply = async (/** @type {any} */ operation) => {
         const { response, json, durationMs } = await operate(operation);
         assert(
           response.status === 200,
@@ -1441,15 +1517,18 @@ export async function operationsSmoke({
               ['smoke-goal', goal.element, 20],
               ['smoke-second', secondGoal.element, 220],
             ]
-              .map(([id, element, x]) => ({
-                container: { kind: 'view', id: 'smoke-other-view' },
-                object: {
-                  eClass: 'DiagramModelArchimateObject',
-                  id,
-                  archimateElement: element,
-                  bounds: { x, y: 20, width: 120, height: 55 },
-                },
-              }))
+              .map(
+                ([id, element, x]) =>
+                  /** @type {any} */ ({
+                    container: { kind: 'view', id: 'smoke-other-view' },
+                    object: {
+                      eClass: 'DiagramModelArchimateObject',
+                      id,
+                      archimateElement: element,
+                      bounds: { x, y: 20, width: 120, height: 55 },
+                    },
+                  }),
+              )
               .concat([
                 {
                   container: { kind: 'component', id: 'smoke-goal' },
@@ -1530,6 +1609,7 @@ export async function operationsSmoke({
   await step(
     'app-api formats components, sets a label expression and the appearance defaults, and undoes it all',
     async () => {
+      const { base, importsAgain, readJson, operate } = editedModel(context);
       // The "Goal and Principle View" of Archisurance, with its first group and two of its goals.
       const viewId = '16fe3cf9';
       const group = 'ecc8b6ec';
@@ -1538,9 +1618,11 @@ export async function operationsSmoke({
       const view = () => readJson(`${base}/views/${viewId}`);
       const start = await view();
       const startModel = await readJson(base);
+      /** @type {string[]} */
       const timings = [];
+      /** @type {any[]} */
       const inverses = [];
-      const apply = async (operation) => {
+      const apply = async (/** @type {any} */ operation) => {
         const { response, json, durationMs } = await operate(operation);
         assert(
           response.status === 200,
@@ -1550,12 +1632,13 @@ export async function operationsSmoke({
         inverses.unshift(json.inverse);
         return json;
       };
-      const component = (id) => ({ kind: 'component', id });
-      const feature = (object, name) =>
-        object.features?.find((candidate) => candidate.name === name)?.value;
-      const find = (content, id) => {
+      const component = (/** @type {string} */ id) => ({ kind: 'component', id });
+      const feature = (/** @type {any} */ object, /** @type {string} */ name) =>
+        object.features?.find((/** @type {any} */ candidate) => candidate.name === name)?.value;
+      const find = (/** @type {any} */ content, /** @type {string} */ id) => {
+        /** @type {any} */
         let found;
-        const visit = (object) => {
+        const visit = (/** @type {any} */ object) => {
           for (const child of [...(object.children ?? []), ...(object.sourceConnections ?? [])]) {
             if (child.id === id) {
               found = child;
@@ -1623,10 +1706,10 @@ export async function operationsSmoke({
       assert(Array.isArray(images.items), 'the images of the model are not a list');
       // A folder's expression, previewed for its first item: the Actors of the Business folder.
       const business = (await readJson(`${base}/tree`)).items.find(
-        (item) => item.folderType === 'business',
+        (/** @type {any} */ item) => item.folderType === 'business',
       );
       const actors = (await readJson(`${base}/tree/${business.id}`)).items.find(
-        (item) => item.label === 'Actors',
+        (/** @type {any} */ item) => item.label === 'Actors',
       );
       const folderPreview = await readJson(
         `${base}/tree/${actors.id}/label-preview?expression=${encodeURIComponent('${name}!')}`,
@@ -1638,12 +1721,12 @@ export async function operationsSmoke({
       );
 
       // What a component does not have, and what a format does not take.
-      for (const [formats, id, code] of [
+      for (const [formats, id, code] of /** @type {[any, string, string][]} */ ([
         [{ connectionStyle: 2 }, goal, 'NotApplicable'],
         [{ iconColor: null }, group, 'NotApplicable'],
         [{ font: 'Arial' }, goal, 'InvalidFormat'],
         [{ imagePath: 'images/missing.png' }, goal, 'ObjectNotFound'],
-      ]) {
+      ])) {
         const { response, json } = await operate({
           type: 'setFormat',
           target: component(id),
@@ -1676,7 +1759,7 @@ export async function operationsSmoke({
       );
 
       // The model with the formats exports as a file that Archi's checker accepts.
-      const exported = await fetch(`${base}/export`, {
+      const exported = await editor.fetch(`${base}/export`, {
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(exported.ok, `the export answered HTTP ${exported.status}`);
@@ -1706,8 +1789,10 @@ export async function operationsSmoke({
   await step(
     'app-api renames and deletes property keys across the model, and the inverse sets the lists back',
     async () => {
+      const { base, find, actorTarget, readJson, operate } = editedModel(context);
+      /** @type {string[]} */
       const timings = [];
-      const ok = async (operation) => {
+      const ok = async (/** @type {any} */ operation) => {
         const { response, json, durationMs } = await operate(operation);
         assert(
           response.status === 200,
@@ -1717,13 +1802,14 @@ export async function operationsSmoke({
         return json;
       };
       const usage = async () => (await readJson(`${base}/property-key-usage`)).items;
-      const countOf = (items, key) => items.find((item) => item.key === key)?.count ?? 0;
+      const countOf = (/** @type {any} */ items, /** @type {string} */ key) =>
+        items.find((/** @type {any} */ item) => item.key === key)?.count ?? 0;
       const [, other] = find('BusinessActor');
       const otherTarget = { kind: 'concept', id: other.id };
       // A compound expects the versions read before it, so each object takes one property.
       const [role] = find('BusinessRole');
       const roleTarget = { kind: 'concept', id: role.id };
-      const versionOf = async (target) =>
+      const versionOf = async (/** @type {any} */ target) =>
         (await readJson(`${base}/concepts/${encodeURIComponent(target.id)}`)).version;
       const added = await ok({
         type: 'compound',
@@ -1762,7 +1848,7 @@ export async function operationsSmoke({
           countOf(after, 'smoke-owner') === 0 &&
           countOf(after, 'smoke-status') === 0 &&
           renamed.versions.length === 3,
-        `the change of keys left ${JSON.stringify(after.filter((item) => item.key.startsWith('smoke')))}`,
+        `the change of keys left ${JSON.stringify(after.filter((/** @type {any} */ item) => item.key.startsWith('smoke')))}`,
       );
       await ok(renamed.inverse);
       const back = await usage();
@@ -1783,8 +1869,10 @@ export async function operationsSmoke({
   await step(
     'app-api manages specializations: creates one, renames it, gives it to a concept, refuses what Archi refuses, deletes it, and undoes',
     async () => {
+      const { base, actor, actorTarget, concept, readJson, operate } = editedModel(context);
+      /** @type {string[]} */
       const timings = [];
-      const ok = async (operation) => {
+      const ok = async (/** @type {any} */ operation) => {
         const { response, json, durationMs } = await operate(operation);
         assert(
           response.status === 200,
@@ -1793,7 +1881,7 @@ export async function operationsSmoke({
         timings.push(`${operation.type} ${Math.round(durationMs)} ms`);
         return json;
       };
-      const refused = async (operation, code) => {
+      const refused = async (/** @type {any} */ operation, /** @type {string} */ code) => {
         const { response, json } = await operate(operation);
         assert(
           response.status === 400 && json.code === code,
@@ -1828,7 +1916,7 @@ export async function operationsSmoke({
         expected: startActor,
       });
       const listed = await profiles();
-      const entry = listed.find((item) => item.id === target.id);
+      const entry = listed.find((/** @type {any} */ item) => item.id === target.id);
       assert(
         listed.length === startCount + 1 &&
           entry?.name === 'Client' &&
@@ -1849,14 +1937,14 @@ export async function operationsSmoke({
       const restored = await ok(deleted.inverse);
       const actorAfter = await concept();
       assert(
-        actorAfter.specializations.map((item) => item.id).join() === target.id &&
+        actorAfter.specializations.map((/** @type {any} */ item) => item.id).join() === target.id &&
           actorAfter.version === given.versions[0].version,
         'the inverse of the delete did not give the actor its specialization back',
       );
       // Undo in reverse order: the specialization, the rename, and the creation.
       await ok(given.inverse);
       await ok({ ...renamed.inverse, expected: restored.versions[0].version });
-      const last = (await profiles()).find((item) => item.id === target.id);
+      const last = (await profiles()).find((/** @type {any} */ item) => item.id === target.id);
       await ok({ type: 'deleteProfile', target, expected: last.version });
       assert(
         (await profiles()).length === startCount && (await concept()).version === startActor,
@@ -1869,10 +1957,18 @@ export async function operationsSmoke({
   await step(
     'app-api adds images, keeps their bytes once, shows one on a group, refuses to delete it, exports it, and undoes',
     async () => {
+      const { base, importsAgain, readJson, operate } = editedModel(context);
       const pngPath = 'images/_smokeSmokeSmokeSmokeSmo.png';
       const svgPath = 'images/_smokeSmokeSmokeSmokeSvg.svg';
+      // An image of Archi's tests (26 KB), and an SVG image.
+      const PNG = new Uint8Array(
+        readFileSync(`${ARCHI_TESTS}/com.archimatetool.editor.tests/testdata/img/img2.png`),
+      );
+      const SVG = new TextEncoder().encode(SVG_TEXT);
       const group = { kind: 'component', id: 'ecc8b6ec' };
+      /** @type {string[]} */
       const timings = [];
+      /** @type {(operation: any, dryRun?: boolean) => Promise<any>} */
       const ok = async (operation, dryRun) => {
         const { response, json, durationMs } = await operate(operation, dryRun);
         assert(
@@ -1914,11 +2010,11 @@ export async function operationsSmoke({
       });
       const listed = await images();
       assert(
-        listed.some((item) => item.path === pngPath && item.used === false) &&
-          listed.some((item) => item.path === svgPath && item.used === true),
+        listed.some((/** @type {any} */ item) => item.path === pngPath && item.used === false) &&
+          listed.some((/** @type {any} */ item) => item.path === svgPath && item.used === true),
         `the images read does not tell which image is used: ${JSON.stringify(listed)}`,
       );
-      const served = await fetch(`${base}/image?path=${encodeURIComponent(svgPath)}`, {
+      const served = await editor.fetch(`${base}/image?path=${encodeURIComponent(svgPath)}`, {
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       const servedBytes = new Uint8Array(await served.arrayBuffer());
@@ -1933,15 +2029,15 @@ export async function operationsSmoke({
         `deleteImage of a shown image answered HTTP ${inUse.response.status} ${inUse.json.code ?? ''}`,
       );
       // The export is an archive with the image in use, and Archi's checker accepts it.
-      const exported = await fetch(`${base}/export`, {
+      const exported = await editor.fetch(`${base}/export`, {
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       const archive = await exported.arrayBuffer();
-      const file = loadFile(new Uint8Array(archive));
+      const file = loadArchimateFile(new Uint8Array(archive));
       assert(
         file.modelCheck.length === 0 &&
           [...file.images.keys()].join() === svgPath &&
-          Buffer.compare(Buffer.from(file.images.get(svgPath)), Buffer.from(SVG)) === 0,
+          Buffer.compare(Buffer.from(file.images.get(svgPath) ?? []), Buffer.from(SVG)) === 0,
         `the export does not hold the image in use alone: ${[...file.images.keys()].join(', ')}`,
       );
       await importsAgain(archive, 'with the image');
@@ -1950,7 +2046,7 @@ export async function operationsSmoke({
       await ok(shown.inverse);
       const deleted = await ok(added.inverse);
       const restored = await ok(deleted.inverse);
-      const image = await fetch(`${base}/image?path=${encodeURIComponent(pngPath)}`, {
+      const image = await editor.fetch(`${base}/image?path=${encodeURIComponent(pngPath)}`, {
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       const etag = image.headers.get('etag');
@@ -1962,7 +2058,7 @@ export async function operationsSmoke({
         'the undo of deleteImage did not put the image back under its path',
       );
       // The image route answers an ETag of the bytes, and 304 when it is asked again with it.
-      const unchanged = await fetch(`${base}/image?path=${encodeURIComponent(pngPath)}`, {
+      const unchanged = await editor.fetch(`${base}/image?path=${encodeURIComponent(pngPath)}`, {
         headers: { 'if-none-match': etag ?? '' },
         signal: AbortSignal.timeout(writeBudgetMs),
       });
@@ -1984,6 +2080,7 @@ export async function operationsSmoke({
   await step(
     'app-api adds an image of the largest size, finds its bytes again, serves them, and deletes it',
     async () => {
+      const { base, readJson, operate } = editedModel(context);
       const path = 'images/_smokeLargestSmokeLargestS.png';
       /** @type {string[]} */
       const timings = [];
@@ -1992,6 +2089,7 @@ export async function operationsSmoke({
         largest[index] = (index * 131 + 17) & 0xff;
       }
       largest.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      /** @type {(operation: any, dryRun?: boolean) => Promise<any>} */
       const ok = async (operation, dryRun) => {
         const { response, json, durationMs } = await operate(operation, dryRun);
         assert(
@@ -2019,7 +2117,7 @@ export async function operationsSmoke({
             !again.changed && again.image === path,
             'a dry run of the same bytes did not answer the path they have',
           );
-          const served = await fetch(`${base}/image?path=${encodeURIComponent(path)}`, {
+          const served = await editor.fetch(`${base}/image?path=${encodeURIComponent(path)}`, {
             signal: AbortSignal.timeout(writeBudgetMs),
           });
           assert(
@@ -2055,33 +2153,31 @@ export async function operationsSmoke({
   await step(
     "app-api imports Archi's importer test model into the model, with its status log, undoes, redoes, and undoes it",
     async () => {
+      const { base, importsAgain, operate } = editedModel(context);
       const before = load(
         new Uint8Array(
           await (
-            await fetch(`${base}/export`, { signal: AbortSignal.timeout(writeBudgetMs) })
+            await editor.fetch(`${base}/export`, { signal: AbortSignal.timeout(writeBudgetMs) })
           ).arrayBuffer(),
         ),
       );
       const file = readFileSync(
-        new URL(
-          '../../archi-master/tests/com.archimatetool.modelimporter.tests/testdata/test.archimate',
-          import.meta.url,
-        ),
+        `${ARCHI_TESTS}/com.archimatetool.modelimporter.tests/testdata/test.archimate`,
       );
-      const dry = await fetch(`${base}/import?dryRun=true`, {
+      const dry = await editor.fetch(`${base}/import?dryRun=true`, {
         method: 'POST',
         headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
         body: file,
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(dry.status === 200, `the dry run answered HTTP ${dry.status}`);
-      const dryJson = await dry.json();
+      const dryJson = /** @type {any} */ (await dry.json());
       assert(
         dryJson.importLog?.length === 7,
         `the dry run logs ${dryJson.importLog?.length} lines`,
       );
       const started = performance.now();
-      const response = await fetch(`${base}/import`, {
+      const response = await editor.fetch(`${base}/import`, {
         method: 'POST',
         headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
         body: file,
@@ -2089,21 +2185,21 @@ export async function operationsSmoke({
       });
       const durationMs = performance.now() - started;
       assert(response.status === 200, `the import answered HTTP ${response.status}`);
-      const json = await response.json();
+      const json = /** @type {any} */ (await response.json());
       assert(json.changed === true && json.inverse.type === 'replaceModel', 'no change or inverse');
-      const exported = await fetch(`${base}/export`, {
+      const exported = await editor.fetch(`${base}/export`, {
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(exported.ok, `the export answered HTTP ${exported.status}`);
       const merged = await exported.arrayBuffer();
-      const checked = loadFile(new Uint8Array(merged));
+      const checked = loadArchimateFile(new Uint8Array(merged));
       assert(checked.modelCheck.length === 0, "the export has problems of Archi's checker");
       await importsAgain(merged, 'with the imported model');
       const exportedModel = async () =>
         load(
           new Uint8Array(
             await (
-              await fetch(`${base}/export`, { signal: AbortSignal.timeout(writeBudgetMs) })
+              await editor.fetch(`${base}/export`, { signal: AbortSignal.timeout(writeBudgetMs) })
             ).arrayBuffer(),
           ),
         );
@@ -2134,14 +2230,9 @@ export async function operationsSmoke({
   await step(
     "app-api imports Archi's CSV test files into the model, undoes, redoes, and undoes it",
     async () => {
-      const read = (name) =>
-        readFileSync(
-          new URL(
-            `../../archi-master/tests/com.archimatetool.csv.tests/testdata/${name}`,
-            import.meta.url,
-          ),
-          'utf8',
-        );
+      const { operate } = editedModel(context);
+      const read = (/** @type {string} */ name) =>
+        readFileSync(`${ARCHI_TESTS}/com.archimatetool.csv.tests/testdata/${name}`, 'utf8');
       const { response, json, durationMs } = await operate({
         type: 'importCsv',
         elements: read('test1-elements.csv'),
@@ -2150,7 +2241,7 @@ export async function operationsSmoke({
       });
       assert(response.status === 200, `the CSV import answered HTTP ${response.status}`);
       assert(
-        json.importLog?.some((line) => line.code === 'ElementAdded') === true,
+        json.importLog?.some((/** @type {any} */ line) => line.code === 'ElementAdded') === true,
         'the CSV import logs no added element',
       );
       const { response: undo, json: undone } = await operate(json.inverse);
@@ -2167,16 +2258,20 @@ export async function operationsSmoke({
   await step(
     'the other operations and their inverses, with a valid export of the model between them',
     async () => {
+      const { base, find, actorTarget, concept, importsAgain, readJson, operate } =
+        editedModel(context);
       const tree = await readJson(`${base}/tree`);
-      const top = (type) => tree.items.find((item) => item.folderType === type)?.id;
-      const versionOf = async (target) =>
+      const top = (/** @type {string} */ type) =>
+        tree.items.find((/** @type {any} */ item) => item.folderType === type)?.id;
+      const versionOf = async (/** @type {any} */ target) =>
         (
           await readJson(
             `${base}/${target.kind === 'view' ? 'views' : 'concepts'}/${encodeURIComponent(target.id)}`,
           )
         ).version;
+      /** @type {any[]} */
       const inverses = [];
-      const apply = async (operation) => {
+      const apply = async (/** @type {any} */ operation) => {
         const { response, json } = await operate(operation);
         assert(
           response.status === 200,
@@ -2185,7 +2280,7 @@ export async function operationsSmoke({
         inverses.unshift(json.inverse);
         return json;
       };
-      const goal = (id) => ({ kind: 'concept', id });
+      const goal = (/** @type {string} */ id) => ({ kind: 'concept', id });
       await apply({
         type: 'createView',
         folder: top('diagrams'),
@@ -2282,15 +2377,16 @@ export async function operationsSmoke({
       });
 
       // The model with every edit exports as a file that Archi's checker accepts, and imports again.
-      const exported = await fetch(`${base}/export`, {
+      const exported = await editor.fetch(`${base}/export`, {
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(exported.ok, `the export answered HTTP ${exported.status}`);
       const edited = await exported.arrayBuffer();
       const file = load(new Uint8Array(edited));
       await importsAgain(edited, 'with the other types');
+      /** @type {string[]} */
       const names = [];
-      const visit = (object) => {
+      const visit = (/** @type {any} */ object) => {
         if (typeof object?.name === 'string') {
           names.push(object.name);
         }

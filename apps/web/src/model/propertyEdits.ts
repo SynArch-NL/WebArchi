@@ -57,11 +57,16 @@ export function useEditSelection(input: EditSelectionInput) {
   const { t } = useTranslation();
   const { modelId, selection, canEdit } = input;
   const client = useQueryClient();
-  const { run, report, notice, leaving, fieldGoes } = useEditingActions();
+  const { run, report, notice, leaving, fieldGoes, dropTyping } = useEditingActions();
   return useCallback(
     (label: string, version: string, build: BuildEdit) => {
+      const goes = fieldGoes();
       if (!canEdit) {
-        notice(t('workbench.readOnly'));
+        if (goes === undefined) {
+          notice(t('workbench.readOnly'));
+        } else {
+          dropTyping(goes);
+        }
         return;
       }
       // The objects that an operation can name, in the order of the selection.
@@ -81,16 +86,15 @@ export function useEditSelection(input: EditSelectionInput) {
       const shown = first !== undefined && first === selection[0] ? firstTarget : undefined;
       // A field that goes gives its edit to the objects that are left (`model/leaving.ts`, #571); any
       // other edit is refused as a whole when one is gone.
-      const goes = fieldGoes();
       const send = (operation: Operation) => {
-        if (goes) {
-          leaving(() => void run(label, operation));
-        } else {
+        if (goes === undefined) {
           void run(label, operation);
+        } else {
+          leaving(() => void run(label, operation), goes);
         }
       };
       readExpected(modelId, client, shown === undefined ? objects : objects.slice(1), {
-        leaveOutGone: goes,
+        leaveOutGone: goes !== undefined,
       }).then(
         (read) => {
           const expected =
@@ -115,7 +119,7 @@ export function useEditSelection(input: EditSelectionInput) {
         },
       );
     },
-    [modelId, client, selection, run, report, leaving, fieldGoes, canEdit, notice, t],
+    [modelId, client, selection, run, report, leaving, fieldGoes, dropTyping, canEdit, notice, t],
   );
 }
 

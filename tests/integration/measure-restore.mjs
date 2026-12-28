@@ -14,171 +14,75 @@
 
 import '../../scripts/lib/require-stack-lock.mjs';
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 
-import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
-import { isSubtypeOf } from '../../packages/core/src/index.ts';
-import { buildLargeModel } from '../../packages/core/testing/index.ts';
-import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
-import { installSession } from '../../scripts/lib/app-api-session.mjs';
+import { loadArchimateFile } from '../../packages/archimate-io/src/index.ts';
+import {
+  admin,
+  inventory,
+  largeModel,
+  log,
+  runningTrilibre,
+  summaryOf,
+  writeResults,
+} from './measuring.mjs';
+import { MODEL_FILES } from './smoke/models.mjs';
 
-const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
-// Every call to the app-api carries the smoke stack's admin session (ADR-0016; the helper).
-installSession({ appApiUrl: APP_API_URL });
 const TIMES = Number(process.env.WEBARCHI_RESTORE_TIMES ?? 30);
 const LARGE = process.env.WEBARCHI_RESTORE_LARGE === '1';
 const LABEL = process.env.WEBARCHI_RESTORE_LABEL;
-const IMPORT_TIMEOUT_MS = 330_000;
-const WRITE_TIMEOUT_MS = 180_000;
-/** The largest generated model within the capacity budget, as the mutation measurements build it. */
-const LARGE_SIZE = {
-  elements: 3_300,
-  relationships: 6_600,
-  views: 132,
-  objectsPerView: 40,
-  foldersPerLayer: 20,
-};
 
-const log = (message) => {
-  console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
-};
-
-/** A request with its duration and the HealthyData time and calls of `Server-Timing`. */
-async function request(method, path, body) {
-  const started = performance.now();
-  const response = await fetch(`${APP_API_URL}${path}`, {
-    method,
-    headers: {
-      accept: 'application/json',
-      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    signal: AbortSignal.timeout(WRITE_TIMEOUT_MS),
-  });
-  const text = await response.text();
-  const timing = /healthydata;dur=([\d.]+);desc="(\d+) calls"/.exec(
-    response.headers.get('server-timing') ?? '',
-  );
-  return {
-    status: response.status,
-    json: text === '' ? undefined : JSON.parse(text),
-    ms: Math.round((performance.now() - started) * 10) / 10,
-    healthyData: timing === null ? undefined : Number(timing[1]),
-    calls: timing === null ? undefined : Number(timing[2]),
-  };
-}
-
-/** The median, 95th percentile, minimum, and maximum of durations. */
-function summary(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const at = (share) => sorted[Math.min(sorted.length - 1, Math.ceil(share * sorted.length) - 1)];
-  return {
-    count: sorted.length,
-    min: sorted[0],
-    median: at(0.5),
-    p95: at(0.95),
-    max: sorted.at(-1),
-  };
-}
-
-const list = (object, name) => (Array.isArray(object?.[name]) ? object[name] : []);
-
-/** The element with the most relationships, and how many it has. */
-function hubOf(model) {
-  const elements = [];
-  const degree = new Map();
-  for (const top of model.folders) {
-    const visit = (folder) => {
-      for (const item of list(folder, 'elements')) {
-        if (isSubtypeOf(item.eClass, 'ArchimateRelationship')) {
-          for (const end of [item.source, item.target]) {
-            degree.set(end, (degree.get(end) ?? 0) + 1);
-          }
-        } else if (isSubtypeOf(item.eClass, 'ArchimateElement')) {
-          elements.push(item.id);
-        }
-      }
-      list(folder, 'folders').forEach(visit);
-    };
-    visit(top);
+/**
+ * Trilibre's part of an answer, which these measurements are about.
+ * @param {import('./measuring.mjs').Answer} answer
+ */
+function trilibreOf({ trilibre }) {
+  if (trilibre === undefined) {
+    throw new Error('the app-api did not report its calls to Trilibre');
   }
-  const id = [...elements].sort((a, b) => (degree.get(b) ?? 0) - (degree.get(a) ?? 0))[0];
-  return { id, relationships: degree.get(id) ?? 0 };
+  return trilibre;
 }
 
-async function importModel(model, fileName) {
-  const started = performance.now();
-  const response = await fetch(
-    `${APP_API_URL}/api/models/import?fileName=${encodeURIComponent(fileName)}`,
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
-      body: writeArchimateFile(model),
-      signal: AbortSignal.timeout(IMPORT_TIMEOUT_MS),
-    },
-  );
-  const json = await response.json();
-  if (response.status !== 201) {
-    throw new Error(`the import of ${fileName} answered HTTP ${response.status}: ${json.code}`);
-  }
-  log(
-    `imported ${fileName}: ${json.counts.triples} triples in ${Math.round(performance.now() - started)} ms`,
-  );
-  return json;
-}
-
-/** Deletes the hub and restores it `times` times, one after the other. */
+/**
+ * Deletes the element with the most relationships and restores it `times` times, one after the other.
+ * @param {string} label
+ * @param {string} modelId
+ * @param {import('./measuring.mjs').ArchimateModel} model
+ * @param {number} times
+ */
 async function measureRestore(label, modelId, model, times) {
-  const hub = hubOf(model);
-  const base = `/api/models/${modelId}`;
-  const runs = {
-    delete: [],
-    restore: [],
-    restoreHealthyData: [],
-    restoreCalls: [],
-    deleteCalls: [],
-  };
+  const { hub, degree } = inventory(model);
+  const relationships = degree(hub.id);
+  const deletes = [];
+  const restores = [];
   for (let run = 0; run < times; run++) {
-    const read = await request('GET', `${base}/versions?ids=${encodeURIComponent(hub.id)}`);
-    const expected = read.json?.items?.[0]?.version;
-    const deleted = await request('POST', `${base}/operations`, {
-      operation: {
-        type: 'delete',
-        targets: [{ target: { kind: 'concept', id: hub.id }, expected }],
-      },
+    const { json: versions } = await admin.read(
+      `/api/models/${modelId}/versions?ids=${encodeURIComponent(hub.id)}`,
+    );
+    const deleted = await admin.operate(modelId, {
+      type: 'delete',
+      targets: [{ target: { kind: 'concept', id: hub.id }, expected: versions.items[0].version }],
     });
-    if (deleted.status !== 200) {
-      throw new Error(`the delete answered HTTP ${deleted.status}: ${deleted.json?.code ?? ''}`);
-    }
-    const restored = await request('POST', `${base}/operations`, {
-      operation: deleted.json.inverse,
-    });
-    if (restored.status !== 200) {
-      throw new Error(`the restore answered HTTP ${restored.status}: ${restored.json?.code ?? ''}`);
-    }
-    runs.delete.push(deleted.ms);
-    runs.deleteCalls.push(deleted.calls);
-    runs.restore.push(restored.ms);
-    runs.restoreHealthyData.push(restored.healthyData);
-    runs.restoreCalls.push(restored.calls);
+    deletes.push(deleted);
+    restores.push(await admin.operate(modelId, deleted.json.inverse));
   }
+  /** Every duration, in the order of the runs, to tell single outliers from a trend. */
+  const runs = {
+    delete: deletes.map(({ ms }) => ms),
+    restore: restores.map(({ ms }) => ms),
+    restoreHealthyData: restores.map((answer) => trilibreOf(answer).ms),
+  };
   const result = {
-    relationships: hub.relationships,
-    /** Every duration, in the order of the runs, to tell single outliers from a trend. */
-    runs: {
-      delete: runs.delete,
-      restore: runs.restore,
-      restoreHealthyData: runs.restoreHealthyData,
-    },
-    delete: summary(runs.delete),
-    deleteCalls: summary(runs.deleteCalls),
-    restore: summary(runs.restore),
-    restoreHealthyData: summary(runs.restoreHealthyData),
-    restoreCalls: summary(runs.restoreCalls),
+    relationships,
+    runs,
+    delete: summaryOf(runs.delete),
+    deleteCalls: summaryOf(deletes.map((answer) => trilibreOf(answer).calls)),
+    restore: summaryOf(runs.restore),
+    restoreHealthyData: summaryOf(runs.restoreHealthyData),
+    restoreCalls: summaryOf(restores.map((answer) => trilibreOf(answer).calls)),
   };
   log(
-    `${label}, the element with ${hub.relationships} relationships: delete median ` +
+    `${label}, the element with ${relationships} relationships: delete median ` +
       `${result.delete.median} ms; restore median ${result.restore.median} ms, p95 ` +
       `${result.restore.p95} ms, Trilibre median ${result.restoreHealthyData.median} ms in ` +
       `${result.restoreCalls.median} calls`,
@@ -186,52 +90,40 @@ async function measureRestore(label, modelId, model, times) {
   return result;
 }
 
-const check = checkStack('test');
-if (!check.ok) {
-  throw new Error(check.message);
-}
-log(check.message);
-const health = await request('GET', '/api/health');
-const revision = health.json?.appApi?.revision ?? health.json?.revision ?? 'unknown';
+const healthyData = runningTrilibre();
+log(healthyData);
+const { json: health } = await admin.read('/api/health');
+const revision = health.appApi?.revision ?? health.revision ?? 'unknown';
 log(`app-api revision ${revision}`);
 
+/** @type {object[]} */
 const results = [];
+/** Writes what is measured so far: before each delete of a model, whose failure ends the script. */
+const writeMeasured = () => {
+  writeResults(LABEL === undefined ? 'restore' : `restore-${LABEL}`, {
+    healthyData,
+    appApi: revision,
+    results,
+  });
+};
 {
-  const model = loadArchimateFile(
-    readFileSync(
-      join(
-        REPO_ROOT,
-        'archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
-      ),
-    ),
-  ).model;
-  const imported = await importModel(model, 'Archisurance.archimate');
+  const { model } = loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path));
+  const { json: imported } = await admin.importModel(model, MODEL_FILES.archisurance.name);
   results.push({
     model: 'Archisurance',
     ...(await measureRestore('Archisurance', imported.id, model, TIMES)),
   });
-  await request('DELETE', `/api/models/${imported.id}`);
+  writeMeasured();
+  await admin.deleteModel(imported.id);
 }
 if (LARGE) {
-  const model = buildLargeModel(LARGE_SIZE, 2);
-  const imported = await importModel(model, 'large-1.archimate');
+  const model = largeModel();
+  const { json: imported } = await admin.importModel(model, 'large-1.archimate');
+  const times = Math.max(3, Math.round(TIMES / 3));
   results.push({
     model: `large (${imported.counts.triples} triples)`,
-    ...(await measureRestore(
-      'the large model',
-      imported.id,
-      model,
-      Math.max(3, Math.round(TIMES / 3)),
-    )),
+    ...(await measureRestore('the large model', imported.id, model, times)),
   });
-  await request('DELETE', `/api/models/${imported.id}`);
+  writeMeasured();
+  await admin.deleteModel(imported.id);
 }
-
-const outputDir = join(REPO_ROOT, 'test-results', 'measurements');
-mkdirSync(outputDir, { recursive: true });
-const output = join(outputDir, LABEL === undefined ? 'restore.json' : `restore-${LABEL}.json`);
-writeFileSync(
-  output,
-  `${JSON.stringify({ finishedAt: new Date().toISOString(), healthyData: check.message, appApi: revision, results }, null, 2)}\n`,
-);
-log(`results written to ${output}`);

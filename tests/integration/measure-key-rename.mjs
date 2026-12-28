@@ -8,96 +8,40 @@
 
 import '../../scripts/lib/require-stack-lock.mjs';
 
-import { writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
-import { buildLargeModel } from '../../packages/core/testing/index.ts';
-import { checkStack } from '../../scripts/lib/healthydata.mjs';
-import { installSession } from '../../scripts/lib/app-api-session.mjs';
+import { withCleanUp } from '../../scripts/lib/smoke-runner.mjs';
+import { admin, largeModel, log, runningTrilibre, trilibrePart } from './measuring.mjs';
 
-const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
-// Every call to the app-api carries the smoke stack's admin session (ADR-0016; the helper).
-installSession({ appApiUrl: APP_API_URL });
 const TIMES = Number(process.env.WEBARCHI_KEY_RENAME_TIMES ?? 3);
-const LARGE_SIZE = {
-  elements: 3_300,
-  relationships: 6_600,
-  views: 132,
-  objectsPerView: 40,
-  foldersPerLayer: 20,
-};
 
-const log = (message) => {
-  console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
-};
+log(runningTrilibre());
 
-async function post(path, body, contentType = 'application/json') {
-  const started = performance.now();
-  const response = await fetch(`${APP_API_URL}${path}`, {
-    method: 'POST',
-    headers: { 'content-type': contentType, accept: 'application/json' },
-    body: contentType === 'application/json' ? JSON.stringify(body) : body,
-    signal: AbortSignal.timeout(330_000),
-  });
-  const json = await response.json();
-  const timing = /healthydata;dur=([\d.]+);desc="(\d+) calls"/.exec(
-    response.headers.get('server-timing') ?? '',
-  );
-  return {
-    status: response.status,
-    json,
-    ms: Math.round(performance.now() - started),
-    healthyData:
-      timing === null ? undefined : `${Math.round(Number(timing[1]))} ms in ${timing[2]} calls`,
-  };
-}
-
-// Only on HealthyData at the current main (AGENTS.md), as the other measurements.
-const check = checkStack('test');
-if (!check.ok) {
-  throw new Error(check.message);
-}
-log(check.message);
-
-const model = buildLargeModel(LARGE_SIZE, 2);
-const imported = await post(
-  '/api/models/import?fileName=large-key-rename.archimate',
-  writeArchimateFile(model),
-  'application/octet-stream',
-);
-if (imported.status !== 201) {
-  throw new Error(`the import answered HTTP ${imported.status}`);
-}
-const { id } = imported.json;
-log(`imported ${imported.json.counts.triples} triples in ${imported.ms} ms`);
-try {
-  const usage = await fetch(`${APP_API_URL}/api/models/${id}/property-key-usage`).then((r) =>
-    r.json(),
-  );
-  const [busiest] = [...usage.items].sort((a, b) => b.count - a.count);
+/** @param {string} id */
+async function measureRename(id) {
+  /** @type {{ json: { items: { key: string, count: number }[] } }} */
+  const { json: usage } = await admin.read(`/api/models/${id}/property-key-usage`);
+  const [busiest] = usage.items.sort((a, b) => b.count - a.count);
+  if (busiest === undefined) {
+    throw new Error('the model has no property');
+  }
   for (let run = 0; run < TIMES; run++) {
-    const changed = await post(`/api/models/${id}/operations`, {
-      operation: {
-        type: 'changePropertyKeys',
-        renames: [{ key: busiest.key, newKey: `${busiest.key} renamed` }],
-        deletes: [],
-      },
+    const changed = await admin.operate(id, {
+      type: 'changePropertyKeys',
+      renames: [{ key: busiest.key, newKey: `${busiest.key} renamed` }],
+      deletes: [],
     });
-    if (changed.status !== 200) {
-      throw new Error(`the change answered HTTP ${changed.status}: ${changed.json.code ?? ''}`);
+    // Without a change, the inverse would leave the next run a key without properties.
+    if (changed.json.changed !== true) {
+      throw new Error(`the change answered changed ${String(changed.json.changed)}`);
     }
-    const undone = await post(`/api/models/${id}/operations`, {
-      operation: changed.json.inverse,
-    });
-    // A failed inverse would leave the next run a key without properties, which changes nothing.
-    if (undone.status !== 200 || changed.json.changed !== true) {
-      throw new Error(
-        `the change answered changed ${String(changed.json.changed)}, its inverse HTTP ${undone.status}: ${undone.json.code ?? ''}`,
-      );
-    }
+    const undone = await admin.operate(id, changed.json.inverse);
     log(
-      `changePropertyKeys of the key of ${busiest.count} properties: ${changed.ms} ms (Trilibre ${changed.healthyData}); inverse ${undone.ms} ms (Trilibre ${undone.healthyData})`,
+      `changePropertyKeys of the key of ${busiest.count} properties: ${Math.round(changed.ms)} ms (${trilibrePart(changed)}); inverse ${Math.round(undone.ms)} ms (${trilibrePart(undone)})`,
     );
   }
-} finally {
-  const deleted = await fetch(`${APP_API_URL}/api/models/${id}`, { method: 'DELETE' });
-  log(`deleted the model: HTTP ${deleted.status}`);
 }
+
+const { id } = (await admin.importModel(largeModel(), 'large-key-rename.archimate')).json;
+await withCleanUp(
+  () => measureRename(id),
+  () => admin.deleteModel(id),
+);

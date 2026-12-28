@@ -2,7 +2,8 @@
 // the lint rules that a module of the suite calls through them, never through the global `fetch`, and
 // keeps nothing for a later step in a variable of its own.
 
-import { readFileSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ESLint } from 'eslint';
@@ -17,6 +18,7 @@ import {
 } from '../../tests/integration/smoke/models.mjs';
 import { roleSteps } from '../../tests/integration/smoke/roles.mjs';
 import { SMOKE_ROLE_USERS, smokeRoleEmail } from './app-api-secrets.mjs';
+import { eslintDirectives } from './eslint-directives.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
 import { NotGiven, createRunner } from './smoke-runner.mjs';
 import { APP, TRILIBRE, WEB, contextOver } from './smoke-testing.mjs';
@@ -364,9 +366,10 @@ describe('the roles of the smoke suite', () => {
       [null, 'session=x'],
     ]);
     expect(admin.token).toBe('admin 2');
-    // The parts of the suite that take the tokens by role see the same ones.
-    expect(context.roles.tokens).toMatchObject({ reader: reader.token, admin: 'admin 2' });
-    expect(Object.keys(context.roles.tokens)).toHaveLength(SMOKE_ROLE_USERS.length + 2);
+    // Every role user holds a token of its own.
+    const { nobody, editor, owner, modeladmin } = context.clients;
+    const tokens = [nobody, reader, editor, owner, modeladmin].map(({ token }) => token);
+    expect(new Set(tokens).size).toBe(SMOKE_ROLE_USERS.length);
   });
 
   it('take their credential to the app-api and the web only, and a call without one anywhere', async () => {
@@ -651,17 +654,16 @@ describe('the modules of the smoke suite', () => {
   });
 
   it('take their step and their assert from the runner', () => {
-    expect(files.length).toBeGreaterThanOrEqual(21);
+    expect(files.length).toBeGreaterThanOrEqual(24);
     for (const file of files) {
       const text = readFileSync(join(REPO_ROOT, file), 'utf8');
       expect(text, file).not.toMatch(/function (assert|step|skip)\(/);
-      expect(text, file).not.toContain('installSession');
     }
   });
 
   it('are given clients and mails that never send through the global fetch', async () => {
     vi.stubGlobal('fetch', () => {
-      throw new Error('the global fetch, which may be patched, was called');
+      throw new Error('the global fetch was called');
     });
     const { context, results } = suiteOver();
     await roleSteps(context);
@@ -787,7 +789,7 @@ describe('the lint rules of the smoke suite', { timeout: 120_000 }, () => {
     expect(await refused(`${MODULES}/users.mjs`, lines)).toEqual([]);
   });
 
-  it('refuse the global fetch in a module, and as the default of a shared helper', async () => {
+  it('refuse the global fetch in a module, in a measurement, and as the default of a shared helper', async () => {
     const lines = [
       "export const read = () => fetch('http://app.test');",
       'export const other = () => globalThis.fetch;',
@@ -797,9 +799,38 @@ describe('the lint rules of the smoke suite', { timeout: 120_000 }, () => {
       "export const given = ({ fetch: doFetch }) => doFetch('http://mail.test');",
     ];
     const places = [1, 2, 3, 4, 5].map((line) => [FETCH, line]);
-    expect(await refused(`${MODULES}/users.mjs`, lines)).toEqual(places);
-    expect(await refused('scripts/lib/mailpit.mjs', lines)).toEqual(places);
-    // The module that puts the session into the global one: its `signIn` has a test of its own.
-    expect(await refused('scripts/lib/app-api-session.mjs', lines)).toEqual([]);
+    for (const file of [
+      `${MODULES}/users.mjs`,
+      'tests/integration/smoke-suite.mjs',
+      'tests/integration/measuring.mjs',
+      'tests/integration/measure-reads.mjs',
+      'tests/integration/make-formatting-model.mjs',
+      'scripts/record-web-fixtures.mjs',
+      'scripts/lib/mailpit.mjs',
+      'scripts/lib/app-api-session.mjs',
+    ]) {
+      expect(await refused(file, lines), file).toEqual(places);
+    }
+  });
+
+  it('are switched off in two places, which hand the global fetch to the clients', () => {
+    const files = execFileSync(
+      'git',
+      ['ls-files', '--cached', '--others', '--exclude-standard', 'tests/integration', 'scripts'],
+      { cwd: REPO_ROOT, encoding: 'utf8' },
+    )
+      .split('\n')
+      .filter((file) => file.endsWith('.mjs') && existsSync(join(REPO_ROOT, file)));
+    const switchedOff = files.flatMap((file) =>
+      eslintDirectives(readFileSync(join(REPO_ROOT, file), 'utf8'), file)
+        .filter(
+          ({ rules }) => rules.length === 0 || rules.some((rule) => [STATE, FETCH].includes(rule)),
+        )
+        .map(({ kind, rules, reason }) => [file, kind, rules, reason !== '']),
+    );
+    expect(switchedOff).toEqual([
+      ['tests/integration/measuring.mjs', 'disable-next-line', [FETCH], true],
+      ['tests/integration/smoke-suite.mjs', 'disable-next-line', [FETCH], true],
+    ]);
   });
 });

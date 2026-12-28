@@ -6,23 +6,19 @@
 //
 // This file is the order of the run, its floor, and its verdict. The steps are in the modules under
 // smoke/, which take a context with a client per caller (docs/testing.md, "How the suite is built";
-// #322), and in read-smoke.mjs and operations-smoke.mjs.
+// #322).
 //
 //   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm smoke:integration'
 
 import '../../scripts/lib/require-stack-lock.mjs';
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
-import { DEMO_MODEL_ID } from '../../packages/semantic-install/src/index.ts';
-import { installSession } from '../../scripts/lib/app-api-session.mjs';
+import { createSession } from '../../scripts/lib/app-api-session.mjs';
 import { healthyDataAccess, trustStackRoot } from '../../scripts/lib/healthydata-access.mjs';
 import { REPO_ROOT } from '../../scripts/lib/healthydata.mjs';
-import { assert, createRunner, verdict } from '../../scripts/lib/smoke-runner.mjs';
-import { operationsSmoke } from './operations-smoke.mjs';
-import { readSmoke } from './read-smoke.mjs';
+import { createRunner, verdict } from '../../scripts/lib/smoke-runner.mjs';
 import {
   editorAccessStep,
   importedModelAccessStep,
@@ -43,7 +39,9 @@ import {
   matrixModelStep,
 } from './smoke/matrix-model.mjs';
 import { modelEventSteps } from './smoke/model-events.mjs';
-import { MODEL_FILES, deleteModelsStep, newModelStep } from './smoke/models.mjs';
+import { deleteModelsStep, newModelStep } from './smoke/models.mjs';
+import { operationsSmokeSteps } from './smoke/operations-smoke.mjs';
+import { readSmokeSteps } from './smoke/read-smoke.mjs';
 import { refusalSteps } from './smoke/refusals.mjs';
 import { roleSteps } from './smoke/roles.mjs';
 import { sessionSteps } from './smoke/sessions.mjs';
@@ -56,15 +54,6 @@ import { webModelSteps, webSteps } from './smoke/web.mjs';
 
 const WEB_URL = process.env.WEBARCHI_SMOKE_WEB_URL ?? 'https://localhost:5274';
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
-/** The `fetch` of the process, which the clients of the context send through. */
-const PLAIN_FETCH = globalThis.fetch;
-/**
- * Every route of the app-api but the public ones needs a session (ADR-0016). A step in a module under
- * smoke/ calls through the client of its caller. For the read and the operations smoke, the global
- * `fetch` is patched until they take a client too (#322): their calls to the app-api, through the
- * web's /api included, carry the token of the reader or the editor while its smoke runs (`useToken`).
- */
-const APP_API_SESSION = installSession({ appApiUrl: APP_API_URL, webUrl: WEB_URL });
 /**
  * Trilibre of the smoke stack and its root, which every `fetch` of the suite trusts, and the client
  * certificate of the test scripts `webarchi-smoke` (scripts/lib/healthydata-access.mjs, ADR-0015).
@@ -89,10 +78,12 @@ const IMPORT_BUDGET_MS = 30_000;
 const MINIMUM_PASSED_STEPS = 174;
 const { results, step } = createRunner();
 
+// eslint-disable-next-line no-restricted-globals -- the one place that hands it to the suite's clients
+const send = fetch;
 /** What the modules of the suite under smoke/ work with (#322). */
 const context = createContext({
   step,
-  fetch: PLAIN_FETCH,
+  fetch: send,
   appApiUrl: APP_API_URL,
   webUrl: WEB_URL,
   healthyDataUrl: HEALTHYDATA.url,
@@ -102,23 +93,8 @@ const context = createContext({
   rootTrusted: STACK_ROOT_TRUSTED,
   scriptsCertificate: SCRIPTS_CERTIFICATE,
   certificateProblem: HEALTHYDATA.problem,
-  adminSession: APP_API_SESSION,
+  adminSession: createSession({ appApiUrl: APP_API_URL, fetch: send }),
 });
-/** The tokens by role, for the read and the operations smoke. */
-const { tokens: ROLES } = context.roles;
-
-/**
- * A model that the imports gave, or undefined: the read and the operations smoke take its ID here, and
- * not in their steps, until they take the context (#322).
- * @param {'archisurance' | 'kitchenSink'} name
- */
-function importedModel(name) {
-  const model = context.shared.withdraw(name);
-  if (model !== undefined) {
-    context.shared.give(name, model);
-  }
-  return model;
-}
 
 await healthyDataSteps(context);
 await databaseSteps(context);
@@ -137,58 +113,15 @@ await singleSignOnSteps(context);
 await readerAccessStep(context);
 
 // The read smoke: every read route on the demo model and on the imported kitchen sink, against
-// their files, with a dataset fingerprint around it (read-smoke.mjs), as the reader.
-const kitchenSink = importedModel('kitchenSink');
-const asReader =
-  ROLES.reader === undefined ? () => undefined : APP_API_SESSION.useToken(ROLES.reader);
-await readSmoke({
-  step,
-  assert,
-  appApiUrl: APP_API_URL,
-  healthyDataUrl: HEALTHYDATA.url,
-  healthyDataDispatcher: () => SCRIPTS_CERTIFICATE?.dispatcher(),
-  readBudgetMs: READ_BUDGET_MS,
-  models: [
-    {
-      label: 'the demo model',
-      id: DEMO_MODEL_ID,
-      ...loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path)),
-    },
-    ...(kitchenSink === undefined
-      ? []
-      : [
-          {
-            label: 'the imported kitchen sink',
-            id: kitchenSink.id,
-            ...loadArchimateFile(readFileSync(MODEL_FILES.kitchenSink.path)),
-          },
-        ]),
-  ],
-}).finally(asReader);
+// their files, with a dataset fingerprint around it, as the reader.
+await readSmokeSteps(context);
 
 // The operations smoke: edits of the imported Archisurance, never of the demo model, outside the
-// fingerprint window of the read smoke (operations-smoke.mjs), as the editor, whom the admin makes
-// an editor of the imported Archisurance first; the models the editor imports are the editor's,
-// which the cleanup takes into account.
+// fingerprint window of the read smoke, as the editor, whom the admin makes an editor of the imported
+// Archisurance first; the models the editor imports are the editor's, which the cleanup takes into
+// account.
 await editorAccessStep(context);
-const archisurance = importedModel('archisurance');
-if (archisurance !== undefined) {
-  const asEditor =
-    ROLES.editor === undefined ? () => undefined : APP_API_SESSION.useToken(ROLES.editor);
-  await operationsSmoke({
-    step,
-    assert,
-    appApiUrl: APP_API_URL,
-    writeBudgetMs: IMPORT_BUDGET_MS,
-    modelId: archisurance.id,
-    model: loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path)).model,
-    load: (bytes) => loadArchimateFile(bytes).model,
-    loadFile: (bytes) => loadArchimateFile(bytes),
-    importModel: (bytes, fileName) =>
-      context.models.importModel(context.clients.editor, bytes, fileName),
-    save: (model) => writeArchimateFile(model),
-  }).finally(asEditor);
-}
+await operationsSmokeSteps(context);
 
 await editedDatasetStep(context);
 await webSteps(context);

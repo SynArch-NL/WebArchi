@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { datasetFingerprint } from '../../tests/integration/read-smoke.mjs';
+import { datasetFingerprint } from '../../tests/integration/smoke/read-smoke.mjs';
 
 /**
  * A HealthyData stand-in for `GET /triples` that pages `ids` by cursor, as HealthyData does.
@@ -10,7 +10,7 @@ import { datasetFingerprint } from '../../tests/integration/read-smoke.mjs';
  * @param {number} page the largest page it serves
  */
 function triplesByCursor(ids, page) {
-  return vi.fn(async (/** @type {string} */ url) => {
+  return vi.fn(async (/** @type {string | URL} */ url) => {
     const query = new URL(url).searchParams;
     if (query.has('offset')) {
       return new Response('{}', { status: 400 });
@@ -25,16 +25,11 @@ function triplesByCursor(ids, page) {
 }
 
 describe('datasetFingerprint', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it('reads every page by cursor, without an offset, which HealthyData bounds', async () => {
     const ids = Array.from({ length: 2_501 }, (_, index) => String(index * 3 + 7));
     const fetch = triplesByCursor(ids, 1_000);
-    vi.stubGlobal('fetch', fetch);
 
-    const fingerprint = await datasetFingerprint('https://healthydata.test');
+    const fingerprint = await datasetFingerprint('https://healthydata.test', { fetch });
 
     expect(fingerprint).toEqual({
       count: 2_501,
@@ -49,15 +44,15 @@ describe('datasetFingerprint', () => {
   });
 
   it('reads an empty dataset in one call, and stops on an error answer', async () => {
-    vi.stubGlobal('fetch', triplesByCursor([], 1_000));
-    expect(await datasetFingerprint('https://healthydata.test')).toEqual({
+    const empty = { fetch: triplesByCursor([], 1_000) };
+    expect(await datasetFingerprint('https://healthydata.test', empty)).toEqual({
       count: 0,
       highest: '0',
       hash: createHash('sha256').update('').digest('hex'),
     });
 
-    vi.stubGlobal('fetch', async () => new Response('{}', { status: 400 }));
-    await expect(datasetFingerprint('https://healthydata.test')).rejects.toThrow(
+    const refusing = { fetch: async () => new Response('{}', { status: 400 }) };
+    await expect(datasetFingerprint('https://healthydata.test', refusing)).rejects.toThrow(
       'GET /triples answered HTTP 400',
     );
   });

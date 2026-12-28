@@ -126,7 +126,7 @@ function DefaultColour({
   const id = useId();
   const { colour, own } = defaultColourOf(defaults, item);
   const label = defaultColourLabel(item, t);
-  const picker = useColourPicker(colour, (chosen) => {
+  const picker = useColourPicker(label, colour, (chosen) => {
     onDefaults(withDefaultColour(defaults, item, chosen));
   });
   return (
