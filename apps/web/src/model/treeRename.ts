@@ -5,7 +5,8 @@
 // edit. The version that the rename expects is read when the rename starts. A name that is typed as the
 // tree goes, as it could not be read again, or as another row is renamed, follows the rule of the fields
 // (`model/leaving.ts`): the user's own rename of another row is going on to something else, and that of a
-// new object, which the app starts, is not. The classic shell's model tree renames with it; the touch
+// new object, which the app starts, is not; it starts only while nothing was typed since the object was asked
+// for (`model/wentOn.ts`). The classic shell's model tree renames with it; the touch
 // shell renames an object in its details (`useRenameSelection` of `propertyEdits.ts`).
 
 import { useQueryClient } from '@tanstack/react-query';

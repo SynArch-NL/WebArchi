@@ -30,6 +30,7 @@ import {
   storedAndRead,
   storedUnread,
   THIRD,
+  types,
   undo,
   useLayeredView,
 } from './layeredView.tsx';
@@ -148,6 +149,16 @@ describe('a new object in a view (#602)', () => {
     fireEvent.input(field, { target: { value: 'Half a na' } });
     return field;
   }
+  /** Asks for the Delete of an object of the folder Actors, whose question waits then. */
+  async function deleteInTree(name: string) {
+    await open('Actors');
+    await waitFor(() => {
+      expect(row(name)).toBeTruthy();
+    });
+    fireEvent.click(row(name));
+    fireEvent.keyDown(row(name), { key: 'Delete', code: 'Delete' });
+    await screen.findByRole('dialog', { name: 'Delete' });
+  }
   const stays = (field: HTMLInputElement) => {
     expect(field.isConnected).toBe(true);
     expect(document.activeElement).toBe(field);
@@ -213,6 +224,84 @@ describe('a new object in a view (#602)', () => {
       stays(field);
     },
   );
+
+  it('is selected all the same when the tree first selects an item by itself, after a Delete', async () => {
+    const stored = await opened();
+    await deleteInTree('Client');
+    const deleted = stored.holdAnswer('delete');
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes' }));
+    await waitFor(() => {
+      expect(stored.sent.at(-1)?.type).toBe('delete');
+    });
+    drawNote();
+    deleted.open();
+    await headed('Note');
+    expect(labelEditor()).not.toBeNull();
+  });
+
+  it('leaves the tree alone too, which selects nothing after a Delete once the user went on', async () => {
+    const stored = await opened();
+    await deleteInTree('Client');
+    const deleted = stored.holdAnswer('delete');
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes' }));
+    await waitFor(() => {
+      expect(stored.sent.at(-1)?.type).toBe('delete');
+    });
+    const field = await goOn();
+    deleted.open();
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200]);
+    });
+    await readsSettled();
+    stays(field);
+  });
+
+  it('is the last one asked for of two that wait, and the first is not edited in place', async () => {
+    const stored = await opened();
+    const onScreen = await storedUnread(stored, drawNote);
+    fireEvent.keyDown(host(), { key: 'v', ctrlKey: true });
+    onScreen.open();
+    await headed('A note');
+    expect(types(stored)).toEqual(['addComponents', 'paste']);
+    expect(labelEditor()).toBeNull();
+  });
+
+  it('is not selected in place of an edit in place that the user began meanwhile', async () => {
+    const stored = await opened();
+    const onScreen = await storedUnread(stored, drawNote);
+    const before = heading();
+    fireEvent.keyDown(host(), { key: 'F2' });
+    const editor = labelEditor();
+    const { value } = editor as HTMLTextAreaElement;
+    expect(value).not.toBe('');
+    onScreen.open();
+    await readsSettled();
+    expect(added(stored).filter((id) => figure(id) === null)).toEqual([]);
+    expect(heading()).toBe(before);
+    expect(labelEditor()).toBe(editor);
+    expect(editor).toHaveProperty('value', value);
+    expect(document.activeElement).toBe(editor);
+    expect(notices()).toEqual([]);
+  });
+
+  it('is not selected in place of a name in the model tree that the user began to edit meanwhile', async () => {
+    const stored = await opened();
+    await open('Actors');
+    await waitFor(() => {
+      expect(row('Client')).toBeTruthy();
+    });
+    fireEvent.click(row('Client'));
+    const onScreen = await storedUnread(stored, drawNote);
+    fireEvent.keyDown(row('Client'), { key: 'F2' });
+    const field = await screen.findByRole<HTMLInputElement>('textbox', { name: 'New name' });
+    onScreen.open();
+    await readsSettled();
+    expect(added(stored).filter((id) => figure(id) === null)).toEqual([]);
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe('Client');
+    expect(labelEditor()).toBeNull();
+    expect(types(stored)).toEqual(['addComponents']);
+  });
 
   it('is left alone from the Redo on, and not from its answer', async () => {
     const stored = await opened();

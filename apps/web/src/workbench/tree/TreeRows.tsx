@@ -55,7 +55,7 @@ import { useTreeFind } from './treeFind.ts';
 import type { Expected } from '../../editing/operations.ts';
 import { newPlaceOf, useCreate } from '../../model/treeCreate.ts';
 import { canMove, pasteable, useMove } from '../../model/treeMove.ts';
-import { sinceNow, type WentOn } from '../../model/wentOn.ts';
+import { sinceNow, userWentOn, type WentOn } from '../../model/wentOn.ts';
 import { nameModelOfDrag, placedOf, useTreeClipboard } from './move.tsx';
 import { useDelete, useDuplicate } from '../../model/removeAndDuplicate.tsx';
 import { useInlineRename } from '../../model/treeRename.ts';
@@ -618,11 +618,12 @@ export function TreeRows({
         const siblings = parent?.getChildren() ?? [];
         const index = siblings.findIndex((each) => each.getId() === first?.getId());
         const next = (index > 0 ? siblings[index - 1] : parent)?.getId();
+        const wentOn = sinceNow();
         remove.start(
           selection.map((item) => item.getItemData()),
           () => {
-            if (next !== undefined && next !== ROOT_ITEM) {
-              treeState.selectOnly(next);
+            if (next !== undefined && next !== ROOT_ITEM && !wentOn()) {
+              treeState.selectOnly(next, true);
             }
           },
         );
@@ -653,6 +654,7 @@ export function TreeRows({
       case 'rename': {
         const [only] = selection;
         if (selection.length === 1 && only !== undefined) {
+          userWentOn();
           rename.goOn(nameOfRenamed);
           rename.start(only.getItemData(), only.getId());
         }

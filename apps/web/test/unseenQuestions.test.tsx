@@ -736,6 +736,35 @@ describe('what is made while a view asks behind another tab (#573)', () => {
   });
 });
 
+describe('a new object in a view that is behind another tab by the time it shows (#602)', () => {
+  /** The heading of the Properties, and not that of the hints. */
+  const heading = () =>
+    [...document.querySelectorAll('h2')].find((each) => each.closest('article') === null)
+      ?.textContent;
+
+  it('is there when the user goes back, and is not selected', async () => {
+    const stored = await openBoth(gate());
+    const reads = stored.holdReads();
+    drawNote();
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200]);
+    });
+    await showOther();
+    const before = heading();
+    reads.open();
+    await settle();
+    expect(heading()).toBe(before);
+    expect(screen.queryByRole('textbox', { name: 'Label' })).toBeNull();
+    await showLayered();
+    const [note] = stored.sent.flatMap((each) =>
+      each.type === 'addComponents' ? each.components.map(({ object }) => String(object.id)) : [],
+    );
+    expect(figure(note ?? '')).not.toBeNull();
+    expect(heading()).not.toBe('Note');
+    expect(screen.queryByRole('textbox', { name: 'Label' })).toBeNull();
+  });
+});
+
 describe('a text typed in the Properties while a view asks behind another tab (#573)', () => {
   const TYPED = 'Someone who buys.';
   /**

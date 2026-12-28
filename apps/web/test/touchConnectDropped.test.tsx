@@ -881,10 +881,10 @@ describe('a new object in a view of the touch shell (#602)', () => {
   const heading = () =>
     screen.getByRole('complementary', { name: 'Details' }).querySelector('h2')?.textContent;
   /** Selects Insurant. */
-  const goOn = async (svg: SVGSVGElement) => {
+  const goOn = async (svg: SVGSVGElement, named = INSURANT) => {
     dragMouse(svg, onFigure(svg, 'Insurant'), onFigure(svg, 'Insurant'));
     await waitFor(() => {
-      expect(heading()).toBe(INSURANT);
+      expect(heading()).toBe(named);
     });
   };
 
@@ -931,5 +931,23 @@ describe('a new object in a view of the touch shell (#602)', () => {
     expect(document.activeElement).toBe(field);
     expect(field.value).toBe(HALF);
     expect(notices()).toEqual([]);
+  });
+
+  it('is not selected in place of a name in place that the user began to edit meanwhile', async () => {
+    const stored = storedView();
+    const svg = await showLayered();
+    await goOn(svg, 'Insurant (Business Role)');
+    const reads = stored.holdReads();
+    await WAYS[0]?.make(svg);
+    await edited(stored, 1);
+    fireEvent.keyDown(svg.closest('[data-view]') ?? svg, { key: 'F2' });
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Label' });
+    const { value } = editor;
+    expect(value).not.toBe('');
+    reads.open();
+    await readsSettled();
+    expect(screen.getByRole('textbox', { name: 'Label' })).toBe(editor);
+    expect(editor.value).toBe(value);
+    expect(document.activeElement).toBe(editor);
   });
 });

@@ -379,7 +379,7 @@ describe('what is typed in the Properties while the selection changes by itself 
     expect(notices()).toEqual(TOLD);
   });
 
-  it('is given up when a new object shows, which is selected as nothing else was since', async () => {
+  it('stays when a new object shows that was asked for before it was typed (#602)', async () => {
     const stored = await openView();
     await select(FIRST);
     const onScreen = await storedUnread(stored, drawNote);
@@ -387,20 +387,19 @@ describe('what is typed in the Properties while the selection changes by itself 
       await screen.findByRole('heading', { name: /^Client/ });
     });
     onScreen.open();
-    await waitFor(() => {
-      expect(field.isConnected).toBe(false);
-    });
     await readsSettled();
+    goesOn(field);
     expect(singles(stored).map((each) => each.type)).toEqual(['addComponents']);
-    expect(notices()).toEqual(TOLD);
+    expect(notices()).toEqual([]);
   });
 
   it.each([
-    { then: 'is given up when a copy is stored, which the model tree selects', on: undefined },
+    { then: 'nothing else', on: undefined, typed: true },
+    { then: 'a press on another', on: 'Customer', typed: true },
     // The same item again is a choice too.
-    { then: 'stays when a copy is stored after a press on another', on: 'Customer' },
-    { then: 'stays when a copy is stored after a press on the original', on: 'Client' },
-  ])('$then', async ({ on }) => {
+    { then: 'a press on the original', on: 'Client', typed: true },
+    { then: 'a press on the original alone', on: 'Client', typed: false },
+  ])('stays when a copy is stored after $then (typed: $typed, #602)', async ({ on, typed }) => {
     await openView();
     await openActors();
     const stored = gate();
@@ -433,20 +432,18 @@ describe('what is typed in the Properties while the selection changes by itself 
     if (on !== undefined) {
       fireEvent.click(row(on));
     }
-    const field = await typeName();
+    const field = typed ? await typeName() : undefined;
     stored.open();
     await waitFor(() => {
-      expect(row('A copy').getAttribute('aria-selected')).toBe(String(on === undefined));
+      expect(row('A copy').getAttribute('aria-selected')).toBe('false');
     });
     await readsSettled();
+    expect(row('A copy').getAttribute('aria-selected')).toBe('false');
     expect(sent.map(({ type }) => type)).toEqual(['duplicate']);
-    if (on === undefined) {
-      expect(field.isConnected).toBe(false);
-      expect(notices()).toEqual(TOLD);
-    } else {
+    if (field !== undefined) {
       goesOn(field);
-      expect(notices()).toEqual([]);
     }
+    expect(notices()).toEqual([]);
   });
 
   it.each([

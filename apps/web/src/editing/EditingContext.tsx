@@ -95,7 +95,7 @@ import {
   viewOfKey,
 } from '../api/queries.ts';
 import { markDeleted } from '../model/lostAccess.ts';
-import { sinceNow, type WentOn } from '../model/wentOn.ts';
+import { followTyping, sinceNow, type WentOn } from '../model/wentOn.ts';
 import { sessionNow } from '../session/session.ts';
 import { AddedObjects } from './addedObjects.ts';
 import { AskedOrder, turnIn, type AskedEdit, type Turn, type ViewOrders } from './askedOrder.ts';
@@ -1274,6 +1274,7 @@ export function EditingProvider({
   }, []);
   const fieldGoes = useCallback(() => going.current, []);
   const mayEditNow = useCallback(() => mayEdit.current, []);
+  useEffect(followTyping, []);
   /** Whether the user went on since they asked for the Undo or the Redo whose turn it is. */
   const wentOnSinceStep = useRef<WentOn>(() => false);
   const run = useCallback(

@@ -116,7 +116,7 @@ export function useUserSelection<T>(keyOf: (object: T) => string): {
   }>({ selection: [], made: '', fields: '', times: 0 });
   const select = useCallback(
     (next: readonly T[], kept = false) => {
-      if (!kept) {
+      if (!kept && next.length > 0) {
         userWentOn();
       }
       setState((before) => {

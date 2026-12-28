@@ -748,10 +748,12 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   // of the model, so the answer is there when the engine is mounted.
   const readOnly = !canEditWith(model.data?.access);
   // The callbacks of the engine and the edits that wait see the latest of these through this.
+  const inSight = useInSight();
   const latest = useRef({
     concepts,
     view,
     readOnly,
+    inSight,
     applySelection: input.applySelection,
     selectionKnown: input.selectionKnown,
     editName: input.editName,
@@ -762,6 +764,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     concepts,
     view,
     readOnly,
+    inSight,
     applySelection: input.applySelection,
     selectionKnown: input.selectionKnown,
     editName: input.editName,
@@ -926,7 +929,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   // model's editing says that the view asks (#573). It also lets the reads go that the edits of this view
   // hold: what the user makes in the view in front shows, and this view keeps its scene while an edit of
   // it is under way (`reads`), as one that asks ARM's question or warns before a reconnect is.
-  const asksUnseen = !useInSight() && asking;
+  const asksUnseen = !inSight && asking;
   const { asksUnseen: tellUnseen } = editing;
   const viewName = textOf(view ?? {}, 'name') || t('properties.view');
   useEffect(
@@ -2860,7 +2863,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   };
   /**
    * Selects the new objects that wait for a scene that holds them, and edits a new one's name; when the
-   * user went on, they are only there.
+   * user went on, or is at another view that hides this one, they are only there.
    */
   const selectCreated = (taken: Scene) => {
     const current = diagram.current;
@@ -2878,7 +2881,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       return;
     }
     pendingSelect.current = undefined;
-    if (pending.wentOn()) {
+    if (pending.wentOn() || !latest.current.inSight) {
       return;
     }
     current.select(created);

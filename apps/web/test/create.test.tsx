@@ -292,7 +292,7 @@ describe('creating in the model tree', () => {
     });
   });
 
-  it('drops a name that is typed in another row as the new one comes, with a notice (#596)', async () => {
+  it('leaves a name that is typed in another row as the new one comes alone (#602)', async () => {
     const sent = creatingRoutes(actors, 'BusinessActor', 'Business Actor', 'element');
     renderTree();
     fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Business' }));
@@ -303,13 +303,12 @@ describe('creating in the model tree', () => {
     fireEvent.input(screen.getByRole('textbox', { name: 'New name' }), {
       target: { value: 'Cust' },
     });
-    await waitFor(() => {
-      expect(screen.getByRole('textbox', { name: 'New name' })).toHaveProperty(
-        'value',
-        'Business Actor',
-      );
-    });
-    expect((await screen.findByRole('alert')).textContent).toContain('New name "Cust"');
+    const field = screen.getByRole('textbox', { name: 'New name' });
+    await screen.findByRole('treeitem', { name: 'Business Actor' });
+    await readsSettled();
+    expect(screen.getByRole('textbox', { name: 'New name' })).toBe(field);
+    expect(field).toHaveProperty('value', 'Cust');
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(sent.map(({ operation }) => operation.type)).toEqual(['createElement']);
   });
 

@@ -17,7 +17,7 @@ import { useKept } from '../../KeptContent.tsx';
 import { useDraft } from '../../model/draft.ts';
 import { markdownQuery, savedPreview, savePreview } from '../../model/markdownPreview.ts';
 import { PreviewCut } from '../../model/PreviewCut.tsx';
-import { sinceNow } from '../../model/wentOn.ts';
+import { movedSinceNow } from '../../model/wentOn.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
 
@@ -259,7 +259,7 @@ export function useRevealInTree(): (
   const { modelId, reveal } = useWorkbench();
   const client = useQueryClient();
   return async (ids, kept) => {
-    const wentOn = sinceNow();
+    const wentOn = movedSinceNow();
     const all = typeof ids === 'string' ? [ids] : ids;
     const reads = await Promise.allSettled(
       all.map((id) => readQuery(client, treePathQuery(modelId, id))),

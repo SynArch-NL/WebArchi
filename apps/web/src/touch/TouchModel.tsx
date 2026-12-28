@@ -162,7 +162,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   const generate = useGenerateView({
     openView: (view) => {
       if (view.inactive !== true) {
-        navigate({ screen: 'workbench', modelId, viewId: view.id });
+        navigate({ screen: 'workbench', modelId, viewId: view.id }, true);
       }
     },
   });
@@ -897,13 +897,13 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             setAdding({ object: { id: chosen.id, kind: chosen.kind, type: chosen.type }, viewId });
           }
         }}
-        onOpenView={(chosen) => {
+        onOpenView={(chosen, byItself) => {
           // The sheet, and the search or the view picker under it, give way to the view.
-          setObject(undefined);
+          setObject(undefined, byItself);
           setSearching(false);
           closeFolders();
           setPicking(false);
-          navigate({ screen: 'workbench', modelId, viewId: chosen });
+          navigate({ screen: 'workbench', modelId, viewId: chosen }, byItself);
         }}
         onViewsGone={viewsGone}
       />
