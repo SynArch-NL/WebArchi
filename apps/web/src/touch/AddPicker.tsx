@@ -52,7 +52,6 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon, IMAGE_ICON, MenuIcon } from '../icons.tsx';
-import { NotReadAgain } from '../KeptContent.tsx';
 import { focusIsFree, focusNow } from '../focusMoves.ts';
 import { useRowKeys } from '../model/rowKeys.ts';
 import { BackLayer } from './BackLayer.tsx';
@@ -269,7 +268,7 @@ function PickerContent({
     ? RELATIONSHIP_TYPES
     : (LAYERS.find((each) => each.id === layer)?.types ?? ELEMENT_TYPES);
   const base = useMemo(() => (views ? VIEW_BASE : { types: [...types] }), [types, views]);
-  const { search, reads, shown, limited, more, next, readingMore, busy, moreFailed, wanted } =
+  const { search, shown, limited, more, next, readingMore, busy, moreFailed, wanted } =
     useModelSearch(
       modelId,
       base,
@@ -310,13 +309,13 @@ function PickerContent({
     if (search.isPending) {
       return [heading, { kind: 'note', key: 'n:loading', text: t('touch.add.loading') }];
     }
-    if (reads.failed !== undefined) {
+    if (search.isError && moreFailed === undefined) {
       return [
         heading,
         {
           kind: 'note',
           key: 'n:failed',
-          text: t('touch.add.failed', { message: reads.failed.message }),
+          text: t('touch.add.failed', { message: search.error.message }),
         },
       ];
     }
@@ -460,8 +459,7 @@ function PickerContent({
     create,
     notRead: (message) => t('touch.add.notCreated', { message }),
   });
-  // Nothing is added while the list could not be read again (#596), nor while something waits.
-  const waits = waiting !== undefined || reads.unanswered.length > 0;
+  const waits = waiting !== undefined;
   const add = (match: SearchNode, withConnections: boolean) => {
     if (waits) {
       return;
@@ -614,7 +612,7 @@ function PickerContent({
           aria-label={connect === undefined ? t('touch.add.search') : t('touch.connect.search')}
           value={text}
           // The name that was asked for is the one that is made.
-          isReadOnly={waiting !== undefined}
+          isReadOnly={waits}
           onChange={(value) => {
             setText(value);
             setAllMatches(false);
@@ -702,7 +700,6 @@ function PickerContent({
             );
           })}
         </div>
-        <NotReadAgain unanswered={reads.unanswered} />
       </div>
     </>
   );

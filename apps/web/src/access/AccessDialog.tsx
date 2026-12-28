@@ -7,10 +7,8 @@ import { AppApiError, type GrantRole } from '@webarchi/app-api-client';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { panelReads } from '../api/panelReads.ts';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
-import { NotReadAgain } from '../KeptContent.tsx';
 import styles from './Access.module.css';
 import { useDirectory, useGiveAccess, useGrants, useTakeAccess } from './accessApi.ts';
 
@@ -40,10 +38,6 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
   const [role, setRole] = useState<GrantRole>('reader');
   const query = search.trim();
   const directory = useDirectory(query, query.length > 0);
-  const { failed, unanswered } = panelReads(grants);
-  const items = failed === undefined ? grants.data?.items : undefined;
-  const found = panelReads(directory);
-  const kept = unanswered.length + found.unanswered.length > 0;
   const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
 
   const modal = useModalDialog(onClose);
@@ -63,13 +57,13 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
       </h2>
       <p className={dialogStyles.question}>{t('access.intro')}</p>
       {grants.isPending ? <p role="status">{t('access.loading')}</p> : null}
-      {failed === undefined ? null : (
+      {grants.isError ? (
         <p role="alert" className={styles.error}>
-          {t('access.failed', { message: messageOf(failed) })}
+          {t('access.failed', { message: messageOf(grants.error) })}
         </p>
-      )}
-      {items?.length === 0 ? <p>{t('access.empty')}</p> : null}
-      {items !== undefined && items.length > 0 ? (
+      ) : null}
+      {grants.isSuccess && grants.data.items.length === 0 ? <p>{t('access.empty')}</p> : null}
+      {grants.isSuccess && grants.data.items.length > 0 ? (
         <table className={styles.table} aria-label={t('access.title', { name })}>
           <thead>
             <tr>
@@ -82,7 +76,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
             </tr>
           </thead>
           <tbody>
-            {items.map((grant) => (
+            {grants.data.items.map((grant) => (
               <tr key={grant.user.id}>
                 <th scope="row">
                   {grant.user.displayName}
@@ -94,7 +88,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
                   <select
                     aria-label={t('access.roleOf', { name: grant.user.displayName })}
                     value={grant.role}
-                    disabled={kept || give.isPending || take.isPending}
+                    disabled={give.isPending || take.isPending}
                     onChange={(event) => {
                       give.mutate({
                         modelId,
@@ -116,7 +110,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
                     type="button"
                     className={dialogStyles.button}
                     aria-label={t('access.removeFrom', { name: grant.user.displayName })}
-                    disabled={kept || give.isPending || take.isPending}
+                    disabled={give.isPending || take.isPending}
                     onClick={() => {
                       take.mutate({ modelId, userId: grant.user.id });
                     }}
@@ -143,7 +137,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
             setChosen(undefined);
           }}
         />
-        {query.length > 0 && found.failed === undefined && directory.data !== undefined ? (
+        {query.length > 0 && directory.isSuccess ? (
           matches.length === 0 ? (
             <p className={styles.muted}>{t('access.noMatches')}</p>
           ) : (
@@ -179,7 +173,6 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
           <div className={styles.give}>
             <select
               aria-label={t('access.giveTo', { name: chosen.name })}
-              disabled={kept}
               value={role}
               onChange={(event) => {
                 setRole(event.currentTarget.value as GrantRole);
@@ -194,7 +187,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
             <button
               type="button"
               className={dialogStyles.button}
-              disabled={kept || give.isPending}
+              disabled={give.isPending}
               onClick={() => {
                 give.mutate(
                   { modelId, userId: chosen.id, role },
@@ -213,7 +206,6 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
         )}
       </div>
 
-      <NotReadAgain dialog unanswered={[...unanswered, ...found.unanswered]} />
       {failure === null ? null : (
         <p role="alert" className={styles.error}>
           {t('access.changeFailed', { message: messageOf(failure) })}

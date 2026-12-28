@@ -17,12 +17,10 @@ import type { AttemptRecord, DirectoryEntry, UserWithPassword } from '@webarchi/
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { laterFailures, panelReads } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
-import { KeptControls } from '../KeptContent.tsx';
 import styles from '../Screen.module.css';
 import { methodsOptions } from '../session/session.ts';
 import { useSessionUser } from '../session/SessionGate.tsx';
@@ -54,7 +52,6 @@ function DeleteUserDialog({
 }) {
   const { t } = useTranslation();
   const owned = useUser(user.id);
-  const { failed, unanswered } = panelReads(owned);
   const remove = useDeleteUser();
   const models = owned.data?.ownedModels ?? [];
   return (
@@ -62,19 +59,18 @@ function DeleteUserDialog({
       title={t('admin.users.deleteTitle')}
       question={t('admin.users.deleteQuestion', { name: user.displayName })}
       confirmDisabled={owned.isPending || remove.isPending}
-      unanswered={unanswered}
       onConfirm={() => {
         remove.mutate({ userId: user.id }, { onSuccess: onDeleted });
       }}
       onCancel={onCancel}
     >
       {owned.isPending ? <p role="status">{t('admin.users.deleteReading')}</p> : null}
-      {failed === undefined ? null : (
+      {owned.isError ? (
         <p role="alert" className={styles.error}>
-          {t('admin.users.failed', { message: messageOf(failed) })}
+          {t('admin.users.failed', { message: messageOf(owned.error) })}
         </p>
-      )}
-      {failed === undefined && owned.data !== undefined ? (
+      ) : null}
+      {owned.isSuccess ? (
         models.length === 0 ? (
           <p>{t('admin.users.deleteOwnedNone')}</p>
         ) : (
@@ -213,20 +209,8 @@ export function useUsersScreen() {
 
 export type UsersScreen = ReturnType<typeof useUsersScreen>;
 
-/**
- * The dialog of the administration that is open, over either shell's screen. It waits with the list of
- * the users that it edits, but the identities, which go by a read of their own (#596).
- */
+/** The dialog of the administration that is open, over either shell's screen. */
 export function UsersDialogs({ screen }: { screen: UsersScreen }) {
-  const list = screen.dialog?.kind === 'identities' ? [] : laterFailures(screen.users);
-  return (
-    <KeptControls unanswered={list}>
-      <OpenDialog screen={screen} />
-    </KeptControls>
-  );
-}
-
-function OpenDialog({ screen }: { screen: UsersScreen }) {
   const { t } = useTranslation();
   const { dialog, me, providerName, setDialog, setStatus } = screen;
   const close = () => {

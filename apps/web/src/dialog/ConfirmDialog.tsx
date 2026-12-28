@@ -22,8 +22,6 @@ export interface ConfirmDialogProps {
   readonly single?: boolean;
   /** Whether the answer that goes ahead is not possible yet, as a wizard's Finish without a file. */
   readonly confirmDisabled?: boolean;
-  /** Why what the answer would change could not be read again, besides the panel around the dialog. */
-  readonly unanswered?: readonly Error[];
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }
@@ -36,7 +34,6 @@ export function ConfirmDialog({
   cancelLabel,
   single = false,
   confirmDisabled = false,
-  unanswered,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -60,13 +57,13 @@ export function ConfirmDialog({
         {question}
       </p>
       {children}
-      <NotReadAgain dialog unanswered={unanswered} />
+      <NotReadAgain dialog />
       <div className={styles.buttons}>
         <button
           ref={confirm}
           type="button"
           className={styles.button}
-          disabled={useKept(unanswered) || confirmDisabled}
+          disabled={useKept() || confirmDisabled}
           onClick={onConfirm}
         >
           {confirmLabel ?? t('dialog.yes')}

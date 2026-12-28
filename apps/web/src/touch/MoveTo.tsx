@@ -11,10 +11,8 @@ import { useEffect, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
-import { panelReads } from '../api/panelReads.ts';
 import { folderQuery, treePathQuery, treeQuery } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
-import { NotReadAgain } from '../KeptContent.tsx';
 import { canGoInto, parentOf, useMove, type Placed } from '../model/treeMove.ts';
 import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
@@ -95,11 +93,11 @@ function Folders({
     ...folderQuery(modelId, folder?.id ?? ''),
     enabled: folder !== undefined,
   });
-  const { failed, unanswered } = panelReads(where, tree, inside);
-  if (failed !== undefined) {
+  const failed = [where, tree, inside].find((query) => query.isError);
+  if (failed?.error != null) {
     return (
       <p role="alert" className={cls('error', 'pickerNote')}>
-        {t('touch.move.failed', { message: failed.message })}
+        {t('touch.move.failed', { message: failed.error.message })}
       </p>
     );
   }
@@ -165,13 +163,12 @@ function Folders({
             ))}
           </ul>
         )}
-        <NotReadAgain unanswered={unanswered} />
       </div>
       <div className={cls('objectActions', 'dialogActions')}>
         <button
           type="button"
           className={cls('primary')}
-          disabled={!allowed || unanswered.length > 0}
+          disabled={!allowed}
           onClick={() => {
             move([object], here);
             onDone();

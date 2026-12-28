@@ -14,7 +14,6 @@ import type { SearchNode, SearchResponse } from '@webarchi/app-api-client';
 import { searchParams, NO_FILTER, type TreeFilter } from '@webarchi/editing';
 import { useMemo } from 'react';
 
-import { panelReads, type PanelReads } from '../api/panelReads.ts';
 import { searchPagesQuery } from '../api/queries.ts';
 
 /** The most matches that one answer of the search holds (the app-api's MAX_SEARCH_LIMIT). */
@@ -30,8 +29,6 @@ export const searchFor = (base: SearchBase, text: string) =>
 export interface ModelSearch {
   /** The read of the matches shown: all of them, or those the app-api found by name. */
   readonly search: UseInfiniteQueryResult<InfiniteData<SearchResponse>>;
-  /** What the picker shows of a failure of that read, but one of the next matches (`moreFailed`). */
-  readonly reads: PanelReads;
   /** Every match of the filter read so far, without the name; empty while it is read. */
   readonly all: readonly SearchNode[];
   /** The matches whose names hold the text typed, of those read so far. */
@@ -116,10 +113,8 @@ export function useModelSearch(
   const read = pages.reduce((sum, page) => sum + page.matches.length, 0);
   const total = pages.at(-1)?.total ?? 0;
   const limited = search.hasNextPage ? { shown: read, total } : undefined;
-  const moreFailed = search.isFetchNextPageError ? search.error : undefined;
   return {
     search,
-    reads: moreFailed === undefined ? panelReads(search) : { failed: undefined, unanswered: [] },
     all: every,
     shown,
     limited,
@@ -133,7 +128,7 @@ export function useModelSearch(
     next: search.hasNextPage ? Math.min(MOST_MATCHES, total - read) : 0,
     readingMore: search.isFetchingNextPage,
     busy: search.isFetching,
-    moreFailed,
+    moreFailed: search.isFetchNextPageError ? search.error : undefined,
     wanted,
   };
 }

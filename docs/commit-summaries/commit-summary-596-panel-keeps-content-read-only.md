@@ -1,6 +1,6 @@
 # Commit summary: nothing can be changed in a panel until it is read again (#596)
 
-Closes #596. The owner decided on 2026-12-28 what a user can do in a panel whose later read got no answer: the content and what is typed there stay, with the note, and nothing can be changed in that panel until it is read again. This holds for every place of the issue's scope, and for the comparable ones: the pickers of a view and of an element in the touch shell, Manage Templates, and the touch shell's Validator.
+Closes #596, with the lists, the pickers, and the dialogs that have since got [a pull request of their own](commit-summary-596-panel-keeps-content-two-pull-requests.md). The owner decided on 2026-12-28 what a user can do in a panel whose later read got no answer: the content and what is typed there stay, with the note, and nothing can be changed in that panel until it is read again. This holds for every place of the issue's scope, and for the comparable ones: the pickers of a view and of an element in the touch shell, Manage Templates, and the touch shell's Validator.
 
 It builds on [the panel that keeps what it shows](commit-summary-596-panel-keeps-content.md), with [its review fixes](commit-summary-596-panel-keeps-content-review-fixes.md) and [their second round](commit-summary-596-panel-keeps-content-review-fixes-2.md).
 

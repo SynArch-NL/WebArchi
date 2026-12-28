@@ -14,9 +14,7 @@
 
 import { useTranslation } from 'react-i18next';
 
-import { panelReads } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
-import { NotReadAgain } from '../KeptContent.tsx';
 import styles from '../library/ModelLibrary.module.css';
 import screenStyles from '../Screen.module.css';
 import { hrefOf } from '../routing.ts';
@@ -49,9 +47,6 @@ export function AdminUsers() {
   const screen = useUsersScreen();
   const { me, admin, showDeleted, setShowDeleted, users, items, providerName, setDialog } = screen;
   const { status, setStatus } = screen;
-  const { failed, unanswered } = panelReads(users);
-  const read = failed === undefined && users.data !== undefined;
-  const kept = unanswered.length > 0;
   const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
 
   if (!admin) {
@@ -88,7 +83,6 @@ export function AdminUsers() {
             <button
               type="button"
               className={styles.primary}
-              disabled={kept}
               onClick={() => {
                 setDialog({ kind: 'new' });
               }}
@@ -98,7 +92,7 @@ export function AdminUsers() {
             <button
               type="button"
               className={styles.secondary}
-              disabled={kept || screen.cleaningUp}
+              disabled={screen.cleaningUp}
               onClick={screen.cleanUp}
             >
               {t('admin.users.cleanup')}
@@ -122,15 +116,15 @@ export function AdminUsers() {
           {users.isPending ? (
             <p className={screenStyles.state}>{t('admin.users.loading')}</p>
           ) : null}
-          {failed === undefined ? null : (
+          {users.isError ? (
             <p className={screenStyles.error} role="alert">
-              {t('admin.users.failed', { message: messageOf(failed) })}
+              {t('admin.users.failed', { message: messageOf(users.error) })}
             </p>
-          )}
-          {read && items.length === 0 ? (
+          ) : null}
+          {users.isSuccess && items.length === 0 ? (
             <p className={screenStyles.state}>{t('admin.users.empty')}</p>
           ) : null}
-          {read && items.length > 0 ? (
+          {users.isSuccess && items.length > 0 ? (
             <table className={screenStyles.table}>
               <thead>
                 <tr>
@@ -188,7 +182,6 @@ export function AdminUsers() {
                             <button
                               type="button"
                               className={screenStyles.link}
-                              disabled={kept}
                               aria-label={t('admin.users.editUser', { name: user.displayName })}
                               onClick={() => {
                                 setDialog({ kind: 'edit', user });
@@ -200,7 +193,6 @@ export function AdminUsers() {
                               <button
                                 type="button"
                                 className={screenStyles.link}
-                                disabled={kept}
                                 aria-label={t('admin.users.setPasswordOf', {
                                   name: user.displayName,
                                 })}
@@ -231,7 +223,7 @@ export function AdminUsers() {
                               aria-label={t('admin.users.endSessionsOf', {
                                 name: user.displayName,
                               })}
-                              disabled={kept || screen.endingSessions}
+                              disabled={screen.endingSessions}
                               onClick={() => {
                                 screen.endSessionsOf(user);
                               }}
@@ -242,7 +234,6 @@ export function AdminUsers() {
                               <button
                                 type="button"
                                 className={screenStyles.link}
-                                disabled={kept}
                                 aria-label={t('admin.users.deleteUser', {
                                   name: user.displayName,
                                 })}
@@ -262,7 +253,6 @@ export function AdminUsers() {
               </tbody>
             </table>
           ) : null}
-          <NotReadAgain unanswered={unanswered} />
         </section>
         {providerName === undefined ? null : (
           <AttemptsPanel

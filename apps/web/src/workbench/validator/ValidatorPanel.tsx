@@ -36,10 +36,8 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { panelReads } from '../../api/panelReads.ts';
 import { readQuery, useModel, viewQuery } from '../../api/queries.ts';
 import { ClassIcon } from '../../icons.tsx';
-import { NotReadAgain } from '../../KeptContent.tsx';
 import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
@@ -93,7 +91,6 @@ export function ValidatorPanel() {
     ...validationQuery(modelId, enabledRules),
     enabled: rules.length > 0,
   });
-  const { failed, unanswered } = panelReads(validation);
   const [preferences, setPreferences] = useState(false);
   const revealInTree = useRevealInTree();
   const [sort, setSort] = useState<IssueSort | undefined>(undefined);
@@ -362,9 +359,9 @@ export function ValidatorPanel() {
         <p role="status" className={styles.message}>
           {t('validator.noRules')}
         </p>
-      ) : failed !== undefined ? (
+      ) : validation.isError ? (
         <p role="alert" className={styles.message}>
-          {t('validator.failed', { message: failed.message })}
+          {t('validator.failed', { message: validation.error.message })}
         </p>
       ) : validation.data === undefined ? (
         <p role="status" className={styles.message}>
@@ -388,7 +385,7 @@ export function ValidatorPanel() {
           <InvalidIds
             modelId={modelId}
             entries={validation.data.invalidIds}
-            fetching={validation.isFetching || unanswered.length > 0}
+            fetching={validation.isFetching}
           />
           <div className={styles.frame}>
             <table
@@ -514,7 +511,6 @@ export function ValidatorPanel() {
               </tbody>
             </table>
           </div>
-          <NotReadAgain unanswered={unanswered} />
         </>
       )}
       {preferences ? (

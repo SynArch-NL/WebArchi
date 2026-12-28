@@ -15,7 +15,6 @@ import { Dialog, Heading, Input, Modal, ModalOverlay, SearchField } from 'react-
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../icons.tsx';
-import { NotReadAgain } from '../KeptContent.tsx';
 import { useRowKeys } from '../model/rowKeys.ts';
 import { BackLayer } from './BackLayer.tsx';
 import { useModelSearch } from './modelSearch.ts';
@@ -170,7 +169,7 @@ export function ViewPicker({
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
-  const { search, reads, all, shown, limited, more, next, readingMore, busy, moreFailed, wanted } =
+  const { search, all, shown, limited, more, next, readingMore, busy, moreFailed, wanted } =
     useModelSearch(modelId, VIEWS, VIEW_KINDS, text, open);
   const views = useMemo<readonly ViewItem[]>(
     () => all.map((match) => ({ id: match.id, label: match.label, type: match.type })),
@@ -260,12 +259,7 @@ export function ViewPicker({
               </SearchField>
               {canEdit ? (
                 <div className={cls('objectActions')}>
-                  <button
-                    type="button"
-                    className={cls('action', 'segmentAside')}
-                    disabled={reads.unanswered.length > 0}
-                    onClick={onNew}
-                  >
+                  <button type="button" className={cls('action', 'segmentAside')} onClick={onNew}>
                     {t('touch.views.new')}
                   </button>
                 </div>
@@ -275,9 +269,9 @@ export function ViewPicker({
                   <p role="status" className={cls('muted')}>
                     {t('touch.views.loading')}
                   </p>
-                ) : reads.failed !== undefined ? (
+                ) : search.isError && moreFailed === undefined ? (
                   <p role="alert" className={cls('error')}>
-                    {t('touch.views.failed', { message: reads.failed.message })}
+                    {t('touch.views.failed', { message: search.error.message })}
                   </p>
                 ) : (
                   <>
@@ -338,7 +332,6 @@ export function ViewPicker({
                         </button>
                       </div>
                     )}
-                    <NotReadAgain unanswered={reads.unanswered} />
                   </>
                 )}
               </div>

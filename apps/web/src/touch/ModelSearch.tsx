@@ -18,10 +18,8 @@ import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react
 import { Dialog, Heading, Input, Modal, ModalOverlay, SearchField } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
-import { panelReads } from '../api/panelReads.ts';
 import { searchQuery } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
-import { NotReadAgain } from '../KeptContent.tsx';
 import { useRowKeys } from '../model/rowKeys.ts';
 import {
   filterOptions,
@@ -178,7 +176,6 @@ function SearchPane({
   onChoose: (match: SearchNode) => void;
 }) {
   const { t } = useTranslation();
-  const { failed, unanswered } = panelReads(search);
   return (
     <>
       <SearchField
@@ -216,13 +213,13 @@ function SearchPane({
       <div ref={body} className={cls('pickerBody')}>
         {!filtering ? (
           <p className={cls('muted', 'pickerNote')}>{t('touch.search.hint')}</p>
-        ) : failed !== undefined ? (
-          <p role="alert" className={cls('error', 'pickerNote')}>
-            {t('workbench.search.failed', { message: failed.message })}
-          </p>
-        ) : search.data === undefined ? (
+        ) : search.isPending ? (
           <p role="status" className={cls('muted', 'pickerNote')}>
             {t('workbench.search.searching')}
+          </p>
+        ) : search.isError ? (
+          <p role="alert" className={cls('error', 'pickerNote')}>
+            {t('workbench.search.failed', { message: search.error.message })}
           </p>
         ) : matches.length === 0 ? (
           <p className={cls('muted', 'pickerNote')}>{t('workbench.search.none')}</p>
@@ -276,7 +273,6 @@ function SearchPane({
             </ul>
           </>
         )}
-        <NotReadAgain unanswered={unanswered} />
       </div>
     </>
   );

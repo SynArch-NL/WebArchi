@@ -1,6 +1,6 @@
 # Commit summary: a panel keeps what it shows when a later read of it gets no answer (#596)
 
-Closes #596. It builds on #571 (`commit-summary-571-typed-field-applies.md`), whose fields it keeps, and on #580 (`commit-summary-580-session-read-fails.md`), whose rule for the session and the open model it extends to the panels.
+Closes #596, with the lists, the pickers, and the dialogs that have since got [a pull request of their own](commit-summary-596-panel-keeps-content-two-pull-requests.md). It builds on #571 (`commit-summary-571-typed-field-applies.md`), whose fields it keeps, and on #580 (`commit-summary-580-session-read-fails.md`), whose rule for the session and the open model it extends to the panels.
 
 ## Scope
 

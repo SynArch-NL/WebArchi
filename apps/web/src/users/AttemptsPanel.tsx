@@ -10,11 +10,9 @@ import type { AttemptRecord, DirectoryEntry } from '@webarchi/app-api-client';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { panelReads } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
-import { NotReadAgain, useKept } from '../KeptContent.tsx';
 import styles from '../Screen.module.css';
 import { currentPasswordMessage } from '../session/CurrentPassword.tsx';
 import sessionStyles from '../session/Session.module.css';
@@ -39,14 +37,11 @@ function addressOf(
 export function LinkAttemptDialog({
   attempt,
   users,
-  unanswered,
   onClose,
   onLinked,
 }: {
   readonly attempt: AttemptRecord;
   readonly users: readonly DirectoryEntry[];
-  /** Why the attempts could not be read again. */
-  readonly unanswered?: readonly Error[];
   readonly onClose: () => void;
   readonly onLinked: (user: DirectoryEntry) => void;
 }) {
@@ -57,7 +52,6 @@ export function LinkAttemptDialog({
   const [currentPassword, setCurrentPassword] = useState('');
   const own = useSessionUser()?.id === userId;
   const link = useLinkIdentity();
-  const kept = useKept(unanswered);
   const modal = useModalDialog(onClose, { first: select });
 
   return (
@@ -124,12 +118,11 @@ export function LinkAttemptDialog({
               t('admin.attempts.linkFailed', { message: messageOf(link.error) })}
           </p>
         )}
-        <NotReadAgain dialog unanswered={unanswered} />
         <div className={dialogStyles.buttons}>
           <button
             type="submit"
             className={dialogStyles.button}
-            disabled={kept || link.isPending || userId === ''}
+            disabled={link.isPending || userId === ''}
           >
             {link.isPending ? t('admin.attempts.linking') : t('admin.attempts.linkSubmit')}
           </button>
@@ -157,9 +150,6 @@ export function AttemptsPanel({
 }) {
   const { t, i18n } = useTranslation();
   const attempts = useAttempts();
-  const { failed, unanswered } = panelReads(attempts);
-  const read = failed === undefined && attempts.data !== undefined;
-  const kept = unanswered.length > 0;
   const [linking, setLinking] = useState<AttemptRecord | undefined>();
   const dateFormat = new Intl.DateTimeFormat(i18n.language, {
     dateStyle: 'medium',
@@ -174,15 +164,15 @@ export function AttemptsPanel({
       </div>
       <p className={styles.intro}>{t('admin.attempts.intro', { name: providerName })}</p>
       {attempts.isPending ? <p role="status">{t('admin.attempts.loading')}</p> : null}
-      {failed === undefined ? null : (
+      {attempts.isError ? (
         <p role="alert" className={styles.error}>
-          {t('admin.attempts.failed', { message: messageOf(failed) })}
+          {t('admin.attempts.failed', { message: messageOf(attempts.error) })}
         </p>
-      )}
-      {read && items.length === 0 ? (
+      ) : null}
+      {attempts.isSuccess && items.length === 0 ? (
         <p className={styles.state}>{t('admin.attempts.empty')}</p>
       ) : null}
-      {read && items.length > 0 ? (
+      {attempts.isSuccess && items.length > 0 ? (
         <table className={styles.table}>
           <thead>
             <tr>
@@ -206,7 +196,6 @@ export function AttemptsPanel({
                   <button
                     type="button"
                     className={styles.link}
-                    disabled={kept}
                     aria-label={t('admin.attempts.linkOf', { subject: attempt.subject })}
                     onClick={() => {
                       setLinking(attempt);
@@ -217,7 +206,6 @@ export function AttemptsPanel({
                   <button
                     type="button"
                     className={styles.link}
-                    disabled={kept}
                     aria-label={t('admin.attempts.newUserOf', { subject: attempt.subject })}
                     onClick={() => {
                       onNewUser(attempt);
@@ -231,12 +219,10 @@ export function AttemptsPanel({
           </tbody>
         </table>
       ) : null}
-      <NotReadAgain unanswered={unanswered} />
       {linking === undefined ? null : (
         <LinkAttemptDialog
           attempt={linking}
           users={users}
-          unanswered={unanswered}
           onClose={() => {
             setLinking(undefined);
           }}

@@ -82,11 +82,6 @@
   cursor: pointer;
 }
 
-.linkButton:disabled {
-  color: var(--color-muted);
-  cursor: default;
-}
-
 .managerButtons {
   display: flex;
   gap: 8px;
