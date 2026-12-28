@@ -30,7 +30,6 @@ import {
   createRelationshipGraph,
   defaultFolderType,
   defaultName,
-  existingRelationshipsOfType,
   getViewpoint,
   isAllowedConcept,
   PLAIN_CONNECTION,
@@ -49,7 +48,7 @@ import type { TFunction } from 'i18next';
 import { useRef, useState, type RefObject } from 'react';
 
 import type { EditingActions } from '../editing/EditingContext.tsx';
-import { relationshipLabel, type ConnectionEdits } from '../views/connectionEdits.ts';
+import { typesGoBy, type ConnectionEdits } from '../views/connectionEdits.ts';
 import { magicContainerAt } from '../views/magicConnector.ts';
 import { wasDropped, whenDropped, type PlaceInOrder, type ViewEdits } from '../views/viewEdits.ts';
 import type { ConnectMode } from './AddPicker.tsx';
@@ -117,15 +116,6 @@ export interface TouchConnect {
   }) => void;
   /** Connects to a new element of an entry, named or not; answers whether it was asked for. */
   readonly chooseNew: (entry: NewEntry, name: string) => boolean;
-}
-
-/** The labels of the relationships that concepts' relations hold, as the classic shell names them. */
-function relationshipLabels(relations: readonly (readonly Relation[])[]): Map<string, string> {
-  return new Map(
-    relations.flatMap((items) =>
-      items.map(({ relationship }) => [relationship.id, relationshipLabel(relationship)] as const),
-    ),
-  );
 }
 
 /**
@@ -267,19 +257,13 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     target: ConceptRef,
     dropped: AbortSignal,
     targetName?: string,
-  ): Promise<
-    | {
-        readonly option: RelationshipOption;
-        readonly relations: readonly (readonly Relation[])[];
-      }
-    | undefined
-  > => {
+  ): Promise<RelationshipOption | undefined> => {
     if (matrix === undefined) {
       return undefined;
     }
     let relations: Relation[][];
     try {
-      relations = await connections.readRelations([source.id, target.id]);
+      relations = await edits.readRelationships(...typesGoBy(source, target));
     } catch (error: unknown) {
       editing.report(t('editing.labels.createConnection'), error);
       return undefined;
@@ -302,7 +286,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       () => questions.askRelationship(nameOf(source), nameOf(target, targetName), options, dropped),
       undefined,
     );
-    return option === undefined || wasDropped(dropped) ? undefined : { option, relations };
+    return wasDropped(dropped) ? undefined : option;
   };
 
   /** A connection between two components that the view shows: a relationship's, or a plain one. */
@@ -324,11 +308,10 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
         );
         return;
       }
-      const chosen = await relationshipBetween(sourceId, source, target, gesture.dropped);
-      if (chosen === undefined) {
+      const option = await relationshipBetween(sourceId, source, target, gesture.dropped);
+      if (option === undefined) {
         return;
       }
-      const { option } = chosen;
       await connections.writeConnection(
         option.type,
         undefined,
@@ -360,7 +343,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     const gesture = edits.placeInOrder();
     let relations: Relation[][];
     try {
-      relations = await connections.readRelations([source.id]);
+      relations = await edits.readRelationships(...typesGoBy(source));
     } catch (error: unknown) {
       gesture.end();
       editing.report(t('editing.labels.createConnection'), error);
@@ -486,7 +469,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
   ) => {
     const { dropped } = opened.gesture;
     const target: ConceptRef = { id: element.id, type: element.type as ConceptType };
-    const chosen = await relationshipBetween(
+    const option = await relationshipBetween(
       opened.sourceId,
       opened.source,
       target,
@@ -494,10 +477,9 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       element.name,
     );
     const scene = sceneNow();
-    if (chosen === undefined || scene === undefined) {
+    if (option === undefined || scene === undefined) {
       return;
     }
-    const { option, relations } = chosen;
     // An element that the view shows is connected where it is.
     const shown = scene.objects.find((object) => object.elementId === element.id);
     if (shown !== undefined) {
@@ -513,38 +495,12 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     }
     // Otherwise its object comes with the connection, and with the relationship unless one of
     // the type exists between the two and the user references it.
-    const from = option.reverse ? target : opened.source;
-    const to = option.reverse ? opened.source : target;
-    const labels = relationshipLabels(relations);
-    const existing = existingRelationshipsOfType(
-      graphWith(relations, sceneNow() ?? scene, opened.sourceId),
-      from,
-      to,
-      option.type,
-    );
-    const referenced =
-      existing.length === 0
-        ? undefined
-        : await edits.ask<string | undefined | null>(
-            'connection',
-            () =>
-              questions.askExisting(
-                {
-                  type: defaultName(option.type),
-                  relationshipType: option.type,
-                  source: option.reverse ? element.name : nameOf(opened.source),
-                  target: option.reverse ? nameOf(opened.source) : element.name,
-                  relationships: existing.map((each) => ({
-                    id: each.id,
-                    label: labels.get(each.id) ?? defaultName(each.type),
-                  })),
-                },
-                dropped,
-              ),
-            null,
-          );
+    const near = { concept: opened.source, name: nameOf(opened.source) };
+    const far = { concept: target, name: element.name };
+    const [from, to] = option.reverse ? [far, near] : [near, far];
+    const shows = await connections.relationshipFor(option.type, from, to, opened.gesture);
     // The question closed with the gesture, or with the view: it makes nothing.
-    if (wasDropped(dropped) || referenced === null) {
+    if (shows === undefined) {
       return;
     }
     const ids = { object: createArchiId(), connection: createArchiId() };
@@ -561,10 +517,10 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
           edits.newFigure(element.type),
         ),
         element: { id: element.id, type: element.type as ElementType },
-        relationship:
-          referenced === undefined
-            ? { create: true, type: option.type, id: createArchiId() }
-            : { create: false, type: option.type, id: referenced },
+        relationship: {
+          ...(shows.create ? { create: true, id: createArchiId() } : shows),
+          type: option.type,
+        },
         reverse: option.reverse,
         ids,
       },

@@ -5,9 +5,10 @@
 
 import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { TREE_DRAG_FORMAT, treeDragModelFormat } from '@webarchi/editing';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 
-import { FRESH_FOR_MS, queryKeys } from '../src/api/queries.ts';
+import { FRESH_FOR_MS, queryKeys, relationsQuery } from '../src/api/queries.ts';
 import { closeExchangeDialog } from '../src/exchange/exchangeDialogs.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import { FakeEventSource } from './fakeEventSource.ts';
@@ -133,6 +134,25 @@ export const drag = (id: string, dx: number, dy: number) => {
   point('pointermove', to);
   point('pointerup', to);
 };
+/** Drops an element from the model tree, a relationship by an ID as `r1`, or a view by one as `v1`. */
+export const drop = (id: string, at: { clientX: number; clientY: number; ctrlKey?: boolean }) => {
+  const event = new MouseEvent('drop', { bubbles: true, cancelable: true, ...at });
+  const item = /^r\d/.test(id)
+    ? { id, kind: 'relationship', type: 'CompositionRelationship' }
+    : /^v\d/.test(id)
+      ? { id, kind: 'view', type: 'ArchimateDiagramModel' }
+      : { id, kind: 'element', type: 'BusinessService' };
+  Object.defineProperty(event, 'dataTransfer', {
+    value: {
+      types: [TREE_DRAG_FORMAT, treeDragModelFormat(fixtures.MODEL_ID)],
+      dropEffect: 'move',
+      getData: () => JSON.stringify({ modelId: fixtures.MODEL_ID, items: [item] }),
+    },
+  });
+  host().dispatchEvent(event);
+};
+/** Above and left of the view's origin, where no object is. */
+export const OUTSIDE = { clientX: -50, clientY: -50 };
 export const undo = () => {
   fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
 };
@@ -179,6 +199,10 @@ export const reopenView = async () => {
 /** What is read stays fresh, as in the app, so that a gesture takes it from the cache. */
 export const answersStayFresh = () => {
   client.setDefaultOptions({ queries: { retry: false, staleTime: FRESH_FOR_MS } });
+};
+/** Has the relationships of concepts read, as a gesture before or a selection does. */
+export const relationsRead = async (...conceptIds: readonly string[]) => {
+  await Promise.all(conceptIds.map((id) => client.query(relationsQuery(fixtures.MODEL_ID, id))));
 };
 /** Lets the client forget what it read of the view, as it does a while after the view closed. */
 export const forgetRead = () => {
