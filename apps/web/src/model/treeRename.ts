@@ -4,8 +4,9 @@
 // it; line breaks and characters that XML cannot hold are left out; an unchanged name makes no
 // edit. The version that the rename expects is read when the rename starts. A name that is typed as the
 // tree goes, as it could not be read again, or as another row is renamed, follows the rule of the fields
-// (`model/leaving.ts`). The classic shell's model tree renames with it; the touch shell renames an object
-// in its details (`useRenameSelection` of `propertyEdits.ts`).
+// (`model/leaving.ts`): the user's own rename of another row is going on to something else, and that of a
+// new object, which the app starts, is not. The classic shell's model tree renames with it; the touch
+// shell renames an object in its details (`useRenameSelection` of `propertyEdits.ts`).
 
 import { useQueryClient } from '@tanstack/react-query';
 import { nameText } from '@webarchi/editing';
@@ -39,7 +40,7 @@ export function useInlineRename(input: InlineRenameInput) {
   const { t } = useTranslation();
   const { modelId } = input;
   const client = useQueryClient();
-  const { run, report, leaving, fieldGoes } = useEditingActions();
+  const { run, report, leaving, fieldGoes, dropTyping } = useEditingActions();
   const kept = useKept();
   const [renaming, setRenaming] = useState<Renaming | undefined>(undefined);
   // The rename under way, also for a blur that comes after Enter has ended it.
@@ -109,14 +110,14 @@ export function useInlineRename(input: InlineRenameInput) {
       // A failed read shows when the rename is applied.
       expected.catch(() => undefined);
       const name = nameOf(item);
-      // The name before is left as the user goes on to another one, also when its row is out of sight.
+      // Of a rename that the app starts by itself, as of a new object, or of a name that stands no more.
       const before = held();
       if (before !== undefined) {
-        leaving(commit, before);
+        dropTyping(before);
       }
       update({ id: rowId, original: name, value: name, expected });
     },
-    [modelId, client, held, leaving, commit],
+    [modelId, client, held, dropTyping],
   );
 
   /** The rename as a field that can go; `nameNow` answers the name that its row has now. */
@@ -128,5 +129,13 @@ export function useInlineRename(input: InlineRenameInput) {
     stands: () => session.current?.original === nameNow(),
   });
 
-  return { renaming, start, change, cancel, commit, field };
+  /** The user goes on to rename another row: the name before applies, also when its row is out of sight. */
+  const goOn = (nameNow: () => string) => {
+    const before = held();
+    if (before !== undefined && field(nameNow).stands()) {
+      leaving(commit, before);
+    }
+  };
+
+  return { renaming, start, change, cancel, commit, field, goOn };
 }

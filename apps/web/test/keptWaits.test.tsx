@@ -1062,25 +1062,16 @@ describe('a model tree that is filtered and could not be read again (#596)', () 
     expect(screen.getByRole('textbox', { name: 'New name' })).toHaveProperty('value', name);
   };
 
-  it.each([
-    { and: 'is applied', gone: false },
-    { and: 'is told of when the app-api finds it gone', gone: true },
-  ])('a name whose row is not in the answer $and, as another row is renamed', async ({ gone }) => {
+  it('drops a name whose row is not in the answer, as another row is renamed', async () => {
     const { sent, field, answer } = await leftRename(nothing);
     customerNow();
     await answer();
     expect(field.isConnected).toBe(false);
-    if (gone) {
-      server.use(
-        http.post('*/api/models/:modelId/operations', () =>
-          refused(404, 'ObjectNotFound', 'No concept 521'),
-        ),
-      );
-    }
+    expect(notices()).toEqual([]);
     renameAnother('Customer File');
     await settled();
-    expect(sent).toMatchObject(gone ? [] : [NAMED]);
-    expect(notices()).toEqual(gone ? told : []);
+    expect(sent).toEqual([]);
+    expect(notices()).toEqual(told);
   });
 
   it('applies a name that was left as another row is renamed, while an edit elsewhere is under way', async () => {
@@ -1140,25 +1131,25 @@ describe('a model tree that is filtered and could not be read again (#596)', () 
     expect(sent).toEqual([]);
   });
 
-  /** The tree filtered to as many views, `View 0` and on. */
-  async function views(count: number) {
+  /** What the search answers from now on: as many views, `View 0` and on, the first by another name. */
+  function viewsFound(count: number, first = 'View 0') {
     const matches = Array.from({ length: count }, (_each, at) => {
-      const name = `View ${String(at)}`;
-      return {
-        id: name,
-        kind: 'view',
-        type: 'SketchModel',
-        name,
-        label: name,
-        text: name,
-        path: [],
-      };
+      const id = `View ${String(at)}`;
+      const name = at === 0 ? first : id;
+      return { id, kind: 'view', type: 'SketchModel', name, label: name, text: name, path: [] };
     });
-    const versions = [{ target: { kind: 'view', id: 'View 0' }, version: 'v0' }];
     server.use(
       http.get(`*/api/models/${MODEL}/search`, () =>
         HttpResponse.json({ total: count, matches, folders: [] }),
       ),
+    );
+  }
+
+  /** The tree filtered to as many views. */
+  async function views(count: number) {
+    viewsFound(count);
+    const versions = [{ target: { kind: 'view', id: 'View 0' }, version: 'v0' }];
+    server.use(
       http.get(`*/api/models/${MODEL}/versions`, () =>
         HttpResponse.json({ items: versions, missing: [] }),
       ),
@@ -1175,9 +1166,12 @@ describe('a model tree that is filtered and could not be read again (#596)', () 
     return client;
   }
 
-  it('applies a name whose row was scrolled out of sight, as another row is renamed', async () => {
+  it.each([
+    { and: 'applies', now: 'View 0', stands: true },
+    { and: 'is dropped after a newer name', now: 'Purchaser', stands: false },
+  ])('a name whose row was scrolled out of sight $and, as another row is renamed', async (each) => {
     const sent = operations();
-    await views(400);
+    const client = await views(400);
     fireEvent.click(row('View 0'));
     fireEvent.keyDown(row('View 0'), { key: 'F2' });
     const field = screen.getByRole('textbox', { name: 'New name' });
@@ -1188,10 +1182,14 @@ describe('a model tree that is filtered and could not be read again (#596)', () 
     await waitFor(() => {
       expect(field.isConnected).toBe(false);
     });
+    viewsFound(400, each.now);
+    await readAgain(client);
     renameAnother('View 300');
     await settled();
-    expect(sent).toMatchObject([{ type: 'rename', name: 'Buyer', expected: 'v0' }]);
-    expect(notices()).toEqual([]);
+    expect(sent).toMatchObject(
+      each.stands ? [{ type: 'rename', name: 'Buyer', expected: 'v0' }] : [],
+    );
+    expect(notices()).toEqual(each.stands ? [] : told);
   });
 
   it('opens a hundred views that were asked for, as that edits nothing', async () => {

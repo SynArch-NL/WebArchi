@@ -488,6 +488,9 @@ export function TreeRows({
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | undefined>(undefined);
   const rename = useInlineRename({ modelId });
   const renamed = rename.renaming;
+  /** The name that the object being renamed has now. */
+  const nameOfRenamed = () =>
+    renamed === undefined ? '' : nameOf(tree.getItemInstance(renamed.id).getItemData());
   const items = tree.getItems();
   // The key of each row is its item's ID, made unique for an item that shows twice for a moment
   // (one folder's answer in before another's), because rows that share a key would stay behind.
@@ -628,6 +631,7 @@ export function TreeRows({
       case 'rename': {
         const [only] = selection;
         if (selection.length === 1 && only !== undefined) {
+          rename.goOn(nameOfRenamed);
           rename.start(only.getItemData(), only.getId());
         }
         break;
@@ -869,9 +873,7 @@ export function TreeRows({
           );
         })}
       </div>
-      {renamed === undefined ? null : (
-        <Leave {...rename.field(() => nameOf(tree.getItemInstance(renamed.id).getItemData()))} />
-      )}
+      {renamed === undefined ? null : <Leave {...rename.field(nameOfRenamed)} />}
       {remove.dialog}
       {generate.dialog}
       {menuAt === undefined ? null : (

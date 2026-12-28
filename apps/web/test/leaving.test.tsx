@@ -504,7 +504,7 @@ describe.each(FIELDS)('$name that is typed when its field goes (#571)', (each) =
       }
       const field = shell === 'touch' ? each.touch.field : each.classic.field;
       const told = [
-        dropped(`${field.replace(/^Choose |:$/g, '')} "${each.text.replace('\n', ' ')}"`),
+        dropped(`${field.replace(/^Choose |:$/g, '')} "${each.text.replaceAll('\n', ' ')}"`),
       ];
 
       it.each([true, false])(
