@@ -5,7 +5,7 @@
 // or the Magic Connector's menu, asked by a gesture that holds a place in the view's order. The menu would
 // lie under a dialog that opened with it, and a press in the dialog would close it. Both are answered, or
 // end without an answer, and what waits behind them is stored in the order in which the user made it. Two
-// of the gestures' questions are in `views.test.tsx`, and those of the touch shell in
+// menus of the Magic Connector are in `views.test.tsx`, and the questions of the touch shell in
 // `touchConnectDropped.test.tsx`.
 
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -34,6 +34,7 @@ import {
   CLIENT,
   holdClient,
   MAGIC,
+  MAGIC_OF_SERVICES,
   NEW_CONNECTION,
   RECONNECT,
   reconnects,
@@ -69,15 +70,16 @@ const escape = async (kind: Kind) => {
  */
 const askBoth = async (earlier: Kind, later: Kind, first: Kind) => {
   const [ofEarlier, ofLater] = [gate(), gate()];
+  const [ofClient, ofOthers] = later.ofClient ? [ofLater, ofEarlier] : [ofEarlier, ofLater];
   const stored = await openView();
   server.use(
     http.get('*/api/models/:modelId/concepts/:conceptId/relations', async () => {
-      await ofEarlier.passed;
+      await ofOthers.passed;
       return HttpResponse.json({ items: [] });
     }),
   );
-  holdClient(ofLater);
-  const sent = reconnects(ofEarlier);
+  holdClient(ofClient);
+  const sent = reconnects(ofOthers);
   earlier.ask();
   later.ask();
   // The tool of the palette is put down first.
@@ -102,6 +104,8 @@ const pairs = (
     [ARM, NEW_CONNECTION],
     // One drawn after a reconnect waits for that before it looks for the relationships that exist (#609).
     [RECONNECT, MAGIC],
+    // The other way round, New Connection's question waits for the edit of the menu (#609).
+    [NEW_CONNECTION, MAGIC_OF_SERVICES],
   ] as const
 ).flatMap(([earlier, later]) =>
   [earlier, later].map((first) => {

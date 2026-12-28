@@ -20,11 +20,11 @@ export const useTool = (name: string) => {
     within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', { name }),
   );
 };
-/** Draws with a tool of the palette from Client to ArchiSurance. */
-const connectWith = (tool: string) => {
+/** Draws with a tool of the palette, from Client to ArchiSurance unless other objects are given. */
+const connectWith = (tool: string, from = CLIENT, to = ARCHISURANCE) => {
   useTool(tool);
-  click(CLIENT);
-  click(ARCHISURANCE);
+  click(from);
+  click(to);
 };
 /** Nests a service's object in another service's, for which ARM asks. */
 export const nest = () => {
@@ -61,6 +61,8 @@ export interface Kind {
   readonly stores: Operation['type'];
   /** Whether the edit that asks is under way, so that its view shows no read until the answer. */
   readonly keepsScene: boolean;
+  /** Whether it comes once the relationships of Client are read (`holdClient`). */
+  readonly ofClient: boolean;
 }
 export const ARM: Kind = {
   name: "ARM's question",
@@ -70,6 +72,7 @@ export const ARM: Kind = {
   answer: ['button', 'OK'],
   stores: 'compound',
   keepsScene: true,
+  ofClient: false,
 };
 export const NEW_CONNECTION: Kind = {
   name: "Archi's New Connection question",
@@ -81,6 +84,7 @@ export const NEW_CONNECTION: Kind = {
   answer: ['button', 'New'],
   stores: 'compound',
   keepsScene: false,
+  ofClient: true,
 };
 export const MAGIC: Kind = {
   name: "the Magic Connector's menu",
@@ -92,6 +96,15 @@ export const MAGIC: Kind = {
   answer: ['menuitem', 'Serves'],
   stores: 'compound',
   keepsScene: false,
+  ofClient: true,
+};
+/** The menu between two services, whose relationships come apart from those of Client. */
+export const MAGIC_OF_SERVICES: Kind = {
+  ...MAGIC,
+  ask: () => {
+    connectWith('Magic Connector', SECOND, THIRD);
+  },
+  ofClient: false,
 };
 export const RECONNECT: Kind = {
   name: 'the warning before a reconnect',
@@ -101,6 +114,7 @@ export const RECONNECT: Kind = {
   answer: ['button', 'Yes'],
   stores: 'reconnect',
   keepsScene: true,
+  ofClient: false,
 };
 export const kinds: readonly Kind[] = [ARM, NEW_CONNECTION, MAGIC, RECONNECT];
 

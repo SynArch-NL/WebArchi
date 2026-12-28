@@ -28,18 +28,29 @@ import type * as ConnectTargetsModule from '../src/touch/connectTargets.ts';
 import { storedView, type StoredView } from './storedView.ts';
 import { reconnects } from './viewQuestions.ts';
 
-/** Whether working out the targets of `⊕`'s picker throws, for a gesture that fails after its read. */
-const targetsThrow = vi.hoisted(() => ({ on: false }));
+/**
+ * The working out of the targets of `⊕`: whether it throws for the picker, for a gesture that fails after
+ * its read; what runs once it is done, before the picker shows; and whether one relationship is valid.
+ */
+const targets = vi.hoisted((): { throws: boolean; done?: () => void; one: boolean } => ({
+  throws: false,
+  one: false,
+}));
 vi.mock('../src/touch/connectTargets.ts', async (load) => {
   const actual = await load<typeof ConnectTargetsModule>();
   return {
     ...actual,
     connectTargets: (...args: Parameters<typeof actual.connectTargets>) => {
-      if (targetsThrow.on) {
+      if (targets.throws) {
         throw new Error('The targets cannot be worked out');
+      }
+      if (targets.done !== undefined) {
+        queueMicrotask(targets.done);
       }
       return actual.connectTargets(...args);
     },
+    optionsBetween: (...args: Parameters<typeof actual.optionsBetween>) =>
+      actual.optionsBetween(...args).slice(0, targets.one ? 1 : undefined),
   };
 });
 
@@ -59,7 +70,9 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   resetShell();
-  targetsThrow.on = false;
+  targets.throws = false;
+  targets.one = false;
+  delete targets.done;
 });
 
 /** Shows the Layered View in the touch shell to an editor, and answers with its engine's SVG. */
@@ -588,7 +601,7 @@ describe("a drag while `⊕`'s gesture reads the relationships in the touch shel
 
   it('sends the drag when the picker fails after the read, and says so', async () => {
     const held = heldRelations();
-    targetsThrow.on = true;
+    targets.throws = true;
     try {
       await draggedWhileReading(held);
       await waitFor(() => {
@@ -940,6 +953,34 @@ describe('two questions of one view in the touch shell (#619)', () => {
     // The canvas under the picker of `Add…` took no drag.
     await waitFor(() => {
       expect(sent).toEqual(['compound', 'compound']);
+    });
+  });
+
+  it('a picker whose turn comes as that of `Add…` closes shows', async () => {
+    const { sent, letOthers } = await askAll(['picker', 'Add…'], 'Add…', ['Add to View', 'Close']);
+    targets.done = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    };
+    await letOthers('picker');
+    expect(dialog('Add to View')).toBeNull();
+    await answer(PICKER);
+    await answer(ofPicker);
+    await waitFor(() => {
+      expect(sent).toEqual(['compound']);
+    });
+  });
+
+  it('a `⊕` for which one relationship is valid waits for no question', async () => {
+    targets.one = true;
+    const { sent, letOthers } = await askAll(['connect', 'picker'], 'picker', PICKER);
+    await letOthers('connect');
+    await waitFor(() => {
+      expect(sent).toEqual(['compound']);
+    });
+    const open = await screen.findByRole('dialog', { name: PICKER[0] });
+    fireEvent.click(within(open).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(sent).toEqual(['compound', 'setBounds']);
     });
   });
 

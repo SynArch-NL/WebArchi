@@ -251,6 +251,21 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     },
   };
 
+  /** The one relationship that is valid, for which no question waits, or the one that the user chooses. */
+  const chosenOf = async (
+    source: string,
+    target: string,
+    options: readonly RelationshipOption[],
+    dropped: AbortSignal,
+  ): Promise<RelationshipOption | undefined> =>
+    options.length > 1
+      ? edits.ask(
+          () => questions.askRelationship(source, target, options, dropped),
+          undefined,
+          () => wasDropped(dropped),
+        )
+      : options[0];
+
   /** The relationship that the user chooses between two concepts, after their relations are read. */
   const relationshipBetween = async (
     sourceId: string,
@@ -282,11 +297,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       );
       return undefined;
     }
-    const option = await edits.ask(
-      () => questions.askRelationship(nameOf(source), nameOf(target, targetName), options, dropped),
-      undefined,
-      () => wasDropped(dropped),
-    );
+    const option = await chosenOf(nameOf(source), nameOf(target, targetName), options, dropped);
     return wasDropped(dropped) ? undefined : option;
   };
 
@@ -579,16 +590,11 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     options: readonly RelationshipOption[],
   ) => {
     const { dropped } = opened.gesture;
-    const option = await edits.ask(
-      () =>
-        questions.askRelationship(
-          nameOf(opened.source),
-          name === '' ? (entry.profile?.name ?? defaultName(entry.elementType)) : name,
-          options,
-          dropped,
-        ),
-      undefined,
-      () => wasDropped(dropped),
+    const option = await chosenOf(
+      nameOf(opened.source),
+      name === '' ? (entry.profile?.name ?? defaultName(entry.elementType)) : name,
+      options,
+      dropped,
     );
     const scene = sceneNow();
     // The question closed with the gesture, or with the view: it makes nothing.
@@ -622,10 +628,11 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     picking,
     // The picker reports its close before the choice that closed it: the choice, in the same
     // task, takes the gesture over (`takePicking`), and a close alone ends it.
-    // One that waits for its turn stays: that of `Add…` closes through this too.
+    // One that waits for its turn stays, and so does one that takes it at this moment: that of `Add…`
+    // closes through this too.
     closePicker: () => {
       const open = picking;
-      setPicking(undefined);
+      setPicking((now) => (now === open ? undefined : now));
       queueMicrotask(() => {
         if (open !== undefined) {
           endPicker(open.gesture);
