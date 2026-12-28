@@ -1,10 +1,15 @@
-# Commit summary: the decision on a question behind another tab, and the notice of a dropped text (#573)
+# Commit summary: the decisions on a question behind another tab, and the notice of a dropped text (#573)
 
-The owner decided on 2026-12-28 how the user learns of a question in a view behind another tab: by a message that names the view, with a button that shows it, and by the title of its tab. That is what this pull request does already, so only its record changes. The merge commit before this one brings the last state of #571.
+The owner decided two things on 2026-12-28, both as this pull request does already, so only their record changes:
+
+- **How the user learns of a question in a view behind another tab:** by a message that names the view, with a button that shows it, and by the title of its tab.
+- **When the user sees what they make in the view in front meanwhile:** at once, and not after the answer. The view that asks keeps the scene of its question, and a change by someone else to what the question is about is a conflict.
+
+The merge of #571 brings its last state.
 
 ## Scope
 
-- `docs/adr/0014-operations-api.md` names the owner's decision.
+- `docs/adr/0014-operations-api.md` names both decisions, and `docs/performance-plan.md` (C2) has the exception to the reads that wait.
 - The merge of #571: a field tells what it holds, so that a notice can say what was dropped. The text fields follow the shared rule of `apps/web/src/model/appliedValue.ts` since #573, so for them too what they hold is asked of that rule (`changes`), as the number fields and the swatches do.
 
 ## Tests
