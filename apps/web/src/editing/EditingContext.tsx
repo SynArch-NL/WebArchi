@@ -97,7 +97,7 @@ import { markDeleted } from '../model/lostAccess.ts';
 import { sessionNow } from '../session/session.ts';
 import { AddedObjects } from './addedObjects.ts';
 import { AskedOrder, turnIn, type AskedEdit, type Turn, type ViewOrders } from './askedOrder.ts';
-import { forgetDropped, useDroppedTyping, type Typing } from './droppedTyping.ts';
+import { useDroppedTyping, type Typing } from './droppedTyping.ts';
 import {
   HistorySteps,
   ShownEdits,
@@ -111,6 +111,8 @@ import { applyOperation, OperationFailure } from './operations.ts';
 export interface Notice {
   readonly id: number;
   readonly text: string;
+  /** What it tells as dropped from the open model (`editing/droppedTyping.ts`). */
+  readonly dropped: readonly Typing[];
 }
 
 // The editing of a model is split by how often its parts change (performance plan D3, #212), so
@@ -1087,9 +1089,15 @@ export function EditingProvider({
     known.current = lastChange;
   }, [lastChange]);
 
+  /** The notices as they are now, also before they are drawn (`droppedTyping.ts`). */
+  const showing = useRef<readonly Notice[]>([]);
+  const show = useCallback((next: readonly Notice[]) => {
+    showing.current = next;
+    setNotices(next);
+  }, []);
   // After the end (#415), as an edit refused late, nobody sees a notice and none is set.
   const notify = useCallback(
-    (text: string) => {
+    (text: string, dropped: readonly Typing[] = []) => {
       if (life.ended()) {
         return;
       }
@@ -1098,15 +1106,18 @@ export function EditingProvider({
       life.rest();
       serial.current += 1;
       const id = serial.current;
-      setNotices((current) => [...current, { id, text }].slice(-MAX_NOTICES));
+      show([...showing.current, { id, text, dropped }].slice(-MAX_NOTICES));
     },
-    [life],
+    [life, show],
   );
-  const dropTyping = useDroppedTyping(notify);
-  const dismiss = useCallback((id: number) => {
-    forgetDropped();
-    setNotices((current) => current.filter((notice) => notice.id !== id));
-  }, []);
+  const dismiss = useCallback(
+    (id: number) => {
+      show(showing.current.filter((notice) => notice.id !== id));
+    },
+    [show],
+  );
+  const shownDropped = useCallback(() => showing.current.flatMap(({ dropped }) => dropped), []);
+  const dropTyping = useDroppedTyping(modelId, notify, shownDropped);
 
   /** What waits in the views before it reaches the stack (`queueBehind`). */
   const waits = useRef(new Set<{ readonly owner: object; readonly take: () => Turn }>());

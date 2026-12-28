@@ -70,6 +70,8 @@ interface Editing {
   readonly owners: readonly Owner[];
   readonly column: Column;
   readonly text: string;
+  /** Whether the user changed the text: a value that differs between several objects shows empty. */
+  readonly changed: boolean;
 }
 
 export function PropertiesTab() {
@@ -138,7 +140,8 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       setPendingNew(undefined);
       setSelected(new Set([pendingNew.at]));
       if (row !== undefined && focusIsFree(pendingNew.from)) {
-        setEditing({ row: pendingNew.at, shown: row, owners, column: 'key', text: row.key });
+        const at = { row: pendingNew.at, shown: row, owners };
+        setEditing({ ...at, column: 'key', text: row.key, changed: false });
       }
     }
   }, [pendingNew, rows, owners]);
@@ -152,6 +155,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
         owners,
         column,
         text: column === 'key' ? shown.key : (shown.value ?? ''),
+        changed: false,
       });
     }
   };
@@ -196,13 +200,13 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     }
   };
 
-  /** What is typed in the cell. A value of several objects that differs shows empty: nobody typed that. */
+  /** What is typed in the cell, also when the user emptied one that showed empty for several objects. */
   const heldInCell = () => {
-    if (editing === undefined || editing === ended.current) {
+    if (editing === undefined || editing === ended.current || !editing.changed) {
       return undefined;
     }
     const { column, shown, text } = editing;
-    return text === (column === 'key' ? shown.key : (shown.value ?? ''))
+    return text === (column === 'key' ? shown.key : shown.value)
       ? undefined
       : { field: t(`properties.table.${column}Field`), text };
   };
@@ -336,7 +340,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
           event.currentTarget.select();
         }}
         onChange={(event) => {
-          setEditing({ ...editing, text: nameText(event.currentTarget.value) });
+          setEditing({ ...editing, text: nameText(event.currentTarget.value), changed: true });
         }}
         onKeyDown={(event) => {
           event.stopPropagation();

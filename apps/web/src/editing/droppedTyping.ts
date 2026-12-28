@@ -3,9 +3,12 @@
 // (`model/leaving.ts`), and one short notice of the editing says what went with it, so that the user can
 // type it again. What goes at once, in one change of the screen, is told in one notice.
 //
-// The notices go with the open model. When the user lost the model itself, the library tells of the text
-// beside that (`model/lostAccess.ts`). A screen that failed says itself that a text is lost (#328), and
-// after the end of a session, or a change of its user, nothing is told: the text was that user's.
+// The notices go with the open model. What was dropped as the model itself closed shows in none, so its
+// editing leaves it for the screen that comes next, which takes it once and tells it: the library of
+// either shell (`model/lostAccess.ts`), or the editing of the next model. When the user lost the model,
+// the library also tells what its notices still did, as the user did not leave them. A screen that
+// failed says itself that a text is lost (#328), and takes it. After the end of a session, or a change
+// of its user, nothing is told: the text was that user's.
 
 import type { TFunction } from 'i18next';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -23,15 +26,31 @@ export interface Typing {
 /** The most characters of a text that a notice shows. */
 export const SHOWN_TYPING_LENGTH = 80;
 
-/** What the open model dropped last, until the user puts a notice away. */
-let last: readonly Typing[] | undefined;
-export const forgetDropped = (): void => {
-  last = undefined;
-};
-forgetAtSessionEnd(forgetDropped);
+/** What the editing of a model leaves as it closes, until the screen that comes next takes it. */
+let left:
+  | {
+      readonly modelId: string;
+      /** What its notices that still showed told as dropped there. */
+      readonly shown: readonly Typing[];
+      /** What was dropped there, and no notice told. */
+      readonly untold: readonly Typing[];
+    }
+  | undefined;
+forgetAtSessionEnd(() => {
+  left = undefined;
+});
 
-/** What the open model dropped last, for the library. */
-export const lastDropped = (): readonly Typing[] | undefined => last;
+/**
+ * What the model that closed last leaves to tell, once: what no notice told there, and also what its
+ * notices still showed when it is the model `lost`, whose access the user lost.
+ */
+export function takeDropped(lost?: string): readonly Typing[] {
+  const taken = left;
+  left = undefined;
+  return taken === undefined
+    ? []
+    : [...(taken.modelId === lost ? taken.shown : []), ...taken.untold];
+}
 
 /** The notice of what was dropped: each field with its text, on one line and cut when it is long. */
 export function droppedNotice(dropped: readonly Typing[], t: TFunction): string {
@@ -47,24 +66,43 @@ export function droppedNotice(dropped: readonly Typing[], t: TFunction): string 
   return t('editing.typingDropped', { what: what.join(', ') });
 }
 
-/** Answers what takes in a text that is dropped, and has `notify` tell of those that go at once. */
-export function useDroppedTyping(notify: (text: string) => void): (typing: Typing) => void {
+/**
+ * Answers what takes in a text that the open model drops, and has `notify` tell of those that go at
+ * once, with the texts. `shown` answers those whose notice still shows.
+ */
+export function useDroppedTyping(
+  modelId: string,
+  notify: (text: string, dropped?: readonly Typing[]) => void,
+  shown: () => readonly Typing[],
+): (typing: Typing) => void {
   const { t } = useTranslation();
   const [session] = useState(sessionNow);
-  const together = useRef<Typing[]>([]);
+  const untold = useRef<Typing[]>([]);
   const [times, setTimes] = useState(0);
-  useEffect(forgetDropped, []);
   useEffect(() => {
-    if (together.current.length > 0) {
-      notify(droppedNotice(together.current, t));
-      together.current = [];
+    // Of the model before, so without the texts: this model dropped none of them.
+    const before = takeDropped();
+    if (before.length > 0) {
+      notify(droppedNotice(before, t));
+    }
+    return () => {
+      if (sessionNow() === session) {
+        left = { modelId, shown: shown(), untold: untold.current };
+      }
+      // A refusal answered later is told nowhere (#415): nothing reads what it still adds here.
+      untold.current = [];
+    };
+  }, [modelId, notify, shown, session, t]);
+  useEffect(() => {
+    if (untold.current.length > 0) {
+      notify(droppedNotice(untold.current, t), untold.current);
+      untold.current = [];
     }
   }, [times, notify, t]);
   return useCallback(
     (typing: Typing) => {
       if (sessionNow() === session) {
-        together.current.push(typing);
-        last = together.current;
+        untold.current.push(typing);
         setTimes((before) => before + 1);
       }
     },

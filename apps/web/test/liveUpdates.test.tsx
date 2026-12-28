@@ -180,7 +180,7 @@ describe("another tab's change in the open workbench", () => {
     await waitFor(() => {
       expect(window.location.hash).toBe('#/');
     });
-    expect(takeLostAccess()).toEqual({ name: 'Archisurance', deleted: true });
+    expect(takeLostAccess()).toMatchObject({ name: 'Archisurance', deleted: true });
   });
 
   it('a refused stream reads the model again, and tries again later until the workbench closes', async () => {
