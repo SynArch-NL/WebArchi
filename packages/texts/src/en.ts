@@ -27,6 +27,8 @@ export const en = {
     // answer (#596). Above the panels, `workbench.notReadAgain` tells of the open model's own read.
     notReadAgain:
       'This may be out of date, and nothing can be changed here until it is read again: {{message}}',
+    readAgain: 'Read Again',
+    readingAgain: 'Reading…',
   },
   library: {
     heading: 'Models',

@@ -18,7 +18,13 @@
 // hands its failures over to the panel. So a second one, or another one in its place, does not have the
 // note announced again. A dialog is a place of its own, and has one note: for its own reads, and for
 // those of the panel that opened it, whose object it edits.
+//
+// Its button Read Again (#634) makes the reads that failed again, and no other: nothing here reads by
+// itself. It leaves the focus where it was at a press, so that a field goes on being typed in; the keys
+// take the focus to it, and it goes back with the note. Without a connection the browser makes the read
+// itself once it is back, so there is no button then.
 
+import { useIsFetching, useQueryClient, type Query } from '@tanstack/react-query';
 import {
   createContext,
   useCallback,
@@ -115,16 +121,60 @@ function useRoomForNote(note: RefObject<HTMLElement | null>, message: string | u
   }, [note, message]);
 }
 
-function Note({ error }: { readonly error: Error | undefined }) {
+/** Makes the reads that failed with these again. */
+function ReadAgain({ failures }: { readonly failures: readonly Error[] }) {
   const { t } = useTranslation();
-  const note = useRef<HTMLParagraphElement>(null);
+  const client = useQueryClient();
+  const failed = {
+    predicate: ({ state }: Query) => state.error !== null && failures.includes(state.error),
+  };
+  const reading = useIsFetching(failed) > 0;
+  const button = useRef<HTMLButtonElement>(null);
+  /** What the keys took the focus from. */
+  const from = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const element = button.current;
+    return () => {
+      if (element !== null && element === document.activeElement) {
+        (from.current as HTMLElement | null)?.focus();
+      }
+    };
+  }, []);
+  return (
+    <button
+      ref={button}
+      type="button"
+      className={styles.readAgain}
+      aria-disabled={reading}
+      onFocus={(event) => {
+        from.current = event.relatedTarget;
+      }}
+      onMouseDown={(event) => {
+        event.preventDefault();
+      }}
+      onClick={() => {
+        if (!reading) {
+          void client.refetchQueries(failed);
+        }
+      }}
+    >
+      {t(reading ? 'app.readingAgain' : 'app.readAgain')}
+    </button>
+  );
+}
+
+function Note({ failures }: { readonly failures: readonly Error[] }) {
+  const { t } = useTranslation();
+  const note = useRef<HTMLDivElement>(null);
+  const [error] = failures;
   const message =
     error === undefined ? undefined : error === OFFLINE ? t('session.offline') : messageOf(error);
   useRoomForNote(note, message);
   return message === undefined ? null : (
-    <p ref={note} role="alert" className={styles.note}>
-      {t('app.notReadAgain', { message })}
-    </p>
+    <div ref={note} className={styles.note}>
+      <p role="alert">{t('app.notReadAgain', { message })}</p>
+      {error === OFFLINE ? null : <ReadAgain failures={failures} />}
+    </div>
   );
 }
 
@@ -161,7 +211,7 @@ export function NotReadAgain({
     [handOver, place],
   );
   return handOver === undefined ? (
-    <Note error={current[0] ?? (dialog ? around[0] : undefined)} />
+    <Note failures={dialog ? [...current, ...around] : current} />
   ) : null;
 }
 
