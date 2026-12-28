@@ -52,7 +52,7 @@ export function useDraft<Version>(
   const typedAt = useRef(version);
   /** What was stored, and how often something was read again, when a text was applied last. */
   const appliedOver = useRef<{ readonly value: string; readonly revision: number }>(undefined);
-  const { begin, underWay, changes, apply, giveUp } = useAppliedValue(
+  const { begin, underWay, changes, apply, giveUp, left, stands } = useAppliedValue(
     value,
     (text) => {
       setTyped(false);
@@ -85,6 +85,8 @@ export function useDraft<Version>(
     held: () => (underWay() && changes(draft) ? { field: label, text: draft } : undefined),
     leave,
     giveUp: giveUpTyping,
+    left,
+    stands,
   });
   return {
     draft,

@@ -988,6 +988,41 @@ describe('a menu that is open as its list could not be read again (#596)', () =>
     );
   });
 
+  it('adds and creates nothing in the picker of Add… in the touch shell', async () => {
+    const [add, create] = [vi.fn(), vi.fn(() => false)];
+    const { client } = renderWithProviders(
+      editing(
+        <AddPicker
+          modelId={MODEL}
+          open
+          client={undefined}
+          viewpoint={undefined}
+          profiles={[]}
+          foldersRead
+          inView={new Set()}
+          onClose={nothing}
+          onAdd={add}
+          onCreate={create}
+        />,
+      )(),
+    );
+    await search('Find or name an element', 'client', 'Client, Business Actor');
+    const rows = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Client, Business Actor' }));
+      fireEvent.click(screen.getByRole('button', { name: '"client" as Grouping' }));
+    };
+    const answer = failReads(/\/search\?/);
+    await readAgain(client);
+    rows();
+    expect([...add.mock.calls, ...create.mock.calls]).toEqual([]);
+    answer();
+    await readAgain(client);
+    rows();
+    await settled();
+    expect(add).toHaveBeenCalledOnce();
+    expect(create).toHaveBeenCalledOnce();
+  });
+
   it('has the image of a specialization wait', async () => {
     const { client } = renderWithProviders(
       editing(

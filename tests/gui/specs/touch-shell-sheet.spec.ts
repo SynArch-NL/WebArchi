@@ -8,9 +8,9 @@
 //   it from full (#229);
 // - from 1024 pixels, the panel beside the view does not follow a swipe;
 // - a text that is typed in it stays, at its place on the screen, while the relations of its concept
-//   cannot be read again, and applies as the user goes to the other tab after that; and while the
-//   concept cannot be read after an edit, nothing can be changed in the sheet, and the note about that
-//   covers no control with the focus (#596).
+//   cannot be read again, and applies as the user goes to the other tab after that; while the concept
+//   cannot be read after an edit, nothing can be changed in the sheet, and the note about that covers no
+//   control with the focus; and a text whose field is left meanwhile applies with the next answer (#596).
 // The export passes Archi's checker after every flow.
 
 import { expect, test, type Locator, type Page } from '../test.ts';
@@ -200,7 +200,7 @@ test('keeps a text that is typed while the relations cannot be read again, and a
   await expect(page.getByRole('button', { name: 'Undo Change Documentation' })).toBeEnabled();
 });
 
-test('changes nothing while the concept cannot be read after an edit, and hides no focus (#596)', async ({
+test('changes nothing while the concept cannot be read after an edit, hides no focus, and applies what was left with the answer (#596)', async ({
   page,
 }) => {
   const details = page.getByRole('complementary', { name: 'Details' });
@@ -244,4 +244,29 @@ test('changes nothing while the concept cannot be read after an edit, and hides 
   await expect(note).toHaveCount(0);
   await expect(field).toHaveValue(`${stored} One.`);
   await expect(field).toBeEditable();
+
+  // A text whose field is left while the sheet waits applies with the answer, by itself.
+  await field.press('ControlOrMeta+End');
+  await field.pressSequentially(' Two.');
+  const answerOnceMore = await stopAnswering(page, '**/api/models/*/concepts/**');
+  await returnAfterAMinute(page);
+  await expect(note).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(field).not.toBeFocused();
+  await expect(field).toHaveValue(`${stored} One. Two.`);
+  const applied = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && response.url().endsWith('/operations'),
+  );
+  await answerOnceMore();
+  await returnAfterAMinute(page);
+  const { status, request } = await applied.then((response) => ({
+    status: response.status(),
+    request: response.request().postDataJSON() as unknown,
+  }));
+  expect(status).toBe(200);
+  expect(request).toMatchObject({
+    operation: { type: 'setDocumentation', documentation: `${stored} One. Two.` },
+  });
+  await expect(note).toHaveCount(0);
+  await expect(field).toHaveValue(`${stored} One. Two.`);
 });

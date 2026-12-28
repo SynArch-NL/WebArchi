@@ -76,7 +76,6 @@ test('keeps a text that is typed, with its caret, and changes nothing while the 
   await expect(field).not.toBeEditable();
   await expect(page.getByRole('combobox', { name: 'Specialization:' })).toBeDisabled();
   await page.keyboard.type('more');
-  await page.keyboard.press('ControlOrMeta+Enter');
   await goesOn();
   await expect(page.getByRole('button', { name: /^Undo/ })).toBeDisabled();
 

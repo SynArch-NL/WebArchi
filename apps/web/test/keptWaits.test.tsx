@@ -5,18 +5,22 @@
 // here to a list of the controls that go on meanwhile: those that look, open, or search. So a new
 // control that edits and does not wait fails, as does one that comes or goes with the note. And whatever
 // is pressed, nothing is sent. The lists, the pickers, and the dialogs are held in `keptPlaces.test.tsx`.
+// What becomes of what is typed as the read fails is held here for a cell of the classic table and for a
+// rename in the filtered model tree, and in `leaving.test.tsx` for the fields.
 
-import { useQuery } from '@tanstack/react-query';
+import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import type { ViewContent } from '@webarchi/app-api-client';
+import type { Operation, OperationRequest, ViewContent } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { panelReads } from '../src/api/panelReads.ts';
-import { viewQuery } from '../src/api/queries.ts';
-import { EditingProvider } from '../src/editing/EditingContext.tsx';
+import { queryKeys, viewQuery } from '../src/api/queries.ts';
+import { EditingProvider, useEditingActions } from '../src/editing/EditingContext.tsx';
+import { Notices } from '../src/editing/EditingControls.tsx';
 import { KeptContent } from '../src/KeptContent.tsx';
+import { Place } from '../src/model/leaving.ts';
 import { Browse } from '../src/touch/Browse.tsx';
 import { ConceptDetails, FolderDetails, ModelDetails } from '../src/touch/ObjectDetails.tsx';
 import { StyleDetails } from '../src/touch/StyleFields.tsx';
@@ -38,7 +42,11 @@ import {
   usable,
 } from './failingReads.ts';
 import * as fixtures from './fixtures/archisurance.ts';
+import * as recorded from './fixtures/operations.ts';
+import { gate } from './gate.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
+import { dropped, notices } from './notices.ts';
+import { refused } from './mocks/handlers.ts';
 import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 const MODEL = fixtures.MODEL_ID;
@@ -128,8 +136,8 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-/** Selects an object, and goes. */
-function Choose({ selection }: { selection: Selected }) {
+/** Selects an object, or several, and goes. */
+function Choose({ selection }: { selection: Selected | readonly Selected[] }) {
   const { select, selected } = useWorkbench();
   return selected === undefined ? (
     <button
@@ -142,7 +150,28 @@ function Choose({ selection }: { selection: Selected }) {
     </button>
   ) : null;
 }
-const classic = (id: string, kind: Selected['kind'], type: string, inView = false) => (
+/** Makes an edit of an object that no panel here shows. */
+function Elsewhere() {
+  const { run } = useEditingActions();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        const target = { kind: 'concept', id: '528' } as const;
+        void run('Rename', { type: 'rename', target, name: 'Bank', expected: 'v' });
+      }}
+    >
+      Edit elsewhere
+    </button>
+  );
+}
+const classic = (
+  id: string,
+  kind: Selected['kind'],
+  type: string,
+  inView = false,
+  beside: ReactElement | null = null,
+) => (
   <WorkbenchProvider access={OWNER} modelId={MODEL}>
     <Choose
       selection={{
@@ -153,7 +182,9 @@ const classic = (id: string, kind: Selected['kind'], type: string, inView = fals
         ...(inView ? { component: { viewId: VIEW, id: kind === 'component' ? id : '4071' } } : {}),
       }}
     />
+    {beside}
     <PropertiesPanel />
+    <Notices />
   </WorkbenchProvider>
 );
 const touch = (panel: ReactElement) => (
@@ -341,6 +372,7 @@ async function kept({ show, tab, use }: Sheet) {
   expect(notes()).toEqual(['The app-api is starting']);
   return {
     before,
+    client,
     answer: async () => {
       answer();
       await readAgain(client);
@@ -390,6 +422,29 @@ const sheetOf = (name: string): Sheet => {
   }
   return found;
 };
+/** Answers every edit as made, and keeps it. */
+function operations() {
+  const sent: Operation[] = [];
+  server.use(
+    http.post('*/api/models/:modelId/operations', async ({ request }) => {
+      const { operation } = (await request.json()) as OperationRequest;
+      sent.push(operation);
+      return HttpResponse.json({ ...recorded.renameResult, versions: [], inverse: operation });
+    }),
+  );
+  return sent;
+}
+/** Makes an edit elsewhere, which is answered once the test says so. */
+function editElsewhere() {
+  const { passed, open } = gate();
+  server.use(
+    http.post('*/api/models/:modelId/operations', () => passed.then(() => undefined), {
+      once: true,
+    }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Edit elsewhere' }));
+  return open;
+}
 /** Keeps what is written while the test runs. */
 function writes() {
   const sent: string[] = [];
@@ -449,46 +504,202 @@ describe('what has no control of its own in a panel that could not be read again
     });
   });
 
-  it('keeps a cell with its text, which applies as another one is opened after the answer', async () => {
-    const sent = writes();
-    const properties = sheetOf('the Properties tab');
+  /** What the concept has as its properties from now on, at a version. */
+  const propertiesNow = (version: string, ...rows: readonly (readonly [string, string])[]) => {
+    server.use(
+      http.get(`*/api/models/${MODEL}/concepts/${CONCEPT}`, () =>
+        HttpResponse.json({
+          ...fixtures.concepts['1337'],
+          id: CONCEPT,
+          version,
+          properties: rows.map(([key, value]) => ({ key, value })),
+        }),
+      ),
+    );
+  };
+  /** Types `mila` over the value of the owner as the read fails, and leaves the cell. */
+  async function leftCell() {
+    const sent = operations();
+    propertiesNow('v1', ['site', 'x'], ['owner', 'noor']);
     const { answer } = await kept({
-      ...properties,
+      ...sheetOf('the Properties tab'),
+      show: () => classic(CONCEPT, 'relationship', 'AccessRelationship', false, <Elsewhere />),
       use: () => {
         fireEvent.doubleClick(screen.getByRole('cell', { name: 'noor' }));
-        fireEvent.input(screen.getByRole('combobox', { name: 'Property value' }), {
-          target: { value: 'mila' },
-        });
+        const cell = screen.getByRole('combobox', { name: 'Property value' });
+        fireEvent.input(cell, { target: { value: 'mila' } });
       },
     });
-    const value = screen.getByRole<HTMLInputElement>('combobox', { name: 'Property value' });
-    expect(value.readOnly).toBe(true);
-    fireEvent.keyDown(value, { key: 'Tab' });
-    fireEvent.blur(value);
+    const cell = screen.getByRole<HTMLInputElement>('combobox', { name: 'Property value' });
+    expect(cell.readOnly).toBe(true);
+    fireEvent.keyDown(cell, { key: 'Tab' });
+    fireEvent.blur(cell);
     fireEvent.doubleClick(screen.getByRole('cell', { name: 'site' }));
-    expect(screen.getByRole('combobox', { name: 'Property value' })).toHaveProperty(
-      'value',
-      'mila',
-    );
-    await answer();
+    expect(cell.isConnected).toBe(true);
+    expect(cell.value).toBe('mila');
     expect(sent).toEqual([]);
-    expect(value.value).toBe('mila');
-    fireEvent.doubleClick(screen.getByRole('cell', { name: 'site' }));
+    return { sent, cell, answer };
+  }
+  const applied = { type: 'setProperty', index: 1, value: 'mila', expected: 'v1' };
+
+  it.each([
+    { name: 'New', then: { type: 'addProperty' } },
+    { name: 'Remove', then: { type: 'removeProperty', index: 0 } },
+  ])('applies a cell that was left with the answer, so before $name', async ({ name, then }) => {
+    const { sent, cell, answer } = await leftCell();
+    await answer();
+    expect(cell.isConnected).toBe(false);
+    expect(sent).toMatchObject([applied]);
+    propertiesNow('v2', ['site', 'x'], ['owner', 'mila']);
+    fireEvent.click(screen.getByRole('row', { name: /site/ }));
+    fireEvent.click(screen.getByRole('button', { name }));
     await settled();
-    expect(sent).toHaveLength(1);
-    expect(screen.getByRole('combobox', { name: 'Property name' })).toHaveProperty('value', 'site');
+    expect(sent).toMatchObject([applied, then]);
+    expect(notices()).toEqual([]);
   });
 
-  it('takes no image that is dropped on the preview, and closes the menu of a chooser', async () => {
-    const sent = writes();
+  it.each([
+    { what: 'has another value', rows: [['site', 'x'] as const, ['owner', 'theirs'] as const] },
+    { what: 'is another property', rows: [['site', 'x'] as const, ['team', 'noor'] as const] },
+    { what: 'is gone', rows: [['owner', 'noor'] as const] },
+  ])('drops a cell that was left when its row $what by the answer', async ({ rows }) => {
+    const { sent, cell, answer } = await leftCell();
+    propertiesNow('v2', ...rows);
+    await answer();
+    expect(cell.isConnected).toBe(false);
+    expect(notices()).toEqual([dropped('Property value "mila"')]);
+    expect(sent).toEqual([]);
+  });
+
+  it('ends a cell at once in which nothing is typed, also one that shows empty for several values', async () => {
+    const sent = operations();
+    const selection = ['1337', CONCEPT].map((id) => ({
+      id,
+      kind: 'element' as const,
+      type: 'BusinessActor',
+      label: id,
+    }));
+    server.use(
+      http.get(`*/api/models/${MODEL}/concepts/1337`, () =>
+        HttpResponse.json({
+          ...fixtures.concepts['1337'],
+          properties: [{ key: 'owner', value: 'mila' }],
+        }),
+      ),
+    );
     await kept({
-      ...sheetOf('the Image tab of a figure'),
+      name: '',
+      goesOn: [],
+      show: () => (
+        <WorkbenchProvider access={OWNER} modelId={MODEL}>
+          <Choose selection={selection} />
+          <PropertiesPanel />
+          <Notices />
+        </WorkbenchProvider>
+      ),
+      tab: 'Properties',
       use: () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Image menu' }));
+        fireEvent.doubleClick(screen.getByRole('cell', { name: '(multiple values)' }));
+      },
+    });
+    const cell = screen.getByRole<HTMLInputElement>('combobox', { name: 'Property value' });
+    expect(cell.value).toBe('');
+    fireEvent.blur(cell);
+    await settled();
+    expect(cell.isConnected).toBe(false);
+    expect(sent).toEqual([]);
+    expect(notices()).toEqual([]);
+  });
+
+  it.each([
+    { tab: 'Image', menu: 'Image menu' },
+    { tab: 'Appearance', menu: 'Fill Colour menu' },
+  ])('closes the $menu for good, which takes the focus no more', async ({ tab, menu }) => {
+    const { answer } = await kept({
+      ...sheetOf(`the ${tab} tab of a figure`),
+      use: () => {
+        fireEvent.click(screen.getByRole('button', { name: menu }));
         expect(screen.getByRole('menu')).toBeTruthy();
       },
     });
     expect(screen.queryByRole('menu')).toBeNull();
+    const elsewhere = screen.getByRole('tab', { name: tab });
+    elsewhere.focus();
+    await answer();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('button', { name: menu }).getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('waits with a cell that was left for an edit elsewhere, in which it can be typed on', async () => {
+    for (const typedOn of [false, true]) {
+      const { sent, cell, answer } = await leftCell();
+      const open = editElsewhere();
+      await answer();
+      expect(cell.readOnly).toBe(false);
+      if (typedOn) {
+        fireEvent.input(cell, { target: { value: 'milan' } });
+      }
+      open();
+      await settled();
+      expect(sent).toMatchObject([{ type: 'rename' }, ...(typedOn ? [] : [applied])]);
+      expect(cell.isConnected).toBe(typedOn);
+      cleanup();
+    }
+  });
+
+  it('keeps the sheet of the model waiting while another edit puts its last change in the model', async () => {
+    const lastChange = { by: 'a-user', at: '2026-12-28T10:00:00.000Z', operation: 'rename' };
+    const { client } = await kept({
+      ...sheetOf('the Main tab of the model'),
+      show: () => classic(MODEL, 'model', 'ArchimateModel', false, <Elsewhere />),
+    });
+    const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name:' });
+    expect(name.readOnly).toBe(true);
+    // The list of the models, whose last read failed too.
+    const failure = new Error('The app-api is starting');
+    client.setQueryData(queryKeys.models, { items: [{ id: MODEL }, { id: 'another' }] });
+    client.getQueryCache().find({ queryKey: queryKeys.models })?.setState({ error: failure });
+    // The next read of the model is still under way as the edit shows.
+    const { passed, open } = gate();
+    server.use(
+      http.get(`*/api/models/${MODEL}`, () => passed.then(() => refused(503, 'Unavailable', 'No'))),
+      http.post('*/api/models/:modelId/operations', () =>
+        HttpResponse.json({ ...recorded.renameResult, versions: [], lastChange }),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit elsewhere' }));
+    await waitFor(() => {
+      expect(client.getQueryData(queryKeys.model(MODEL))).toMatchObject({ lastChange });
+    });
+    expect(notes()).toHaveLength(1);
+    expect(name.readOnly).toBe(true);
+    expect(client.getQueryState(queryKeys.models)).toMatchObject({
+      error: failure,
+      data: { items: [{ id: MODEL, lastChange }, { id: 'another' }] },
+    });
+    open();
+    await settled();
+    expect(name.readOnly).toBe(true);
+  });
+
+  it('goes on as soon as the part of the panel that could not be read is left', async () => {
+    const { client } = renderWithProviders(figure());
+    fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Analysis' }));
+    await settled();
+    failReads(/\/relations$/);
+    await readAgain(client);
+    expect(notes()).toHaveLength(1);
+    fireEvent.click(screen.getByRole('tab', { name: 'Main' }));
+    await settled();
+    expect(notes()).toEqual([]);
+    expect(screen.getByRole('textbox', { name: 'Name:' })).toHaveProperty('readOnly', false);
+  });
+
+  it('takes no image that is dropped on the preview', async () => {
+    const sent = writes();
+    await kept(sheetOf('the Image tab of a figure'));
     const dataTransfer = carries([new File(['a'], 'a.png', { type: 'image/png' })]);
     const preview = screen.getByTestId('image-preview');
     fireEvent.drop(preview, { dataTransfer });
@@ -520,22 +731,39 @@ describe('a model tree that is filtered and could not be read again (#596)', () 
     }
     return found;
   };
+  const versionsKnown = () => {
+    const known = [
+      { target: { kind: 'concept', id: '521' }, version: 'v-customer' },
+      { target: { kind: 'model' }, version: 'v-model' },
+    ];
+    server.use(
+      http.get(`*/api/models/${MODEL}/versions`, () =>
+        HttpResponse.json({ items: known, missing: [] }),
+      ),
+    );
+  };
   /** The tree filtered by a text, with Customer selected. */
   async function filtered() {
+    versionsKnown();
     const { client } = renderWithProviders(
       <WorkbenchProvider access={OWNER} modelId={MODEL}>
+        <Elsewhere />
         <TreePanel />
+        <Notices />
       </WorkbenchProvider>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    const field = screen.getByRole('searchbox');
-    fireEvent.change(field, { target: { value: 'customer' } });
-    fireEvent.keyDown(field, { key: 'Enter' });
+    filterBy('customer');
     await waitFor(() => row('Customer'));
     fireEvent.click(row('Customer'));
     await settled();
     return client;
   }
+  const filterBy = (value: string) => {
+    const field = screen.getByRole('searchbox');
+    fireEvent.change(field, { target: { value } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+  };
   const EDITS = [
     'CutCtrl+X',
     'PasteCtrl+V',
@@ -574,22 +802,42 @@ describe('a model tree that is filtered and could not be read again (#596)', () 
     expect(sent).toEqual([]);
   });
 
-  it.each([
-    { then: 'when it is left', leave: (field: HTMLElement) => fireEvent.blur(field) },
-    {
-      then: 'as another row is renamed',
-      leave: () => fireEvent.keyDown(row('Customer'), { key: 'F2' }),
-    },
-  ])('keeps a name that is typed in a row, which applies $then after the answer', async (each) => {
-    const sent = writes();
-    server.use(
-      http.get(`*/api/models/${MODEL}/versions`, () =>
-        HttpResponse.json({
-          items: [{ target: { kind: 'concept', id: '521' }, version: 'v-customer' }],
-          missing: [],
-        }),
-      ),
-    );
+  it('creates and moves nothing by New ▸ and Paste', async () => {
+    const sent = operations();
+    const client = await filtered();
+    fireEvent.keyDown(row('Customer'), { key: 'x', ctrlKey: true });
+    fireEvent.click(row('Functions'));
+    await settled();
+    const openNew = () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: /^New/ }));
+      return screen.getByRole('menuitem', { name: 'Folder' });
+    };
+    fireEvent.contextMenu(row('Functions'));
+    expect(shownMenu().goesOn).toContain('PasteCtrl+V');
+    const folder = openNew();
+    const answer = failReads(/\/search\?/);
+    await readAgain(client);
+    // The menu that was open creates nothing, and the keys move nothing.
+    fireEvent.click(folder);
+    fireEvent.keyDown(row('Functions'), { key: 'v', ctrlKey: true });
+    fireEvent.contextMenu(row('Functions'));
+    expect(shownMenu().waits).toContain('PasteCtrl+V');
+    expect(openNew().getAttribute('aria-disabled')).toBe('true');
+    fireEvent.pointerDown(document.body);
+    await settled();
+    expect(sent).toEqual([]);
+    answer();
+    await readAgain(client);
+    fireEvent.keyDown(row('Functions'), { key: 'v', ctrlKey: true });
+    await settled();
+    expect(sent).toHaveLength(1);
+  });
+
+  /** Types a name for Customer as the search fails, and leaves it as `leave` does. */
+  async function leftRename(
+    leave: (field: HTMLElement) => void = (field) => fireEvent.blur(field),
+  ) {
+    const sent = operations();
     const client = await filtered();
     fireEvent.keyDown(row('Customer'), { key: 'F2' });
     const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'New name' });
@@ -597,18 +845,191 @@ describe('a model tree that is filtered and could not be read again (#596)', () 
     const answer = failReads(/\/search\?/);
     await readAgain(client);
     expect(field.readOnly).toBe(true);
-    fireEvent.keyDown(field, { key: 'Enter' });
-    fireEvent.blur(field);
+    leave(field);
     await settled();
     expect(sent).toEqual([]);
-    expect(field.isConnected).toBe(true);
     expect(field.value).toBe('Buyer');
-    answer();
-    await readAgain(client);
-    expect(field.readOnly).toBe(false);
-    each.leave(field);
+    return {
+      sent,
+      field,
+      answer: async () => {
+        answer();
+        await readAgain(client);
+      },
+    };
+  }
+  const NAMED = { type: 'rename', name: 'Buyer', expected: 'v-customer' };
+  const told = [dropped('New name "Buyer"')];
+  /** What the search answers from now on: Customer by a name, or not at all. */
+  const customerNow = (name?: string) => {
+    const found = fixtures.searches['text=customer'];
+    const matches = (found?.matches ?? []).flatMap((each) =>
+      each.id !== '521' ? [each] : name === undefined ? [] : [{ ...each, name, text: name }],
+    );
+    server.use(
+      http.get(`*/api/models/${MODEL}/search`, () => HttpResponse.json({ ...found, matches })),
+    );
+  };
+
+  it.each([
+    { by: 'a blur', leave: undefined },
+    { by: 'Enter', leave: (field: HTMLElement) => fireEvent.keyDown(field, { key: 'Enter' }) },
+  ])('applies a name that was left by $by with the answer, once', async ({ leave }) => {
+    const { sent, field, answer } = await leftRename(leave);
+    await answer();
+    expect(field.isConnected).toBe(false);
+    expect(sent).toMatchObject([NAMED]);
+    filterBy('');
     await settled();
     expect(sent).toHaveLength(1);
+    expect(notices()).toEqual([]);
+  });
+
+  it('applies a name, like a field, as the user goes to another address', async () => {
+    const sent = operations();
+    const at = (address: string) => (
+      <Place at={address}>
+        {address === '' ? (
+          <WorkbenchProvider access={OWNER} modelId={MODEL}>
+            <TreePanel />
+          </WorkbenchProvider>
+        ) : null}
+      </Place>
+    );
+    const { client, rerender } = renderWithProviders(at(''));
+    await waitFor(() => row('Views'));
+    versionsKnown();
+    fireEvent.click(row('Archisurance'));
+    fireEvent.keyDown(row('Archisurance'), { key: 'F2' });
+    fireEvent.input(screen.getByRole('textbox', { name: 'New name' }), {
+      target: { value: 'Buyer' },
+    });
+    rerender(<QueryClientProvider client={client}>{at('#/')}</QueryClientProvider>);
+    await settled();
+    expect(sent).toMatchObject([{ type: 'rename', name: 'Buyer' }]);
+  });
+
+  it('ends a rename at once in which nothing is typed', async () => {
+    const client = await filtered();
+    fireEvent.keyDown(row('Customer'), { key: 'F2' });
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'New name' });
+    failReads(/\/search\?/);
+    await readAgain(client);
+    expect(field.readOnly).toBe(true);
+    fireEvent.blur(field);
+    expect(field.isConnected).toBe(false);
+    expect(notices()).toEqual([]);
+  });
+
+  it('goes on with a name that was not left, which applies when it is', async () => {
+    const { sent, field, answer } = await leftRename(nothing);
+    await answer();
+    expect(field.isConnected).toBe(true);
+    expect(field.readOnly).toBe(false);
+    expect(sent).toEqual([]);
+    fireEvent.blur(field);
+    await settled();
+    expect(sent).toMatchObject([NAMED]);
+  });
+
+  it('tells of a name whose row is not in the answer, as another row is renamed', async () => {
+    const { sent, field, answer } = await leftRename(nothing);
+    customerNow();
+    await answer();
+    expect(field.isConnected).toBe(false);
+    expect(notices()).toEqual([]);
+    fireEvent.click(row('Customer File'));
+    fireEvent.keyDown(row('Customer File'), { key: 'F2' });
+    expect(screen.getByRole('textbox', { name: 'New name' })).toHaveProperty(
+      'value',
+      'Customer File',
+    );
+    expect(notices()).toEqual(told);
+    expect(sent).toEqual([]);
+  });
+
+  it('goes on with a name that was left and is typed on, while an edit elsewhere is under way', async () => {
+    const { sent, field, answer } = await leftRename();
+    const open = editElsewhere();
+    await answer();
+    fireEvent.input(field, { target: { value: 'Buyers' } });
+    open();
+    await settled();
+    expect(sent).toMatchObject([{ name: 'Bank' }]);
+    expect(field.isConnected).toBe(true);
+  });
+
+  it.each([{ now: 'Client' }, { now: undefined }])(
+    'drops a name that was left when its row is $now by the answer',
+    async ({ now }) => {
+      const { sent, field, answer } = await leftRename();
+      customerNow(now);
+      await answer();
+      expect(field.isConnected).toBe(false);
+      expect(notices()).toEqual(told);
+      expect(sent).toEqual([]);
+    },
+  );
+
+  it.each([
+    {
+      on: 'clears the filter',
+      go: () => {
+        filterBy('');
+      },
+    },
+    {
+      on: 'filters by another text',
+      go: () => {
+        filterBy('client');
+      },
+    },
+  ])('drops a name as the user $on before the answer', async ({ go }) => {
+    const { sent, field } = await leftRename();
+    go();
+    await settled();
+    expect(field.isConnected).toBe(false);
+    expect(notices()).toEqual(told);
+    expect(sent).toEqual([]);
+  });
+
+  it('opens a hundred views that were asked for, as that edits nothing', async () => {
+    const matches = Array.from({ length: 100 }, (_each, at) => {
+      const name = `View ${String(at)}`;
+      return {
+        id: name,
+        kind: 'view',
+        type: 'SketchModel',
+        name,
+        label: name,
+        text: name,
+        path: [],
+      };
+    });
+    server.use(
+      http.get(`*/api/models/${MODEL}/search`, () =>
+        HttpResponse.json({ total: 100, matches, folders: [] }),
+      ),
+    );
+    const { client } = renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={MODEL}>
+        <TreePanel />
+      </WorkbenchProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    filterBy('view');
+    await waitFor(() => row('View 99'));
+    fireEvent.click(row('View 0'));
+    fireEvent.click(row('View 99'), { shiftKey: true });
+    fireEvent.keyDown(row('View 99'), { key: 'Enter' });
+    const yes = await screen.findByRole<HTMLButtonElement>('button', { name: 'Yes' });
+    failReads(/\/search\?/);
+    await readAgain(client);
+    // The note is the tree's alone.
+    expect(notes()).toHaveLength(1);
+    expect(yes.disabled).toBe(false);
+    fireEvent.click(yes);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

@@ -10,9 +10,9 @@
 
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { Operation, OperationRequest } from '@webarchi/app-api-client';
+import type { Operation, OperationRequest, ViewContent } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { StrictMode, useState } from 'react';
+import { StrictMode, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
@@ -23,9 +23,8 @@ import {
   useEditingStatus,
 } from '../src/editing/EditingContext.tsx';
 import { ErrorBoundary } from '../src/ErrorBoundary.tsx';
-import { KeptControls } from '../src/KeptContent.tsx';
 import { useDraft } from '../src/model/draft.ts';
-import { Place, useLeaving } from '../src/model/leaving.ts';
+import { Place } from '../src/model/leaving.ts';
 import { navigate } from '../src/routing.ts';
 import { endSession, signOut, signOutEverywhere } from '../src/session/session.ts';
 import { SessionGate } from '../src/session/SessionGate.tsx';
@@ -34,6 +33,7 @@ import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx
 import {
   useWorkbench,
   WorkbenchProvider,
+  type ModelAccess,
   type Selected,
 } from '../src/workbench/WorkbenchContext.tsx';
 import { failReads, notes, returnToWindow, waits } from './failingReads.ts';
@@ -280,9 +280,11 @@ async function showClassic(
   first: readonly Selected[] = [clientFigure],
   other: readonly Selected[] = [insurantFigure],
   left: readonly Selected[] = [],
+  beside: ReactNode = null,
 ) {
   renderWithProviders(
     <WorkbenchProvider access={OWNER} modelId={MODEL}>
+      {beside}
       <Choose name="Choose" selection={first} />
       <Choose name="Choose another" selection={other} />
       <Choose name="Choose nothing" selection={[]} />
@@ -305,6 +307,8 @@ const onFigure = { target: { kind: 'component', id: CLIENT }, expected: versions
 interface FieldCase {
   readonly name: string;
   readonly text: string;
+  /** What the field shows once someone else changed it (`changedByAnother`). */
+  readonly theirs: string;
   /** Where the touch shell and the classic one show it, by the name of its field. */
   readonly touch: { readonly tab: 'Details' | 'Style'; readonly field: string };
   readonly classic: { readonly tab: string; readonly field: string };
@@ -316,6 +320,7 @@ const FIELDS: readonly FieldCase[] = [
   {
     name: 'a name',
     text: 'Customer',
+    theirs: 'Theirs',
     touch: { tab: 'Details', field: 'Name' },
     classic: { tab: 'Main', field: 'Name:' },
     operation: { type: 'rename', name: 'Customer', ...onClient },
@@ -323,6 +328,7 @@ const FIELDS: readonly FieldCase[] = [
   {
     name: 'a text of several lines',
     text: 'Who buys.\nAnd pays.',
+    theirs: 'Theirs',
     touch: { tab: 'Details', field: 'Documentation' },
     classic: { tab: 'Main', field: 'Documentation:' },
     operation: { type: 'setDocumentation', documentation: 'Who buys.\nAnd pays.', ...onClient },
@@ -330,6 +336,7 @@ const FIELDS: readonly FieldCase[] = [
   {
     name: 'a property value',
     text: 'Marketing',
+    theirs: 'Theirs',
     touch: { tab: 'Details', field: 'Value of Owner' },
     classic: { tab: 'Properties', field: 'Property value' },
     operation: { type: 'setProperty', index: 0, value: 'Marketing', ...onClient },
@@ -337,6 +344,7 @@ const FIELDS: readonly FieldCase[] = [
   {
     name: 'a number',
     text: '100',
+    theirs: '10',
     touch: { tab: 'Style', field: 'Fill Opacity' },
     classic: { tab: 'Appearance', field: 'Fill Opacity' },
     operation: { type: 'setFormat', formats: { alpha: 100 }, ...onFigure },
@@ -344,6 +352,7 @@ const FIELDS: readonly FieldCase[] = [
   {
     name: 'a colour of an open picker',
     text: '#123456',
+    theirs: '#00ff00',
     touch: { tab: 'Style', field: 'Fill Colour' },
     classic: { tab: 'Appearance', field: 'Choose Fill Colour' },
     operation: { type: 'setFormat', formats: { fillColor: '#123456' }, ...onFigure },
@@ -351,6 +360,7 @@ const FIELDS: readonly FieldCase[] = [
   {
     name: 'a label expression',
     text: '${type}',
+    theirs: 'Theirs',
     touch: { tab: 'Style', field: 'Label Expression' },
     classic: { tab: 'Label', field: 'Label Expression' },
     operation: { type: 'setLabelExpression', expression: '${type}', ...onFigure },
@@ -455,50 +465,91 @@ describe.each(FIELDS)('$name that is typed when its field goes (#571)', (each) =
     await expectSent(classic.sent, each.operation);
   });
 
-  it.each([
-    { shell: 'touch', then: 'is dropped as the user goes on before' },
-    { shell: 'touch', then: 'applies as the user goes on after' },
-    { shell: 'classic', then: 'is dropped as the user goes on before' },
-    { shell: 'classic', then: 'applies as the user goes on after' },
-  ])(
-    'stays in the $shell shell while its panel cannot be read again, and $then the answer (#596)',
-    async ({ shell, then }) => {
-      const { sent, field, goOn } =
-        shell === 'touch'
-          ? await typedInTouch().then(({ press, ...shown }) => ({
-              ...shown,
-              goOn: () => {
-                press(INSURANT);
-              },
-            }))
-          : await typedInClassic().then(({ press, ...shown }) => ({
-              ...shown,
-              goOn: () => {
-                press('Choose another');
-              },
-            }));
-      const answer = failReads(/\/(concepts|views)\/\d+$/);
-      await returnToWindow();
-      expect(notes()).toEqual(['The app-api is starting']);
-      expect(waits(field)).toBe(true);
-      // Nothing that ends a typing applies it.
-      fireEvent.keyDown(field, { key: 'Enter' });
-      fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
-      fireEvent.change(field);
-      fireEvent.blur(field);
-      expect(field).toHaveProperty('value', each.text);
-      await expectSent(sent);
-      if (then.startsWith('applies')) {
-        answer();
+  describe.each(['touch', 'classic'])(
+    'in the %s shell, as its panel cannot be read again (#596)',
+    (shell) => {
+      /** Types it and has the panel wait, which the field does with it; `left` as the user leaves it so. */
+      async function typedAsReadsFail({ left }: { readonly left: boolean }) {
+        const { sent, field, press } = await (shell === 'touch'
+          ? typedInTouch()
+          : typedInClassic());
+        field.focus();
+        const answer = failReads(/\/(concepts|views)\/\d+$/);
         await returnToWindow();
-        expect(notes()).toEqual([]);
-        expect(waits(field)).toBe(false);
+        expect(notes()).toEqual(['The app-api is starting']);
+        expect(waits(field)).toBe(true);
+        if (left) {
+          // Whatever ends a typing.
+          fireEvent.keyDown(field, { key: 'Enter' });
+          fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+          fireEvent.change(field);
+          fireEvent.blur(field);
+        }
         expect(field).toHaveProperty('value', each.text);
         await expectSent(sent);
+        return {
+          sent,
+          field,
+          answer: async () => {
+            answer();
+            await returnToWindow();
+            expect(notes()).toEqual([]);
+          },
+          goOn: () => {
+            press(shell === 'touch' ? INSURANT : 'Choose another');
+            expect(field.isConnected).toBe(false);
+          },
+        };
       }
-      goOn();
-      expect(field.isConnected).toBe(false);
-      await expectSent(sent, ...(then.startsWith('applies') ? [each.operation] : []));
+      const field = shell === 'touch' ? each.touch.field : each.classic.field;
+      const told = [
+        dropped(`${field.replace(/^Choose |:$/g, '')} "${each.text.replace('\n', ' ')}"`),
+      ];
+
+      it.each([true, false])(
+        'is dropped as the user goes on before the answer (left: %s)',
+        async (left) => {
+          const { sent, goOn } = await typedAsReadsFail({ left });
+          goOn();
+          await expectSent(sent);
+          expect(notices()).toEqual(told);
+        },
+      );
+
+      it('applies once with the answer when it was left', async () => {
+        const { sent, answer, goOn } = await typedAsReadsFail({ left: true });
+        await answer();
+        await expectSent(sent, each.operation);
+        goOn();
+        await expectSent(sent, each.operation);
+        expect(notices()).toEqual([]);
+      });
+
+      it('is dropped with the answer when it was left and someone else changed the value', async () => {
+        const { sent, answer, goOn } = await typedAsReadsFail({ left: true });
+        changedByAnother();
+        await answer();
+        expect(notices()).toEqual(told);
+        // A cell of the classic table shows the value once its editor is gone.
+        const shows = screen.queryByLabelText<HTMLInputElement>(field)?.value;
+        expect(shows ?? screen.getByRole('cell', { name: each.theirs }).textContent).toBe(
+          each.theirs,
+        );
+        goOn();
+        await expectSent(sent);
+        expect(notices()).toEqual(told);
+      });
+
+      it('goes on being typed in when it was not left, and applies as the user goes on', async () => {
+        const { sent, field: typed, answer, goOn } = await typedAsReadsFail({ left: false });
+        await answer();
+        expect(waits(typed)).toBe(false);
+        expect(typed).toHaveProperty('value', each.text);
+        await expectSent(sent);
+        goOn();
+        await expectSent(sent, each.operation);
+        expect(notices()).toEqual([]);
+      });
     },
   );
 
@@ -512,6 +563,43 @@ describe.each(FIELDS)('$name that is typed when its field goes (#571)', (each) =
     await expectSent(sent, each.operation);
   });
 });
+
+/** Someone else changed the value of each of the fields for Client. */
+function changedByAnother() {
+  const theirs = {
+    alpha: 10,
+    fillColor: '#00ff00',
+    features: [{ eClass: 'Feature', name: 'labelExpression', value: 'Theirs' }],
+  };
+  server.use(
+    http.get(`*/api/models/${MODEL}/concepts/${client.id}`, () =>
+      HttpResponse.json({
+        ...client,
+        name: 'Theirs',
+        documentation: 'Theirs',
+        properties: [{ key: 'Owner', value: 'Theirs' }],
+        version: 'v-theirs',
+      }),
+    ),
+    http.get(`*/api/models/${MODEL}/views/${LAYERED}`, () => {
+      const read = JSON.parse(
+        JSON.stringify(fixtures.views[LAYERED]),
+        (_key, value: { readonly id?: unknown } | null) =>
+          value?.id === CLIENT ? { ...value, ...theirs } : value,
+      ) as ViewContent;
+      return HttpResponse.json({ ...read, versions: { ...versions, [CLIENT]: 'v-theirs' } });
+    }),
+  );
+}
+
+/** A default colour of the model in its sheet of the touch shell. */
+async function lineColourOfModel() {
+  await showTouch();
+  fireEvent.click(screen.getByRole('button', { name: 'More' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Model Properties' }));
+  const sheet = within(await screen.findByRole('dialog', { name: fixtures.model.name }));
+  return sheet.findByLabelText<HTMLInputElement>('Element line colour');
+}
 
 /** The user may only read the model from now on, which the event stream tells. */
 function mayOnlyRead() {
@@ -747,6 +835,253 @@ describe('what leaves nothing behind when a field goes (#571)', () => {
     rerender(at('here', true, false));
     expect(notices().slice(1)).toEqual([dropped('Name "Customer"')]);
     await expectSent(sent, rename);
+  });
+});
+
+describe('what was left in a panel that could not be read again (#596)', () => {
+  const nameAs = (name: string) => {
+    server.use(
+      http.get(`*/api/models/${MODEL}/concepts/${client.id}`, () =>
+        HttpResponse.json({ ...client, name, version: `v of ${name}` }),
+      ),
+    );
+  };
+  /** Renames an object from outside the panel, which its own button does. */
+  function Rename({ id, name }: { id: string; name: string }) {
+    const { run } = useEditingActions();
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          const target = { kind: 'concept', id } as const;
+          void run('Rename', { type: 'rename', target, name, expected: client.version });
+        }}
+      >
+        Rename {id}
+      </button>
+    );
+  }
+  /**
+   * A text typed in the Name of Client as the read of the concept fails, and left; `before` is what
+   * happens in the field until then.
+   */
+  async function leftName(before: (field: HTMLInputElement) => unknown = () => undefined) {
+    const sent = operations();
+    const press = await showClassic('Main', undefined, undefined, undefined, [
+      <Rename key="client" id={client.id} name="Payer" />,
+      <Rename key="another" id="1368" name="Holder" />,
+    ]);
+    const field = await screen.findByLabelText<HTMLInputElement>('Name:');
+    await before(field);
+    type(field, 'Customer');
+    const answer = failReads(/\/concepts\/\d+$/);
+    await returnToWindow();
+    expect(waits(field)).toBe(true);
+    fireEvent.blur(field);
+    return { sent, press, field, answer };
+  }
+  /** Has the next edit wait for its answer. */
+  function holdEdit() {
+    const { passed, open } = gate();
+    server.use(
+      http.post('*/api/models/:modelId/operations', () => passed.then(() => undefined), {
+        once: true,
+      }),
+    );
+    return open;
+  }
+
+  it.each([
+    {
+      which: 'stored since the field was opened',
+      then: 'applies',
+      name: 'Payer',
+      before: async (field: HTMLInputElement) => {
+        nameAs('Payer');
+        changedElsewhere('rename');
+        await waitFor(() => {
+          expect(field.value).toBe('Payer');
+        });
+      },
+    },
+    {
+      which: 'that the field showed as the typing began',
+      then: 'is dropped',
+      name: 'Theirs',
+      before: async (field: HTMLInputElement) => {
+        type(field, 'Cus');
+        nameAs('Theirs');
+        changedElsewhere('rename');
+        await settled();
+      },
+    },
+  ])('$then with the answer by the name $which', async ({ then, name, before }) => {
+    const { sent, field, answer } = await leftName(before);
+    sent.length = 0;
+    nameAs(name);
+    answer();
+    await returnToWindow();
+    await expectSent(sent, ...(then === 'applies' ? [{ name: 'Customer' }] : []));
+    expect(notices()).toEqual(then === 'applies' ? [] : [dropped('Name "Customer"')]);
+    expect(field.value).toBe(name);
+  });
+
+  it('applies over the name that was applied just before the read failed', async () => {
+    const sent = operations();
+    await showClassic('Main');
+    const field = await screen.findByLabelText<HTMLInputElement>('Name:');
+    const store = holdEdit();
+    type(field, 'Payer');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    type(field, 'Customer');
+    const answer = failReads(/\/concepts\/\d+$/);
+    store();
+    await waitFor(() => {
+      expect(waits(field)).toBe(true);
+    });
+    fireEvent.blur(field);
+    nameAs('Payer');
+    answer();
+    await returnToWindow();
+    await expectSent(sent, { name: 'Payer' }, { name: 'Customer' });
+    expect(notices()).toEqual([]);
+  });
+
+  it('gives way to a newer edit of the user that is not stored yet as the panel is read again', async () => {
+    const { sent, press, field, answer } = await leftName();
+    const store = holdEdit();
+    press(`Rename ${client.id}`);
+    answer();
+    await returnToWindow();
+    expect(waits(field)).toBe(false);
+    expect(field.value).toBe('Customer');
+    nameAs('Payer');
+    store();
+    await expectSent(sent, { type: 'rename', name: 'Payer' });
+    expect(field.value).toBe('Payer');
+    expect(notices()).toEqual([dropped('Name "Customer"')]);
+  });
+
+  it('waits for an edit of another object that is under way, and is typed on or left behind meanwhile', async () => {
+    // It applies once that edit is stored and read.
+    const first = await leftName();
+    let store = holdEdit();
+    first.press('Rename 1368');
+    first.answer();
+    await returnToWindow();
+    expect(first.sent).toEqual([]);
+    store();
+    await expectSent(first.sent, { name: 'Holder' }, { name: 'Customer' });
+    cleanup();
+
+    // Typed on meanwhile, it is no longer one that was left.
+    const second = await leftName();
+    store = holdEdit();
+    second.press('Rename 1368');
+    second.answer();
+    await returnToWindow();
+    type(second.field, 'Customers');
+    store();
+    await expectSent(second.sent, { name: 'Holder' });
+    expect(second.field.value).toBe('Customers');
+    second.press('Choose another');
+    await expectSent(second.sent, { name: 'Holder' }, { name: 'Customers' });
+    expect(notices()).toEqual([]);
+    cleanup();
+
+    // As the user goes on meanwhile, the same decides: here, someone else renamed it.
+    const third = await leftName();
+    store = holdEdit();
+    third.press('Rename 1368');
+    third.answer();
+    nameAs('Theirs');
+    await returnToWindow();
+    third.press('Choose another');
+    expect(notices()).toEqual([dropped('Name "Customer"')]);
+    store();
+    await expectSent(third.sent, { name: 'Holder' });
+  });
+
+  it('is dropped with the answer when the user may only read by then', async () => {
+    const sent = operations();
+    const shown = (access: ModelAccess) => (
+      <WorkbenchProvider access={access} modelId={MODEL}>
+        <Choose name="Choose" selection={[clientFigure]} />
+        <PropertiesPanel />
+        <Notices />
+      </WorkbenchProvider>
+    );
+    const { client: queries, rerender } = renderWithProviders(shown(OWNER));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
+    const field = await screen.findByLabelText<HTMLInputElement>('Name:');
+    type(field, 'Customer');
+    const answer = failReads(/\/concepts\/\d+$/);
+    await returnToWindow();
+    fireEvent.blur(field);
+    rerender(
+      <QueryClientProvider client={queries}>
+        {shown({ role: 'reader', manage: false })}
+      </QueryClientProvider>,
+    );
+    expect(field.value).toBe('Customer');
+    expect(notices()).toEqual([]);
+    answer();
+    await returnToWindow();
+    expect(notices()).toEqual([dropped('Name "Customer"')]);
+    expect(field.value).toBe('Client');
+    await expectSent(sent);
+  });
+
+  it('is dropped with the answer when only the app-api finds that the object is gone', async () => {
+    const { answer } = await leftName();
+    const sent = operations(OBJECT_GONE);
+    answer();
+    await returnToWindow();
+    await expectSent(sent, { type: 'rename', name: 'Customer' });
+    expect(notices()).toEqual([dropped('Name "Customer"')]);
+  });
+
+  it.each([404, 403])('is dropped once when the next answer is a %d', async (status) => {
+    const { sent, press, field } = await leftName();
+    failReads(/\/concepts\/\d+$/, () => HttpResponse.json(CONCEPT_GONE, { status }));
+    await returnToWindow();
+    expect(field.isConnected).toBe(false);
+    press('Choose another');
+    await expectSent(sent);
+    expect(notices()).toEqual([dropped('Name "Customer"')]);
+  });
+
+  it('says nothing of a field in which nothing is typed, and which then follows what is stored', async () => {
+    const sent = operations();
+    const press = await showClassic('Main');
+    const field = await screen.findByLabelText<HTMLInputElement>('Name:');
+    type(field, 'Clien');
+    type(field, 'Client');
+    const answer = failReads(/\/concepts\/\d+$/);
+    await returnToWindow();
+    fireEvent.blur(field);
+    answer();
+    nameAs('Theirs');
+    await returnToWindow();
+    expect(field.value).toBe('Theirs');
+    failReads(/\/concepts\/\d+$/);
+    await returnToWindow();
+    press('Choose another');
+    await expectSent(sent);
+    expect(notices()).toEqual([]);
+  });
+
+  it('shows a number again at once in place of a text that is none', async () => {
+    const sent = operations();
+    await showClassic('Appearance');
+    const field = await screen.findByLabelText<HTMLInputElement>('Fill Opacity');
+    type(field, '');
+    failReads(/\/views\/\d+$/);
+    await returnToWindow();
+    fireEvent.change(field);
+    expect(field.value).toBe('255');
+    await expectSent(sent);
+    expect(notices()).toEqual([]);
   });
 });
 
@@ -1277,29 +1612,6 @@ describe('a field that goes while the user stays (#571)', () => {
     await expectSent(sent);
   });
 
-  it.each([{ kept: true }, { kept: false }])(
-    'is asked to apply what is typed as the user goes on, unless its panel waits ($kept, #596)',
-    ({ kept }) => {
-      const leave = vi.fn();
-      const Field = () => {
-        useLeaving({ held: () => ({ field: 'Name', text: 'Cus' }), leave });
-        return null;
-      };
-      const shown = (at: string) => (
-        <EditingProvider modelId={MODEL} canEdit>
-          <Place at={at}>
-            <KeptControls unanswered={kept ? [new Error('Not now')] : []}>
-              {at === 'Main' ? <Field /> : null}
-            </KeptControls>
-          </Place>
-        </EditingProvider>
-      );
-      const { rerender, client: queries } = renderWithProviders(shown('Main'));
-      rerender(<QueryClientProvider client={queries}>{shown('Label')}</QueryClientProvider>);
-      expect(leave).toHaveBeenCalledTimes(kept ? 0 : 1);
-    },
-  );
-
   it('sends nothing when a read of its panel answers that its object is gone', async () => {
     const { sent, field, press, sheet } = await typedName();
     relationsAnswer(404, 'No concept 1337');
@@ -1701,16 +2013,13 @@ describe('a field that goes while the user stays (#571)', () => {
 
   it('names a default colour of the model by its own label, in both shells', async () => {
     const sent = operations();
-    await showTouch();
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Model Properties' }));
-    const sheet = within(await screen.findByRole('dialog', { name: fixtures.model.name }));
-    const colour = await sheet.findByLabelText('Element line colour');
+    const colour = await lineColourOfModel();
     type(colour, '#123456');
     mayOnlyRead();
     await waitFor(() => {
       expect(colour).toHaveProperty('disabled', true);
     });
+    const sheet = within(screen.getByRole('dialog', { name: fixtures.model.name }));
     fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
     const told = [dropped('Element line colour "#123456"')];
     await waitFor(() => {

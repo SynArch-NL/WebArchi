@@ -36,7 +36,7 @@ import { useTranslation } from 'react-i18next';
 import { useModel } from '../../api/queries.ts';
 import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon, MenuIcon } from '../../icons.tsx';
-import { useKept } from '../../KeptContent.tsx';
+import { GoesOn, useKept } from '../../KeptContent.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import { openFindReplace } from '../../model/findReplace.ts';
@@ -47,6 +47,7 @@ import {
   openModelImport,
   openSaveAsTemplate,
 } from '../../exchange/exchangeDialogs.ts';
+import { Leave } from '../../model/leaving.ts';
 import { openPropertiesManager, openSpecializationsManager } from '../../model/managers.ts';
 import { useGenerateView } from '../../views/generateView.tsx';
 import { requestValidation } from '../../model/validation.ts';
@@ -61,6 +62,7 @@ import {
   isOutsideViewpoint,
   isUnused,
   MODEL_ITEM,
+  nameOf,
   ROOT_ITEM,
   type TreeItem,
 } from '../../model/treeItems.ts';
@@ -321,17 +323,19 @@ export function useOpenItems(): {
   );
   const question =
     asking === undefined ? null : (
-      <ConfirmDialog
-        title={t('workbench.tree.confirmOpenTitle')}
-        question={t('workbench.tree.confirmOpen', { count: asking.length })}
-        onConfirm={() => {
-          setAsking(undefined);
-          openViews(asking);
-        }}
-        onCancel={() => {
-          setAsking(undefined);
-        }}
-      />
+      <GoesOn>
+        <ConfirmDialog
+          title={t('workbench.tree.confirmOpenTitle')}
+          question={t('workbench.tree.confirmOpen', { count: asking.length })}
+          onConfirm={() => {
+            setAsking(undefined);
+            openViews(asking);
+          }}
+          onCancel={() => {
+            setAsking(undefined);
+          }}
+        />
+      </GoesOn>
     );
   return { open, question };
 }
@@ -483,6 +487,7 @@ export function TreeRows({
   const scrollElement = useRef<HTMLDivElement>(null);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | undefined>(undefined);
   const rename = useInlineRename({ modelId });
+  const renamed = rename.renaming;
   const items = tree.getItems();
   // The key of each row is its item's ID, made unique for an item that shows twice for a moment
   // (one folder's answer in before another's), because rows that share a key would stay behind.
@@ -623,8 +628,6 @@ export function TreeRows({
       case 'rename': {
         const [only] = selection;
         if (selection.length === 1 && only !== undefined) {
-          // One that was left while the tree could not be read again still has its name (#596).
-          rename.commit();
           rename.start(only.getItemData(), only.getId());
         }
         break;
@@ -835,20 +838,13 @@ export function TreeRows({
                     event.stopPropagation();
                     if (event.key === 'Enter') {
                       event.preventDefault();
-                      if (!waits) {
-                        endRename(true);
-                      }
+                      endRename(true);
                     } else if (event.key === 'Escape') {
                       event.preventDefault();
                       endRename(false);
                     }
                   }}
-                  // A name that is typed stays while the tree could not be read again (#596).
-                  onBlur={() => {
-                    if (!waits) {
-                      rename.commit();
-                    }
-                  }}
+                  onBlur={rename.commit}
                   onClick={(event) => {
                     event.stopPropagation();
                   }}
@@ -873,6 +869,9 @@ export function TreeRows({
           );
         })}
       </div>
+      {renamed === undefined ? null : (
+        <Leave {...rename.field(() => nameOf(tree.getItemInstance(renamed.id).getItemData()))} />
+      )}
       {remove.dialog}
       {generate.dialog}
       {menuAt === undefined ? null : (

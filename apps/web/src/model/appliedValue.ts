@@ -19,8 +19,7 @@
 //   another is stored (`begin`). So a change by someone else that the control did not show conflicts, and
 //   is not overwritten.
 // - In a panel that could not be read again (`useKept`, #596) nothing applies. What is typed or chosen
-//   there stays as it is, also when the control loses the focus, and applies when the user goes on after
-//   the panel is read again.
+//   there and left stays as it is, and `model/leaving.ts` ends it once the panel is read again.
 // The text fields add what a text needs (`model/draft.ts`): one that was refused stays (`stays`).
 
 import { useEffect, useMemo, useRef } from 'react';
@@ -42,11 +41,15 @@ export interface AppliedValue<T> {
   readonly changes: (value: T) => boolean;
   /**
    * Ends what is typed or chosen: `send` applies it, unless it is no edit (see the header). In a panel
-   * that could not be read again it does nothing.
+   * that could not be read again an edit is only `left`.
    */
   readonly apply: (value: T, send: (value: T) => void) => void;
   /** Ends what is typed or chosen without applying it. */
   readonly giveUp: () => void;
+  /** Whether it was left, and did not apply, as the panel could not be read again. */
+  readonly left: () => boolean;
+  /** Whether the value that it was typed or chosen over is still the stored one. */
+  readonly stands: () => boolean;
 }
 
 /** What a control says of its value besides. */
@@ -73,6 +76,9 @@ export function useAppliedValue<T>(
   /** What was asked of the editing when `applied` was the value for certain; nothing when it was not. */
   const certainAt = useRef<number | undefined>(undefined);
   const underWay = useRef(false);
+  /** The value that what is typed or chosen came over, and whether that was left (`left`). */
+  const over = useRef(stored);
+  const left = useRef(false);
   const shownOf = useRef(of);
   useEffect(() => {
     if (shownOf.current !== of) {
@@ -90,16 +96,28 @@ export function useAppliedValue<T>(
   }, [stored, rested, of, editUnderWay, asked, atRest]);
   return useMemo(() => {
     const changes = (value: T) => value !== applied.current || asked() !== certainAt.current;
+    const giveUp = () => {
+      underWay.current = false;
+      latest.current.show(applied.current);
+    };
     return {
       begin: () => {
         const began = !underWay.current;
         underWay.current = true;
+        left.current = false;
+        if (began) {
+          over.current = applied.current;
+        }
         return began && applied.current === latest.current.stored;
       },
       underWay: () => underWay.current,
       changes,
       apply: (value, send) => {
         if (latest.current.kept) {
+          left.current = underWay.current;
+          if (!changes(value)) {
+            giveUp();
+          }
           return;
         }
         underWay.current = false;
@@ -110,10 +128,9 @@ export function useAppliedValue<T>(
           certainAt.current = asked();
         }
       },
-      giveUp: () => {
-        underWay.current = false;
-        latest.current.show(applied.current);
-      },
+      giveUp,
+      left: () => underWay.current && left.current,
+      stands: () => over.current === latest.current.stored,
     };
   }, [asked]);
 }

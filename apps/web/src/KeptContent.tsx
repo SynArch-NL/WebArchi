@@ -4,7 +4,7 @@
 //
 // The controls in it are told once, by the context here: the fields, buttons, and choosers that the
 // panels of a shell share follow `useKept`. A text field is read-only then, and keeps the focus, the
-// caret, and what is typed (`model/appliedValue.ts`); every other control that edits is disabled. What
+// caret, and what is typed (`model/leaving.ts`); every other control that edits is disabled. What
 // only looks, opens, or searches goes on. Everything in a panel goes by all of its reads, as the note
 // does: the two always come together.
 //
@@ -67,6 +67,11 @@ export function KeptControls({
       {children}
     </KeptContext.Provider>
   );
+}
+
+/** Around what edits nothing in a panel that waits, such as the question whether to open many views. */
+export function GoesOn({ children }: { readonly children: ReactNode }) {
+  return <KeptContext.Provider value={NONE}>{children}</KeptContext.Provider>;
 }
 
 /** The nearest box around an element that scrolls. */

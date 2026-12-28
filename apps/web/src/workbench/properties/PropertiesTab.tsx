@@ -49,7 +49,7 @@ import { useModalDialog } from '../../dialog/useModalDialog.ts';
 import { useEditingActions } from '../../editing/EditingContext.tsx';
 import { KeptContent, NotReadAgain, useKept } from '../../KeptContent.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
-import { useLeaving } from '../../model/leaving.ts';
+import { Leave, type LeftField } from '../../model/leaving.ts';
 import { openPropertiesManager } from '../../model/managers.ts';
 import { useOwners } from '../../model/owners.ts';
 import { sameTarget } from '../../model/propertyEdits.ts';
@@ -74,6 +74,8 @@ interface Editing {
   readonly text: string;
   /** Whether the user changed the text: a value that differs between several objects shows empty. */
   readonly changed: boolean;
+  /** Whether it was left while the panel could not be read again (`model/leaving.ts`, #596). */
+  readonly left?: boolean;
 }
 
 export function PropertiesTab() {
@@ -125,7 +127,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   });
 
   // A cell goes with its row, as when another tab removes the property, and its typing ends with it
-  // (`LeaveCell`): it does not come back with a row there.
+  // (`Leave`): it does not come back with a row there.
   if (editing !== undefined && rows[editing.row] === undefined) {
     setEditing(undefined);
   }
@@ -157,10 +159,6 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   const startEdit = (row: number, column: Column) => {
     const shown = rows[row];
     if (shown !== undefined && !kept) {
-      // One that was left while the panel could not be read again still has its text (#596).
-      if (editing?.row !== row || editing.column !== column) {
-        commitCell();
-      }
       setEditing({
         row,
         shown,
@@ -177,8 +175,15 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   /** Applies the cell, once, and goes on to the next or previous cell for Tab. */
   const commitCell = (step?: 1 | -1) => {
     const current = editing;
-    // While the panel could not be read again, the cell stays open with what is typed (#596).
-    if (current === undefined || current === ended.current || kept) {
+    if (current === undefined || current === ended.current) {
+      return;
+    }
+    if (kept) {
+      if (heldInCell() === undefined) {
+        cancelCell();
+      } else {
+        setEditing({ ...current, left: true });
+      }
       return;
     }
     ended.current = current;
@@ -222,6 +227,23 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     return text === (column === 'key' ? shown.key : shown.value)
       ? undefined
       : { field: t(`properties.table.${column}Field`), text };
+  };
+  /** Ends the cell without applying it. */
+  const cancelCell = () => {
+    ended.current = editing;
+    setEditing(undefined);
+  };
+  const leftCell: LeftField = {
+    held: heldInCell,
+    leave: () => {
+      commitCell();
+    },
+    giveUp: cancelCell,
+    left: () => editing?.left === true,
+    stands: () => {
+      const row = editing === undefined ? undefined : rows[editing.row];
+      return row?.key === editing?.shown.key && row?.value === editing?.shown.value;
+    },
   };
 
   const newRow = () => {
@@ -360,7 +382,8 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
           event.currentTarget.select();
         }}
         onChange={(event) => {
-          setEditing({ ...editing, text: nameText(event.currentTarget.value), changed: true });
+          const text = nameText(event.currentTarget.value);
+          setEditing({ ...editing, text, changed: true, left: false });
         }}
         onKeyDown={(event) => {
           event.stopPropagation();
@@ -372,8 +395,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
             commitCell(event.shiftKey ? -1 : 1);
           } else if (event.key === 'Escape') {
             event.preventDefault();
-            ended.current = editing;
-            setEditing(undefined);
+            cancelCell();
           }
         }}
         onBlur={() => {
@@ -517,7 +539,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
                             startEdit(index, column);
                           }}
                         >
-                          {editingHere ? <LeaveCell held={heldInCell} leave={commitCell} /> : null}
+                          {editingHere ? <Leave {...leftCell} /> : null}
                           {editingHere ? cellEditor(column) : text}
                         </td>
                       );
@@ -617,12 +639,6 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       ) : null}
     </div>
   );
-}
-
-/** The cell that is edited goes with its row, its tab, or the panel (`model/leaving.ts`, #571). */
-function LeaveCell(cell: Parameters<typeof useLeaving>[0]) {
-  useLeaving(cell);
-  return null;
 }
 
 /**

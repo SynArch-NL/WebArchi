@@ -15,6 +15,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 import { isDisabled } from '../focusMoves.ts';
+import { useKept } from '../KeptContent.tsx';
 import { useAppliedValue } from './appliedValue.ts';
 import { useLeaving } from './leaving.ts';
 
@@ -33,7 +34,7 @@ export function useColourPicker(
   of?: string,
 ): RefObject<HTMLInputElement | null> {
   const picker = useRef<HTMLInputElement>(null);
-  const { begin, underWay, changes, apply, giveUp } = useAppliedValue(
+  const { begin, underWay, changes, apply, giveUp, left, stands } = useAppliedValue(
     colour?.toLowerCase(),
     (shown) => {
       if (picker.current !== null) {
@@ -42,8 +43,9 @@ export function useColourPicker(
     },
     { of },
   );
-  const latest = useRef(onColour);
-  latest.current = onColour;
+  const kept = useKept();
+  const latest = useRef({ onColour, kept });
+  latest.current = { onColour, kept };
   /** The object shown, and the one that the picker was opened for last, if it was. */
   const shownOf = useRef(of);
   shownOf.current = of;
@@ -60,6 +62,9 @@ export function useColourPicker(
           onColour(chosen);
         });
       },
+      giveUp,
+      left,
+      stands,
     },
     of,
   );
@@ -86,7 +91,8 @@ export function useColourPicker(
       }
     };
     const changed = () => {
-      if (isDisabled(element)) {
+      // One in a panel that could not be read again is disabled as well, and its choice is left (#596).
+      if (isDisabled(element) && !latest.current.kept) {
         return;
       }
       if (outlived()) {
@@ -95,7 +101,7 @@ export function useColourPicker(
       }
       const chosen = element.value.toLowerCase();
       apply(chosen, () => {
-        latest.current(chosen);
+        latest.current.onColour(chosen);
       });
     };
     element.addEventListener('click', clicked);

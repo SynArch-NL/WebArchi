@@ -12,7 +12,7 @@ What waits in such a panel, how its controls know, and what becomes of a text th
 
 - **The note and the waiting are one.** `apps/web/src/KeptContent.tsx` tells the controls in a panel by a context (`useKept`) that something of it could not be read again. The fields, buttons, and choosers that the panels of a shell share follow it, so a panel says nothing to each of them. The lists, whose buttons are their own, go by the same reads.
 - **A field is read-only**, and keeps the focus, the caret, the selection, and what is typed; its text can be copied. Every other control that edits is disabled, as are the entries of a menu, and a drag does not start or ends without a move. No control comes or goes, so nothing moves.
-- **What is typed or chosen as the read fails** stays in its field, also when the field loses the focus or Enter is pressed (`apps/web/src/model/appliedValue.ts`). After the next answer it can be typed on, and applies when the user goes on, at the version that it was typed on. When the user goes to something else before that answer, nothing is sent and the text is dropped (`apps/web/src/model/leaving.ts`). A cell of the classic properties and a name in the filtered model tree follow the same rule.
+- **What is typed or chosen as the read fails** stays in its field, and nothing of it is sent while the panel waits. A field that still has the focus can be typed on after the next answer, and applies when the user goes on, at the version that it was typed on. What becomes of what the user left meanwhile, and of what is typed when the user goes to something else before the answer, is in [the review fixes](commit-summary-596-panel-keeps-content-read-only-review-fixes.md) (`apps/web/src/model/leaving.ts`).
 - **An edit that was stored just before the read failed** shows with the next answer. Till then its field shows what was read, as the note says; it needs no rule of its own.
 - **A dialog waits with its OK**, for its own reads and for those of the panel whose object it edits, and has the note once. It can always be cancelled.
 - **The note** says "This may be out of date, and nothing can be changed here until it is read again: …".
@@ -27,7 +27,7 @@ No Archi source was ported.
 | Place | Waits | Goes on |
 |---|---|---|
 | Properties: a concept, a folder, a view, a component, and the model, with every tab; the font, the image, and New Multiple... that they open | every field and chooser; New, New Multiple..., Remove, the sort, and the drag of a property; the OK of the dialogs | the tabs, the Markdown preview, Analysis, choosing an item in Colours, a link in a value, both managers |
-| `FilteredTree.tsx` | New ▸, Cut, Paste, Delete, Duplicate, Rename, Generate View For..., by the menu and by the keys; a drag, also to a view | selecting, opening, the filter, the entries about the whole model |
+| `FilteredTree.tsx` | New ▸, Cut, Paste, Delete, Duplicate, Rename, Generate View For..., by the menu and by the keys; a drag, also to a view | selecting, opening, also many views with its question, the filter, the entries about the whole model |
 | `ValidatorPanel.tsx`, `ValidatorSheet.tsx` | New ID | Validate, the issues, the rules |
 | `ObjectDetails.tsx`, `ViewDetails.tsx`, the Style tab, `PropertyList.tsx` | every field and chooser; New, New Multiple..., Sort by Name, and the menu of a property | the preview, the relations and the views, both managers |
 | The actions above an object's details (`ObjectSheet.tsx`) | Add to Current View, Generate View For…, Move To…, Duplicate, Delete from Model, and the questions of the two that ask | Open View, closing |
@@ -54,10 +54,10 @@ A dialog that reads nothing for itself, such as New User or the font, goes on ta
 
 - `apps/web/test/keptWaits.test.tsx`, new, in place of `ownEditUnread.test.tsx`: every tab of the classic Properties and every sheet of the touch shell, each with the list of the controls that go on; whatever is pressed there sends nothing; and what has no control of its own, such as a double click below the properties, an image that is dropped, a drag that is under way, an open menu, and the keys of the filtered tree.
 - `keptPlaces.test.tsx`: the same list for each list, picker, and dialog; ten dialogs that wait with the panel that opened them; and the open menus of the touch shell.
-- `leaving.test.tsx`: each kind of field in both shells, whose text is dropped as the user goes on before the answer, and applies as the user goes on after it.
+- `leaving.test.tsx`: each kind of field in both shells, whose text is dropped as the user goes on before the answer, and goes on after it.
 - `keptContent.test.tsx`: a text that applies at the version that it was typed on, after an answer with someone else's change; and what a field shows after an own edit that is not read.
 - GUI flows: `properties.spec.ts` and `touch-shell-sheet.spec.ts`, in which more keys change nothing and the field takes them again after the answer.
-- Mutations: 165 one-line changes, which take out each place where a control waits, one at a time, and each part of the rule. Each fails a test; those that passed at first got one.
+- Mutations: 165 one-line changes, which take out places where a control waits, one at a time, and parts of the rule. Each fails a test; those that passed at first got one. They were not every place: the review found five more that failed no test then, which [its fixes](commit-summary-596-panel-keeps-content-read-only-review-fixes.md) name.
 
 ## Validation
 
@@ -70,6 +70,5 @@ A dialog that reads nothing for itself, such as New User or the font, goes on ta
 ## Known limitations and follow-up
 
 - **A read of one panel that fails alone**, while the session and the open model are answered, is made again at the return to the window, after an edit or a change that concerns it, or when the panel is shown again, such as by another selection. Nothing can be changed there till then, and no button tries again.
-- **A text that is dropped** has no notice yet. Issue #571 brings one for a text that goes for another reason than that the user goes on (pull request #620), and a field of such a panel counts as one of those.
 - **A check box, a list, or a button that has the focus** as the read fails loses it, as it is disabled. A field keeps it.
 - **An element that Add… was asked for** while the folders of the model were still being read is created when they come, also when the picker's own list could not be read again meanwhile.
