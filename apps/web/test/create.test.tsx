@@ -272,6 +272,27 @@ describe('creating in the model tree', () => {
     });
   });
 
+  it('drops a name that is typed in another row as the new one comes, with a notice (#596)', async () => {
+    const sent = creatingRoutes(actors, 'BusinessActor', 'Business Actor', 'element');
+    renderTree();
+    fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Business' }));
+    fireEvent.doubleClick(await screen.findByRole('treeitem', { name: actors.folder.text }));
+    const client = await screen.findByRole('treeitem', { name: 'Client' });
+    chooseNew(client, 'Business Actor');
+    fireEvent.keyDown(client, { key: 'F2' });
+    fireEvent.input(screen.getByRole('textbox', { name: 'New name' }), {
+      target: { value: 'Cust' },
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('textbox', { name: 'New name' })).toHaveProperty(
+        'value',
+        'Business Actor',
+      );
+    });
+    expect((await screen.findByRole('alert')).textContent).toContain('New name "Cust"');
+    expect(sent.map(({ operation }) => operation.type)).toEqual(['createElement']);
+  });
+
   it('creates a view in the Views folder and opens it behind the active tab', async () => {
     const sent = creatingRoutes(views, 'ArchimateDiagramModel', 'New ArchiMate View', 'view');
     const openView = renderTree();
