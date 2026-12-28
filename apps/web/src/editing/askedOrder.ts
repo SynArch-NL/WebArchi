@@ -51,6 +51,8 @@ export class AskedOrder {
   private last = 0;
   /** What waits, by its place, with the orders in which it does. */
   private readonly waiting = new Map<number, ViewOrders>();
+  /** The places of the Undos and the Redos that wait. */
+  private readonly waitingSteps = new Set<number>();
   /** The place of each edit. */
   private readonly askedAt = new WeakMap<EditKey, number>();
   /** The place of the Undo that undid an edit last. */
@@ -96,11 +98,22 @@ export class AskedOrder {
       );
       if (behind.size > 0) {
         this.waiting.set(at, behind);
-      } else if (step === 'undo' && edit !== undefined) {
+        this.waitingSteps.add(at);
+        return behind;
+      }
+      this.waitingSteps.delete(at);
+      if (step === 'undo' && edit !== undefined) {
         this.undoneAt.set(edit, at);
       }
       return behind;
     };
+  }
+
+  /** The orders of views in which an Undo or a Redo waits now. */
+  stepsWaitIn(): ReadonlySet<object> {
+    return new Set(
+      [...this.waitingSteps].flatMap((at) => [...(this.waiting.get(at)?.keys() ?? [])]),
+    );
   }
 
   private ask(waitsIn: ViewOrders): number {

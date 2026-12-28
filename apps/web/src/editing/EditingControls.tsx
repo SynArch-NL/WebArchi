@@ -1,5 +1,6 @@
 // The controls of editing in the workbench: Undo and Redo with the label of their command, as
-// Archi's Edit menu names them ("Undo Rename"), and the messages of edits that were not made.
+// Archi's Edit menu names them ("Undo Rename"), and the messages: of edits that were not made, and of a
+// question of a view that is behind another tab (#573).
 
 import { useTranslation } from 'react-i18next';
 
@@ -56,16 +57,40 @@ export function UndoRedo() {
   );
 }
 
-/** The messages of edits that were not made, until they are dismissed. */
-export function Notices() {
+/**
+ * The messages of edits that were not made, until they are dismissed, and those of the questions of
+ * views that are out of sight (#573), each for as long as the user does not see the question:
+ * `onShowView` shows its view. These cannot be dismissed, as edits may wait for the answer. In a shell
+ * whose views are never out of sight there are none.
+ */
+export function Notices({ onShowView }: { onShowView?: (viewId: string) => void }) {
   const { t } = useTranslation();
-  const { notices } = useEditingStatus();
+  const { notices, questions } = useEditingStatus();
   const { dismiss } = useEditingActions();
-  if (notices.length === 0) {
+  if (notices.length === 0 && questions.length === 0) {
     return null;
   }
   return (
     <section className={styles.notices} aria-label={t('editing.notices')}>
+      {questions.map(({ viewId, view }) => (
+        <div
+          key={viewId}
+          className={`${styles.notice ?? ''} ${styles.question ?? ''}`}
+          role="alert"
+        >
+          <span className={styles.text}>{t('editing.viewAsks', { view })}</span>
+          <button
+            type="button"
+            className={styles.button}
+            aria-label={t('editing.showAskingView', { view })}
+            onClick={() => {
+              onShowView?.(viewId);
+            }}
+          >
+            {t('editing.showView')}
+          </button>
+        </div>
+      ))}
       {notices.map((notice) => (
         <div key={notice.id} className={styles.notice} role="alert">
           <span className={styles.text}>{notice.text}</span>

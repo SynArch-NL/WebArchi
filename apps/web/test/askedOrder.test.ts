@@ -116,6 +116,23 @@ describe('where an Undo or a Redo waits (#566)', () => {
     expect(goes('undo', undo)).toBe(before);
   });
 
+  it('tells in which views one waits now, and not where an edit alone waits (#573)', () => {
+    const { order, stack, made, ask, goes } = start();
+    made();
+    const waiting = order.edit(inViews(A));
+    order.edit(inViews(B)).waitsNoMore();
+    expect([...order.stepsWaitIn()]).toEqual([]);
+    const undo = ask('undo');
+    expect(goes('undo', undo)).toEqual(['A']);
+    expect([...order.stepsWaitIn()]).toEqual([A]);
+    // An edit after it does not hold it up.
+    order.edit(inViews(B));
+    expect([...order.stepsWaitIn()]).toEqual([A]);
+    stack.run(waiting);
+    expect(goes('undo', undo)).toBe(waiting);
+    expect([...order.stepsWaitIn()]).toEqual([]);
+  });
+
   /** What waits in the orders of views, until its turn comes in each of them. */
   interface Waiting {
     readonly at: number;

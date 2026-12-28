@@ -47,6 +47,7 @@ import {
   readFormat,
   type FontData,
   type FormatName,
+  type Formats,
   type LegendOptions,
 } from '@webarchi/core';
 import {
@@ -65,6 +66,7 @@ import { imageEdit, type ImageChoice } from '../editing/imageChoice.ts';
 import {
   useFormatDraft,
   useFormatEdit,
+  type FormatDraft,
   type FormatSelection,
   type FormattedComponent,
 } from './componentEdits.ts';
@@ -123,7 +125,7 @@ export interface ChoiceStyle extends StyleBase {
 
 /**
  * A whole number within bounds, such as an opacity from 0 to 255 in steps of 5; `onDraft` tells
- * that a new value began, so that its edit takes the versions shown then.
+ * that a new value began on the stored one, so that its edit takes the versions shown then.
  */
 export interface NumberStyle extends StyleBase {
   readonly kind: 'number';
@@ -324,8 +326,10 @@ export function useAppearanceStyle(selection: FormatSelection): {
 } {
   const { t } = useTranslation();
   const edit = useFormatEdit(selection);
-  // A typed opacity and the font dialog apply at the versions shown when they began.
-  const draft = useFormatDraft(selection);
+  // A typed opacity and the font dialog apply at the versions shown when they began, each at its own.
+  const fillOpacity = useFormatDraft(selection);
+  const lineOpacity = useFormatDraft(selection);
+  const fontDraft = useFormatDraft(selection);
   const [fontOpen, setFontOpen] = useState(false);
   const [first] = selection.components;
   if (first === undefined) {
@@ -376,20 +380,22 @@ export function useAppearanceStyle(selection: FormatSelection): {
       Partial<Pick<ChoiceStyle, 'few' | 'disabled'>>,
   ): ChoiceStyle => ({ kind: 'choice', id, few: false, disabled: false, ...options });
   const opacity = (
-    id: FormatName,
+    id: 'alpha' | 'lineAlpha',
     labelText: string,
-    current: number,
-    apply: (value: number) => void,
+    draft: FormatDraft,
+    formats: (value: number) => Formats,
   ): NumberStyle => ({
     kind: 'number',
     id,
     label: labelText,
-    value: current,
+    value: value(id) ?? 255,
     min: 0,
     max: 255,
     step: 5,
     onDraft: draft.start,
-    onValue: apply,
+    onValue: (chosen) => {
+      edit(label('opacity'), formats(chosen), draft.versions());
+    },
   });
 
   const controls: Partial<Record<FormatName, readonly StyleControl[]>> = {
@@ -413,11 +419,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
         },
       }),
     ],
-    alpha: [
-      opacity('alpha', c('fillOpacity'), value('alpha') ?? 255, (alpha) => {
-        edit(label('opacity'), { alpha }, draft.versions());
-      }),
-    ],
+    alpha: [opacity('alpha', c('fillOpacity'), fillOpacity, (alpha) => ({ alpha }))],
     borderColor: [
       colour('borderColor', {
         label: c('borderColour'),
@@ -466,9 +468,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
       }),
     ],
     lineAlpha: [
-      opacity('lineAlpha', c('lineOpacity'), value('lineAlpha') ?? 255, (lineAlpha) => {
-        edit(label('opacity'), { lineAlpha }, draft.versions());
-      }),
+      opacity('lineAlpha', c('lineOpacity'), lineOpacity, (lineAlpha) => ({ lineAlpha })),
     ],
     lineStyle: [
       choice('lineStyle', {
@@ -542,7 +542,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
         text: fontText(font),
         isDefault: font === null,
         onOpen: () => {
-          draft.start();
+          fontDraft.start();
           setFontOpen(true);
         },
         onDefault: () => {
@@ -655,7 +655,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
                   ? { fontColor: chosen.colour === '#000000' ? null : chosen.colour }
                   : {}),
               },
-              draft.versions(),
+              fontDraft.versions(),
             );
           },
         }
@@ -838,8 +838,9 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
   const translate = translator(t);
   const c = (key: string) => translate(`properties.component.${key}`);
   const edit = useFormatEdit(selection);
-  // A typed number applies at the versions shown when the typing began.
-  const draft = useFormatDraft(selection);
+  // A typed number applies at the versions shown when the typing began, each at its own.
+  const rowsDraft = useFormatDraft(selection);
+  const offsetDraft = useFormatDraft(selection);
   const [first] = selection.components;
   if (first?.kind.legend !== true) {
     return [];
@@ -913,9 +914,9 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
       min: LEGEND_ROWS_PER_COLUMN_MIN,
       max: LEGEND_ROWS_PER_COLUMN_MAX,
       step: 1,
-      onDraft: draft.start,
+      onDraft: rowsDraft.start,
       onValue: (rowsPerColumn) => {
-        set('legendRows', { rowsPerColumn }, draft.versions());
+        set('legendRows', { rowsPerColumn }, rowsDraft.versions());
       },
     },
     {
@@ -926,9 +927,9 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
       min: LEGEND_WIDTH_OFFSET_MIN,
       max: LEGEND_WIDTH_OFFSET_MAX,
       step: 1,
-      onDraft: draft.start,
+      onDraft: offsetDraft.start,
       onValue: (widthOffset) => {
-        set('legendOffset', { widthOffset }, draft.versions());
+        set('legendOffset', { widthOffset }, offsetDraft.versions());
       },
     },
   ];

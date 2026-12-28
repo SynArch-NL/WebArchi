@@ -475,3 +475,48 @@ describe('what is typed in the Properties while the selection changes by itself 
     expect(notices()).toEqual([dropped(`${label} "${each.text}"`)]);
   });
 });
+
+describe('what is typed in the Properties when another panel comes in front of them (#571, #573)', () => {
+  const tabOf = (title: string) =>
+    [...document.querySelectorAll<HTMLElement>('.dv-default-tab')].find(
+      (each) => each.textContent === title,
+    ) ?? document.body;
+  /** Shows the Validator, a tab of the Properties' area, by its key: no press leaves the field first. */
+  const validatorInFront = async (field: HTMLElement) => {
+    fireEvent.keyDown(field, { code: 'Digit8', ctrlKey: true, shiftKey: true });
+    await waitFor(() => {
+      expect(field.isConnected).toBe(false);
+    });
+    await readsSettled();
+  };
+
+  it('is there still when they come back, and applies once at a press on another object', async () => {
+    const stored = await openView();
+    await select(FIRST);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Appearance' }));
+    const field = await screen.findByRole<HTMLInputElement>('spinbutton', { name: 'Fill Opacity' });
+    type(field, '100');
+    await validatorInFront(field);
+    fireEvent.pointerDown(tabOf('Properties'));
+    fireEvent.mouseDown(tabOf('Properties'));
+    fireEvent.click(tabOf('Properties'));
+    await waitFor(() => {
+      expect(field.isConnected).toBe(true);
+    });
+    expect(field.value).toBe('100');
+    expect(stored.sent).toEqual([]);
+
+    // Behind the other tab again, the press on another object applies it, although nobody sees the field.
+    await validatorInFront(field);
+    act(() => {
+      click(THIRD);
+    });
+    await waitFor(() => {
+      expect(stored.sent).toHaveLength(1);
+    });
+    await readsSettled();
+    expect(singles(stored)).toMatchObject([
+      { type: 'setFormat', target: { id: FIRST }, formats: { alpha: 100 } },
+    ]);
+  });
+});

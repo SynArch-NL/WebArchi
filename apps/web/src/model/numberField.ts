@@ -38,7 +38,7 @@ export function useNumberField(
   }: {
     readonly min: number;
     readonly max: number;
-    /** Tells that a typing began, so that its edit can take the versions shown then. */
+    /** Tells that a typing began on the stored value, so that its edit can take the versions shown then. */
     readonly onStart: (() => void) | undefined;
     readonly onValue: (value: number) => void;
   },

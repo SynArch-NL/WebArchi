@@ -15,11 +15,21 @@
 // The component alone ends its dialog, by unmounting it: its Cancel does so, or waits, as in one that
 // saves. A browser lets a page hold a `cancel` back only a few times between two actions of the user:
 // in Chromium the second or third Escape in a row sends one that cannot be prevented, and closes the
-// dialog. So that no dialog goes while its component is there (#595):
+// dialog. So that no dialog goes while its component is there and its panel is in sight (#595):
 // - Escape does not get to the browser: the dialog that has the focus answers it, and the one on top
 //   while no control has the focus;
 // - a dialog that the browser closes all the same is shown again at once, with its fields as they
 //   were and the focus where it was, so that what it waits for is still told.
+//
+// A dialog is modal only while it is on the page, and dockview takes a panel off the page when another
+// tab comes in front of it, and for a moment when the panel is moved to another area (#573). Off the
+// page the browser refuses to open a dialog, and it ends the modal state of an open one, of which only
+// the attribute `open` is left. So a dialog of a panel behind another tab opens once the panel is in
+// sight, one whose panel goes behind another tab opens again when the panel comes back, and one whose
+// panel is moved opens again at its new place, each with its fields and the focus as they were. While
+// its panel is out of sight a dialog answers nothing: no Escape, and nothing that the browser sends.
+// The attribute is taken away and the dialog is not closed: that is no answer to it, and tells nobody
+// of one by a `close`.
 
 import {
   useEffect,
@@ -30,6 +40,7 @@ import {
 } from 'react';
 
 import { useDialogBackLayer } from '../shells/backLayers.tsx';
+import { useInSight } from '../shells/inSight.tsx';
 
 /** What the hook gives a modal dialog, which its component spreads: `<dialog {...modal}>`. */
 export interface ModalDialogProps {
@@ -52,8 +63,16 @@ interface Shown {
   readonly show: () => void;
 }
 
-/** The modal dialogs of the page in the order that they opened in: the last one is on top. */
-const dialogs: Shown[] = [];
+/**
+ * The modal dialogs of the page in the order that they opened in last, as a browser puts one that opens
+ * over those that are open: the last one is on top.
+ */
+let dialogs: readonly Shown[] = [];
+
+/** Takes a dialog out of those of the page, or puts it on top of them. */
+function place(shown: Shown, onTop: boolean): void {
+  dialogs = [...dialogs.filter((each) => each !== shown), ...(onTop ? [shown] : [])];
+}
 
 /** Those that are in the page: React tells a component that it has gone after taking it out. */
 function inPage(): Shown[] {
@@ -92,19 +111,26 @@ export function useModalDialog(
   const dialog = useRef<HTMLDialogElement>(null);
   const cancelled = useEffectEvent(cancel);
   useDialogBackLayer(dialog);
+  const inSight = useInSight();
+  const inSightNow = useRef(inSight);
+  inSightNow.current = inSight;
+  /** What had the focus when the dialog opened, the first time when it opens again. */
+  const opener = useRef<Element | null>(null);
+  /** What has the focus in the dialog, or had it last, also before it went with its panel. */
+  const focused = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const element = dialog.current;
-    if (element === null) {
+    if (element === null || !inSight) {
       return;
     }
-    const opener = document.activeElement;
-    let focused: HTMLElement | undefined;
+    opener.current ??= document.activeElement;
     /** Whether the `cancel` before a `close` was answered, so that the `close` asks nothing more. */
     let answered = false;
     const shown: Shown = {
       element,
       show() {
-        const before = focused;
+        const before = focused.current;
+        place(shown, true);
         if (!element.open) {
           if (typeof element.showModal === 'function') {
             element.showModal();
@@ -120,7 +146,7 @@ export function useModalDialog(
     const isOnTop = () => inPage().at(-1) === shown;
     const onFocus = ({ target }: FocusEvent) => {
       if (target instanceof HTMLElement) {
-        focused = target;
+        focused.current = target;
       }
     };
     const onCancel = (event: Event) => {
@@ -142,7 +168,9 @@ export function useModalDialog(
       }
     };
     const onClose = () => {
-      const asked = answered;
+      // One that is open again before its `close` comes, as after its panel was moved, is as it was.
+      const asked = answered || element.open;
+      const wasOnTop = isOnTop();
       answered = false;
       // With those under it that the browser closed too, in their order, so that it is on top again.
       for (const each of inPage()) {
@@ -150,7 +178,7 @@ export function useModalDialog(
           each.show();
         }
       }
-      if (!asked && isOnTop()) {
+      if (!asked && wasOnTop) {
         cancelled();
       }
     };
@@ -165,19 +193,34 @@ export function useModalDialog(
     element.addEventListener('close', onClose);
     // After React's own, so that the keys pressed in a dialog do not come here.
     document.addEventListener('keydown', onKeyDown);
-    dialogs.push(shown);
     shown.show();
+    // A panel that is moved leaves the page and is back within one task, so it is in sight all along:
+    // what tells is that the dialog came into the page again.
+    const moves = new MutationObserver((changes) => {
+      const cameBack = changes.some(({ addedNodes }) =>
+        [...addedNodes].some((node) => node.contains(element)),
+      );
+      if (cameBack && element.isConnected) {
+        element.removeAttribute('open');
+        shown.show();
+      }
+    });
+    moves.observe(document, { childList: true, subtree: true });
     return () => {
+      moves.disconnect();
       element.removeEventListener('focusin', onFocus);
       element.removeEventListener('cancel', onCancel);
       element.removeEventListener('close', onClose);
       document.removeEventListener('keydown', onKeyDown);
-      dialogs.splice(dialogs.indexOf(shown), 1);
-      if (opener instanceof HTMLElement) {
-        opener.focus();
+      place(shown, false);
+      if (!inSightNow.current) {
+        // Out of sight with its panel, and not ended: the focus stays where the user went.
+        element.removeAttribute('open');
+      } else if (opener.current instanceof HTMLElement) {
+        opener.current.focus();
       }
     };
-  }, [first]);
+  }, [first, inSight]);
   return {
     ref: dialog,
     onKeyDown(event) {

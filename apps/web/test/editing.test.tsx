@@ -777,6 +777,38 @@ function MoveHarness() {
   );
 }
 
+/** Two views of which each prepares an edit; the first one asks a question behind another tab (#573). */
+function AskingViews() {
+  const editing = useEditingActions();
+  const [{ asking, other }] = useState(() => ({ asking: {}, other: {} }));
+  const ends = useRef(new Map<string, () => void>());
+  const during = (name: string, begin: () => () => void) => (
+    <button
+      type="button"
+      onClick={() => {
+        const end = ends.current.get(name);
+        end?.();
+        ends.current.delete(name);
+        if (end === undefined) {
+          ends.current.set(name, begin());
+        }
+      }}
+    >
+      {name}
+    </button>
+  );
+  return (
+    <>
+      <MoveHarness />
+      {during('The view prepares', () => editing.hold(asking))}
+      {during('Another view prepares', () => editing.hold(other))}
+      {during('The view asks out of sight', () =>
+        editing.asksUnseen(asking, { viewId: 'asking', view: 'Asking' }),
+      )}
+    </>
+  );
+}
+
 /** Closes the model's workbench and opens it again in one go, as the user does. */
 function Reopen() {
   const [opened, setOpened] = useState(0);
@@ -964,6 +996,43 @@ describe('reading again what an edit changed, once the hand is still', () => {
     await waitFor(() => {
       expect(reads.view).toBe(before + 1);
     });
+  });
+
+  it('lets the reads go that a view holds while it asks out of sight, and not those that another one holds (#573)', async () => {
+    operationsRoute(...[1, 2, 3, 4].map(() => HttpResponse.json(moveResult)));
+    const reads = countReads();
+    renderHarness(<AskingViews />);
+    await screen.findByText('Layered View');
+    const before = reads.view;
+    const quiet = CONFIRMING_READ_QUIET_MS + 200;
+    const readOnceMore = async (times: number) => {
+      await waitFor(() => {
+        expect(reads.view).toBe(before + times);
+      });
+    };
+    fireEvent.click(button('The view prepares'));
+    fireEvent.click(button('Move'));
+    await pause(quiet);
+    expect(reads.view).toBe(before);
+    // What was made before the question shows, and what is made after it.
+    fireEvent.click(button('The view asks out of sight'));
+    await readOnceMore(1);
+    fireEvent.click(button('Move'));
+    await readOnceMore(2);
+    // The hand of the user in another view still holds them.
+    fireEvent.click(button('Another view prepares'));
+    fireEvent.click(button('Move'));
+    await pause(quiet);
+    expect(reads.view).toBe(before + 2);
+    fireEvent.click(button('Another view prepares'));
+    await readOnceMore(3);
+    // In sight again, the view holds them until its edit is made.
+    fireEvent.click(button('The view asks out of sight'));
+    fireEvent.click(button('Move'));
+    await pause(quiet);
+    expect(reads.view).toBe(before + 3);
+    fireEvent.click(button('The view prepares'));
+    await readOnceMore(4);
   });
 
   it('leaves no timer behind when it ends with a confirming read pending: the read is marked stale, not read (#415)', async () => {

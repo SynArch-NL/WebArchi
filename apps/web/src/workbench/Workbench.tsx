@@ -8,7 +8,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DockviewReact, themeDark, themeLight, type DockviewApi } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { modelQuery } from '../api/queries.ts';
@@ -27,6 +27,7 @@ import {
   restorePanel,
   isPanelId,
   keepEditorArea,
+  lastingTitle,
   saveLayout,
   savedLayout,
   viewInFront,
@@ -158,7 +159,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
       api.addPanel({
         id: viewPanelId(to),
         component: 'view',
-        title: old.title ?? t('views.loading'),
+        title: lastingTitle(old) ?? t('views.loading'),
         params: { viewId: to, modelId, request: requests.current, select },
         position: { referencePanel: old.id, index: group.panels.indexOf(old) },
         inactive: !active,
@@ -277,7 +278,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
             </button>
             <UserMenu />
           </header>
-          <Notices />
+          <WorkbenchNotices dock={dockview} />
           {/* A later read that fails, as when the app-api does not answer for a moment, leaves the
               panels with what was typed in them, and says so above them (#580). */}
           {model.isRefetchError ? (
@@ -408,6 +409,24 @@ function IdChanges({
     }
   });
   return null;
+}
+
+/**
+ * The messages, with the way to a view that asks something behind another tab (#573): it comes to the
+ * front, with the focus in it, so that the focus is there again once the question is answered.
+ */
+function WorkbenchNotices({ dock }: { dock: RefObject<DockviewApi | undefined> }) {
+  return (
+    <Notices
+      onShowView={(viewId) => {
+        const panel = dock.current?.getPanel(viewPanelId(viewId));
+        panel?.api.setActive();
+        panel?.view.content.element
+          .querySelector<HTMLElement>('[data-view]')
+          ?.focus({ preventScroll: true });
+      }}
+    />
+  );
 }
 
 /** Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) anywhere in the workbench, outside text fields. */
