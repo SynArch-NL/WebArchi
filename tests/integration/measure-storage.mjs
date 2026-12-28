@@ -21,8 +21,7 @@
 
 import '../../scripts/lib/require-stack-lock.mjs';
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 
 import { writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
 import { DEFAULT_SEMANTIC_BASE_IRI } from '../../packages/core/src/index.ts';
@@ -36,18 +35,22 @@ import {
   readInstallationState,
 } from '../../packages/semantic-install/src/index.ts';
 import { healthyDataAccess, trustStackRoot } from '../../scripts/lib/healthydata-access.mjs';
-import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
-import { installSession } from '../../scripts/lib/app-api-session.mjs';
+import {
+  admin,
+  importPath,
+  largeModel,
+  log,
+  runningTrilibre,
+  trilibre,
+  writeResults,
+} from './measuring.mjs';
+import { MODEL_FILES } from './smoke/models.mjs';
 
-const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
-// Every call to the app-api carries the smoke stack's admin session (ADR-0016; the helper).
-installSession({ appApiUrl: APP_API_URL });
 /**
  * HealthyData of the smoke stack with the stack's root and the test scripts' client certificate,
  * their only credential since W5d (ADR-0015), taken again from the sidecar when due.
  */
 const HEALTHYDATA = healthyDataAccess('test');
-const HEALTHYDATA_URL = HEALTHYDATA.url;
 trustStackRoot(HEALTHYDATA);
 const SCRIPTS_CERTIFICATE = HEALTHYDATA.openCertificate();
 if (SCRIPTS_CERTIFICATE === undefined) {
@@ -55,9 +58,13 @@ if (SCRIPTS_CERTIFICATE === undefined) {
     `The test scripts have no client certificate for the smoke stack${HEALTHYDATA.problem === undefined ? '' : `: ${HEALTHYDATA.problem}`}`,
   );
 }
+/** Trilibre as the test scripts. */
+const scripts = trilibre(HEALTHYDATA.url, SCRIPTS_CERTIFICATE);
+/** The installer's own client of Trilibre, with the same certificate. */
+const installer = new HealthyDataClient(HEALTHYDATA.url, {
+  clientCertificate: SCRIPTS_CERTIFICATE,
+});
 const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
-/** Above HealthyData's audit limit of 300 s: an import near the limit validates the whole dataset. */
-const REQUEST_TIMEOUT_MS = 330_000;
 
 /**
  * Generated models with the proportions of the large model of iteration 3. A fill model has about
@@ -71,70 +78,34 @@ const FILL_SIZE = {
   objectsPerView: 40,
   foldersPerLayer: 5,
 };
-/** The large model of the scenario `large` at the given fraction of about 197,000 triples. */
-function largeSize(fraction) {
-  return {
-    elements: Math.round(3_300 * fraction),
-    relationships: Math.round(6_600 * fraction),
-    views: Math.round(132 * fraction),
-    objectsPerView: 40,
-    foldersPerLayer: 20,
-  };
-}
 const LARGE_FRACTIONS = [1, 0.7, 0.5, 0.35];
 const FILL_LEVELS = [50_000, 150_000];
 
-const ARCHISURANCE = readFileSync(
-  join(
-    REPO_ROOT,
-    'archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
-  ),
-);
+const ARCHISURANCE = readFileSync(MODEL_FILES.archisurance.path);
 
-async function request(method, url, { body, headers = {} } = {}) {
-  const started = performance.now();
-  // The scripts' certificate goes to HealthyData only, never to the app-api.
-  const dispatcher = url.startsWith(`${HEALTHYDATA_URL}/`)
-    ? SCRIPTS_CERTIFICATE.dispatcher()
-    : undefined;
-  const response = await fetch(url, {
-    method,
-    headers: { accept: 'application/json, application/octet-stream', ...headers },
-    ...(dispatcher === undefined ? {} : { dispatcher }),
-    ...(body === undefined ? {} : { body }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  const ms = Math.round(performance.now() - started);
-  const json = (response.headers.get('content-type') ?? '').includes('json')
-    ? JSON.parse(new TextDecoder().decode(bytes))
-    : undefined;
-  return { status: response.status, ms, bytes, json };
-}
-
-function fileOf(size, seed) {
-  return writeArchimateFile(buildLargeModel(size, seed));
-}
-
-async function importModel(bytes, fileName) {
-  const response = await request(
-    'POST',
-    `${APP_API_URL}/api/models/import?fileName=${encodeURIComponent(fileName)}`,
-    { body: bytes, headers: { 'content-type': 'application/octet-stream' } },
-  );
+/**
+ * Imports a file, whatever the app-api answers: a refusal is a result here.
+ * @param {Uint8Array} file
+ * @param {string} fileName
+ * @returns {Promise<{ status: number, ms: number, fileBytes: number, id?: string, triples?: number,
+ *   code?: string, message?: string }>}
+ */
+async function importModel(file, fileName) {
+  const { status, json, ms } = await admin.request('POST', importPath(fileName), file);
   return {
-    status: response.status,
-    ms: response.ms,
-    fileBytes: bytes.length,
-    ...(response.status === 201
-      ? { id: response.json.id, triples: response.json.counts.triples }
-      : { code: response.json?.code, message: response.json?.message }),
+    status,
+    ms: Math.round(ms),
+    fileBytes: file.length,
+    ...(status === 201
+      ? { id: json.id, triples: json.counts.triples }
+      : { code: json?.code, message: json?.message }),
   };
 }
 
 /**
  * Renames a model: one triple deleted and one inserted, as a small edit would. The transaction is
- * authorised by the scripts' client certificate, which `request` presents.
+ * authorised by the scripts' client certificate.
+ * @param {string} id
  */
 async function renameModel(id) {
   const subject = modelIri(DEFAULT_SEMANTIC_BASE_IRI, id);
@@ -144,8 +115,10 @@ async function renameModel(id) {
     limit: '100',
     includeMetadata: 'true',
   });
-  const read = await request('GET', `${HEALTHYDATA_URL}/triples?${query.toString()}`);
-  const label = read.json.items.find((triple) => triple.predicate.rawValue === RDFS_LABEL);
+  const read = await scripts.read(`/triples?${query.toString()}`);
+  const label = read.json.items.find(
+    (/** @type {any} */ triple) => triple.predicate.rawValue === RDFS_LABEL,
+  );
   if (label === undefined) {
     throw new Error(`${subject} has no label`);
   }
@@ -163,106 +136,102 @@ async function renameModel(id) {
       },
     ],
   };
-  const headers = { 'content-type': 'application/json' };
-  const url = `${HEALTHYDATA_URL}/triples/transaction`;
-  const dryRun = await request('POST', url, {
-    body: JSON.stringify({ ...change, dryRun: true }),
-    headers,
-  });
+  const path = '/triples/transaction';
+  const readMs = Math.round(read.ms);
+  const dryRun = await scripts.request('POST', path, { ...change, dryRun: true });
+  const dryRunMs = Math.round(dryRun.ms);
   if (dryRun.status !== 200 || dryRun.json.validation?.valid !== true) {
-    return {
-      readMs: read.ms,
-      dryRunMs: dryRun.ms,
-      dryRunStatus: dryRun.status,
-      code: dryRun.json?.code,
-    };
+    return { readMs, dryRunMs, dryRunStatus: dryRun.status, code: dryRun.json?.code };
   }
-  const commit = await request('POST', url, {
-    body: JSON.stringify({ ...change, expectedStateHash: dryRun.json.expectedStateHash }),
-    headers,
-  });
+  const { expectedStateHash } = dryRun.json;
+  const commit = await scripts.request('POST', path, { ...change, expectedStateHash });
   return {
-    readMs: read.ms,
-    dryRunMs: dryRun.ms,
-    commitMs: commit.ms,
+    readMs,
+    dryRunMs,
+    commitMs: Math.round(commit.ms),
     commitStatus: commit.status,
     ...(commit.status === 200 ? {} : { code: commit.json?.code }),
   };
 }
 
+/** @param {string} id */
 async function exportModel(id) {
-  const response = await request('GET', `${APP_API_URL}/api/models/${id}/export`);
-  return { status: response.status, ms: response.ms, bytes: response.bytes.length };
+  const { status, ms, bytes } = await admin.request('GET', `/api/models/${id}/export`);
+  return { status, ms: Math.round(ms), bytes: bytes.length };
 }
 
 async function listModels() {
-  const response = await request('GET', `${APP_API_URL}/api/models`);
-  return { status: response.status, ms: response.ms, models: response.json?.items?.length };
+  const { status, ms, json } = await admin.request('GET', '/api/models');
+  return { status, ms: Math.round(ms), models: json?.items?.length };
 }
 
 async function auditDataset() {
-  const response = await request('POST', `${HEALTHYDATA_URL}/validation/dataset`);
-  return { status: response.status, ms: response.ms, valid: response.json?.valid };
+  const { status, ms, json } = await scripts.request('POST', '/validation/dataset');
+  return { status, ms: Math.round(ms), valid: json?.valid };
 }
 
 /** Requires a clean smoke stack: HealthyData at main, the profile `demo` current, no other model. */
 async function preconditions() {
-  const revision = checkStack('test');
-  if (!revision.ok) {
-    throw new Error(revision.message);
-  }
-  const state = await readInstallationState(
-    new HealthyDataClient(HEALTHYDATA_URL, { clientCertificate: SCRIPTS_CERTIFICATE }),
-    'demo',
-  );
+  const revision = runningTrilibre();
+  const state = await readInstallationState(installer, 'demo');
   if (!isCurrent(state)) {
     throw new Error('The profile demo is not current; rebuild the smoke stack');
   }
-  const list = await request('GET', `${APP_API_URL}/api/models`);
-  const others = list.json.items.filter((item) => item.id !== DEMO_MODEL_ID);
+  /** @type {{ json: { items: { id: string }[] } }} */
+  const { json: models } = await admin.read('/api/models');
+  const others = models.items.filter((item) => item.id !== DEMO_MODEL_ID);
   if (others.length > 0) {
     throw new Error(
       `The smoke stack holds ${others.length} other models; start from pnpm stack:test:down and up`,
     );
   }
-  const capabilities = (await request('GET', `${HEALTHYDATA_URL}/validation/capabilities`)).json;
-  return { revision: revision.message, capabilities, profileTriples: expectedTriples(state) };
+  const { json: capabilities } = await scripts.read('/validation/capabilities');
+  return { revision, capabilities, profileTriples: expectedTriples(state) };
 }
 
-function log(message) {
-  console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
-}
+/** @typedef {Awaited<ReturnType<typeof preconditions>>} Preconditions */
+/** @typedef {Awaited<ReturnType<typeof importModel>>} Import */
 
+/** @param {Preconditions} context */
 async function fillScenario(context) {
   const limit = context.capabilities.limits.maxDataTriples;
   let datasetTriples = context.profileTriples;
+  /** @type {object[]} */
   const imports = [];
+  /** @type {object[]} */
   const levels = [];
-  const fill = fileOf(FILL_SIZE, 1);
-  let fillTriples;
+  const fill = writeArchimateFile(buildLargeModel(FILL_SIZE, 1));
+  let fillTriples = 20_131;
   let archisuranceTriples = 7_085;
 
-  async function record(bytes, fileName, kind) {
-    const result = await importModel(bytes, fileName);
+  /**
+   * @param {Uint8Array} file
+   * @param {string} fileName
+   * @param {string} kind
+   */
+  async function record(file, fileName, kind) {
+    const result = await importModel(file, fileName);
     imports.push({ kind, datasetTriples, ...result });
     log(
       `import ${kind} at ${datasetTriples} triples: HTTP ${result.status} ` +
         `${result.triples ?? result.code ?? ''} in ${result.ms} ms`,
     );
-    if (result.status === 201) {
-      datasetTriples += result.triples;
-    }
+    datasetTriples += result.triples ?? 0;
     return result;
   }
 
-  /** Measures one level; returns the refusal when Archisurance no longer imports. */
+  /**
+   * Measures one level; returns the refusal when Archisurance no longer imports.
+   * @param {string} label
+   * @returns {Promise<Import | undefined>}
+   */
   async function measureLevel(label) {
     const before = datasetTriples;
     const imported = await record(ARCHISURANCE, 'Archisurance.archimate', 'Archisurance');
-    if (imported.status !== 201) {
+    if (imported.id === undefined) {
       return imported;
     }
-    archisuranceTriples = imported.triples;
+    archisuranceTriples = imported.triples ?? archisuranceTriples;
     const level = {
       label,
       datasetTriples: before,
@@ -277,11 +246,15 @@ async function fillScenario(context) {
     return undefined;
   }
 
-  /** Imports fill models, then copies of Archisurance; returns the refusal of an import. */
+  /**
+   * Imports fill models, then copies of Archisurance; returns the refusal of an import.
+   * @param {number} target
+   * @returns {Promise<Import | undefined>}
+   */
   async function fillTo(target) {
     for (;;) {
       let result;
-      if (datasetTriples + (fillTriples ?? 20_131) <= target) {
+      if (datasetTriples + fillTriples <= target) {
         result = await record(fill, 'fill.archimate', 'fill');
         fillTriples = result.triples ?? fillTriples;
       } else if (datasetTriples + archisuranceTriples <= target) {
@@ -295,7 +268,7 @@ async function fillScenario(context) {
     }
   }
 
-  const finish = (refusal) => ({
+  const finish = (/** @type {Import} */ refusal) => ({
     limit,
     levels,
     imports,
@@ -314,35 +287,38 @@ async function fillScenario(context) {
   return finish(await record(ARCHISURANCE, 'Archisurance.archimate', 'refusal at the limit'));
 }
 
+/** @param {Preconditions} context */
 async function largeScenario(context) {
+  /** @type {object[]} */
   const attempts = [];
-  let imported;
+  /** @type {string | undefined} */
+  let id;
   for (const fraction of LARGE_FRACTIONS) {
-    const file = fileOf(largeSize(fraction), 2);
+    const file = writeArchimateFile(largeModel(fraction));
     log(`import of the large model at ${fraction} (${file.length} bytes)`);
-    imported = await importModel(file, `large-${fraction}.archimate`);
+    const imported = await importModel(file, `large-${fraction}.archimate`);
     attempts.push({ fraction, ...imported });
     log(`HTTP ${imported.status} ${imported.triples ?? imported.code ?? ''} in ${imported.ms} ms`);
-    if (imported.status === 201) {
+    id = imported.id;
+    if (id !== undefined) {
       break;
     }
   }
-  const result = { datasetTriples: context.profileTriples, attempts };
-  if (imported?.status === 201) {
-    result.export = await exportModel(imported.id);
-    log(`export ${JSON.stringify(result.export)}`);
-    result.change = await renameModel(imported.id);
-    result.list = await listModels();
-    result.audit = await auditDataset();
-    log(`change ${JSON.stringify(result.change)}, audit ${JSON.stringify(result.audit)}`);
+  /** @type {Record<string, object>} */
+  const measured = {};
+  if (id !== undefined) {
+    measured.export = await exportModel(id);
+    log(`export ${JSON.stringify(measured.export)}`);
+    measured.change = await renameModel(id);
+    measured.list = await listModels();
+    measured.audit = await auditDataset();
+    log(`change ${JSON.stringify(measured.change)}, audit ${JSON.stringify(measured.audit)}`);
   }
-  const full = fileOf(LARGE_MODEL_SIZE, 20261008);
+  const full = writeArchimateFile(buildLargeModel(LARGE_MODEL_SIZE, 20261008));
   log(`import of the large model of iteration 3 (${full.length} bytes)`);
-  result.largeModel = await importModel(full, 'large-model.archimate');
-  log(
-    `HTTP ${result.largeModel.status} ${result.largeModel.code ?? ''} in ${result.largeModel.ms} ms`,
-  );
-  return result;
+  const refused = await importModel(full, 'large-model.archimate');
+  log(`HTTP ${refused.status} ${refused.code ?? ''} in ${refused.ms} ms`);
+  return { datasetTriples: context.profileTriples, attempts, ...measured, largeModel: refused };
 }
 
 const scenario = process.argv[2] ?? 'fill';
@@ -355,12 +331,5 @@ const context = await preconditions();
 log(`${context.revision}; ${context.profileTriples} triples installed`);
 const results = scenario === 'fill' ? await fillScenario(context) : await largeScenario(context);
 
-const outputDir = join(REPO_ROOT, 'test-results', 'measurements');
-mkdirSync(outputDir, { recursive: true });
-const output = join(outputDir, `storage-${scenario}.json`);
-writeFileSync(
-  output,
-  `${JSON.stringify({ scenario, finishedAt: new Date().toISOString(), ...context, results }, null, 2)}\n`,
-);
-log(`results written to ${output}`);
+writeResults(`storage-${scenario}`, { scenario, ...context, results });
 await SCRIPTS_CERTIFICATE.close();

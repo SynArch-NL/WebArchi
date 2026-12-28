@@ -17,38 +17,32 @@
 
 import '../../scripts/lib/require-stack-lock.mjs';
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 
-import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
-import { isSubtypeOf } from '../../packages/core/src/index.ts';
-import { buildLargeModel } from '../../packages/core/testing/index.ts';
-import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
-import { installSession } from '../../scripts/lib/app-api-session.mjs';
+import { loadArchimateFile } from '../../packages/archimate-io/src/index.ts';
+import {
+  admin,
+  answered,
+  inventory,
+  largeModel,
+  list,
+  log,
+  runningTrilibre,
+  summaryOf,
+  writeResults,
+} from './measuring.mjs';
+import { ARCHI_TESTS, MODEL_FILES } from './smoke/models.mjs';
 
-const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
-// Every call to the app-api carries the smoke stack's admin session (ADR-0016; the helper).
-installSession({ appApiUrl: APP_API_URL });
-const IMPORT_TIMEOUT_MS = 330_000;
-const WRITE_TIMEOUT_MS = 180_000;
+/** @typedef {import('./measuring.mjs').Operation} Operation */
+
 /** The editor's mutation budget (ADR-0010, development plan). */
 const BUDGET_MS = 1000;
-/** The largest generated model within the capacity budget, as the read measurements build it. */
-const LARGE_SIZE = {
-  elements: 3_300,
-  relationships: 6_600,
-  views: 132,
-  objectsPerView: 40,
-  foldersPerLayer: 20,
-};
 
 /**
  * An image of Archi's tests (26 KB), an SVG image, and an image of 2 MiB, the largest that a model
  * stored until 2026-11-14 (decision K), kept so that the results compare with those of iteration 15.
  */
-const PNG = readFileSync(
-  join(REPO_ROOT, 'archi-master/tests/com.archimatetool.editor.tests/testdata/img/img2.png'),
-);
+const PNG = readFileSync(`${ARCHI_TESTS}/com.archimatetool.editor.tests/testdata/img/img2.png`);
 const SVG = new TextEncoder().encode(
   `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">${Array.from(
     { length: 40 },
@@ -67,139 +61,50 @@ const LARGEST_IMAGE = (() => {
   return bytes;
 })();
 
-const log = (message) => {
-  console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
-};
+/** @param {string} path */
+const readJson = async (path) => (await admin.read(path)).json;
 
-/** The time and the number of HealthyData calls that Server-Timing reports. */
-function healthyDataTiming(response) {
-  const match = /healthydata;dur=([\d.]+);desc="(\d+) calls"/.exec(
-    response.headers.get('server-timing') ?? '',
-  );
-  return match === null ? undefined : { ms: Number(match[1]), calls: Number(match[2]) };
-}
-
-async function request(method, path, body) {
-  const started = performance.now();
-  const response = await fetch(`${APP_API_URL}${path}`, {
-    method,
-    headers: {
-      accept: 'application/json',
-      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    signal: AbortSignal.timeout(WRITE_TIMEOUT_MS),
-  });
-  const text = await response.text();
-  const ms = Math.round((performance.now() - started) * 10) / 10;
-  return {
-    status: response.status,
-    json: text === '' ? undefined : JSON.parse(text),
-    ms,
-    healthyData: healthyDataTiming(response),
-  };
-}
-
-async function readJson(path) {
-  const { status, json } = await request('GET', path);
-  if (status !== 200) {
-    throw new Error(`GET ${path} answered HTTP ${status}: ${json?.code ?? ''}`);
-  }
-  return json;
-}
-
-/** The minimum, median, 95th percentile, and maximum of a list of durations. */
-function summary(durations) {
-  const ms = [...durations].sort((a, b) => a - b);
-  const at = (fraction) => ms[Math.min(ms.length - 1, Math.floor(ms.length * fraction))];
-  return {
-    count: ms.length,
-    min: ms[0],
-    median: at(0.5),
-    p95: at(0.95),
-    max: ms.at(-1),
-    withinBudget: ms.filter((value) => value < BUDGET_MS).length,
-  };
-}
-
-const list = (object, name) => (Array.isArray(object?.[name]) ? object[name] : []);
-
-/** The elements with their top-level folder, the relationships, and the views of a model file. */
-function inventory(model) {
-  const elements = [];
-  const relationships = [];
-  const views = [];
-  const countObjects = (object) =>
-    list(object, 'children').reduce((sum, child) => sum + 1 + countObjects(child), 0);
-  const countConnections = (object) =>
-    list(object, 'sourceConnections').length +
-    list(object, 'children').reduce((sum, child) => sum + countConnections(child), 0);
-  for (const top of model.folders) {
-    const visit = (folder) => {
-      for (const item of list(folder, 'elements')) {
-        if (item.eClass === 'ArchimateDiagramModel') {
-          views.push({
-            id: item.id,
-            objects: countObjects(item),
-            connections: countConnections(item),
-          });
-        } else if (isSubtypeOf(item.eClass, 'ArchimateRelationship')) {
-          relationships.push(item);
-        } else if (isSubtypeOf(item.eClass, 'ArchimateElement')) {
-          elements.push({ id: item.id, type: item.eClass, top: top.id });
-        }
-      }
-      list(folder, 'folders').forEach(visit);
-    };
-    visit(top);
-  }
-  const degree = new Map();
-  for (const relationship of relationships) {
-    for (const end of [relationship.source, relationship.target]) {
-      degree.set(end, (degree.get(end) ?? 0) + 1);
-    }
-  }
-  return { elements, relationships, views, degree };
-}
+/**
+ * The summary of a list of durations, with how many of them are within the budget.
+ * @param {readonly number[]} durations
+ */
+const summary = (durations) => ({
+  ...summaryOf(durations),
+  withinBudget: durations.filter((ms) => ms < BUDGET_MS).length,
+});
 
 /**
  * Measures an operation and its inverse `times` times. `build` makes the operation from fresh
- * reads; the inverse comes from the answer.
- */
-/**
- * Measures an operation and its inverse `times` times; `check`, when given, looks at the result of
- * each operation before its inverse.
+ * reads; the inverse comes from the answer. `check`, when given, looks at the result of each
+ * operation before its inverse.
+ * @param {string} modelId
+ * @param {string} label
+ * @param {number} times
+ * @param {(run: number) => Operation | Promise<Operation>} build
+ * @param {(operation: Operation) => Promise<void>} [check]
  */
 async function measure(modelId, label, times, build, check) {
   const done = [];
   const undone = [];
-  const healthyData = [];
-  const calls = [];
   for (let run = 0; run < times; run++) {
     const operation = await build(run);
-    const applied = await request('POST', `/api/models/${modelId}/operations`, { operation });
-    if (applied.status !== 200) {
-      throw new Error(`${label} answered HTTP ${applied.status}: ${applied.json?.code ?? ''}`);
-    }
-    done.push(applied.ms);
-    await check?.(operation, applied.json);
-    if (applied.healthyData !== undefined) {
-      healthyData.push(applied.healthyData.ms);
-      calls.push(applied.healthyData.calls);
-    }
-    const inverse = await request('POST', `/api/models/${modelId}/operations`, {
-      operation: applied.json.inverse,
-    });
-    if (inverse.status !== 200) {
-      throw new Error(`the inverse of ${label} answered HTTP ${inverse.status}`);
-    }
-    undone.push(inverse.ms);
+    const applied = await admin.operate(modelId, operation, { what: label });
+    done.push(applied);
+    await check?.(operation);
+    undone.push(
+      await admin.operate(modelId, applied.json.inverse, { what: `the inverse of ${label}` }),
+    );
   }
+  const reported = done.flatMap(({ trilibre }) => (trilibre === undefined ? [] : [trilibre]));
   const result = {
-    operation: summary(done),
-    inverse: summary(undone),
-    healthyData: healthyData.length === 0 ? undefined : summary(healthyData),
-    calls: calls.length === 0 ? undefined : summary(calls),
+    operation: summary(done.map(({ ms }) => ms)),
+    inverse: summary(undone.map(({ ms }) => ms)),
+    ...(reported.length === 0
+      ? {}
+      : {
+          healthyData: summary(reported.map(({ ms }) => ms)),
+          calls: summary(reported.map(({ calls }) => calls)),
+        }),
   };
   log(
     `${label}: ${JSON.stringify(result.operation)}; inverse median ${result.inverse.median} ms; ` +
@@ -208,17 +113,27 @@ async function measure(modelId, label, times, build, check) {
   return result;
 }
 
+/**
+ * @param {string} label
+ * @param {string} modelId
+ * @param {import('./measuring.mjs').ArchimateModel} model
+ * @param {number} times
+ */
 async function measureModel(label, modelId, model, times) {
-  const { elements, views, degree } = inventory(model);
+  const { elements, views, degree, hub } = inventory(model);
   log(`${label}: ${elements.length} elements, ${views.length} views`);
   const base = `/api/models/${modelId}`;
-  const version = async (kind, id) =>
+  const operate = (/** @type {Operation} */ operation) => admin.operate(modelId, operation);
+  const version = async (/** @type {'concept' | 'view'} */ kind, /** @type {string} */ id) =>
     (await readJson(`${base}/${kind === 'view' ? 'views' : 'concepts'}/${id}`)).version;
   // A junction allows one type of relationship only, so the measured elements are none.
   const [first, second] = elements.filter((element) => element.type !== 'Junction');
-  const hub = [...elements].sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0))[0];
-  const largestView = [...views].sort((a, b) => b.objects - a.objects)[0];
-  const concept = (id) => ({ kind: 'concept', id });
+  const [largestView] = [...views].sort((a, b) => b.objects - a.objects);
+  if (first === undefined || second === undefined || largestView === undefined) {
+    throw new Error(`${label} has too little to measure: two elements and a view`);
+  }
+  const concept = (/** @type {string} */ id) => ({ kind: 'concept', id });
+  /** @type {Record<string, object>} */
   const results = {};
 
   results.rename = await measure(modelId, 'rename', times, async (run) => ({
@@ -252,9 +167,7 @@ async function measureModel(label, modelId, model, times) {
     }),
   );
   // A move needs a folder of the same top-level folder: one made for it, kept for every run.
-  const folder = await request('POST', `${base}/operations`, {
-    operation: { type: 'createFolder', parent: first.top, name: 'Measured' },
-  });
+  const folder = await operate({ type: 'createFolder', parent: first.top, name: 'Measured' });
   const folderId = folder.json.versions[0].target.id;
   results.move = await measure(modelId, 'move', times, async () => ({
     type: 'move',
@@ -262,7 +175,7 @@ async function measureModel(label, modelId, model, times) {
       { target: concept(first.id), expected: await version('concept', first.id), folder: folderId },
     ],
   }));
-  await request('POST', `${base}/operations`, { operation: folder.json.inverse });
+  await operate(folder.json.inverse);
   results.duplicateElement = await measure(modelId, 'duplicate of an element', times, () =>
     Promise.resolve({ type: 'duplicate', targets: [{ target: concept(first.id) }] }),
   );
@@ -270,43 +183,42 @@ async function measureModel(label, modelId, model, times) {
   // connection between the elements of the view, laid out by ELK; no two of its objects overlap
   // (the acceptance of iteration 14).
   let generatedObjects = 0;
-  results.generateView = {
-    relationships: degree.get(hub.id) ?? 0,
-    ...(await measure(
-      modelId,
-      `generateView for the element with ${degree.get(hub.id) ?? 0} relationships`,
-      times,
-      (run) =>
-        Promise.resolve({
-          type: 'generateView',
-          id: `measured-view-${run}`,
-          elements: [hub.id],
-          viewpoint: '',
-          name: 'Measured',
-          allConnections: true,
-        }),
-      async (operation) => {
-        const { view } = await readJson(`${base}/views/${operation.id}`);
-        const boxes = (view.children ?? []).map((child) => child.bounds);
-        generatedObjects = boxes.length;
-        for (const [index, a] of boxes.entries()) {
-          for (const b of boxes.slice(index + 1)) {
-            if (
-              a.x < b.x + b.width &&
-              b.x < a.x + a.width &&
-              a.y < b.y + b.height &&
-              b.y < a.y + a.height
-            ) {
-              throw new Error(
-                `two objects of the generated view overlap: ${JSON.stringify([a, b])}`,
-              );
-            }
+  const generated = await measure(
+    modelId,
+    `generateView for the element with ${degree(hub.id)} relationships`,
+    times,
+    (run) =>
+      Promise.resolve({
+        type: 'generateView',
+        id: `measured-view-${run}`,
+        elements: [hub.id],
+        viewpoint: '',
+        name: 'Measured',
+        allConnections: true,
+      }),
+    async (operation) => {
+      const { view } = await readJson(`${base}/views/${operation.id}`);
+      const boxes = list(view, 'children').map((child) => child.bounds);
+      generatedObjects = boxes.length;
+      for (const [index, a] of boxes.entries()) {
+        for (const b of boxes.slice(index + 1)) {
+          if (
+            a.x < b.x + b.width &&
+            b.x < a.x + a.width &&
+            a.y < b.y + b.height &&
+            b.y < a.y + a.height
+          ) {
+            throw new Error(`two objects of the generated view overlap: ${JSON.stringify([a, b])}`);
           }
         }
-      },
-    )),
+      }
+    },
+  );
+  results.generateView = {
+    relationships: degree(hub.id),
+    ...generated,
+    objects: generatedObjects,
   };
-  results.generateView.objects = generatedObjects;
   log(`the generated view has ${generatedObjects} objects, none overlapping`);
   results.compound = await measure(modelId, 'compound of ten renames', times, async (run) => ({
     type: 'compound',
@@ -320,10 +232,10 @@ async function measureModel(label, modelId, model, times) {
     ),
   }));
   results.deleteHub = {
-    relationships: degree.get(hub.id) ?? 0,
+    relationships: degree(hub.id),
     ...(await measure(
       modelId,
-      `delete of the element with ${degree.get(hub.id) ?? 0} relationships`,
+      `delete of the element with ${degree(hub.id)} relationships`,
       times,
       async () => ({
         type: 'delete',
@@ -336,9 +248,15 @@ async function measureModel(label, modelId, model, times) {
   // of the view deleted from it with what is attached to it.
   const content = await readJson(`${base}/views/${largestView.id}`);
   const children = list(content.view, 'children');
-  const componentVersion = async (id) =>
+  const componentVersion = async (/** @type {string} */ id) =>
     (await readJson(`${base}/views/${largestView.id}`)).versions[id];
-  const component = (id) => ({ kind: 'component', id });
+  const component = (/** @type {string} */ id) => ({ kind: 'component', id });
+  /** Whether an object of the view shows an element that any relationship may join. */
+  const showsElement = (/** @type {any} */ child) =>
+    child.eClass === 'DiagramModelArchimateObject' &&
+    !list(content, 'concepts').some(
+      (concept) => concept.id === child.archimateElement && concept.type === 'Junction',
+    );
   const added = 'measured-object';
   const addedObject = {
     eClass: 'DiagramModelArchimateObject',
@@ -353,11 +271,9 @@ async function measureModel(label, modelId, model, times) {
     }),
   );
   // The measured object stays for the edits below, and goes at the end.
-  const kept = await request('POST', `${base}/operations`, {
-    operation: {
-      type: 'addComponents',
-      components: [{ container: { kind: 'view', id: largestView.id }, object: addedObject }],
-    },
+  const kept = await operate({
+    type: 'addComponents',
+    components: [{ container: { kind: 'view', id: largestView.id }, object: addedObject }],
   });
   results.setBounds = await measure(modelId, 'setBounds of one object', times, async (run) => ({
     type: 'setBounds',
@@ -370,12 +286,7 @@ async function measureModel(label, modelId, model, times) {
     ],
   }));
   const holder = children.find(
-    (child) =>
-      child.eClass === 'DiagramModelGroup' ||
-      (child.eClass === 'DiagramModelArchimateObject' &&
-        !content.concepts.some(
-          (concept) => concept.id === child.archimateElement && concept.type === 'Junction',
-        )),
+    (child) => child.eClass === 'DiagramModelGroup' || showsElement(child),
   );
   if (holder !== undefined) {
     results.reparentComponents = await measure(
@@ -413,17 +324,12 @@ async function measureModel(label, modelId, model, times) {
   // The connection operations (iteration 12): a new relationship with its connection from the
   // measured object to an element's object of the view, the bendpoints of that connection, and
   // the router of the view.
+  /** @type {(object: any) => any[]} */
   const allObjects = (object) =>
     list(object, 'children').flatMap((child) => [child, ...allObjects(child)]);
-  const elementChild = allObjects(content.view).find(
-    (child) =>
-      child.eClass === 'DiagramModelArchimateObject' &&
-      !content.concepts.some(
-        (concept) => concept.id === child.archimateElement && concept.type === 'Junction',
-      ),
-  );
+  const elementChild = allObjects(content.view).find(showsElement);
   if (elementChild !== undefined) {
-    const connectionOperation = (run) => ({
+    const connectionOperation = (/** @type {number | 'kept'} */ run) => ({
       type: 'compound',
       operations: [
         {
@@ -456,9 +362,7 @@ async function measureModel(label, modelId, model, times) {
       times,
       (run) => Promise.resolve(connectionOperation(run)),
     );
-    const keptConnection = await request('POST', `${base}/operations`, {
-      operation: connectionOperation('kept'),
-    });
+    const keptConnection = await operate(connectionOperation('kept'));
     results.setBendpoints = await measure(
       modelId,
       'setBendpoints of one connection',
@@ -478,12 +382,9 @@ async function measureModel(label, modelId, model, times) {
     // source in the model with it), and the relationship turned round in every view.
     const otherElement = allObjects(content.view).find(
       (child) =>
-        child.eClass === 'DiagramModelArchimateObject' &&
+        showsElement(child) &&
         child.id !== elementChild.id &&
-        child.archimateElement !== elementChild.archimateElement &&
-        !content.concepts.some(
-          (concept) => concept.id === child.archimateElement && concept.type === 'Junction',
-        ),
+        child.archimateElement !== elementChild.archimateElement,
     );
     if (otherElement !== undefined) {
       results.reconnect = await measure(
@@ -513,7 +414,7 @@ async function measureModel(label, modelId, model, times) {
         ],
       }),
     );
-    await request('POST', `${base}/operations`, { operation: keptConnection.json.inverse });
+    await operate(keptConnection.json.inverse);
   }
   results.setArmSettings = await measure(
     modelId,
@@ -552,15 +453,7 @@ async function measureModel(label, modelId, model, times) {
     },
     expected: await componentVersion(added),
   }));
-  const formatted = children
-    .filter(
-      (child) =>
-        child.eClass === 'DiagramModelArchimateObject' &&
-        !content.concepts.some(
-          (concept) => concept.id === child.archimateElement && concept.type === 'Junction',
-        ),
-    )
-    .slice(0, 10);
+  const formatted = children.filter(showsElement).slice(0, 10);
   if (formatted.length > 1) {
     results.setFormatOfSelection = {
       objects: formatted.length,
@@ -611,7 +504,7 @@ async function measureModel(label, modelId, model, times) {
       };
     },
   );
-  await request('POST', `${base}/operations`, { operation: kept.json.inverse });
+  await operate(kept.json.inverse);
   const firstChild = children.find((child) => child.eClass !== 'DiagramModelNote');
   if (firstChild !== undefined) {
     results.deleteFromView = {
@@ -646,43 +539,43 @@ async function measureModel(label, modelId, model, times) {
   // Copy and paste (iteration 14): the snapshot of the largest view's objects, pasted into the
   // view itself (copies of its concepts) and into an empty view (references to them).
   const shown = await readJson(`${base}/views/${largestView.id}`);
+  const shownObjects = list(shown.view, 'children');
+  const snapshotOf = async (/** @type {string[]} */ components) =>
+    answered(
+      await admin.request('POST', `${base}/views/${largestView.id}/snapshot`, { components }),
+      200,
+      'the snapshot',
+    );
   const snapshots = [];
+  /** @type {unknown} */
   let snapshot;
   for (let run = 0; run < times; run++) {
-    const read = await request('POST', `${base}/views/${largestView.id}/snapshot`, {
-      components: shown.view.children.map((child) => child.id),
-    });
-    if (read.status !== 200) {
-      throw new Error(`the snapshot answered HTTP ${read.status}: ${read.json?.code ?? ''}`);
-    }
-    snapshots.push(read.ms);
-    snapshot = read.json;
+    const { ms, json } = await snapshotOf(shownObjects.map((child) => child.id));
+    snapshots.push(ms);
+    snapshot = json;
   }
   results.snapshot = { objects: largestView.objects, read: summary(snapshots) };
   log(
     `snapshot of a view of ${largestView.objects} objects: ${JSON.stringify(summary(snapshots))}`,
   );
-  const paste = (view) => () =>
+  const paste = (/** @type {string} */ view) => () =>
     Promise.resolve({ type: 'paste', view, snapshot, offset: { x: 10, y: 10 } });
   // The common case: one object of an element without children, pasted into its own view.
+  /** @type {(items: any[]) => any} */
   const leafOf = (items) => {
-    for (const item of items ?? []) {
-      if (item.eClass === 'DiagramModelArchimateObject' && (item.children ?? []).length === 0) {
+    for (const item of items) {
+      const inner = list(item, 'children');
+      if (item.eClass === 'DiagramModelArchimateObject' && inner.length === 0) {
         return item;
       }
-      const found = leafOf(item.children);
+      const found = leafOf(inner);
       if (found !== undefined) {
         return found;
       }
     }
     return undefined;
   };
-  const single = await request('POST', `${base}/views/${largestView.id}/snapshot`, {
-    components: [leafOf(shown.view.children).id],
-  });
-  if (single.status !== 200) {
-    throw new Error(`the snapshot of one object answered HTTP ${single.status}`);
-  }
+  const single = await snapshotOf([leafOf(shownObjects).id]);
   results.pasteObject = await measure(modelId, 'paste of one object into its view', times, () =>
     Promise.resolve({
       type: 'paste',
@@ -702,13 +595,12 @@ async function measureModel(label, modelId, model, times) {
     )),
   };
   const tree = await readJson(`${base}/tree`);
-  const viewsFolder = tree.items.find((item) => item.folderType === 'diagrams');
-  const created = await request('POST', `${base}/operations`, {
-    operation: { type: 'createView', folder: viewsFolder.id, viewType: 'ArchimateDiagramModel' },
+  const viewsFolder = list(tree, 'items').find((item) => item.folderType === 'diagrams');
+  const created = await operate({
+    type: 'createView',
+    folder: viewsFolder.id,
+    viewType: 'ArchimateDiagramModel',
   });
-  if (created.status !== 200) {
-    throw new Error(`the empty view answered HTTP ${created.status}`);
-  }
   const empty = created.json.versions[0].target.id;
   results.pasteReferences = {
     objects: largestView.objects,
@@ -720,17 +612,21 @@ async function measureModel(label, modelId, model, times) {
       paste(empty),
     )),
   };
-  await request('POST', `${base}/operations`, { operation: created.json.inverse });
+  await operate(created.json.inverse);
 
   // Specializations (iteration 15): one created and deleted by its inverse, one renamed, and the
   // delete of one that the twenty elements of the most common type have, which its inverse gives
   // back to them.
+  /** @type {Map<string, string[]>} */
   const byType = new Map();
   for (const element of elements) {
     byType.set(element.type, [...(byType.get(element.type) ?? []), element.id]);
   }
-  const [commonType, ofType] = [...byType].sort((a, b) => b[1].length - a[1].length)[0];
-  const profileVersion = async (id) =>
+  const [commonType, ofType] = [...byType].sort((a, b) => b[1].length - a[1].length)[0] ?? [
+    hub.type,
+    [hub.id],
+  ];
+  const profileVersion = async (/** @type {string} */ id) =>
     (await readJson(`${base}/versions?ids=${encodeURIComponent(id)}`)).items[0].version;
   results.createProfile = await measure(modelId, 'createProfile', times, () =>
     Promise.resolve({
@@ -740,13 +636,11 @@ async function measureModel(label, modelId, model, times) {
       conceptType: commonType,
     }),
   );
-  const shared = await request('POST', `${base}/operations`, {
-    operation: {
-      type: 'createProfile',
-      id: 'id-measured-shared',
-      name: 'Shared',
-      conceptType: commonType,
-    },
+  const shared = await operate({
+    type: 'createProfile',
+    id: 'id-measured-shared',
+    name: 'Shared',
+    conceptType: commonType,
   });
   results.setProfile = await measure(modelId, 'setProfile (rename)', times, async (run) => ({
     type: 'setProfile',
@@ -755,22 +649,17 @@ async function measureModel(label, modelId, model, times) {
     expected: await profileVersion('id-measured-shared'),
   }));
   const given = ofType.slice(0, 20);
-  const gave = await request('POST', `${base}/operations`, {
-    operation: {
-      type: 'compound',
-      operations: await Promise.all(
-        given.map(async (id) => ({
-          type: 'setSpecialization',
-          target: concept(id),
-          profile: 'id-measured-shared',
-          expected: await version('concept', id),
-        })),
-      ),
-    },
+  const gave = await operate({
+    type: 'compound',
+    operations: await Promise.all(
+      given.map(async (id) => ({
+        type: 'setSpecialization',
+        target: concept(id),
+        profile: 'id-measured-shared',
+        expected: await version('concept', id),
+      })),
+    ),
   });
-  if (gave.status !== 200) {
-    throw new Error(`giving the specialization answered HTTP ${gave.status}`);
-  }
   results.deleteProfile = {
     concepts: given.length,
     ...(await measure(
@@ -784,34 +673,27 @@ async function measureModel(label, modelId, model, times) {
       }),
     )),
   };
-  await request('POST', `${base}/operations`, { operation: gave.json.inverse });
-  await request('POST', `${base}/operations`, {
-    operation: {
-      ...shared.json.inverse,
-      expected: await profileVersion('id-measured-shared'),
-    },
+  await operate(gave.json.inverse);
+  await operate({
+    ...shared.json.inverse,
+    expected: await profileVersion('id-measured-shared'),
   });
 
   // Property keys (iteration 15): the key of a property that forty elements have renamed, and
   // in the large model the key "Key 0" of its elements, set back by the inverse each time.
   const keyed = elements.slice(0, 40);
-  const keying = await request('POST', `${base}/operations`, {
-    operation: {
-      type: 'compound',
-      operations: await Promise.all(
-        keyed.map(async (element) => ({
-          type: 'addProperty',
-          target: concept(element.id),
-          key: 'Measured key',
-          value: element.id,
-          expected: await version('concept', element.id),
-        })),
-      ),
-    },
+  const keying = await operate({
+    type: 'compound',
+    operations: await Promise.all(
+      keyed.map(async (element) => ({
+        type: 'addProperty',
+        target: concept(element.id),
+        key: 'Measured key',
+        value: element.id,
+        expected: await version('concept', element.id),
+      })),
+    ),
   });
-  if (keying.status !== 200) {
-    throw new Error(`adding the measured key answered HTTP ${keying.status}`);
-  }
   results.changePropertyKeys = {
     properties: keyed.length,
     ...(await measure(
@@ -826,7 +708,7 @@ async function measureModel(label, modelId, model, times) {
         }),
     )),
   };
-  await request('POST', `${base}/operations`, { operation: keying.json.inverse });
+  await operate(keying.json.inverse);
   const usage = await readJson(`${base}/property-key-usage`);
   const busiest = [...usage.items].sort((a, b) => b.count - a.count)[0];
   if (busiest !== undefined && busiest.count > keyed.length) {
@@ -848,7 +730,7 @@ async function measureModel(label, modelId, model, times) {
 
   // Images (iteration 15): an image of Archi's tests, an SVG image, and an image of 2 MiB, the
   // largest that a model stored until 2026-11-14 (decision K), each added and deleted by its inverse.
-  const addImage = (path, bytes) => () =>
+  const addImage = (/** @type {string} */ path, /** @type {Uint8Array} */ bytes) => () =>
     Promise.resolve({ type: 'addImage', path, data: Buffer.from(bytes).toString('base64') });
   results.addImage = await measure(
     modelId,
@@ -871,91 +753,37 @@ async function measureModel(label, modelId, model, times) {
   return results;
 }
 
-async function importModel(model, fileName) {
-  const bytes = writeArchimateFile(model);
-  const started = performance.now();
-  const response = await fetch(
-    `${APP_API_URL}/api/models/import?fileName=${encodeURIComponent(fileName)}`,
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
-      body: bytes,
-      signal: AbortSignal.timeout(IMPORT_TIMEOUT_MS),
-    },
-  );
-  const json = await response.json();
-  if (response.status !== 201) {
-    throw new Error(
-      `the import of ${fileName} answered HTTP ${response.status}: ${json.code ?? ''}`,
-    );
-  }
-  log(
-    `imported ${fileName}: ${json.counts.triples} triples in ${Math.round(performance.now() - started)} ms`,
-  );
-  return json;
-}
+const healthyData = runningTrilibre();
+log(healthyData);
 
-async function deleteModel(id) {
-  const deleted = await request('DELETE', `/api/models/${id}`);
-  if (deleted.status !== 204) {
-    throw new Error(
-      `the delete of model ${id} answered HTTP ${deleted.status}: ${deleted.json?.code ?? ''}`,
-    );
-  }
-  log(`deleted model ${id} in ${deleted.ms} ms`);
-  return deleted.ms;
-}
-
-const check = checkStack('test');
-if (!check.ok) {
-  throw new Error(check.message);
-}
-log(check.message);
-
-const archisurance = loadArchimateFile(
-  readFileSync(
-    join(
-      REPO_ROOT,
-      'archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
-    ),
-  ),
-).model;
+const { model: archisurance } = loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path));
 const results = [];
 {
-  const imported = await importModel(archisurance, 'Archisurance.archimate');
+  const { json: imported } = await admin.importModel(archisurance, MODEL_FILES.archisurance.name);
   const measured = await measureModel('Archisurance', imported.id, archisurance, 10);
   results.push({
     model: 'Archisurance',
     triples: imported.counts.triples,
     ...measured,
-    deleteModel: await deleteModel(imported.id),
+    deleteModel: await admin.deleteModel(imported.id),
   });
 }
 {
   // The largest model whose import fits in the app-api's write timeout: the import of the
   // largest one within the capacity budget can exceed it (issue #94).
-  let large;
-  let imported;
-  for (const scale of [1, 0.5]) {
-    large = buildLargeModel(
-      Object.fromEntries(
-        Object.entries(LARGE_SIZE).map(([key, value]) => [
-          key,
-          key === 'objectsPerView' ? value : Math.round(value * scale),
-        ]),
-      ),
-      2,
-    );
-    try {
-      imported = await importModel(large, `large-${scale}.archimate`);
-      break;
-    } catch (error) {
-      log(`${error.message}; a smaller model next`);
+  const importLargest = async () => {
+    for (const fraction of [1, 0.5]) {
+      const large = largeModel(fraction);
+      try {
+        const { json } = await admin.importModel(large, `large-${fraction}.archimate`);
+        return { large, imported: json };
+      } catch (error) {
+        log(`${String(error)}; a smaller model next`);
+      }
     }
-  }
-  if (imported === undefined) {
     throw new Error('no large model could be imported');
-  }
+  };
+  const { large, imported } = await importLargest();
   const measured = await measureModel(
     `the large model (${imported.counts.triples} triples)`,
     imported.id,
@@ -966,15 +794,8 @@ const results = [];
     model: `large (${imported.source})`,
     triples: imported.counts.triples,
     ...measured,
-    deleteModel: await deleteModel(imported.id),
+    deleteModel: await admin.deleteModel(imported.id),
   });
 }
 
-const outputDir = join(REPO_ROOT, 'test-results', 'measurements');
-mkdirSync(outputDir, { recursive: true });
-const output = join(outputDir, 'mutations.json');
-writeFileSync(
-  output,
-  `${JSON.stringify({ finishedAt: new Date().toISOString(), healthyData: check.message, budgetMs: BUDGET_MS, results }, null, 2)}\n`,
-);
-log(`results written to ${output}`);
+writeResults('mutations', { healthyData, budgetMs: BUDGET_MS, results });

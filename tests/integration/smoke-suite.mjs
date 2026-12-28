@@ -78,10 +78,12 @@ const IMPORT_BUDGET_MS = 30_000;
 const MINIMUM_PASSED_STEPS = 174;
 const { results, step } = createRunner();
 
+// eslint-disable-next-line no-restricted-globals -- the one place that hands it to the suite's clients
+const send = fetch;
 /** What the modules of the suite under smoke/ work with (#322). */
 const context = createContext({
   step,
-  fetch,
+  fetch: send,
   appApiUrl: APP_API_URL,
   webUrl: WEB_URL,
   healthyDataUrl: HEALTHYDATA.url,
@@ -91,7 +93,7 @@ const context = createContext({
   rootTrusted: STACK_ROOT_TRUSTED,
   scriptsCertificate: SCRIPTS_CERTIFICATE,
   certificateProblem: HEALTHYDATA.problem,
-  adminSession: createSession({ appApiUrl: APP_API_URL, fetch }),
+  adminSession: createSession({ appApiUrl: APP_API_URL, fetch: send }),
 });
 
 await healthyDataSteps(context);

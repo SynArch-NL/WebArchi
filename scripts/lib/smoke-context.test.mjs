@@ -2,7 +2,8 @@
 // the lint rules that a module of the suite calls through them, never through the global `fetch`, and
 // keeps nothing for a later step in a variable of its own.
 
-import { readFileSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ESLint } from 'eslint';
@@ -17,6 +18,7 @@ import {
 } from '../../tests/integration/smoke/models.mjs';
 import { roleSteps } from '../../tests/integration/smoke/roles.mjs';
 import { SMOKE_ROLE_USERS, smokeRoleEmail } from './app-api-secrets.mjs';
+import { eslintDirectives } from './eslint-directives.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
 import { NotGiven, createRunner } from './smoke-runner.mjs';
 import { APP, TRILIBRE, WEB, contextOver } from './smoke-testing.mjs';
@@ -656,14 +658,7 @@ describe('the modules of the smoke suite', () => {
     for (const file of files) {
       const text = readFileSync(join(REPO_ROOT, file), 'utf8');
       expect(text, file).not.toMatch(/function (assert|step|skip)\(/);
-      expect(text, file).not.toContain('installSession');
     }
-  });
-
-  it('are called by a suite that puts no session into the global fetch either', () => {
-    const suite = readFileSync(join(REPO_ROOT, 'tests/integration/smoke-suite.mjs'), 'utf8');
-    expect(suite).toContain('adminSession: createSession({');
-    expect(suite).not.toMatch(/installSession|globalThis/);
   });
 
   it('are given clients and mails that never send through the global fetch', async () => {
@@ -794,7 +789,7 @@ describe('the lint rules of the smoke suite', { timeout: 120_000 }, () => {
     expect(await refused(`${MODULES}/users.mjs`, lines)).toEqual([]);
   });
 
-  it('refuse the global fetch in a module, and as the default of a shared helper', async () => {
+  it('refuse the global fetch in a module, in a measurement, and as the default of a shared helper', async () => {
     const lines = [
       "export const read = () => fetch('http://app.test');",
       'export const other = () => globalThis.fetch;',
@@ -804,10 +799,38 @@ describe('the lint rules of the smoke suite', { timeout: 120_000 }, () => {
       "export const given = ({ fetch: doFetch }) => doFetch('http://mail.test');",
     ];
     const places = [1, 2, 3, 4, 5].map((line) => [FETCH, line]);
-    expect(await refused(`${MODULES}/users.mjs`, lines)).toEqual(places);
-    expect(await refused('scripts/lib/mailpit.mjs', lines)).toEqual(places);
-    // The module that puts a session into the global one for the measurements: its `signIn` has a test
-    // of its own.
-    expect(await refused('scripts/lib/app-api-session.mjs', lines)).toEqual([]);
+    for (const file of [
+      `${MODULES}/users.mjs`,
+      'tests/integration/smoke-suite.mjs',
+      'tests/integration/measuring.mjs',
+      'tests/integration/measure-reads.mjs',
+      'tests/integration/make-formatting-model.mjs',
+      'scripts/record-web-fixtures.mjs',
+      'scripts/lib/mailpit.mjs',
+      'scripts/lib/app-api-session.mjs',
+    ]) {
+      expect(await refused(file, lines), file).toEqual(places);
+    }
+  });
+
+  it('are switched off in two places, which hand the global fetch to the clients', () => {
+    const files = execFileSync(
+      'git',
+      ['ls-files', '--cached', '--others', '--exclude-standard', 'tests/integration', 'scripts'],
+      { cwd: REPO_ROOT, encoding: 'utf8' },
+    )
+      .split('\n')
+      .filter((file) => file.endsWith('.mjs') && existsSync(join(REPO_ROOT, file)));
+    const switchedOff = files.flatMap((file) =>
+      eslintDirectives(readFileSync(join(REPO_ROOT, file), 'utf8'), file)
+        .filter(
+          ({ rules }) => rules.length === 0 || rules.some((rule) => [STATE, FETCH].includes(rule)),
+        )
+        .map(({ kind, rules, reason }) => [file, kind, rules, reason !== '']),
+    );
+    expect(switchedOff).toEqual([
+      ['tests/integration/measuring.mjs', 'disable-next-line', [FETCH], true],
+      ['tests/integration/smoke-suite.mjs', 'disable-next-line', [FETCH], true],
+    ]);
   });
 });
