@@ -171,9 +171,9 @@ export default defineConfig(
     },
   },
   {
-    // A step of the smoke suite calls the app-api through the client of its caller, so that the call
-    // says who makes it (#322): the global `fetch` carries a session for the read and the operations
-    // smoke, which take no client yet. And what a step gives to a later one goes through the context.
+    // A step of the smoke suite calls the app-api and Trilibre through the client of its caller, so
+    // that the call says who makes it (#322): the global `fetch` would make it as nobody. And what a
+    // step gives to a later one goes through the context.
     files: ['tests/integration/smoke/**/*.mjs'],
     rules: {
       'no-restricted-globals': noGlobalFetch(
@@ -183,9 +183,9 @@ export default defineConfig(
     },
   },
   {
-    // A shared helper takes its `fetch` from who calls it and has no default, so that a step that
-    // leaves it out does not call with the admin's session after all (#322). Only the module that
-    // puts that session into the global `fetch` names it.
+    // A shared helper takes its `fetch` from who calls it and has no default, so that who calls says
+    // as whom (#322). Only the module that puts the admin's session into the global `fetch`, for the
+    // measurements and the script that records fixtures, names it.
     files: ['scripts/lib/**/*.mjs'],
     ignores: ['scripts/lib/**/*.test.mjs', 'scripts/lib/app-api-session.mjs'],
     rules: {
