@@ -52,6 +52,7 @@ import {
   EVERYTHING_READ,
   historyKeeps,
   HistoryStepFailed,
+  expectations,
   mayBringObjects,
   OwnVersions,
   outcomeOf,
@@ -62,6 +63,7 @@ import {
   type CommandHooks,
   type EditInTurn,
   type Executor,
+  type Expectation,
   type HistoryEntry,
   type ReadKind,
   type ReadsChanged,
@@ -494,17 +496,24 @@ function isMissing(error: unknown): boolean {
   );
 }
 
-/** Whether a refusal says that an object is not at the version that the operation expected. */
-function isConflict(error: unknown): boolean {
-  return error instanceof AppApiError && error.status === 409;
+/**
+ * Whether a refusal says that the model is not as it was read, so that it is read again: a
+ * conflict (409) or a missing object, whether an operation or a read before it answered it.
+ */
+function needsRereading(error: unknown): boolean {
+  return (error instanceof AppApiError && error.status === 409) || isMissing(error);
 }
 
 /**
- * Whether a refusal says that the model is not as it was read, so that it is read again: a
- * conflict or a missing object, whether an operation or a read before it answered it.
+ * The versions that a refused operation expected of objects that no longer have them: those of the
+ * objects that the answer names, or all of them when it names none. Another refusal is about no version,
+ * also a 409 such as `ObjectExists`.
  */
-function needsRereading(error: unknown): boolean {
-  return isConflict(error) || isMissing(error);
+function conflictsOf(error: unknown, sent: Operation): readonly Omit<Expectation, 'type'>[] {
+  if (!(error instanceof OperationFailure) || error.code !== 'ConflictingChange') {
+    return [];
+  }
+  return error.conflicts.length > 0 ? error.conflicts : expectations(sent);
 }
 
 /**
@@ -1047,9 +1056,9 @@ export function EditingProvider({
         // change it (ADR-0016), reads the model and its `access` again; so does an edit whose
         // outcome is not known, which may have been stored (`rereadsAfter`).
         unread ||= outcomeUnknown(error);
-        if (isConflict(error) || (step !== 'run' && outcomeUnknown(error))) {
-          own.forgetNamed(sent);
-        }
+        own.forget(
+          step !== 'run' && outcomeUnknown(error) ? expectations(sent) : conflictsOf(error, sent),
+        );
         if (others && outcomeUnknown(error)) {
           objects.changed();
         }
@@ -1073,9 +1082,7 @@ export function EditingProvider({
       try {
         return await applyOperation(modelId, sent, { dryRun: true });
       } catch (error: unknown) {
-        if (isConflict(error)) {
-          own.forgetNamed(sent);
-        }
+        own.forget(conflictsOf(error, sent));
         if (rereadsAfter(error)) {
           reread();
         }

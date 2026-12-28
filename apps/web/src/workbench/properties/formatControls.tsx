@@ -251,9 +251,7 @@ export function ToggleControl({
             disabled={kept}
             aria-pressed={option.value === value}
             onClick={() => {
-              if (option.value !== value) {
-                onValue(option.value);
-              }
+              onValue(option.value);
             }}
           >
             {option.label}

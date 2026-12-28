@@ -199,9 +199,7 @@ export function FiguresTab(shown: ShownDefaults) {
                     className={styles.figure}
                     disabled={kept}
                     onClick={() => {
-                      if (figure !== chosen) {
-                        set((now) => withDefaultFigure(now, elementClass, figure));
-                      }
+                      set((now) => withDefaultFigure(now, elementClass, figure));
                     }}
                   >
                     <img src={figurePreview(elementClass, figure)} alt="" />

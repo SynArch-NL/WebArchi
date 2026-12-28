@@ -6,7 +6,8 @@
 // this test keeps the values as they are stored and refuses an edit that expects another version, as the
 // real one does; the test holds back its answers and its reads, so that the second change is made before the
 // first one is answered, or before it is read. Then the two that the comment of the issue adds: a default
-// colour chosen over a change by someone else, and the property list of the touch shell.
+// colour chosen over a change by someone else, and a text of a property from before a change that is not
+// read yet, which takes that change back, as a figure, an alignment, or an image chosen again does.
 
 import { focusManager, useQuery } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -94,6 +95,13 @@ function appApi() {
           bendpoints: [],
         },
       ],
+    },
+    {
+      eClass: 'DiagramModelImage',
+      id: 'image-1',
+      imagePath: 'images/small.png',
+      features: [],
+      bounds: { eClass: 'Bounds', x: 1800, y: 20, width: 200, height: 150 },
     },
   );
   const stored = {
@@ -220,7 +228,7 @@ function appApi() {
         versions: {
           ...view.versions,
           ...Object.fromEntries(
-            [FIGURE, 'legend-1', 'legend-2', 'note-1', 'plain-1'].map((id) => [
+            [FIGURE, 'legend-1', 'legend-2', 'note-1', 'plain-1', 'image-1'].map((id) => [
               id,
               versionOf({ kind: 'component', id }),
             ]),
@@ -231,6 +239,16 @@ function appApi() {
     http.get('*/api/models/:modelId/views/:viewId/label-preview', () =>
       HttpResponse.json({ label: '' }),
     ),
+    http.get(`*/api/models/${MODEL}/images`, () =>
+      HttpResponse.json({
+        items: ['images/small.png', 'images/large.svg'].map((path, index) => ({
+          path,
+          bytes: index + 1,
+          used: true,
+        })),
+      }),
+    ),
+    http.get(`*/api/models/${MODEL}/image`, () => new HttpResponse(null, { status: 404 })),
     http.get(`*/api/models/${MODEL}/property-keys`, () =>
       HttpResponse.json({ keys: ['Contact', 'Owner', 'Status'] }),
     ),
@@ -249,27 +267,34 @@ function appApi() {
         return HttpResponse.error();
       }
       const singles = operation.type === 'compound' ? operation.operations : [operation];
-      if (
-        singles.some(
-          (single) => (single as { expected?: string }).expected !== versionOf(targetOf(single)),
-        )
-      ) {
+      // The first object that is not as expected, as the app-api names it.
+      const conflict = singles
+        .map((single) => ({
+          target: targetOf(single),
+          expected: (single as { expected?: string }).expected,
+          version: versionOf(targetOf(single)),
+        }))
+        .find(({ expected, version }) => expected !== version);
+      if (conflict !== undefined) {
         api.refusals.push(409);
-        return HttpResponse.json(recorded.conflictError, { status: 409 });
+        return HttpResponse.json(
+          { ...recorded.conflictError, conflicts: [conflict] },
+          { status: 409 },
+        );
       }
+      const targets = singles.map((single) => targetOf(single));
+      const before = targets.map((target) => versionOf(target));
       const inverses = singles.map((single) => ({ ...single, ...store(single) }));
       if (lost === 'stored') {
         return HttpResponse.error();
       }
       api.giveBack = () => inverses.map((inverse) => store(inverse));
-      const answered = singles.map((single) => targetOf(single));
-      const back = inverses.map((inverse, index) => ({
-        ...inverse,
-        expected: versionOf(answered[index] ?? { kind: 'model' }),
-      }));
+      const after = targets.map((target) => versionOf(target));
+      const back = inverses.map((inverse, index) => ({ ...inverse, expected: after[index] }));
       return HttpResponse.json({
         ...recorded.renameResult,
-        versions: answered.map((target) => ({ target, version: versionOf(target) })),
+        changed: after.some((version, index) => version !== before[index]),
+        versions: targets.map((target, index) => ({ target, version: after[index] })),
         inverse: back.length === 1 ? back[0] : { type: 'compound', operations: back },
       });
     }),
@@ -300,6 +325,7 @@ const client: Selected = {
   type: 'BusinessActor',
   label: 'Client',
 };
+const clientInView: Selected = { ...client, component: { viewId: LAYERED, id: FIGURE } };
 const component = (id: string, type: string): Selected => ({
   id,
   kind: 'component',
@@ -353,7 +379,7 @@ function Style({ id }: { id: string }) {
   return data === undefined ? null : <StyleDetails modelId={MODEL} content={data} ids={[id]} />;
 }
 
-const check = (name: string, group?: string) => {
+const check = (name: string | RegExp, group?: string) => {
   const place = group === undefined ? screen : within(screen.getByRole('group', { name: group }));
   // The touch shell has two boxes with one name for a legend, that of the concepts first.
   const [box] = place.getAllByRole('checkbox', { name });
@@ -394,6 +420,7 @@ const makeBold = (open: string | RegExp) => {
   fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Bold' }));
   fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
 };
+const DERIVED = /^Derive element line colours/;
 const NESTED = 'Enable implicit connections in Views for nested elements';
 const MOVED = 'Offer to create new relation when moving an element to a new parent element';
 const OFFERED = 'Relation types offered when creating new relations:';
@@ -401,7 +428,7 @@ const OFFERED = 'Relation types offered when creating new relations:';
 /** A place that changes a part of a value: how it opens, its two changes, and what it leaves stored. */
 interface Place {
   readonly name: string;
-  readonly open: () => Promise<() => Promise<void>>;
+  readonly open: (api: Api) => Promise<() => Promise<void>>;
   readonly first: () => void;
   readonly second: () => void;
   /** The parts that the two changes set, as stored. */
@@ -419,14 +446,46 @@ const colours = {
   before: [undefined, undefined],
   after: ['#123456', '#654321'],
 } as const;
-const figures = {
+const derived = {
+  parts: (api: Api) =>
+    [
+      api.stored.model.appearance.fillColours.BusinessActor,
+      api.stored.model.appearance.deriveElementLineColours,
+    ] as const,
+  before: [undefined, true],
+  after: ['#123456', false],
+} as const;
+const OWN = '#999999';
+/** The second of the default colours goes back to Archi's: it is the model's own at first. */
+const setBack = {
+  parts: colours.parts,
+  before: [undefined, OWN],
+  after: ['#123456', undefined],
+} as const;
+const withOwnColour = (api: Api) => {
+  const { appearance } = api.stored.model;
+  api.stored.model = {
+    ...api.stored.model,
+    appearance: { ...appearance, fillColours: { BusinessRole: OWN } },
+  };
+};
+const twoFigures = {
   parts: (api: Api) =>
     [
       api.stored.model.appearance.figures.BusinessActor,
-      api.stored.model.appearance.elementLineColour,
+      api.stored.model.appearance.figures.BusinessRole,
     ] as const,
-  before: [undefined, null],
-  after: [1, '#123456'],
+  before: [undefined, undefined],
+  after: [1, 1],
+} as const;
+const lineAndFigure = {
+  parts: (api: Api) =>
+    [
+      api.stored.model.appearance.elementLineColour,
+      api.stored.model.appearance.figures.BusinessActor,
+    ] as const,
+  before: [null, undefined],
+  after: ['#123456', 1],
 } as const;
 const arm = {
   parts: (api: Api) =>
@@ -474,6 +533,12 @@ const businessColours = async () => {
   return readAll;
 };
 
+/** Chooses one of the two default figures of an element class. */
+const chooseFigure = (elementClass: string, figure: 0 | 1) => {
+  const which = figure === 0 ? 'The box with an icon' : 'The figure of the element type';
+  fireEvent.click(screen.getByRole('radio', { name: `${elementClass}: ${which}` }));
+};
+
 const places: readonly Place[] = [
   {
     name: 'the default colours, classic',
@@ -498,15 +563,77 @@ const places: readonly Place[] = [
     ...colours,
   },
   {
-    name: 'a default figure and a default line colour, touch',
-    open: () => touch(modelDetails),
+    name: 'a default colour and the derived line colours, classic',
+    open: () => classic('Colours', model),
     first: () => {
-      fireEvent.click(screen.getByRole('radio', { name: /^Business Actor: .*(shape|2|Figure)/i }));
+      pickItem('Business Actor', '#123456');
     },
     second: () => {
+      check(DERIVED);
+    },
+    ...derived,
+  },
+  {
+    name: 'a default colour and the derived line colours, touch',
+    open: businessColours,
+    first: () => {
+      pick('Business Actor', '#123456');
+    },
+    second: () => {
+      check(DERIVED);
+    },
+    ...derived,
+  },
+  {
+    name: 'a default colour and another set back, classic',
+    open: (api) => {
+      withOwnColour(api);
+      return classic('Colours', model);
+    },
+    first: () => {
+      pickItem('Business Actor', '#123456');
+    },
+    second: () => {
+      fireEvent.click(screen.getByRole('option', { name: 'Business Role *' }));
+      press('Reset');
+    },
+    ...setBack,
+  },
+  {
+    name: 'a default colour and another set back, touch',
+    open: (api) => {
+      withOwnColour(api);
+      return businessColours();
+    },
+    first: () => {
+      pick('Business Actor', '#123456');
+    },
+    second: () => {
+      press('Default Business Role');
+    },
+    ...setBack,
+  },
+  {
+    name: 'two default figures, classic',
+    open: () => classic('Figures', model),
+    first: () => {
+      chooseFigure('Business Actor', 1);
+    },
+    second: () => {
+      chooseFigure('Business Role', 1);
+    },
+    ...twoFigures,
+  },
+  {
+    name: 'a default line colour and a default figure, touch',
+    open: () => touch(modelDetails),
+    first: () => {
       pick('Element line colour', '#123456');
     },
-    ...figures,
+    second: () => {
+      chooseFigure('Business Actor', 1);
+    },
+    ...lineAndFigure,
   },
   {
     name: 'two types of one list of the ARM settings, classic',
@@ -518,6 +645,28 @@ const places: readonly Place[] = [
       check('Serving relation', OFFERED);
     },
     ...arm,
+  },
+  {
+    name: 'two types of one list of the ARM settings, touch',
+    open: () => touch(modelDetails),
+    first: () => {
+      check('Flow relation');
+    },
+    second: () => {
+      check('Serving relation');
+    },
+    ...arm,
+  },
+  {
+    name: 'two of the ARM settings, classic',
+    open: () => classic('ARM', model),
+    first: () => {
+      check(MOVED);
+    },
+    second: () => {
+      check(NESTED);
+    },
+    ...armFlags,
   },
   {
     name: 'two of the ARM settings, touch',
@@ -585,7 +734,7 @@ const places: readonly Place[] = [
   },
   {
     name: 'the font colour and the font dialog, classic',
-    open: () => classic('Appearance', { ...client, component: { viewId: LAYERED, id: FIGURE } }),
+    open: () => classic('Appearance', clientInView),
     first: () => {
       pick('Choose Font Colour', '#123456');
     },
@@ -646,7 +795,7 @@ describe.each(places)(
       'are both stored when the first is not %s yet, and Undo takes them back one by one',
       async (until) => {
         const api = appApi();
-        await open();
+        await open(api);
         expect(parts(api)).toEqual(neither);
         const answer = gate();
         if (until === 'answered') {
@@ -680,7 +829,7 @@ describe.each(places)(
 
     it('are both stored when the second is made again right after its Undo', async () => {
       const api = appApi();
-      await open();
+      await open(api);
       const readAgain = holdReads(api);
       first();
       second();
@@ -695,7 +844,7 @@ describe.each(places)(
 
     it('leave the second alone when the first is refused while it waits', async () => {
       const api = appApi();
-      await open();
+      await open(api);
       const answer = gate();
       api.answers.push(answer);
       api.refuseNext = true;
@@ -714,7 +863,7 @@ describe.each(places)(
       'take nothing back when the first gets no answer and is %s',
       async (outcome) => {
         const api = appApi();
-        await open();
+        await open(api);
         const answer = gate();
         api.answers.push(answer);
         api.loseNext = outcome;
@@ -733,7 +882,7 @@ describe.each(places)(
 
     it('meet a change of the same object by someone else between them as a conflict', async () => {
       const api = appApi();
-      await open();
+      await open(api);
       const readAgain = holdReads(api);
       first();
       await holds(api, onlyFirst);
@@ -754,7 +903,7 @@ describe.each(places)(
 
     it('go on after one conflict when someone else gave the object back what it held', async () => {
       const api = appApi();
-      const readAll = await open();
+      const readAll = await open(api);
       first();
       await holds(api, onlyFirst);
       await answered(api, 1);
@@ -807,7 +956,7 @@ describe.each<[string, Place['open'], string | RegExp, () => void]>([
 ])('a default colour, %s', (_shell, open, label, choose_) => {
   it('conflicts with a change by someone else that the swatch did not show when the choice began', async () => {
     const api = appApi();
-    const readAll = await open();
+    const readAll = await open(api);
     choose_();
     fireEvent.input(pickerOf(label), { target: { value: '#111111' } });
     api.byAnother();
@@ -828,17 +977,50 @@ describe.each<[string, Place['open'], string | RegExp, () => void]>([
   });
 });
 
-it.each<[string, 'key' | 'value', string, string, string]>([
-  ['value', 'value', 'Value of Owner', 'Marketing', 'Sales'],
-  ['name', 'key', 'Name of property 1', 'Holder', 'Owner'],
+const texts = {
+  key: { changed: 'Holder', before: 'Owner' },
+  value: { changed: 'Marketing', before: 'Sales' },
+} as const;
+type Part = keyof typeof texts;
+/** The field of the name or the value of the one property, opened in the classic table. */
+const cellOf = {
+  classic: (part: Part) => {
+    const at = part === 'key' ? 1 : 2;
+    const cell = screen.getByRole('table').querySelectorAll('tbody tr td')[at];
+    if (cell === undefined) {
+      throw new Error(`No cell of the ${part}`);
+    }
+    fireEvent.doubleClick(cell);
+    return screen.getByRole('combobox', {
+      name: part === 'key' ? 'Property name' : 'Property value',
+    });
+  },
+  touch: (part: Part) =>
+    screen.getByRole('combobox', {
+      name: part === 'key' ? 'Name of property 1' : 'Value of Owner',
+    }),
+};
+const openProperties = {
+  classic: () => classic('Properties', client),
+  touch: () => touch(propertyList),
+};
+
+it.each<[Part, keyof typeof cellOf]>([
+  ['value', 'touch'],
+  ['key', 'touch'],
+  ['value', 'classic'],
+  ['key', 'classic'],
 ])(
-  'the %s of a property from before a change that is not read yet takes that change back, touch',
-  async (_field, part, label, changed, before) => {
+  'the %s of a property from before a change that is not read yet takes that change back, %s',
+  async (part, shell) => {
+    const { changed, before } = texts[part];
     const api = appApi();
-    await touch(propertyList);
+    await openProperties[shell]();
     const readAgain = holdReads(api);
     const type = (text: string) => {
-      const cell = screen.getByRole('combobox', { name: label });
+      const cell = cellOf[shell](part);
+      // The classic cell opens with the text as read, so that the same text is typed over it.
+      fireEvent.change(cell, { target: { value: '' } });
       fireEvent.change(cell, { target: { value: text } });
       fireEvent.keyDown(cell, { key: 'Enter' });
     };
@@ -858,3 +1040,142 @@ it.each<[string, 'key' | 'value', string, string, string]>([
     expect(api.refusals).toEqual([]);
   },
 );
+
+it('a cell of the classic table that shows the text from before a change takes nothing back untouched, and is no edit when that text was typed again at rest', async () => {
+  const api = appApi();
+  await openProperties.classic();
+  const enter = (...typed: string[]) => {
+    const cell = cellOf.classic('value');
+    for (const value of typed) {
+      fireEvent.change(cell, { target: { value } });
+    }
+    fireEvent.keyDown(cell, { key: 'Enter' });
+  };
+  enter('Marketing', 'Sales');
+  const readAgain = holdReads(api);
+  enter('Marketing');
+  await answered(api, 1);
+  enter();
+  readAgain();
+  await readsSettled();
+  expect(api.sent).toHaveLength(1);
+  expect(api.stored.properties[0]?.value).toBe('Marketing');
+});
+
+/** A control with a choice of several, which shows the first of `values` as stored. */
+interface Choice {
+  readonly name: string;
+  readonly open: () => Promise<unknown>;
+  readonly choose: (at: 0 | 1) => Promise<void> | void;
+  readonly value: (api: Api) => unknown;
+  readonly values: readonly [unknown, unknown];
+}
+
+const figureOfClass = {
+  choose: (at: 0 | 1) => {
+    chooseFigure('Business Actor', at);
+  },
+  value: (api: Api) => api.stored.model.appearance.figures.BusinessActor ?? 0,
+  values: [0, 1],
+} as const;
+const figureOfObject = {
+  choose: (at: 0 | 1) => {
+    const chosen = screen.getAllByRole('radio')[at];
+    if (chosen !== undefined) {
+      fireEvent.click(chosen);
+    }
+  },
+  value: (api: Api) => api.format(FIGURE, 'figure') ?? 0,
+  values: [0, 1],
+} as const;
+const alignment = {
+  choose: (at: 0 | 1) => {
+    const group = within(screen.getByRole('group', { name: 'Text Alignment' }));
+    fireEvent.click(group.getByRole('button', { name: at === 0 ? 'Centre' : 'Left' }));
+  },
+  value: (api: Api) => api.format(FIGURE, 'textAlignment') ?? 2,
+  values: [2, 1],
+} as const;
+const image = (open: string) => ({
+  choose: async (at: 0 | 1) => {
+    press(open);
+    const gallery = within(await screen.findByRole('dialog', { name: 'My Images' }));
+    fireEvent.doubleClick(await gallery.findByRole('option', { name: image(open).values[at] }));
+  },
+  value: (api: Api) => api.format('image-1', 'imagePath'),
+  values: ['images/small.png', 'images/large.svg'] as const,
+});
+
+describe.each<Choice>([
+  {
+    name: 'a default figure, classic',
+    open: () => classic('Figures', model),
+    ...figureOfClass,
+  },
+  { name: 'a default figure, touch', open: () => touch(modelDetails), ...figureOfClass },
+  {
+    name: 'the figure of an object, classic',
+    open: () => classic('Figure', clientInView),
+    ...figureOfObject,
+  },
+  {
+    name: 'the figure of an object, touch',
+    open: () => touch(<Style id={FIGURE} />),
+    ...figureOfObject,
+  },
+  {
+    name: 'the alignment of a text, classic',
+    open: () => classic('Appearance', clientInView),
+    ...alignment,
+  },
+  {
+    name: 'the alignment of a text, touch',
+    open: () => touch(<Style id={FIGURE} />),
+    ...alignment,
+  },
+  {
+    name: 'an image, classic',
+    open: () => classic('Main', component('image-1', 'DiagramModelImage')),
+    ...image('Choose an image'),
+  },
+  {
+    name: 'an image, touch',
+    open: () => touch(<Style id="image-1" />),
+    ...image('Choose…'),
+  },
+])('a quick choice: $name', ({ open, choose: chosen, value, values }) => {
+  const holds = (api: Api, expected: unknown) =>
+    waitFor(() => {
+      expect(value(api)).toEqual(expected);
+    });
+
+  it('is taken back by the one from before it, also before it is read', async () => {
+    const api = appApi();
+    await open();
+    expect(value(api)).toEqual(values[0]);
+    const readAgain = holdReads(api);
+    await chosen(1);
+    await holds(api, values[1]);
+    await chosen(0);
+    await holds(api, values[0]);
+    await answered(api, 2);
+    step('Undo');
+    await holds(api, values[1]);
+    readAgain();
+    await readsSettled();
+    expect(api.refusals).toEqual([]);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('of what is stored already leaves nothing to undo, and no message', async () => {
+    const api = appApi();
+    await open();
+    await chosen(0);
+    await answered(api, 1);
+    await readsSettled();
+    expect(value(api)).toEqual(values[0]);
+    expect(api.refusals).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

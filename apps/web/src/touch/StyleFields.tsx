@@ -182,9 +182,7 @@ function ImageField({
           }}
           onChoose={(choice) => {
             setOpen(false);
-            if (choice.kind !== 'stored' || choice.path !== control.path) {
-              control.onImage(choice);
-            }
+            control.onImage(choice);
           }}
         />
       ) : null}
@@ -221,9 +219,7 @@ export function StyleField({
                 aria-pressed={option.value === control.value}
                 disabled={readOnly || control.disabled}
                 onClick={() => {
-                  if (option.value !== control.value) {
-                    control.onValue(option.value);
-                  }
+                  control.onValue(option.value);
                 }}
               >
                 {option.label}

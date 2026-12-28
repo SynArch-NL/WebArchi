@@ -31,7 +31,7 @@
 // replaced, by someone else or by an own edit whose answer was lost. A read of a view that began after
 // that own change and shows the version says so, and the version leads on no more (`seen`). Another edit
 // of such an object meets one conflict, after which nothing leads on to the version that it expected
-// (`forgetNamed`), so the next one goes by what is read.
+// (`forget`), so the next one goes by what is read.
 //
 // An operation may change objects whose versions it does not expect: a change of property keys
 // changes every object with the keys, an import the objects it updates, a deleted specialization
@@ -640,16 +640,17 @@ export class OwnVersions {
   }
 
   /**
-   * Forgets what led to the versions that an operation expected of the objects that it names, as they may
-   * not have them any more: after a conflict, and after an undo or a redo whose answer was lost, which may
-   * have led them back to an earlier version. An edit built on the read after it then expects that one.
+   * Forgets what led to versions that an operation expected of objects which may not have them any more:
+   * after a conflict, those of the objects that it was about, and after an undo or a redo whose answer was
+   * lost, which may have led them back to an earlier version, all of them. An edit built on the read after
+   * it then expects that one.
    */
-  forgetNamed(sent: Operation): void {
-    for (const { target, expected } of expectations(sent)) {
-      const versions = this.replacedBy.get(keyOf(target));
-      versions?.forEach(({ current }, stale) => {
+  forget(versions: readonly Omit<Expectation, 'type'>[]): void {
+    for (const { target, expected } of versions) {
+      const replaced = this.replacedBy.get(keyOf(target));
+      replaced?.forEach(({ current }, stale) => {
         if (current === expected) {
-          versions.delete(stale);
+          replaced.delete(stale);
         }
       });
     }

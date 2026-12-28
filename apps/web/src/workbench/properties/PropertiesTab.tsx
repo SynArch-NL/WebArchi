@@ -76,6 +76,11 @@ interface Editing {
   readonly text: string;
   /** Whether the user changed the text: a value that differs between several objects shows empty. */
   readonly changed: boolean;
+  /**
+   * What was asked of the editing as the cell was opened on a row that was certain to be the stored one;
+   * nothing when an edit was not read yet (`model/appliedValue.ts`, #570).
+   */
+  readonly certainAt: number | undefined;
   /** Whether it was left while the panel could not be read again (`model/leaving.ts`, #596). */
   readonly left?: boolean;
 }
@@ -103,7 +108,7 @@ export function PropertiesTab() {
 function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   const { t } = useTranslation();
   const { modelId, canEdit: mayEdit } = useWorkbench();
-  const { run } = useEditingActions();
+  const { run, asked, atRest } = useEditingActions();
   const kept = useKept();
   const canEdit = mayEdit && !kept;
   const rows = propertyRows(owners);
@@ -162,10 +167,11 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       setSelected(new Set([pendingNew.at]));
       if (row !== undefined && focusIsFree(pendingNew.from)) {
         const at = { row: pendingNew.at, shown: row, owners };
-        setEditing({ ...at, column: 'key', text: row.key, changed: false });
+        const certainAt = atRest() ? asked() : undefined;
+        setEditing({ ...at, column: 'key', text: row.key, changed: false, certainAt });
       }
     }
-  }, [pendingNew, rows, owners]);
+  }, [pendingNew, rows, owners, asked, atRest]);
 
   const startEdit = (row: number, column: Column) => {
     const shown = rows[row];
@@ -177,6 +183,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
         column,
         text: column === 'key' ? shown.key : (shown.value ?? ''),
         changed: false,
+        certainAt: atRest() ? asked() : undefined,
       });
     }
   };
@@ -225,13 +232,16 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     }
   };
 
-  /** What is typed in the cell, also when the user emptied one that showed empty for several objects. */
+  /**
+   * What is typed in the cell, also when the user emptied one that showed empty for several objects, or
+   * typed the text of the row over an edit that is not read yet, which that takes back (#570).
+   */
   const heldInCell = () => {
     if (editing === undefined || editing === ended.current || !editing.changed) {
       return undefined;
     }
-    const { column, shown, text } = editing;
-    return text === (column === 'key' ? shown.key : shown.value)
+    const { column, shown, text, certainAt } = editing;
+    return text === (column === 'key' ? shown.key : shown.value) && asked() === certainAt
       ? undefined
       : { field: t(`properties.table.${column}Field`), text };
   };

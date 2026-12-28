@@ -28,6 +28,9 @@
 // selected component as one command, a compound of `setFormat` operations. The values that Archi
 // stores as nothing come from core: "Default" is no colour, a font equal to the default view font is
 // no font (FontCompoundCommand), and so is the font colour black.
+// The choice of a figure, an alignment, or an image that shows already is sent too, as it takes back an
+// edit that is not read yet, or sets it on the selected components that have another, as in Archi
+// (#570); the app-api finds when nothing changes.
 
 import type { Operation } from '@webarchi/app-api-client';
 import {
@@ -700,9 +703,7 @@ export function useFigureStyle(selection: FormatSelection): FigureStyle | undefi
     value: chosen,
     options: numbered(t, 'figureTypes', [0, 1]),
     onValue: (figure) => {
-      if (figure !== chosen) {
-        edit(t('editing.labels.figureType'), { figure });
-      }
+      edit(t('editing.labels.figureType'), { figure });
     },
   };
 }

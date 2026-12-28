@@ -757,6 +757,8 @@ The objects that an operation changes without expecting their versions (issue #3
 
 Two quick changes of two parts of one value that is stored as a whole (issue #570) are made in `apps/web/test/wholeValues.test.tsx`, at each place of both shells that changes such a part: before the first is answered, before it is read, right after an Undo, and after a first one that was refused, lost its answer, or was followed by someone else's change. Its app-api keeps the values as they are stored and refuses an edit that expects another version. A place that changes a part of such a value is added to its list. `packages/editing/test/whole-values.test.ts` holds what the own edits leave of each kind of value, and until when.
 
+The same file of the web takes a quick choice back before it is read: a figure, an alignment, an image, and the name and the value of a property, in both shells. It also holds that the choice of what is stored already leaves nothing to undo, and no message.
+
 Which operations bring objects into a container of a view that exists (issue #506), new or nested there, which the web asks before Order ▸ and Delete from View (keep children), is held there too: `adds-objects.test.ts` runs each kind of edit that adds objects to a view, takes them away, or nests them, its Undo, and its Redo on a stored model, and holds `addsObjects` of the editing package, and `mayBringObjects` for the types that an event names, to what they do. The round trip holds every operation that it runs to the same. A type that brings objects only in a case that neither of them runs is left to the review.
 
 What a view shows of an Undo or a Redo at once (issue #566) is held in these places:

@@ -220,9 +220,7 @@ export function AppearanceDefaultsSection({
                     className={cls('segment', 'figureChoice')}
                     disabled={!canEdit}
                     onClick={() => {
-                      if (figure !== chosen) {
-                        set((now) => withDefaultFigure(now, elementClass, figure));
-                      }
+                      set((now) => withDefaultFigure(now, elementClass, figure));
                     }}
                   >
                     <img src={figurePreview(elementClass, figure)} alt="" draggable={false} />

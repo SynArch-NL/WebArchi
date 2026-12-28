@@ -5,8 +5,9 @@
 // defaults with an item's colour or figure changed, and the edit of them, one
 // `setAppearanceDefaults` of the model with all of them, "Appearance Defaults", made in its turn on the
 // defaults as the own edits before it left them (#570), so that two quick changes are both kept. Archi's
-// own colour or figure is stored as nothing, as Archi removes a preference at its default. Each shell
-// draws the items.
+// own colour or figure is stored as nothing, as Archi removes a preference at its default. The choice of
+// the figure that shows is sent too, as it takes back an edit that is not read yet; the app-api finds
+// when nothing changes. Each shell draws the items.
 
 import {
   defaultName,

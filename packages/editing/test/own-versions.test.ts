@@ -896,7 +896,7 @@ describe("the versions of this client's own edits", () => {
         const versions = new OwnVersions();
         const drag = gestures(connection, 'c1').setBounds;
         versions.record(drag, [{ target: connection, version: 'c2' }]);
-        versions.forgetNamed(undo);
+        versions.forget(expectations(undo));
         // It was stored: the read after it has c1 again, which is not led on to c2.
         expect(versions.rebase(drag)).toEqual(drag);
       });

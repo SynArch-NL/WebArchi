@@ -161,9 +161,9 @@ describe.each(cases)(
     it('is what was read once a conflict, or an Undo without an answer, ended the following', () => {
       const own = edited(target, another, edit);
       // One that was built on an older version says nothing of the last one.
-      own.forgetNamed(edit('v1'));
+      own.forget([{ target, expected: 'v1' }]);
       expect(left(own)).toEqual({ value: after, version: 'v3' });
-      own.forgetNamed(back('v3'));
+      own.forget([{ target, expected: 'v3' }]);
       expect(left(own)).toEqual({ value: read, version: 'v1' });
       expect(left(own, 'v2')).toEqual({ value: read, version: 'v2' });
     });
