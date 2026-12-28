@@ -36,6 +36,7 @@ import { useEditingActions } from '../editing/EditingContext.tsx';
 import { KeptContent, NotReadAgain, useKept } from '../KeptContent.tsx';
 import { useDraft } from '../model/draft.ts';
 import { useOwners } from '../model/owners.ts';
+import { usePropertyIds } from '../model/propertyIds.ts';
 import type { SelectedObject } from '../model/selected.ts';
 import { openPropertiesManager } from '../model/managers.ts';
 import { focusIsFree, focusNow } from '../focusMoves.ts';
@@ -91,6 +92,8 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
   const kept = useKept();
   const owners = [owner];
   const rows = propertyRows(owners);
+  /** What the fields of a row, and its menu, stay with. */
+  const ids = usePropertyIds(rows, false);
   const keysList = useId();
   const valuesList = useId();
   /** The key of the value being edited, for its suggestions. */
@@ -101,7 +104,7 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
     enabled: canEdit && valueKey !== undefined,
   });
   const [menu, setMenu] = useState<
-    { readonly at: { x: number; y: number }; readonly index: number } | undefined
+    { readonly at: { x: number; y: number }; readonly id: number } | undefined
   >(undefined);
   const [adding, setAdding] = useState(false);
   // After New, the name of the new row takes the focus once the row is there, which its write's
@@ -139,7 +142,8 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
     });
   };
 
-  const menuRow = menu === undefined ? undefined : rows[menu.index];
+  const menuAt = menu === undefined ? -1 : ids.indexOf(menu.id);
+  const menuRow = rows[menuAt];
   return (
     <>
       {rows.length === 0 ? (
@@ -150,9 +154,9 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
             const link = row.value === undefined ? undefined : linkOf(row.value);
             const at: RowAt = { row, owners };
             const name = row.key.trim() === '' ? t('properties.table.blank') : row.key;
+            const id = ids[index] ?? -1;
             return (
-              // Keys may repeat, as in Archi; the place tells them apart.
-              <li key={index} className={cls('propertyRow')}>
+              <li key={id} className={cls('propertyRow')}>
                 <Cell
                   inputRef={(element) => {
                     names.current[index] = element;
@@ -206,7 +210,7 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
                       aria-label={t('touch.properties.actions', { name })}
                       onClick={(event) => {
                         const box = event.currentTarget.getBoundingClientRect();
-                        setMenu({ at: { x: box.left, y: box.bottom }, index });
+                        setMenu({ at: { x: box.left, y: box.bottom }, id });
                       }}
                     >
                       <span aria-hidden="true">⋯</span>
@@ -285,12 +289,12 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
                 {
                   id: 'up',
                   label: t('touch.properties.moveUp'),
-                  disabled: kept || menu.index === 0,
+                  disabled: kept || menuAt === 0,
                 },
                 {
                   id: 'down',
                   label: t('touch.properties.moveDown'),
-                  disabled: kept || menu.index === rows.length - 1,
+                  disabled: kept || menuAt === rows.length - 1,
                 },
                 {
                   id: 'remove',
@@ -301,7 +305,7 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
               ]
         }
         onAction={(id) => {
-          if (menu === undefined || menuRow === undefined) {
+          if (menuRow === undefined) {
             return;
           }
           if (id === 'remove') {
@@ -309,7 +313,7 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
           } else {
             apply(
               t('editing.labels.moveProperty'),
-              moveRows(owner, [menuRow], id === 'up' ? menu.index - 1 : menu.index + 2),
+              moveRows(owner, [menuRow], id === 'up' ? menuAt - 1 : menuAt + 2),
             );
           }
         }}

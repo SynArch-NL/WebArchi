@@ -55,6 +55,7 @@ import { Leave, type LeftField } from '../../model/leaving.ts';
 import { openPropertiesManager } from '../../model/managers.ts';
 import { useOwners } from '../../model/owners.ts';
 import { sameTarget } from '../../model/propertyEdits.ts';
+import { usePropertyIds } from '../../model/propertyIds.ts';
 import { focusIsFree, focusNow } from '../../focusMoves.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
@@ -62,8 +63,8 @@ import styles from './PropertiesPanel.module.css';
 type Column = 'key' | 'value';
 
 interface Editing {
-  /** The place of the row, for Tab to go on from. */
-  readonly row: number;
+  /** The ID of the row, which the cell stays with (`model/propertyIds.ts`). */
+  readonly id: number;
   /**
    * The row and its objects as they were when the edit started, which the edit applies to, at
    * their versions then: the rows may be read again meanwhile, and a key that an edit gave
@@ -114,9 +115,18 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   const rows = propertyRows(owners);
   const [only] = owners;
   const single = owners.length === 1 ? only : undefined;
+  /** The rows selected, and the one that a choice with Shift goes from, by their IDs. */
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const anchor = useRef<number | undefined>(undefined);
   const [editing, setEditing] = useState<Editing | undefined>(undefined);
+  const ids = usePropertyIds(
+    rows,
+    single === undefined,
+    // Opened before an own edit was read, which may be of the name of its row.
+    single === undefined && editing?.certainAt !== asked() ? editing?.id : undefined,
+  );
+  /** Where the row of the cell is now; none without a cell. */
+  const editedAt = editing === undefined ? -1 : ids.indexOf(editing.id);
   const [pendingNew, setPendingNew] = useState<
     { at: number; count: number; from: Element | null } | undefined
   >();
@@ -127,7 +137,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   const keysList = useId();
   const valuesList = useId();
   const keys = useQuery(propertyKeysQuery(modelId));
-  const editedKey = editing === undefined ? '' : (rows[editing.row]?.key ?? '');
+  const editedKey = rows[editedAt]?.key ?? '';
   const values = useQuery({
     ...propertyValuesQuery(modelId, editedKey),
     enabled: editing?.column === 'value',
@@ -135,12 +145,12 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
 
   // A cell goes with its row, as when another tab removes the property, and its typing ends with it
   // (`Leave`): it does not come back with a row there.
-  if (editing !== undefined && rows[editing.row] === undefined) {
+  if (editing !== undefined && editedAt < 0) {
     setEditing(undefined);
   }
 
   // The rows that stay selected when the table changes.
-  const chosen = rows.filter((_row, index) => selected.has(index));
+  const chosen = rows.filter((_row, index) => selected.has(ids[index] ?? -1));
 
   const apply = (label: string, operation: Operation | undefined) => {
     if (operation !== undefined) {
@@ -163,21 +173,23 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   useEffect(() => {
     if (pendingNew !== undefined && rows.length > pendingNew.count) {
       const row = rows[pendingNew.at];
+      const id = ids[pendingNew.at];
       setPendingNew(undefined);
-      setSelected(new Set([pendingNew.at]));
-      if (row !== undefined && focusIsFree(pendingNew.from)) {
-        const at = { row: pendingNew.at, shown: row, owners };
+      setSelected(new Set(id === undefined ? [] : [id]));
+      if (row !== undefined && id !== undefined && focusIsFree(pendingNew.from)) {
+        const at = { id, shown: row, owners };
         const certainAt = atRest() ? asked() : undefined;
         setEditing({ ...at, column: 'key', text: row.key, changed: false, certainAt });
       }
     }
-  }, [pendingNew, rows, owners, asked, atRest]);
+  }, [pendingNew, rows, ids, owners, asked, atRest]);
 
   const startEdit = (row: number, column: Column) => {
     const shown = rows[row];
-    if (shown !== undefined && !kept) {
+    const id = ids[row];
+    if (shown !== undefined && id !== undefined && !kept) {
       setEditing({
-        row,
+        id,
         shown,
         owners,
         column,
@@ -225,7 +237,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     }
     if (step !== undefined) {
       const cells = rows.length * 2;
-      const at = current.row * 2 + (current.column === 'key' ? 0 : 1) + step;
+      const at = editedAt * 2 + (current.column === 'key' ? 0 : 1) + step;
       if (at >= 0 && at < cells) {
         startEdit(Math.floor(at / 2), at % 2 === 0 ? 'key' : 'value');
       }
@@ -259,7 +271,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     giveUp: cancelCell,
     left: () => editing?.left === true,
     stands: () => {
-      const row = editing === undefined ? undefined : rows[editing.row];
+      const row = rows[editedAt];
       return row?.key === editing?.shown.key && row?.value === editing?.shown.value;
     },
   };
@@ -305,24 +317,25 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     }
   };
 
-  const clickRow = (event: MouseEvent, index: number) => {
-    if (event.shiftKey && anchor.current !== undefined) {
-      const [from, to] = [anchor.current, index].sort((a, b) => a - b) as [number, number];
-      setSelected(new Set(Array.from({ length: to - from + 1 }, (_each, at) => from + at)));
+  const clickRow = (event: MouseEvent, id: number) => {
+    const from = anchor.current === undefined ? -1 : ids.indexOf(anchor.current);
+    if (event.shiftKey && from >= 0) {
+      const [first, last] = [from, ids.indexOf(id)].sort((a, b) => a - b) as [number, number];
+      setSelected(new Set(ids.slice(first, last + 1)));
       return;
     }
     if (event.ctrlKey || event.metaKey) {
       const next = new Set(selected);
-      if (next.has(index)) {
-        next.delete(index);
+      if (next.has(id)) {
+        next.delete(id);
       } else {
-        next.add(index);
+        next.add(id);
       }
       setSelected(next);
     } else {
-      setSelected(new Set([index]));
+      setSelected(new Set([id]));
     }
-    anchor.current = index;
+    anchor.current = id;
   };
 
   const onRowKey = (event: KeyboardEvent, index: number) => {
@@ -335,8 +348,8 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
         rows.length - 1,
         Math.max(0, index + (event.key === 'ArrowDown' ? 1 : -1)),
       );
-      setSelected(new Set([next]));
-      anchor.current = next;
+      setSelected(new Set(ids.slice(next, next + 1)));
+      anchor.current = ids[next];
       tableRef.current?.querySelectorAll<HTMLElement>('tbody tr')[next]?.focus();
     }
   };
@@ -355,16 +368,16 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     }
     return true;
   };
-  const onDragStart = (event: DragEvent, index: number) => {
+  const onDragStart = (event: DragEvent, id: number) => {
     if (!canEdit) {
       event.preventDefault();
       return;
     }
-    if (!selected.has(index)) {
-      setSelected(new Set([index]));
+    if (!selected.has(id)) {
+      setSelected(new Set([id]));
     }
     event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('application/x-webarchi-properties', String(index));
+    event.dataTransfer.setData('application/x-webarchi-properties', String(id));
   };
   const onDragOver = (event: DragEvent, index: number) => {
     if (!takesRows(event)) {
@@ -382,7 +395,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       return;
     }
     const dragged = Number(event.dataTransfer.getData('application/x-webarchi-properties'));
-    const moving = selected.has(dragged) ? chosen : rows.filter((_row, index) => index === dragged);
+    const moving = selected.has(dragged) ? chosen : rows.filter((_row, at) => ids[at] === dragged);
     if (single === undefined || moving.length === 0) {
       return;
     }
@@ -496,26 +509,26 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
             ) : (
               rows.map((row: PropertyRow, index) => {
                 const link = row.value === undefined ? undefined : linkOf(row.value);
+                const id = ids[index] ?? -1;
                 return (
                   <tr
-                    // Keys may repeat, as in Archi; the place tells them apart.
-                    key={index}
-                    aria-selected={selected.has(index)}
-                    data-selected={selected.has(index) || undefined}
+                    key={id}
+                    aria-selected={selected.has(id)}
+                    data-selected={selected.has(id) || undefined}
                     data-drop-before={dropAt === index || undefined}
                     data-drop-after={
                       dropAt === rows.length && index === rows.length - 1 ? true : undefined
                     }
-                    tabIndex={selected.has(index) || (selected.size === 0 && index === 0) ? 0 : -1}
+                    tabIndex={selected.has(id) || (chosen.length === 0 && index === 0) ? 0 : -1}
                     draggable={canEdit && single !== undefined && editing === undefined}
                     onClick={(event) => {
-                      clickRow(event, index);
+                      clickRow(event, id);
                     }}
                     onKeyDown={(event) => {
                       onRowKey(event, index);
                     }}
                     onDragStart={(event) => {
-                      onDragStart(event, index);
+                      onDragStart(event, id);
                     }}
                     onDragOver={(event) => {
                       onDragOver(event, index);
@@ -539,7 +552,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
                       )}
                     </td>
                     {(['key', 'value'] as const).map((column) => {
-                      const editingHere = editing?.row === index && editing.column === column;
+                      const editingHere = editing?.id === id && editing.column === column;
                       const text =
                         column === 'key'
                           ? row.key.trim() === ''
@@ -560,7 +573,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
                             .join(' ')}
                           onClick={() => {
                             // A click on a cell of a row that is selected alone edits it.
-                            if (selected.size === 1 && selected.has(index) && !editingHere) {
+                            if (chosen.length === 1 && selected.has(id) && !editingHere) {
                               startEdit(index, column);
                             }
                           }}
