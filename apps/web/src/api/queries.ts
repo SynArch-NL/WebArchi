@@ -173,6 +173,21 @@ export function startAgain(query: Query): void {
 }
 
 /**
+ * Reads a query anew (`readQuery`) after an edit that is stored, whose mark it may not have yet, as the reads
+ * after the edits may be held (#609): neither data from before is taken, nor the answer of a read under way,
+ * which may have begun before the edit and is started again.
+ */
+export const readAnew: typeof readQuery = (client, options) => {
+  const query = client
+    .getQueryCache()
+    .find({ queryKey: options.queryKey, fetchStatus: 'fetching' });
+  if (query !== undefined) {
+    startAgain(query);
+  }
+  return readQuery(client, { ...options, staleTime: 0 });
+};
+
+/**
  * Marks the queries of `filters` stale after a write, so that what shows them reads them again.
  * A read under way is started again (`startAgain`), so that a folder of the model tree read again
  * after an edit cannot show the model as it was before.

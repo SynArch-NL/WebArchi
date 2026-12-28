@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
+  isRelationshipType,
   RDF_CLASSES,
   RDF_TERMS,
   relationshipsMatrix,
@@ -656,6 +657,22 @@ export function broughtIntoViews(
     added: brought.filter(({ added }) => added).map(({ id }) => id),
     brought: brought.map(({ id }) => id),
   };
+}
+
+/** The relationships of a stored model, each as its Archi ID, its type, and its two ends. */
+export function relationshipsOf(healthyData: MemoryHealthyData, modelId = 'm1'): string[] {
+  const { model } = triplesToModel(
+    healthyData.stored().map(({ triple }) => triple),
+    modelIri(BASE_IRI, modelId),
+  );
+  const relationships: string[] = [];
+  visitModel(model, (object) => {
+    if (isRelationshipType(object.eClass)) {
+      const { id, source, target } = object as unknown as Record<string, string>;
+      relationships.push([id, object.eClass, source, target].join(' '));
+    }
+  });
+  return relationships.sort();
 }
 
 /** Whether the read model of an object finds it. */

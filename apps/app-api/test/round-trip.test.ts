@@ -10,7 +10,8 @@
 // object to a view that exists, or nests one in another container, is one that the editing package
 // takes for one (`addsObjects`, and `mayBringObjects` for another tab, which knows only its types;
 // issue #506). That holds what the operations here do too: none of the restores and imports here brings
-// an object into a view that exists, which `adds-objects.test.ts` holds. After each operation the
+// an object into a view that exists, which `adds-objects.test.ts` holds. In the same way it holds which
+// operations change a relationship (issue #609, `changes-relationships.test.ts`). After each operation the
 // model says that the signed-in user made the change, at the time of the request, and with which
 // operation (issue #315): each builder of the editor writes that last change itself.
 
@@ -26,7 +27,7 @@ import {
   type ArchimateModel,
   type ModelObject,
 } from '@webarchi/core';
-import { addsObjects, mayBringObjects } from '@webarchi/editing';
+import { addsObjects, mayBringObjects, relationshipsChangedBy } from '@webarchi/editing';
 import { modelIri, triplesToModel } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
@@ -46,6 +47,7 @@ import {
   objectsOfViews,
   operate,
   operationsApp,
+  relationshipsOf,
   storedLastChange,
   unansweredChanges,
   unfollowedChanges,
@@ -648,6 +650,7 @@ describe('the round trip of every operation', { timeout: 60_000 }, () => {
       clock += 1000;
       const before = versionsOfEveryObject(healthyData);
       const held = objectsOfViews(healthyData);
+      const related = relationshipsOf(healthyData).join();
       const response = await operate(app, operation);
       expect(response.statusCode, `${operation.type}: ${response.body}`).toBe(200);
       const answer = response.json<OperationResult>();
@@ -666,6 +669,9 @@ describe('the round trip of every operation', { timeout: 60_000 }, () => {
       }
       if (came.brought.length > 0) {
         expect(mayBringObjects(operationTypes(operation)), operation.type).toBe(true);
+      }
+      if (relationshipsOf(healthyData).join() !== related) {
+        expect(relationshipsChangedBy(sent), operation.type).not.toEqual([]);
       }
       if (!inverse) {
         expect(unfollowedChanges(before, after, operation, answer), operation.type).toEqual([]);

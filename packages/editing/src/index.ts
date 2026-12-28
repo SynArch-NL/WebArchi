@@ -4,6 +4,7 @@
 export * from './connection-changes.ts';
 export * from './adds-objects.ts';
 export * from './arm.ts';
+export * from './changes-relationships.ts';
 export * from './command-stack.ts';
 export * from './component-in.ts';
 export * from './connection-rules.ts';
