@@ -108,10 +108,10 @@ export interface ColourStyle extends StyleBase {
     readonly label: string;
     readonly checked: boolean;
   }[];
-  /** The versions of what it shows, and so of the choice that begins on it. */
-  readonly versions: FormatSelection['versions'];
-  /** A colour chosen, at the versions of when its choice began; or `null` for "Default". */
-  readonly onColour: (colour: string | null, versions?: FormatSelection['versions']) => void;
+  /** The selection that it shows, on which a choice begins. */
+  readonly selection: FormatSelection;
+  /** A colour chosen, with the selection as shown when its choice began; or `null` for "Default". */
+  readonly onColour: (colour: string | null, shown?: FormatSelection) => void;
   readonly onExtra: (id: string) => void;
 }
 
@@ -247,6 +247,12 @@ export function fontText(font: string | null): string {
     .join(' ');
 }
 
+/** A font with its colour, as the font dialog has them. */
+const dialogFont = ({ font, fontColor }: Formats) => ({
+  ...(parseFontData(font ?? undefined) ?? DEFAULT_VIEW_FONT),
+  colour: (fontColor ?? '#000000').toLowerCase(),
+});
+
 /** The keys of the texts are built from their names. */
 const translator = (t: TFunction) => t as unknown as (key: string) => string;
 
@@ -328,7 +334,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
 } {
   const { t } = useTranslation();
   const edit = useFormatEdit(selection);
-  // A typed opacity and the font dialog apply at the versions shown when they began, each at its own.
+  // A typed opacity and the font dialog apply to what was shown when they began, each to its own.
   const fillOpacity = useFormatDraft(selection);
   const lineOpacity = useFormatDraft(selection);
   const fontDraft = useFormatDraft(selection);
@@ -351,9 +357,12 @@ export function useAppearanceStyle(selection: FormatSelection): {
   const setLineType = (change: Partial<LineConnectionType>) => {
     // The new value is the line and both arrows of the shown connection with the one changed,
     // for every selected connection (DiagramConnectionLineStyleSection).
-    edit(label('connectionLineType'), {
-      connectionStyle: lineConnectionTypeValue({ ...lineType, ...change }),
-    });
+    edit(label('connectionLineType'), ({ connectionStyle }) => ({
+      connectionStyle: lineConnectionTypeValue({
+        ...lineConnectionType(connectionStyle ?? 0),
+        ...change,
+      }),
+    }));
   };
   const arrows = ARROWS.map((arrow) => ({
     value: ARROWS.indexOf(arrow),
@@ -376,9 +385,9 @@ export function useAppearanceStyle(selection: FormatSelection): {
     text: undefined,
     defaultItem: true,
     extra: [],
-    versions: selection.versions,
-    onColour: (chosen, versions) => {
-      edit(label(command), { [id]: chosen }, versions);
+    selection,
+    onColour: (chosen, shown) => {
+      edit(label(command), { [id]: chosen }, shown);
     },
     onExtra: () => undefined,
     ...options,
@@ -403,7 +412,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
     step: 5,
     onDraft: draft.start,
     onValue: (chosen) => {
-      edit(label('opacity'), formats(chosen), draft.versions());
+      edit(label('opacity'), formats(chosen), draft.shown());
     },
   });
 
@@ -624,37 +633,43 @@ export function useAppearanceStyle(selection: FormatSelection): {
     ],
   };
   const order = connection ? CONNECTION_ORDER : OBJECT_ORDER;
+  /** The font as the dialog showed it when it opened. */
+  const [opened = first] = fontDraft.shown().components;
+  const openedFont = dialogFont({
+    font: readFormat(opened.component, opened.kind, 'font') ?? null,
+    fontColor: readFormat(opened.component, opened.kind, 'fontColor') ?? null,
+  });
   return {
     controls: order.filter(has).flatMap((name) => controls[name] ?? []),
     fontDialog: fontOpen
       ? {
-          font: {
-            ...(parseFontData(font ?? undefined) ?? DEFAULT_VIEW_FONT),
-            colour: fontColour ?? '#000000',
-          },
+          font: openedFont,
           cancel: () => {
             setFontOpen(false);
           },
           choose: (chosen) => {
             setFontOpen(false);
-            // FontCompoundCommand: the default view font and black are stored as nothing.
-            const data = {
-              name: chosen.name,
-              height: chosen.height,
-              bold: chosen.bold,
-              italic: chosen.italic,
-            };
+            const changed = Object.fromEntries(
+              Object.entries(chosen).filter(
+                ([part, now]) => now !== openedFont[part as keyof typeof openedFont],
+              ),
+            );
+            // FontCompoundCommand sets the font and its colour; the default view font and black are
+            // stored as nothing.
             edit(
               label('font'),
-              {
-                ...(has('font')
-                  ? { font: isDefaultViewFont(data) ? null : fontDataString(data) }
-                  : {}),
-                ...(has('fontColor')
-                  ? { fontColor: chosen.colour === '#000000' ? null : chosen.colour }
-                  : {}),
+              (now) => {
+                const { colour: fontColor, ...data } = { ...dialogFont(now), ...changed };
+                return {
+                  ...(has('font')
+                    ? { font: isDefaultViewFont(data) ? null : fontDataString(data) }
+                    : {}),
+                  ...(has('fontColor')
+                    ? { fontColor: fontColor === '#000000' ? null : fontColor }
+                    : {}),
+                };
               },
-              fontDraft.versions(),
+              fontDraft.shown(),
             );
           },
         }
@@ -837,7 +852,7 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
   const translate = translator(t);
   const c = (key: string) => translate(`properties.component.${key}`);
   const edit = useFormatEdit(selection);
-  // A typed number applies at the versions shown when the typing began, each at its own.
+  // A typed number applies to what was shown when the typing began, each to its own.
   const rowsDraft = useFormatDraft(selection);
   const offsetDraft = useFormatDraft(selection);
   const [first] = selection.components;
@@ -848,12 +863,12 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
   if (options === null) {
     return [];
   }
-  const set = (
-    command: string,
-    changes: Partial<LegendOptions>,
-    versions: FormatSelection['versions'] = selection.versions,
-  ) => {
-    edit(translate(`editing.labels.${command}`), { legend: { ...options, ...changes } }, versions);
+  const set = (command: string, changes: Partial<LegendOptions>, shown?: FormatSelection) => {
+    edit(
+      translate(`editing.labels.${command}`),
+      ({ legend }) => ({ legend: { ...(legend ?? options), ...changes } }),
+      shown,
+    );
   };
   const checks = (
     id: string,
@@ -915,7 +930,7 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
       step: 1,
       onDraft: rowsDraft.start,
       onValue: (rowsPerColumn) => {
-        set('legendRows', { rowsPerColumn }, rowsDraft.versions());
+        set('legendRows', { rowsPerColumn }, rowsDraft.shown());
       },
     },
     {
@@ -928,7 +943,7 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
       step: 1,
       onDraft: offsetDraft.start,
       onValue: (widthOffset) => {
-        set('legendOffset', { widthOffset }, offsetDraft.versions());
+        set('legendOffset', { widthOffset }, offsetDraft.shown());
       },
     },
   ];

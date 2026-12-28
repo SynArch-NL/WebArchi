@@ -41,7 +41,7 @@ export function ColourControl({
   text,
   defaultItem = true,
   extra = [],
-  versions,
+  selection,
   onColour,
   onExtra,
 }: {
@@ -55,13 +55,13 @@ export function ColourControl({
   defaultItem?: boolean;
   /** The section's own items of the menu, after "Default". */
   extra?: readonly MenuAction[];
-  versions: ColourStyle['versions'];
+  selection: ColourStyle['selection'];
   onColour: ColourStyle['onColour'];
   onExtra?: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const colour = value ?? shown;
-  const picker = useColourPicker(label, colour, onColour, { version: versions });
+  const picker = useColourPicker(label, colour, onColour, { version: selection });
   const entries: MenuEntry[] = [
     ...(defaultItem
       ? [
@@ -356,7 +356,7 @@ export function FormatControlView({ control }: { control: StyleControl }) {
           {...(control.text === undefined ? {} : { text: control.text })}
           defaultItem={control.defaultItem}
           extra={control.extra.map((item) => ({ kind: 'action', ...item }))}
-          versions={control.versions}
+          selection={control.selection}
           onColour={control.onColour}
           onExtra={control.onExtra}
         />

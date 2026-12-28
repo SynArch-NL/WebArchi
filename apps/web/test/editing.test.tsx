@@ -389,7 +389,7 @@ describe('the rest of the editing (#305)', () => {
 // A dry run before an edit, as a delete's question asks it, expects what the edit will expect at
 // its turn: the versions after the user's own edits before it, once they are answered (#449).
 describe('a dry run after an own edit', () => {
-  const remove: Operation = {
+  const remove: Extract<Operation, { type: 'delete' }> = {
     type: 'delete',
     targets: [{ target: { kind: 'concept', id: CLIENT }, expected: client.version }],
   };
@@ -411,9 +411,14 @@ describe('a dry run after an own edit', () => {
         <button
           type="button"
           onClick={() => {
-            void editing.dryRun(remove).then((result) => {
-              setImpact(String(result.impact?.concepts.length ?? 0));
-            });
+            void editing.dryRun(remove).then(
+              (result) => {
+                setImpact(String(result.impact?.concepts.length ?? 0));
+              },
+              () => {
+                setImpact('refused');
+              },
+            );
           }}
         >
           Check the delete
@@ -482,6 +487,33 @@ describe('a dry run after an own edit', () => {
       expect(button('Undo')).toHaveProperty('disabled', true);
     });
     expect(sent.slice(3).map((each) => each.operation.type)).toEqual(['rename', 'rename']);
+  });
+
+  it('meets one conflict when someone else gave the concept back what it was, and then goes by the read (#570)', async () => {
+    const after = recorded.renameResult.versions[0]?.version;
+    const sent = operationsRoute(
+      HttpResponse.json(recorded.renameResult),
+      HttpResponse.json(recorded.conflictError, { status: 409 }),
+      HttpResponse.json(recorded.deleteDryRun),
+    );
+    renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+        <DryRunHarness />
+      </WorkbenchProvider>,
+    );
+    fireEvent.click(button('Rename Client'));
+    for (const answer of ['refused', String(recorded.deleteDryRun.impact?.concepts.length)]) {
+      fireEvent.click(button('Check the delete'));
+      await waitFor(() => {
+        expect(screen.getByRole('status', { name: 'impact' }).textContent).toBe(answer);
+      });
+    }
+    const expected = sent
+      .slice(1)
+      .flatMap(({ operation }) =>
+        (operation as typeof remove).targets.map((each) => each.expected),
+      );
+    expect(expected).toEqual([after, client.version]);
   });
 });
 

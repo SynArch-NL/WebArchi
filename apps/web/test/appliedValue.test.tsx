@@ -59,7 +59,7 @@ function NumberControl({ stored, version, onValue }: ControlProps) {
     max: 255,
     onStart: draft.start,
     onValue: (value) => {
-      onValue(String(value), draft.versions()[CLIENT]);
+      onValue(String(value), draft.shown().versions[CLIENT]);
     },
   });
   return (

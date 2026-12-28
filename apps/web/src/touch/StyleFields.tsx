@@ -10,7 +10,7 @@
 // - Image: Show Icon, the image's source, the image chosen from the gallery with its preview, and
 //   its position; an image object's own image.
 // Each control applies its edit to every selected component that has it, as one command; a typed
-// number or the font dialog applies at the versions shown when it began.
+// number or the font dialog applies to what was shown when it began.
 
 import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -54,7 +54,7 @@ function ColourField({ control, readOnly }: { control: ColourStyle; readOnly: bo
   const colour = control.value ?? control.shown;
   const label = plain(control.label);
   const picker = useColourPicker(label, colour, control.onColour, {
-    version: control.versions,
+    version: control.selection,
   });
   return (
     <Field label={label} htmlFor={id}>

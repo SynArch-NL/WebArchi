@@ -7,13 +7,12 @@
 //   default colour of each item in Archi's groups, chosen with the device's colour picker and set
 //   back to Archi's by `Default`, "Derive element line colours from fill colours", and the default
 //   figure of every element class that has two (`model/appearanceDefaults.ts`).
-// Each change is one edit of the model, with the model's version as read; a reader reads them.
+// Each change is one edit of the model, as both shells make it; a reader reads them.
 
 import {
   ARM_RELATIONSHIP_ORDER,
   DEFAULT_NAMES,
   FIGURE_CLASSES,
-  type AppearanceDefaults,
   type ArmSettings,
   type RelationshipType,
 } from '@webarchi/core';
@@ -21,32 +20,29 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
-  appearanceDefaultsEdit,
   COLOUR_GROUPS,
   CONNECTION_LINE,
   defaultColourLabel,
   defaultColourOf,
   ELEMENT_LINE,
+  useAppearanceDefaultsEdit,
   withDefaultColour,
   withDefaultFigure,
+  type ShownDefaults,
 } from '../model/appearanceDefaults.ts';
 import {
   ARM_OFFERS,
   armEnabled,
-  armSettingsEdit,
+  useArmSettingsEdit,
   withArmType,
   type ArmFlag,
   type ArmTypeList,
 } from '../model/armSettings.ts';
 import { useColourPicker } from '../model/colourPicker.ts';
 import { Place } from '../model/leaving.ts';
-import type { BuildEdit } from '../model/propertyEdits.ts';
 import { figurePreview } from '../views/figurePreview.ts';
 import { cls } from './classes.ts';
 import { Check, Field, Section } from './ObjectFields.tsx';
-
-/** An edit of the model under a label, at the version that it was read with. */
-type ModelEdit = (label: string, version: string, build: BuildEdit) => void;
 
 const TYPE_NAMES: Readonly<Record<string, string | undefined>> = DEFAULT_NAMES;
 
@@ -58,17 +54,13 @@ export function ArmSettingsSection({
   settings,
   version,
   canEdit,
-  edit,
 }: {
   settings: ArmSettings;
   version: string;
   canEdit: boolean;
-  edit: ModelEdit;
 }) {
   const { t } = useTranslation();
-  const change = (next: ArmSettings) => {
-    edit(t('editing.labels.setArmSettings'), version, armSettingsEdit(next));
-  };
+  const change = useArmSettingsEdit(settings, version);
   const flag = (name: ArmFlag) => (
     <Check
       key={name}
@@ -76,7 +68,7 @@ export function ArmSettingsSection({
       checked={settings[name]}
       disabled={!canEdit || !armEnabled(settings, name)}
       onChange={(checked) => {
-        change({ ...settings, [name]: checked });
+        change((now) => ({ ...now, [name]: checked }));
       }}
     />
   );
@@ -92,7 +84,7 @@ export function ArmSettingsSection({
             checked={chosen.has(type)}
             disabled={!canEdit || !armEnabled(settings, name)}
             onChange={(checked) => {
-              change(withArmType(settings, name, type, checked));
+              change((now) => withArmType(now, name, type, checked));
             }}
           />
         ))}
@@ -112,23 +104,27 @@ export function ArmSettingsSection({
 
 /** The default colour of one item: its swatch, which the device's picker changes, and `Default`. */
 function DefaultColour({
-  defaults,
+  shown,
   item,
   canEdit,
-  onDefaults,
 }: {
-  defaults: AppearanceDefaults;
+  shown: ShownDefaults;
   item: string;
   canEdit: boolean;
-  onDefaults: (next: AppearanceDefaults) => void;
 }) {
   const { t } = useTranslation();
   const id = useId();
-  const { colour, own } = defaultColourOf(defaults, item);
+  const set = useAppearanceDefaultsEdit(shown);
+  const { colour, own } = defaultColourOf(shown.defaults, item);
   const label = defaultColourLabel(item, t);
-  const picker = useColourPicker(label, colour, (chosen) => {
-    onDefaults(withDefaultColour(defaults, item, chosen));
-  });
+  const picker = useColourPicker(
+    label,
+    colour,
+    (chosen, begunOn) => {
+      set((now) => withDefaultColour(now, item, chosen), begunOn);
+    },
+    { version: shown },
+  );
   return (
     <div className={cls('colourRow', 'defaultColour')}>
       <input
@@ -148,7 +144,7 @@ function DefaultColour({
         aria-label={t('touch.style.defaultOf', { label })}
         disabled={!canEdit || !own}
         onClick={() => {
-          onDefaults(withDefaultColour(defaults, item, null));
+          set((now) => withDefaultColour(now, item, null));
         }}
       >
         {t('touch.style.default')}
@@ -159,25 +155,20 @@ function DefaultColour({
 
 /** The model's appearance defaults: the colours in Archi's groups, and the figures. */
 export function AppearanceDefaultsSection({
-  defaults,
-  version,
+  shown,
   canEdit,
-  edit,
 }: {
-  defaults: AppearanceDefaults;
-  version: string;
+  shown: ShownDefaults;
   canEdit: boolean;
-  edit: ModelEdit;
 }) {
+  const { defaults } = shown;
   const { t } = useTranslation();
   const translate = t as unknown as (key: string) => string;
-  const set = (next: AppearanceDefaults) => {
-    edit(t('editing.labels.setAppearanceDefaults'), version, appearanceDefaultsEdit(next));
-  };
+  const set = useAppearanceDefaultsEdit(shown);
   /** The group of the colours that is open, one at a time, as the list is long. */
   const [group, setGroup] = useState<string | undefined>(undefined);
   const colour = (item: string) => (
-    <DefaultColour key={item} defaults={defaults} item={item} canEdit={canEdit} onDefaults={set} />
+    <DefaultColour key={item} shown={shown} item={item} canEdit={canEdit} />
   );
   return (
     <>
@@ -207,7 +198,7 @@ export function AppearanceDefaultsSection({
           checked={defaults.deriveElementLineColours}
           disabled={!canEdit}
           onChange={(checked) => {
-            set({ ...defaults, deriveElementLineColours: checked });
+            set((now) => ({ ...now, deriveElementLineColours: checked }));
           }}
         />
       </Section>
@@ -230,7 +221,7 @@ export function AppearanceDefaultsSection({
                     disabled={!canEdit}
                     onClick={() => {
                       if (figure !== chosen) {
-                        set(withDefaultFigure(defaults, elementClass, figure));
+                        set((now) => withDefaultFigure(now, elementClass, figure));
                       }
                     }}
                   >

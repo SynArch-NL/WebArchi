@@ -14,68 +14,51 @@
 // application, not of a model. The items, their colours, and the edits are both shells'
 // (`model/appearanceDefaults.ts`).
 
-import { DEFAULT_NAMES, FIGURE_CLASSES, type AppearanceDefaults } from '@webarchi/core';
+import { DEFAULT_NAMES, FIGURE_CLASSES } from '@webarchi/core';
 import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import { useKept } from '../../KeptContent.tsx';
 import {
-  appearanceDefaultsEdit,
   COLOUR_GROUPS,
   CONNECTION_LINE,
   defaultColourLabel,
   defaultColourOf,
   ELEMENT_LINE,
+  useAppearanceDefaultsEdit,
   withDefaultColour,
   withDefaultFigure,
+  type ShownDefaults,
 } from '../../model/appearanceDefaults.ts';
 import { NO_COLOUR, useColourPicker } from '../../model/colourPicker.ts';
-import { useEditSelection } from '../../model/propertyEdits.ts';
-import { useWorkbench } from '../WorkbenchContext.tsx';
 import { figurePreview } from '../../views/figurePreview.ts';
 import styles from './PropertiesPanel.module.css';
 
 const TYPE_NAMES: Readonly<Record<string, string | undefined>> = DEFAULT_NAMES;
 
-/** Sets the model's appearance defaults as one edit. */
-function useSetDefaults(version: string) {
-  const { t } = useTranslation();
-  const edit = useEditSelection(useWorkbench());
-  return (next: AppearanceDefaults) => {
-    edit(t('editing.labels.setAppearanceDefaults'), version, appearanceDefaultsEdit(next));
-  };
-}
-
 /** The Colours tab: the default colours of new objects and connections. */
-export function ColoursTab({
-  defaults,
-  version,
-}: {
-  defaults: AppearanceDefaults;
-  version: string;
-}) {
+export function ColoursTab(shown: ShownDefaults) {
+  const { defaults } = shown;
   const { t } = useTranslation();
   const translate = t as unknown as (key: string) => string;
-  const set = useSetDefaults(version);
+  const set = useAppearanceDefaultsEdit(shown);
   const kept = useKept();
   const [chosen, setChosen] = useState<string | undefined>(undefined);
 
   const colourOf = (item: string) => defaultColourOf(defaults, item);
-  const withColour = (item: string, colour: string | null) =>
-    withDefaultColour(defaults, item, colour);
   const labelOf = (item: string) => defaultColourLabel(item, t);
 
   // One picker, hidden, for the chosen item.
   const picker = useColourPicker(
     chosen === undefined ? '' : labelOf(chosen),
     chosen === undefined ? undefined : colourOf(chosen).colour,
-    (colour) => {
+    (colour, begunOn) => {
       if (chosen !== undefined) {
-        set(withColour(chosen, colour));
+        set((now) => withDefaultColour(now, chosen, colour), begunOn);
       }
     },
-    { of: chosen },
+    { of: chosen, version: shown },
   );
   const editChosen = (item: string) => {
     const element = picker.current;
@@ -155,7 +138,7 @@ export function ColoursTab({
             disabled={kept || chosen === undefined || !colourOf(chosen).own}
             onClick={() => {
               if (chosen !== undefined) {
-                set(withColour(chosen, null));
+                set((now) => withDefaultColour(now, chosen, null));
               }
             }}
           >
@@ -180,7 +163,8 @@ export function ColoursTab({
           disabled={kept}
           checked={defaults.deriveElementLineColours}
           onChange={(event) => {
-            set({ ...defaults, deriveElementLineColours: event.currentTarget.checked });
+            const { checked } = event.currentTarget;
+            set((now) => ({ ...now, deriveElementLineColours: checked }));
           }}
         />
         {t('properties.colours.derive')}
@@ -190,19 +174,11 @@ export function ColoursTab({
 }
 
 /** The Figures tab: the default figure of every element class that has two. */
-export function FiguresTab({
-  defaults,
-  version,
-}: {
-  defaults: AppearanceDefaults;
-  version: string;
-}) {
+export function FiguresTab(shown: ShownDefaults) {
+  const { defaults } = shown;
   const { t } = useTranslation();
-  const set = useSetDefaults(version);
+  const set = useAppearanceDefaultsEdit(shown);
   const kept = useKept();
-  const choose = (elementClass: string, figure: number) => {
-    set(withDefaultFigure(defaults, elementClass, figure));
-  };
   return (
     <div className={styles.defaults}>
       <p className={styles.armTitle}>{t('properties.figures.title')}</p>
@@ -224,7 +200,7 @@ export function FiguresTab({
                     disabled={kept}
                     onClick={() => {
                       if (figure !== chosen) {
-                        choose(elementClass, figure);
+                        set((now) => withDefaultFigure(now, elementClass, figure));
                       }
                     }}
                   >

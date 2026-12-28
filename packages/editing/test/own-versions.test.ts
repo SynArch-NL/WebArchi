@@ -1,8 +1,8 @@
 // The versions of this client's own edits (own-versions.ts): an edit that expects a version
 // that the client's own edit replaced expects the version after it, also of an object that the
-// own edit changed without expecting its version (issue #365); an undo or redo makes the own changes
-// of a concept forgotten, and those of what a view shows are followed (issue #566), until a read
-// shows that an object has a version again that they led on from.
+// own edit changed without expecting its version (issue #365); an undo or redo is followed as an edit is
+// (issues #566, #570), until a read shows that an object has a version again that they led on from, or an
+// edit meets a conflict. What the own edits left of a value is in whole-values.test.ts.
 
 import type { Operation } from '@webarchi/app-api-client';
 import { describe, expect, it } from 'vitest';
@@ -37,11 +37,15 @@ describe("the versions of this client's own edits", () => {
     expect(own.rebase(rename('theirs'))).toEqual(rename('theirs'));
   });
 
-  it('forgets the changes of a concept that an undo or redo changed', () => {
+  it('follows an undo or redo of an edit of a concept, from the version as read before or after the edit', () => {
     const own = new OwnVersions();
     own.record(rename('v1'), [{ target: actor, version: 'v2' }]);
     own.followStep(rename('v2'), [{ target: actor, version: 'v1' }]);
     expect(own.rebase(rename('v1'))).toEqual(rename('v1'));
+    expect(own.rebase(rename('v2'))).toEqual(rename('v1'));
+    own.followStep(rename('v1'), [{ target: actor, version: 'v2' }]);
+    expect(own.rebase(rename('v1'))).toEqual(rename('v2'));
+    expect(own.rebase(rename('v2'))).toEqual(rename('v2'));
   });
 
   it('finds and replaces the versions of the operations of a compound', () => {

@@ -3,8 +3,10 @@
 // ColoursPreferencePage.java and DiagramFiguresPreferencePage.java), which WebArchi keeps in the
 // model: the groups of the colours, each item's colour as it is and whether the model sets it, the
 // defaults with an item's colour or figure changed, and the edit of them, one
-// `setAppearanceDefaults` of the model, "Appearance Defaults". Archi's own colour or figure is
-// stored as nothing, as Archi removes a preference at its default. Each shell draws the items.
+// `setAppearanceDefaults` of the model with all of them, "Appearance Defaults", made in its turn on the
+// defaults as the own edits before it left them (#570), so that two quick changes are both kept. Archi's
+// own colour or figure is stored as nothing, as Archi removes a preference at its default. Each shell
+// draws the items.
 
 import {
   defaultName,
@@ -14,8 +16,9 @@ import {
 } from '@webarchi/core';
 import { defaultFillColour, defaultLineColour } from '@webarchi/notation';
 import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 
-import type { BuildEdit } from './propertyEdits.ts';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 
 /** A record without one of its keys. */
 const without = <Value>(record: Readonly<Record<string, Value>>, key: string) =>
@@ -128,10 +131,27 @@ export function withDefaultFigure(
   return { ...defaults, figures: figure === 0 ? rest : { ...rest, [elementClass]: figure } };
 }
 
-/** The edit of the model's appearance defaults: one `setAppearanceDefaults` of the model. */
-export function appearanceDefaultsEdit(next: AppearanceDefaults): BuildEdit {
-  return ({ target, expected }) =>
-    target.kind === 'model'
-      ? { type: 'setAppearanceDefaults', defaults: next, expected }
-      : undefined;
+/** The appearance defaults as a control shows them, with the version of the model that was read with them. */
+export interface ShownDefaults {
+  readonly defaults: AppearanceDefaults;
+  readonly version: string;
+}
+
+/**
+ * Changes the model's appearance defaults, of which the controls show `asShown`; a colour gives those that
+ * were shown when its choice began (`colourPicker.ts`), so that a change by someone else since conflicts.
+ */
+export function useAppearanceDefaultsEdit(asShown: ShownDefaults) {
+  const { t } = useTranslation();
+  const { run } = useEditingActions();
+  return (change: (defaults: AppearanceDefaults) => AppearanceDefaults, shown = asShown) => {
+    void run(t('editing.labels.setAppearanceDefaults'), (left) => {
+      const now = left({ kind: 'model' }, shown.version, { appearance: shown.defaults });
+      return {
+        type: 'setAppearanceDefaults',
+        defaults: change(now.value.appearance),
+        expected: now.version,
+      };
+    });
+  };
 }
