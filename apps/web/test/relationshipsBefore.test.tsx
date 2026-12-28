@@ -459,7 +459,8 @@ describe('a question behind an edit that changes no relationship of the two', ()
     if (type === 'setBounds') {
       drag(SIBLING, 0, 40);
     } else {
-      nest(0, SIBLING);
+      // To the right in the parent, so that what follows is on the parent and not on this one.
+      nest(60, SIBLING);
       await press('dialog', ARM, 'OK');
     }
     await waitFor(() => {
@@ -469,7 +470,7 @@ describe('a question behind an edit that changes no relationship of the two', ()
     await relationsRead(PARENT_SERVICE, CHILD_SERVICE);
     const relations = stored.holdRelations();
     if (whose === "ARM's") {
-      nest(60);
+      nest();
       await opens(ARM);
     } else {
       await draw('Magic Connector');
@@ -484,6 +485,11 @@ describe('a question behind an edit that changes no relationship of the two', ()
       await press('menu', 'Magic Connector', 'Composed of');
     }
     await stores(stored, type, whose === "ARM's" ? 'reparentComponents' : 'compound');
+    if (whose === "ARM's") {
+      expect(stored.containerOf(CHILD)).toBe(PARENT);
+    } else {
+      expect(stored.related()).toContainEqual([PARENT_SERVICE, CHILD_SERVICE]);
+    }
   });
 
   it('of ARM opens at once after a drag that is answered, whose reads are still to come', async () => {

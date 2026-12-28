@@ -45,6 +45,7 @@ The first summary is corrected where it described what is gone, with a line that
 ## Tests
 
 - `apps/web/test/relationshipsBefore.test.tsx` has 38 tests, from 35. New are the waits of finding 10, the second child, a drag after the delete, an Undo of another edit than expected, a junction's menu, and findings 1, 3, 4, and 5. The tests of what is gone are out.
+- A second commit, of tests alone, puts the second child in the parent itself. In the first, the child landed in the one that was nested before it. The full check ran again after it.
 - 24 one-line changes of the rule each fail at least one test, among them: a gesture waits for every edit or for none; one end is always enough, or never for ARM, a drop, or a junction; an Undo, or an edit that waits in the view, does not count; and a drag marks the relationships as changed.
 
 ## Validation
