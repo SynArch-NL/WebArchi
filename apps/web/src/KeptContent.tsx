@@ -20,11 +20,13 @@
 // those of the panel that opened it, whose object it edits.
 //
 // Its button Read Again (#634) makes the reads that failed again, and no other: nothing here reads by
-// itself. It leaves the focus where it was at a press, so that a field goes on being typed in; the keys
-// take the focus to it, and it goes back with the note. Without a connection the browser makes the read
-// itself once it is back, so there is no button then.
+// itself. It leaves the focus where it was at a press, so that a field goes on being typed in. When the
+// keys took the focus to it, the focus stays at the place of the note as that goes, and the keys go on
+// from there. It is not given to a control: the answer may come at any moment, and a second Enter on the
+// button would then submit a dialog or go into a text. Without a connection the browser makes the read
+// itself once it is back, so the note says so and has no button then.
 
-import { useIsFetching, useQueryClient, type Query } from '@tanstack/react-query';
+import { onlineManager, useIsFetching, useQueryClient, type Query } from '@tanstack/react-query';
 import {
   createContext,
   useCallback,
@@ -33,6 +35,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -129,26 +132,11 @@ function ReadAgain({ failures }: { readonly failures: readonly Error[] }) {
     predicate: ({ state }: Query) => state.error !== null && failures.includes(state.error),
   };
   const reading = useIsFetching(failed) > 0;
-  const button = useRef<HTMLButtonElement>(null);
-  /** What the keys took the focus from. */
-  const from = useRef<Element | null>(null);
-  useLayoutEffect(() => {
-    const element = button.current;
-    return () => {
-      if (element !== null && element === document.activeElement) {
-        (from.current as HTMLElement | null)?.focus();
-      }
-    };
-  }, []);
   return (
     <button
-      ref={button}
       type="button"
       className={styles.readAgain}
       aria-disabled={reading}
-      onFocus={(event) => {
-        from.current = event.relatedTarget;
-      }}
       onMouseDown={(event) => {
         event.preventDefault();
       }}
@@ -163,17 +151,48 @@ function ReadAgain({ failures }: { readonly failures: readonly Error[] }) {
   );
 }
 
+const whenOnline = (changed: () => void) => onlineManager.subscribe(changed);
+const isOnline = () => onlineManager.isOnline();
+
 function Note({ failures }: { readonly failures: readonly Error[] }) {
   const { t } = useTranslation();
+  const online = useSyncExternalStore(whenOnline, isOnline);
   const note = useRef<HTMLDivElement>(null);
+  /** Whether the focus is at the note, which then keeps its place until the focus leaves. */
+  const [focused, setFocused] = useState(false);
   const [error] = failures;
+  const byButton = online && error !== OFFLINE;
   const message =
-    error === undefined ? undefined : error === OFFLINE ? t('session.offline') : messageOf(error);
+    error === undefined ? undefined : byButton ? messageOf(error) : t('session.offline');
   useRoomForNote(note, message);
-  return message === undefined ? null : (
-    <div ref={note} className={styles.note}>
-      <p role="alert">{t('app.notReadAgain', { message })}</p>
-      {error === OFFLINE ? null : <ReadAgain failures={failures} />}
+  const button = message !== undefined && byButton;
+  useLayoutEffect(() => {
+    // The button that had the focus is gone.
+    if (focused && !button && note.current?.contains(document.activeElement) === false) {
+      note.current.focus({ preventScroll: true });
+    }
+  }, [focused, button]);
+  return message === undefined && !focused ? null : (
+    <div
+      ref={note}
+      tabIndex={focused ? -1 : undefined}
+      {...(message === undefined
+        ? { className: styles.gone, role: 'group', 'aria-label': t('app.wasReadAgain') }
+        : { className: styles.note })}
+      onFocus={() => {
+        setFocused(true);
+      }}
+      onBlur={({ currentTarget }) => {
+        // At a change to another window the element keeps the focus of the page.
+        setFocused(currentTarget.contains(document.activeElement));
+      }}
+    >
+      {message === undefined ? null : (
+        <>
+          <p role="alert">{t('app.notReadAgain', { message })}</p>
+          {button ? <ReadAgain failures={failures} /> : null}
+        </>
+      )}
     </div>
   );
 }

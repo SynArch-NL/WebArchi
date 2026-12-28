@@ -247,6 +247,10 @@ test('changes nothing while the concept cannot be read after an edit, hides no f
   await answerAgain();
   await page.keyboard.press('Enter');
   await expect(note).toHaveCount(0);
+  // The focus is at the place of the note, and on no control that another Enter would press.
+  await expect(details.getByRole('group', { name: 'This has been read again.' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Shift+Tab');
   await expect(focused).toHaveCount(1);
   await expect(field).toHaveValue(`${stored} One.`);
   await expect(field).toBeEditable();

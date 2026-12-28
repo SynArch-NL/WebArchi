@@ -17,6 +17,16 @@
   font-size: 0.875rem;
 }
 
+/* The place of a note that went while its button had the focus, which stays there. */
+.gone {
+  position: absolute;
+}
+
+.note:focus,
+.gone:focus {
+  outline: none;
+}
+
 .note p {
   flex: 1 1 12rem;
   min-width: 0;

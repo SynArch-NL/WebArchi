@@ -191,6 +191,23 @@ async function typing({ open, documentation }: (typeof SHELLS)[number]) {
 }
 
 const ofClient = new RegExp(`/concepts/${CLIENT}(/|$)`);
+
+/** The documentation could not be read again, and the keys have gone on from it to the note's button. */
+async function atTheButton({ open, documentation }: (typeof SHELLS)[number]) {
+  await open();
+  const field = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: documentation });
+  await settled();
+  const answer = failReads(ofClient);
+  await returnToWindow();
+  const [button = document.body] = againButtons();
+  act(() => {
+    field.focus();
+    button.focus();
+  });
+  expect(document.activeElement).toBe(button);
+  return { field, button, answer };
+}
+
 /** Has the read of Client bring another documentation, at another version. */
 const storedNow = (documentation: string) => {
   server.use(
@@ -302,22 +319,56 @@ describe.each(SHELLS)('a concept in $shell whose later read fails (#596)', (shel
     expect(new Set(read).size).toBe(read.length);
   });
 
-  it('gives the focus back that the keys took to the button of the note (#634)', async () => {
-    await shell.open();
-    const name = { name: shell.documentation };
-    const field = await screen.findByRole<HTMLTextAreaElement>('textbox', name);
-    await settled();
-    const answer = failReads(ofClient);
-    await returnToWindow();
-    field.focus();
-    const [button] = againButtons();
-    fireEvent.focus(button ?? document.body, { relatedTarget: field });
-    button?.focus();
+  it.each([
+    { how: 'as the reads are answered', leaves: false },
+    { how: 'as they are answered while another window has the focus', leaves: true },
+  ])(
+    'keeps the focus that the keys took to the button at the place of the note, $how (#634)',
+    async ({ leaves }) => {
+      const { field, button, answer } = await atTheButton(shell);
+      const panel = button.parentElement?.parentElement;
+      if (leaves) {
+        // The page keeps its focused element then, and tells of a blur.
+        fireEvent.blur(button);
+        expect(document.activeElement).toBe(button);
+      }
+      answer();
+      fireEvent.click(button);
+      await settled();
+      expect(notes()).toEqual([]);
+      expect(button.isConnected).toBe(false);
+      // Not a control, which a second Enter would press or type in.
+      const place = screen.getByRole('group', { name: 'This has been read again.' });
+      expect(document.activeElement).toBe(place);
+      expect(place.parentElement).toBe(panel);
+      expect(place.childNodes).toHaveLength(0);
+      act(() => {
+        field.focus();
+      });
+      expect(place.isConnected).toBe(false);
+      expect(document.activeElement).toBe(field);
+    },
+  );
+
+  it('leaves the focus where the user went after a press of the button (#634)', async () => {
+    const { field, button, answer } = await atTheButton(shell);
     answer();
-    fireEvent.click(button ?? document.body);
+    const held = gate();
+    server.use(
+      http.get('*/api/*', async () => {
+        await held.passed;
+        return undefined;
+      }),
+    );
+    fireEvent.click(button);
+    act(() => {
+      field.focus();
+    });
+    held.open();
     await settled();
     expect(notes()).toEqual([]);
     expect(document.activeElement).toBe(field);
+    expect(screen.queryByRole('group', { name: 'This has been read again.' })).toBeNull();
   });
 
   it('shows what was read after an own edit that is not read yet, and the edit with the answer', async () => {
@@ -785,6 +836,31 @@ describe('the note of a panel (#596)', () => {
     renderWithProviders(<NotReadAgain unanswered={[OFFLINE]} />);
     expect(notes()).toEqual(['The browser is offline.']);
     expect(againButtons()).toEqual([]);
+    // The note takes the focus from nothing.
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('has none either when the browser goes offline after another failure, and keeps the focus', () => {
+    renderWithProviders(<NotReadAgain unanswered={[new Error(STARTING)]} />);
+    const [button] = againButtons();
+    act(() => {
+      button?.focus();
+    });
+    try {
+      act(() => {
+        onlineManager.setOnline(false);
+      });
+      expect(notes()).toEqual(['The browser is offline.']);
+      expect(againButtons()).toEqual([]);
+      expect(document.activeElement?.textContent).toContain('The browser is offline.');
+      expect(document.activeElement).not.toBe(document.body);
+    } finally {
+      act(() => {
+        onlineManager.setOnline(true);
+      });
+    }
+    expect(notes()).toEqual([STARTING]);
+    expect(againButtons()).toHaveLength(1);
   });
 
   it('stands for a part in it that reads for itself, and then every control in the panel waits', () => {
