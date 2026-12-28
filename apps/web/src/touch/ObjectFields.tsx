@@ -106,7 +106,7 @@ export function TextInput<Version>({
   onCommit: (text: string, version: Version) => void;
 }) {
   const id = useId();
-  const { draft, change, commit, leave, giveUp } = useDraft(value, version, onCommit);
+  const { draft, change, commit, leave, giveUp } = useDraft(label, value, version, onCommit);
   const input = useRef<HTMLInputElement>(null);
   // A field `selected` takes the focus with its text chosen when it shows. The dialog around it
   // (React Aria's) may take the focus for itself as it opens; the field then takes it back, once,
@@ -197,7 +197,7 @@ export function TextArea<Version>({
   const { t } = useTranslation();
   const id = useId();
   const [preview, setPreview] = useState(() => markdown && savedPreview());
-  const { draft, change, commit, leave, giveUp } = useDraft(value, version, onCommit);
+  const { draft, change, commit, leave, giveUp } = useDraft(label, value, version, onCommit);
   const html = useQuery(markdownQuery(draft, preview));
   return (
     <Field
@@ -274,7 +274,7 @@ export function NumberInput({
   onCommit: (value: number) => void;
 }) {
   const id = useId();
-  const { text, change, commit, leave, giveUp } = useNumberField(value, {
+  const { text, change, commit, leave, giveUp } = useNumberField(label, value, {
     min,
     max,
     onStart,

@@ -13,6 +13,14 @@ const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="
 /** Whether an element takes typing: an input, a text area, a choice, or editable content. */
 export const isField = (element: Element): boolean => element.matches(FIELD);
 
+/**
+ * Whether a field is disabled, as the classic panel's are once the user may only read (ADR-0016). The
+ * browser reports a change of the field that it takes the focus from then, which nobody entered: the
+ * text stays in the field until the user goes to something else (#571).
+ */
+export const isDisabled = (field: Element): boolean =>
+  field.matches(':disabled, fieldset[disabled] *');
+
 /** Leaves the field that holds the focus, if one does, as a press elsewhere does: its text applies. */
 export function leaveField(): void {
   const now = document.activeElement;

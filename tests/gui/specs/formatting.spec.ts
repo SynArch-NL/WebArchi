@@ -234,6 +234,8 @@ test('keeps what is typed for the objects that someone else leaves, and gives it
   await deletedElsewhere(request, CLIENT);
   await expect(figure(page, LAYERED, 'Client')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Layered View', exact: true })).toBeVisible();
+  const dropped = 'What you had not entered yet was dropped: Fill Opacity "100".';
+  await expect(page.getByRole('region', { name: 'Messages' })).toContainText(dropped);
   await figure(page, LAYERED, 'Register').click({ position: { x: 8, y: 30 } });
   await expect(page.getByRole('heading', { name: 'Register (Business Process)' })).toBeVisible();
   await opacity.fill('50');

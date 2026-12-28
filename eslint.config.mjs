@@ -171,26 +171,30 @@ export default defineConfig(
     },
   },
   {
-    // A step of the smoke suite calls the app-api through the client of its caller, so that the call
-    // says who makes it (#322): the global `fetch` holds the admin's session for the steps that have
-    // not moved into a module yet. And what a step gives to a later one goes through the context.
-    files: ['tests/integration/smoke/**/*.mjs'],
+    // A step of the smoke suite and a measurement call the app-api and Trilibre through the client of
+    // their caller, so that the call says who makes it (#322): the global `fetch` would make it as
+    // nobody. The two modules that hand it to those clients, smoke-suite.mjs and measuring.mjs, name
+    // it once each, with a disable comment (scripts/lib/smoke-context.test.mjs counts them).
+    files: ['tests/integration/**/*.mjs', 'scripts/record-web-fixtures.mjs'],
     rules: {
       'no-restricted-globals': noGlobalFetch(
-        'Call through a client of the context (tests/integration/smoke/clients.mjs).',
+        'Call through a client: of the context of the smoke suite (tests/integration/smoke/clients.mjs), or of measuring.mjs.',
       ),
-      'webarchi/no-state-beside-steps': 'error',
     },
   },
   {
-    // A shared helper takes its `fetch` from who calls it and has no default, so that a step that
-    // leaves it out does not call with the admin's session after all (#322). Only the module that
-    // puts that session into the global `fetch` names it.
+    // What a step gives to a later one goes through the context.
+    files: ['tests/integration/smoke/**/*.mjs'],
+    rules: { 'webarchi/no-state-beside-steps': 'error' },
+  },
+  {
+    // A shared helper takes its `fetch` from who calls it and has no default, so that who calls says
+    // as whom (#322).
     files: ['scripts/lib/**/*.mjs'],
-    ignores: ['scripts/lib/**/*.test.mjs', 'scripts/lib/app-api-session.mjs'],
+    ignores: ['scripts/lib/**/*.test.mjs'],
     rules: {
       'no-restricted-globals': noGlobalFetch(
-        'Take `fetch` from the caller, without a default: the global one may carry a session (scripts/lib/app-api-session.mjs).',
+        'Take `fetch` from the caller, without a default: who calls says as whom (tests/integration/smoke/clients.mjs).',
       ),
     },
   },

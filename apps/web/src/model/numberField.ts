@@ -3,8 +3,8 @@
 // an edit (`model/appliedValue.ts`). Each shell draws the field and says when its text applies: the
 // classic shell's `SpinnerControl` on the field's change event, so that its arrows apply at once, and
 // the touch shell's `NumberInput` on Enter and when the field is left. A field that goes during a
-// typing applies its number when the user went to something else (`model/leaving.ts`, #571). In the
-// touch shell, back and Escape during a typing end it without applying it (#220).
+// typing applies its number when the user went to something else, and drops it with a notice
+// otherwise (`model/leaving.ts`, #571). In the touch shell, back and Escape during a typing end it without applying it (#220).
 
 import { useState } from 'react';
 
@@ -26,8 +26,9 @@ export interface NumberField {
   readonly giveUp: () => void;
 }
 
-/** The number field of a stored `value`; `onValue` applies another number. */
+/** The number field `label` of a stored `value`; `onValue` applies another number. */
 export function useNumberField(
+  label: string,
   value: number,
   {
     min,
@@ -45,7 +46,7 @@ export function useNumberField(
   const [text, setText] = useState(String(value));
   /** Whether a typing is under way, which back ends. */
   const [typed, setTyped] = useState(false);
-  const { begin, underWay, apply, giveUp } = useAppliedValue(value, (shown) => {
+  const { begin, underWay, changes, apply, giveUp } = useAppliedValue(value, (shown) => {
     setTyped(false);
     setText(String(shown));
   });
@@ -68,6 +69,10 @@ export function useNumberField(
     }
   };
   useTyping(typed, {
+    held: () => {
+      const number = underWay() ? wholeNumberWithin(text, min, max) : undefined;
+      return number !== undefined && changes(number) ? { field: label, text } : undefined;
+    },
     leave: () => {
       leave(text);
     },

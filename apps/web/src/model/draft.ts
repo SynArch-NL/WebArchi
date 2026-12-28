@@ -11,9 +11,9 @@
 // - Leaving the field without a typing is never an edit, as Enter applied the text already.
 // What a field does with an edit is its own: the property list of the touch shell sends no text that its
 // row had as read, so there the text from before an edit that waits does not take that edit back.
-// A field that goes during a typing applies the text when the user went to something else
-// (`model/leaving.ts`, #571). In the touch shell, back and Escape during a typing end it without applying
-// it (#220).
+// A field that goes during a typing applies the text when the user went to something else, and drops it
+// with a notice otherwise (`model/leaving.ts`, #571). In the touch shell, back and Escape during a typing
+// end it without applying it (#220).
 
 import { useRef, useState } from 'react';
 
@@ -36,10 +36,11 @@ export interface Draft {
 }
 
 /**
- * The text of a field that shows `value` of an object read at `version`; `onCommit` applies an
- * edited text at the version of the text that the field showed when the typing started.
+ * The text of the field `label`, which shows `value` of an object read at `version`; `onCommit`
+ * applies an edited text at the version of the text that the field showed when the typing started.
  */
 export function useDraft<Version>(
+  label: string,
   value: string,
   version: Version,
   onCommit: ((text: string, version: Version) => void) | undefined,
@@ -51,7 +52,7 @@ export function useDraft<Version>(
   const typedAt = useRef(version);
   /** What was stored, and how often something was read again, when a text was applied last. */
   const appliedOver = useRef<{ readonly value: string; readonly revision: number }>(undefined);
-  const { begin, underWay, apply, giveUp } = useAppliedValue(
+  const { begin, underWay, changes, apply, giveUp } = useAppliedValue(
     value,
     (text) => {
       setTyped(false);
@@ -80,7 +81,11 @@ export function useDraft<Version>(
       giveUp();
     }
   };
-  useTyping(typed, { leave, giveUp: giveUpTyping });
+  useTyping(typed, {
+    held: () => (underWay() && changes(draft) ? { field: label, text: draft } : undefined),
+    leave,
+    giveUp: giveUpTyping,
+  });
   return {
     draft,
     change: (text) => {
