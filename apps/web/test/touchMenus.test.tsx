@@ -6,8 +6,8 @@
 // Find/Replace from the canvas's menu, Shift+Delete, Alt+Enter, Shift+F10 and the menu key, and a
 // reader's edit keys, and a reader's folder view without handles to drag by (#357); Order ▸ right
 // after a paste or `⊕`'s new element, and what is asked for after it (#476, #510), and right after an
-// Undo that brings an object back (#506) or takes one away (#585); and a drag right after an Undo and a
-// Redo (#566).
+// Undo that brings an object back (#506) or takes one away (#585); a drag right after an Undo and a
+// Redo (#566); and a menu under the question that deletes what it is of (#618).
 
 import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -25,6 +25,7 @@ import { setPainterSource } from '../src/views/formatPainter.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
+import { gate } from './gate.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { holdStaleReads, SERVICES, storedAndRead, storedUnread, storedView } from './storedView.ts';
@@ -85,6 +86,15 @@ function recordOperations(extra: Partial<OperationResult> = {}): OperationReques
   );
   return sent;
 }
+
+/** Answers the versions of concepts, which a delete expects. */
+const versionsRead = http.get('*/api/models/:modelId/versions', ({ request }) => {
+  const ids = new URL(request.url).searchParams.getAll('ids');
+  return HttpResponse.json({
+    items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+    missing: [],
+  });
+});
 
 /** The query client of the app that `showLayered` rendered last. */
 let client: QueryClient;
@@ -147,6 +157,80 @@ function absolute(id: string): { x: number; y: number } {
     return undefined;
   };
   return find(view?.children, { x: 0, y: 0 }) ?? { x: 0, y: 0 };
+}
+
+/**
+ * The view with Client pasted, after `before` in it; the answer waits until `answer` has the view hold the
+ * pasted object.
+ */
+async function pasteHeld(before: (svg: SVGSVGElement) => Promise<void> = () => Promise.resolve()) {
+  const sent: OperationRequest[] = [];
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.post('*/api/models/:modelId/operations', async ({ request }) => {
+      const body = (await request.json()) as OperationRequest;
+      sent.push(body);
+      if (body.operation.type === 'paste') {
+        await held;
+      }
+      const answer: OperationResult = {
+        dryRun: false,
+        changed: true,
+        valid: true,
+        violations: [],
+        versions: [],
+        inverse: body.operation,
+        ...(body.operation.type === 'paste' ? { pasted: ['pasted-client'] } : {}),
+      };
+      return HttpResponse.json(answer);
+    }),
+  );
+  const svg = await showLayered();
+  holdCopy({
+    model: MODEL,
+    viewClass: 'ArchimateDiagramModel',
+    objects: [
+      {
+        eClass: 'DiagramModelArchimateObject',
+        id: CLIENT,
+        archimateElement: '1337',
+        bounds: { eClass: 'Bounds', x: 370, y: 43, width: 90, height: 40 },
+      },
+    ],
+    connections: [],
+    concepts: [],
+    profiles: [],
+  });
+  const canvas = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+  if (canvas === null) {
+    throw new Error('The canvas is not there.');
+  }
+  await before(svg);
+  fireEvent.keyDown(canvas, { key: 'v', ctrlKey: true });
+  await waitFor(() => {
+    expect(sent).toHaveLength(1);
+  });
+  const answer = () => {
+    const content = JSON.parse(JSON.stringify(fixtures.views[LAYERED])) as {
+      view: { children: unknown[] };
+      versions: Record<string, string>;
+    };
+    content.view.children.push({
+      eClass: 'DiagramModelArchimateObject',
+      id: 'pasted-client',
+      archimateElement: '1337',
+      bounds: { eClass: 'Bounds', x: 380, y: 1300, width: 90, height: 40 },
+    });
+    content.versions['pasted-client'] = 'new-1';
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => HttpResponse.json(content)),
+    );
+    release();
+  };
+  return { sent, svg, canvas, answer };
 }
 
 /** The items of a menu, plain or checkable. */
@@ -390,55 +474,7 @@ describe("the rest of the touch shell's menus", () => {
 
   it('makes Order ▸ right after a paste on the view as stored with the pasted object, as Archi counts it, and a move of the keys asked for after it, and an Undo after both, in that order (#476, #510)', async () => {
     withRole('editor');
-    // The paste's answer waits until the view as read holds the pasted object.
-    const sent: OperationRequest[] = [];
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    server.use(
-      http.post('*/api/models/:modelId/operations', async ({ request }) => {
-        const body = (await request.json()) as OperationRequest;
-        sent.push(body);
-        if (body.operation.type === 'paste') {
-          await held;
-        }
-        const answer: OperationResult = {
-          dryRun: false,
-          changed: true,
-          valid: true,
-          violations: [],
-          versions: [],
-          inverse: body.operation,
-          ...(body.operation.type === 'paste' ? { pasted: ['pasted-client'] } : {}),
-        };
-        return HttpResponse.json(answer);
-      }),
-    );
-    const svg = await showLayered();
-    holdCopy({
-      model: MODEL,
-      viewClass: 'ArchimateDiagramModel',
-      objects: [
-        {
-          eClass: 'DiagramModelArchimateObject',
-          id: CLIENT,
-          archimateElement: '1337',
-          bounds: { eClass: 'Bounds', x: 370, y: 43, width: 90, height: 40 },
-        },
-      ],
-      connections: [],
-      concepts: [],
-      profiles: [],
-    });
-    const canvas = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
-    if (canvas === null) {
-      throw new Error('The canvas is not there.');
-    }
-    fireEvent.keyDown(canvas, { key: 'v', ctrlKey: true });
-    await waitFor(() => {
-      expect(sent).toHaveLength(1);
-    });
+    const { sent, svg, canvas, answer } = await pasteHeld();
     // The first group of the view, at the back, to the front.
     rightClick(svg, pointOf(svg, '4096'));
     await choose('External Application Services', 'Order…');
@@ -449,21 +485,7 @@ describe("the rest of the touch shell's menus", () => {
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(sent).toHaveLength(1);
-    const content = JSON.parse(JSON.stringify(fixtures.views[LAYERED])) as {
-      view: { children: unknown[] };
-      versions: Record<string, string>;
-    };
-    content.view.children.push({
-      eClass: 'DiagramModelArchimateObject',
-      id: 'pasted-client',
-      archimateElement: '1337',
-      bounds: { eClass: 'Bounds', x: 380, y: 1300, width: 90, height: 40 },
-    });
-    content.versions['pasted-client'] = 'new-1';
-    server.use(
-      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => HttpResponse.json(content)),
-    );
-    release();
+    answer();
     await waitFor(() => {
       expect(sent).toHaveLength(4);
     });
@@ -748,13 +770,7 @@ describe("the rest of the touch shell's menus", () => {
         sent.push(body);
         return HttpResponse.json(recorded.deleteDryRun);
       }),
-      http.get('*/api/models/:modelId/versions', ({ request }) => {
-        const ids = new URL(request.url).searchParams.getAll('ids');
-        return HttpResponse.json({
-          items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
-          missing: [],
-        });
-      }),
+      versionsRead,
     );
     const svg = await showLayered();
     rightClick(svg, pointOf(svg, CLIENT));
@@ -774,6 +790,63 @@ describe("the rest of the touch shell's menus", () => {
         dryRun: true,
       },
     ]);
+  });
+
+  it('closes the menu of an object as a new one is selected in its place (#618)', async () => {
+    withRole('editor');
+    const openMenu = async (svg: SVGSVGElement) => {
+      rightClick(svg, pointOf(svg, CLIENT));
+      return await screen.findByRole('menu', { name: 'Client' });
+    };
+    // Client is selected as the paste is asked for, and its menu opens before the answer.
+    const { svg, answer } = await pasteHeld(async (view) => {
+      fireEvent.keyDown(await openMenu(view), { key: 'Escape' });
+    });
+    await openMenu(svg);
+    answer();
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+  });
+
+  it('closes a menu as the answer to the question over it deletes what it is of (#618)', async () => {
+    withRole('editor');
+    const checked = gate();
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { dryRun = false } = (await request.json()) as OperationRequest;
+        if (dryRun) {
+          await checked.passed;
+        } else {
+          // The view without its objects, Client among them.
+          server.use(
+            http.get(`*/api/models/:modelId/views/${LAYERED}`, () =>
+              HttpResponse.json({
+                ...fixtures.views[LAYERED],
+                view: { ...fixtures.views[LAYERED]?.view, children: [] },
+              }),
+            ),
+          );
+        }
+        return HttpResponse.json({ ...recorded.deleteDryRun, dryRun });
+      }),
+      versionsRead,
+    );
+    const svg = await showLayered();
+    const openMenu = async () => {
+      rightClick(svg, pointOf(svg, CLIENT));
+      return await screen.findByRole('menu', { name: 'Client' });
+    };
+    fireEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Delete from Model' }));
+    // The user asks for the menu again before the question comes.
+    const menu = await openMenu();
+    checked.open();
+    const question = await screen.findByRole('dialog', { name: 'Delete' });
+    expect(menu.isConnected).toBe(true);
+    fireEvent.click(within(question).getByRole('button', { name: 'Yes' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
   });
 
   it("says that a reader's edit keys change nothing", async () => {

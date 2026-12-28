@@ -238,7 +238,7 @@ The touch shell is complete when every row has its place (the user's requirement
 | View editor: renaming in place, opening a reference | `touch-shell-edits`, `touch-shell-views` |
 | View editor: relationships | `touch-shell-connect` |
 | View editor: bendpoints, reconnecting | `touch-shell-connect` (a bendpoint added, moved, and deleted); reconnecting an end by the engine's `touch.test.ts`. |
-| View editor: ARM when nesting | `touch-shell-edits` |
+| View editor: ARM when nesting | `touch-shell-edits`; its question over an open sheet by `touch-shell-questions`. |
 | View editor: the clipboard | `touch-shell-style` (Copy and Paste); Paste Special and Copy As Image by `touchStyle.test.tsx`. |
 | View editor: the deletes, Invert | `touch-shell-edits` (Delete from View and from Model), `touch-shell-menus` (keeping the children), `touch-shell-connect` (Delete Bendpoints). Invert Connection Direction is the shared connection edit of `connections.spec.ts` in the connection's menu. |
 | View editor: Show in Model, Same Type, Generate View | `touch-shell-menus`; Select Objects of Same Type by `touchEdits.test.tsx`. |
