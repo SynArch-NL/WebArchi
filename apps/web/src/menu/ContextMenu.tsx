@@ -1,13 +1,13 @@
 // A context menu, as Archi's menus behave on the desktop: it opens at the pointer or at the item
 // it is for, its first enabled item takes the focus, the arrow keys move through the enabled items
 // (and open and close a submenu), Enter or Space chooses, and Escape, a press elsewhere, or
-// leaving the window closes it and gives the focus back. Each item may show its key, as Archi's
-// menus show their accelerators. It keeps the entries it opened with until it closes, as Archi
-// fills a menu when it shows (a MenuManager with `setRemoveAllWhenShown`, as in TreeModelView's
-// hookContextMenu), so nothing moves under the pointer while it is open.
+// leaving the window closes it and gives the focus back. The pointer opens a submenu by going to
+// its item, and a press on that item opens it or leaves it open, and chooses nothing. Each item may
+// show its key, as Archi's menus show their accelerators. It keeps the entries it opened with until
+// it closes, as Archi fills a menu when it shows (a MenuManager with `setRemoveAllWhenShown`, as in
+// TreeModelView's hookContextMenu), so nothing moves under the pointer while it is open.
 
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -67,17 +67,36 @@ export interface ContextMenuProps {
 const isChoosable = (entry: MenuEntry): entry is MenuAction | MenuSubmenu =>
   entry.kind !== 'separator' && !(entry.kind === 'action' && entry.disabled === true);
 
+/** The place of the first entry that can be chosen, or -1 in a list without one. */
+const firstOf = (entries: readonly MenuEntry[]) => entries.findIndex(isChoosable);
+
+/**
+ * A path through the menu: the place of an entry in each list, from the menu itself through the
+ * submenus that lead to it.
+ */
+type Path = readonly number[];
+
+/** The entries of the list that a path leads to: the menu itself, or a submenu. */
+const listAt = (entries: readonly MenuEntry[], above: Path) =>
+  above.reduce<readonly MenuEntry[]>((list, index) => {
+    const entry = list[index];
+    return entry?.kind === 'submenu' ? entry.entries : [];
+  }, entries);
+
 /** The menu at a place of the window, with its submenus, until it closes. */
-export function ContextMenu(props: ContextMenuProps) {
-  const { onClose } = props;
+export function ContextMenu({ label, at, onChoose, onClose, icon, ...props }: ContextMenuProps) {
   // In the touch shell, back closes the menu (#220).
   useBackLayer(true, onClose);
   // The entries of the opening. A caller may compute them again while the menu is open, from state
   // that changes meanwhile: the model tree offers Expand once it has read the model's folders. An
-  // entry added or removed would move the items under the pointer, and the item in focus and the
-  // open submenu, which a list keeps by their place, would become others: Import ▸ open instead of
-  // the Export ▸ that was opened.
+  // entry added or removed would move the items under the pointer, and the path, which goes by the
+  // places of the entries, would lead to others: Import ▸ open instead of the Export ▸ that was
+  // opened.
   const [entries] = useState(props.entries);
+  // The one state of the menu (#626): the active entry of every list that shows. The submenu of an
+  // entry is open when the path goes on after it, and the last entry has the focus and takes the
+  // keys. So no list can be left with keys that it does not take.
+  const [path, setPath] = useState<Path>(() => [firstOf(entries)]);
   const opener = useRef<Element | null>(null);
   if (opener.current === null && typeof document !== 'undefined') {
     opener.current = document.activeElement;
@@ -104,26 +123,116 @@ export function ContextMenu(props: ContextMenuProps) {
     };
   }, [onClose]);
 
-  const close = useCallback(
-    (restoreFocus: boolean) => {
-      onClose();
-      if (restoreFocus && opener.current instanceof HTMLElement) {
-        opener.current.focus();
+  const close = (restoreFocus: boolean) => {
+    onClose();
+    if (restoreFocus && opener.current instanceof HTMLElement) {
+      opener.current.focus();
+    }
+  };
+  const entryAt = (to: Path) => listAt(entries, to.slice(0, -1))[to.at(-1) ?? -1];
+  /** Goes to an entry. Its submenu opens, or stays as it is when it is open; any other closes. */
+  const goTo = (to: Path) => {
+    const entry = entryAt(to);
+    if (entry === undefined || !isChoosable(entry)) {
+      return;
+    }
+    setPath((now) => {
+      const isOn = to.every((index, level) => now[level] === index);
+      if (entry.kind === 'action') {
+        return isOn ? now : to;
       }
-    },
-    [onClose],
-  );
+      return isOn && now.length > to.length ? now : [...to, firstOf(entry.entries)];
+    });
+  };
+  /** Chooses an entry, by a press or a key; on a submenu that only goes to it. */
+  const choose = (to: Path) => {
+    const entry = entryAt(to);
+    if (entry?.kind === 'action' && isChoosable(entry)) {
+      close(true);
+      onChoose(entry.id);
+    } else {
+      goTo(to);
+    }
+  };
+
+  const onKeyDown = (event: ReactKeyboardEvent) => {
+    // The keys of an open menu stay in it: React passes them on to the component that renders the
+    // menu, such as the model tree, whose Delete or F2 would act behind the menu.
+    event.stopPropagation();
+    // They go to the last list, whichever item of the menu has the focus.
+    const above = path.slice(0, -1);
+    const choosable = listAt(entries, above).flatMap((entry, index) =>
+      isChoosable(entry) ? [index] : [],
+    );
+    const move = (index: number | undefined) => {
+      if (index !== undefined) {
+        setPath([...above, index]);
+      }
+    };
+    const step = (by: number) => {
+      const from = choosable.indexOf(path.at(-1) ?? -1);
+      move(choosable[(from + by + choosable.length) % choosable.length]);
+    };
+    switch (event.key) {
+      case 'ArrowDown':
+        step(1);
+        break;
+      case 'ArrowUp':
+        step(-1);
+        break;
+      case 'Home':
+        move(choosable[0]);
+        break;
+      case 'End':
+        move(choosable.at(-1));
+        break;
+      case 'ArrowRight':
+        goTo(path);
+        break;
+      case 'ArrowLeft':
+        if (above.length > 0) {
+          setPath(above);
+        }
+        break;
+      case 'Enter':
+      case ' ':
+        choose(path);
+        break;
+      case 'Escape':
+        if (above.length > 0) {
+          setPath(above);
+        } else {
+          close(true);
+        }
+        break;
+      case 'Tab':
+        close(false);
+        return;
+      default:
+        return;
+    }
+    event.preventDefault();
+  };
 
   return createPortal(
-    <div ref={root}>
+    <div
+      ref={root}
+      onKeyDown={onKeyDown}
+      // The path alone gives the focus: a press would give it to the item that it meets, or take
+      // it from the menu on a separator.
+      onMouseDown={(event) => {
+        event.preventDefault();
+      }}
+    >
       <MenuList
-        {...props}
+        label={label}
         entries={entries}
-        level={0}
-        onCloseAll={close}
-        onCloseLevel={() => {
-          close(true);
-        }}
+        at={at}
+        above={[]}
+        path={path}
+        onPoint={goTo}
+        onPress={choose}
+        {...(icon === undefined ? {} : { icon })}
       />
     </div>,
     // Inside a modal dialog, the menu goes into the dialog: what lies outside it is inert.
@@ -132,137 +241,99 @@ export function ContextMenu(props: ContextMenuProps) {
   );
 }
 
-interface MenuListProps extends Omit<ContextMenuProps, 'onClose'> {
-  readonly level: number;
-  readonly onCloseAll: (restoreFocus: boolean) => void;
-  /** Closes this list: the whole menu at the top, or only the submenu. */
-  readonly onCloseLevel: () => void;
+/** Where a list lies in the window. */
+interface Place {
+  readonly x: number;
+  readonly y: number;
+  /** Whether a submenu went to the left of its item; its own submenus go on to that side. */
+  readonly leftward?: boolean;
+  /** The room that it has where it lies, when it may need more. */
+  readonly maxHeight?: number;
 }
 
-function MenuList({
-  label,
-  entries,
-  at,
-  onChoose,
-  level,
-  onCloseAll,
-  onCloseLevel,
-  icon,
-}: MenuListProps) {
+/** A coordinate at which something of a size lies within the window, which ends at `end`. */
+const within = (from: number, size: number, end: number) => Math.max(0, Math.min(from, end - size));
+
+/**
+ * Where a submenu goes: beside its item, on the side to which its parent went or else on the other.
+ * Where neither side has room, below or above the item, as high as the room there. So it never lies
+ * over its item, where the pointer is that opened it, and a press there meets the item (#626).
+ */
+function besideItem(item: DOMRect, { width, height }: DOMRect, leftward: boolean): Place {
+  const { innerWidth, innerHeight } = window;
+  const right = item.right + width <= innerWidth;
+  const left = item.left >= width;
+  if (right || left) {
+    const goesLeft = left && (leftward || !right);
+    const x = goesLeft ? item.left - width : item.right;
+    return { x, y: within(item.top, height, innerHeight), leftward: goesLeft };
+  }
+  const x = within(item.right, width, innerWidth);
+  const roomBelow = innerHeight - item.bottom;
+  return height <= roomBelow || roomBelow >= item.top
+    ? { x, y: item.bottom, leftward, maxHeight: roomBelow }
+    : { x, y: Math.max(0, item.top - height), leftward, maxHeight: item.top };
+}
+
+interface MenuListProps extends Pick<ContextMenuProps, 'label' | 'entries' | 'at' | 'icon'> {
+  /** The item of a submenu, beside which it opens; the menu itself opens at `at`. */
+  readonly item?: () => HTMLElement | null | undefined;
+  /** Whether the list that the submenu's item is in went to the left of its own item. */
+  readonly leftward?: boolean;
+  /** The path to this list, and the path of the menu. */
+  readonly above: Path;
+  readonly path: Path;
+  /** The pointer came to an entry, and a press on one. */
+  readonly onPoint: (to: Path) => void;
+  readonly onPress: (to: Path) => void;
+}
+
+/** The menu itself or a submenu, with the submenu that is open in it. */
+function MenuList(props: MenuListProps) {
+  const { label, entries, at, icon, item, leftward = false, above, path } = props;
+  const { onPoint, onPress } = props;
   const list = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState(at);
-  const [active, setActive] = useState(() => entries.findIndex(isChoosable));
-  const [open, setOpen] = useState<{ index: number; at: { x: number; y: number } } | undefined>();
   const items = useRef<(HTMLElement | null)[]>([]);
+  const [place, setPlace] = useState<Place>(at);
+  const active = path[above.length] ?? -1;
+  const isLast = path.length === above.length + 1;
+  const submenu = isLast ? undefined : entries[active];
 
   // Within the window: a menu that does not fit to the right or below opens to the left or above.
   useLayoutEffect(() => {
-    const element = list.current;
-    if (element === null) {
+    if (list.current === null) {
       return;
     }
-    const { width, height } = element.getBoundingClientRect();
-    const x = Math.max(0, Math.min(at.x, window.innerWidth - width));
-    const y = Math.max(0, Math.min(at.y, window.innerHeight - height));
-    if (x !== position.x || y !== position.y) {
-      setPosition({ x, y });
-    }
+    const size = list.current.getBoundingClientRect();
+    const box = item?.()?.getBoundingClientRect();
+    setPlace(
+      box === undefined
+        ? {
+            x: within(at.x, size.width, window.innerWidth),
+            y: within(at.y, size.height, window.innerHeight),
+          }
+        : besideItem(box, size, leftward),
+    );
     // Only where it opens decides.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at.x, at.y]);
 
-  useEffect(() => {
-    if (open === undefined) {
-      items.current[active]?.focus();
+  // The last entry of the path has the focus; in a list without one that can be chosen, the list.
+  useLayoutEffect(() => {
+    if (isLast) {
+      (items.current[active] ?? list.current)?.focus();
     }
-  }, [active, open]);
+  }, [active, isLast]);
 
-  const choosable = entries.flatMap((entry, index) => (isChoosable(entry) ? [index] : []));
-  const move = (step: number) => {
-    if (choosable.length === 0) {
-      return;
-    }
-    const at = choosable.indexOf(active);
-    const next = choosable[(at + step + choosable.length) % choosable.length];
-    if (next !== undefined) {
-      setActive(next);
-    }
-  };
-  const openSubmenu = (index: number) => {
-    const element = items.current[index];
-    const box = element?.getBoundingClientRect();
-    setActive(index);
-    setOpen({ index, at: { x: box?.right ?? position.x, y: box?.top ?? position.y } });
-  };
-  const choose = (index: number) => {
-    const entry = entries[index];
-    if (entry === undefined || !isChoosable(entry)) {
-      return;
-    }
-    if (entry.kind === 'submenu') {
-      openSubmenu(index);
-      return;
-    }
-    onCloseAll(true);
-    onChoose(entry.id);
-  };
-
-  const onKeyDown = (event: ReactKeyboardEvent) => {
-    // The keys of an open menu stay in it: React passes them on to the component that renders the
-    // menu, such as the model tree, whose Delete or F2 would act behind the menu.
-    event.stopPropagation();
-    if (open !== undefined) {
-      return;
-    }
-    switch (event.key) {
-      case 'ArrowDown':
-        move(1);
-        break;
-      case 'ArrowUp':
-        move(-1);
-        break;
-      case 'Home':
-        setActive(choosable[0] ?? -1);
-        break;
-      case 'End':
-        setActive(choosable.at(-1) ?? -1);
-        break;
-      case 'ArrowRight':
-        if (entries[active]?.kind === 'submenu') {
-          openSubmenu(active);
-        }
-        break;
-      case 'ArrowLeft':
-        if (level > 0) {
-          onCloseLevel();
-        }
-        break;
-      case 'Enter':
-      case ' ':
-        choose(active);
-        break;
-      case 'Escape':
-        onCloseLevel();
-        break;
-      case 'Tab':
-        onCloseAll(false);
-        return;
-      default:
-        return;
-    }
-    event.preventDefault();
-  };
-
-  const submenu = open === undefined ? undefined : entries[open.index];
   return (
     <>
       <div
         ref={list}
         role="menu"
+        tabIndex={-1}
         aria-label={label}
         className={styles.menu}
-        style={{ left: position.x, top: position.y }}
-        onKeyDown={onKeyDown}
+        style={{ left: place.x, top: place.y, maxHeight: place.maxHeight }}
         onContextMenu={(event) => {
           event.preventDefault();
         }}
@@ -289,21 +360,19 @@ function MenuList({
               }
               aria-disabled={entry.kind === 'action' && entry.disabled === true ? true : undefined}
               aria-haspopup={entry.kind === 'submenu' ? 'menu' : undefined}
-              aria-expanded={entry.kind === 'submenu' ? open?.index === index : undefined}
+              aria-expanded={
+                entry.kind === 'submenu' ? submenu !== undefined && index === active : undefined
+              }
               className={styles.item}
               data-active={index === active || undefined}
-              onPointerEnter={() => {
-                if (isChoosable(entry)) {
-                  if (entry.kind === 'submenu') {
-                    openSubmenu(index);
-                  } else {
-                    setOpen(undefined);
-                    setActive(index);
-                  }
-                }
+              // A move, not an arrival: the browser also tells of an arrival when a submenu closes
+              // over a pointer that rests, and React tells of none when what was under the pointer
+              // has just gone, as the "Reading…" of the model tree (#626).
+              onPointerMove={() => {
+                onPoint([...above, index]);
               }}
               onClick={() => {
-                choose(index);
+                onPress([...above, index]);
               }}
             >
               <span className={styles.icon} aria-hidden="true">
@@ -323,18 +392,15 @@ function MenuList({
           ),
         )}
       </div>
-      {submenu?.kind === 'submenu' && open !== undefined ? (
+      {submenu?.kind === 'submenu' ? (
         <MenuList
+          {...props}
+          key={submenu.id}
           label={submenu.label}
           entries={submenu.entries}
-          at={open.at}
-          onChoose={onChoose}
-          level={level + 1}
-          onCloseAll={onCloseAll}
-          onCloseLevel={() => {
-            setOpen(undefined);
-          }}
-          {...(icon === undefined ? {} : { icon })}
+          item={() => items.current[active]}
+          leftward={place.leftward === true}
+          above={[...above, active]}
         />
       ) : null}
     </>

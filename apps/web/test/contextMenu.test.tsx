@@ -2,10 +2,11 @@
 
 // The context menu (menu/ContextMenu.tsx) and the entries of the model tree's menu (treeMenu.ts),
 // as Archi's menus behave: the first enabled item in focus, the arrows past disabled items and
-// separators, submenus by the arrows, Enter to choose, Escape or a press elsewhere to close.
+// separators, submenus by the arrows, Enter to choose, Escape or a press elsewhere to close; and the
+// submenus by the pointer, a press, and the keys in turn, and where they lie (#626).
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { startI18n } from '../src/i18n/index.ts';
 import { ContextMenu, type MenuEntry } from '../src/menu/ContextMenu.tsx';
@@ -35,7 +36,7 @@ const ENTRIES: MenuEntry[] = [
   { kind: 'action', id: 'four', label: 'Four' },
 ];
 
-function renderMenu() {
+function renderMenu(entries: readonly MenuEntry[] = ENTRIES) {
   const onChoose = vi.fn();
   const onClose = vi.fn();
   const view = render(
@@ -43,7 +44,7 @@ function renderMenu() {
       <button type="button">Opener</button>
       <ContextMenu
         label="A menu"
-        entries={ENTRIES}
+        entries={entries}
         at={{ x: 10, y: 10 }}
         onChoose={onChoose}
         onClose={onClose}
@@ -131,7 +132,7 @@ describe('the context menu', () => {
 
   it('keeps a submenu open at a press on its item after the pointer opened it (#610)', () => {
     const { onChoose, onClose } = renderMenu();
-    fireEvent.pointerEnter(item('More'));
+    fireEvent.pointerMove(item('More'));
     expect(screen.queryByRole('menu', { name: 'More' })).not.toBeNull();
     fireEvent.click(item('More'));
     expect(screen.queryByRole('menu', { name: 'More' })).not.toBeNull();
@@ -165,6 +166,227 @@ describe('the context menu', () => {
     expect(document.activeElement).toBe(item('Two'));
     fireEvent.keyDown(screen.getByRole('menu', { name: 'More' }), { key: 'Enter' });
     expect(onChoose).toHaveBeenCalledWith('two');
+  });
+});
+
+/** Two submenus beside each other, the second with a submenu of its own. */
+const TWO_SUBsizes: MenuEntry[] = [
+  {
+    kind: 'submenu',
+    id: 'left',
+    label: 'Left',
+    entries: [
+      { kind: 'action', id: 'alpha', label: 'Alpha' },
+      { kind: 'action', id: 'beta', label: 'Beta' },
+    ],
+  },
+  {
+    kind: 'submenu',
+    id: 'right',
+    label: 'Right',
+    entries: [
+      { kind: 'action', id: 'gamma', label: 'Gamma' },
+      {
+        kind: 'submenu',
+        id: 'deeper',
+        label: 'Deeper',
+        entries: [{ kind: 'action', id: 'delta', label: 'Delta' }],
+      },
+    ],
+  },
+];
+
+/** A key, where the browser sends it: to what has the focus. */
+const press = (key: string) => {
+  fireEvent.keyDown(document.activeElement ?? document.body, { key });
+};
+const menus = () => screen.getAllByRole('menu').map((menu) => menu.getAttribute('aria-label'));
+
+describe('the submenus of the context menu (#626)', () => {
+  it('goes on with the keys in the open submenu after a press on its item', () => {
+    const { onChoose, onClose } = renderMenu();
+    fireEvent.pointerMove(item('More'));
+    // A press gives the focus to what it meets, unless the page prevents it, as the menu does.
+    expect(fireEvent.mouseDown(item('More'))).toBe(false);
+    fireEvent.click(item('More'));
+    expect(document.activeElement).toBe(item('Two'));
+    // Also when the item has the focus after all.
+    item('More').focus();
+    press('ArrowDown');
+    expect(document.activeElement).toBe(item('Three'));
+    press('Escape');
+    expect(menus()).toEqual(['A menu']);
+    expect(document.activeElement).toBe(item('More'));
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps the keys at a press on what cannot be chosen', () => {
+    renderMenu();
+    expect(fireEvent.mouseDown(screen.getByRole('separator'))).toBe(false);
+    expect(fireEvent.mouseDown(item('Disabled'))).toBe(false);
+  });
+
+  it('goes on with the keys from the first entry when the pointer goes to another submenu', () => {
+    const { onChoose } = renderMenu(TWO_SUBsizes);
+    fireEvent.pointerMove(item('Left'));
+    fireEvent.pointerMove(item('Right'));
+    expect(document.activeElement).toBe(item('Gamma'));
+    fireEvent.pointerMove(item('Left'));
+    fireEvent.pointerMove(item('Beta'));
+    expect(document.activeElement).toBe(item('Beta'));
+    fireEvent.pointerMove(item('Right'));
+    expect(menus()).toEqual(['A menu', 'Right']);
+    expect(document.activeElement).toBe(item('Gamma'));
+    press('ArrowDown');
+    expect(document.activeElement).toBe(item('Deeper'));
+    press('Enter');
+    expect(document.activeElement).toBe(item('Delta'));
+    press('ArrowLeft');
+    expect(menus()).toEqual(['A menu', 'Right']);
+    press('ArrowRight');
+    press('Enter');
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith('delta');
+  });
+
+  it('keeps an open submenu while the pointer moves on its item, and closes it for another', () => {
+    renderMenu();
+    fireEvent.pointerMove(item('More'));
+    press('ArrowDown');
+    fireEvent.pointerMove(item('More'));
+    expect(document.activeElement).toBe(item('Three'));
+    fireEvent.pointerMove(item('Disabled'));
+    expect(document.activeElement).toBe(item('Three'));
+    fireEvent.pointerMove(item('Four'));
+    expect(menus()).toEqual(['A menu']);
+    expect(document.activeElement).toBe(item('Four'));
+  });
+
+  it('follows the moves of the pointer, not what comes under it while it rests', () => {
+    // The browser tells of an arrival, without a move, when a submenu closes that lay over the item.
+    renderMenu();
+    press('ArrowDown');
+    press('ArrowRight');
+    press('Escape');
+    fireEvent.pointerEnter(item('Four'));
+    expect(document.activeElement).toBe(item('More'));
+  });
+
+  it('takes the keys also when it has nothing to choose', () => {
+    const { onClose } = renderMenu([
+      {
+        kind: 'submenu',
+        id: 'empty',
+        label: 'Empty',
+        entries: [{ kind: 'action', id: 'off', label: 'Off', disabled: true }],
+      },
+    ]);
+    fireEvent.pointerMove(item('Empty'));
+    expect(document.activeElement).toBe(screen.getByRole('menu', { name: 'Empty' }));
+    for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End', 'ArrowRight', 'Enter']) {
+      press(key);
+    }
+    expect(menus()).toEqual(['A menu', 'Empty']);
+    press('Escape');
+    expect(document.activeElement).toBe(item('Empty'));
+    press('Escape');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe('in a window of 1000 by 600', () => {
+    /** The size of each menu, by its name. */
+    let sizes: Record<string, { width: number; height: number }> = {};
+    const ITEM_HEIGHT = 20;
+
+    beforeEach(() => {
+      vi.stubGlobal('innerWidth', 1000);
+      vi.stubGlobal('innerHeight', 600);
+      sizes = {
+        'A menu': { width: 200, height: 300 },
+        Right: { width: 200, height: 100 },
+        Deeper: { width: 200, height: 100 },
+      };
+      // The layout that the test's DOM does not have: a menu lies where its style puts it, and its
+      // items lie in it from top to bottom.
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        const menu = this.closest<HTMLElement>('[role="menu"]');
+        const size = sizes[menu?.getAttribute('aria-label') ?? ''];
+        if (menu === null || size === undefined) {
+          return new DOMRect();
+        }
+        const [x, y] = [Number.parseFloat(menu.style.left), Number.parseFloat(menu.style.top)];
+        return this === menu
+          ? new DOMRect(x, y, size.width, size.height)
+          : new DOMRect(
+              x,
+              y + [...menu.children].indexOf(this) * ITEM_HEIGHT,
+              size.width,
+              ITEM_HEIGHT,
+            );
+      });
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    const openAt = (at: { x: number; y: number }) => {
+      render(
+        <ContextMenu
+          label="A menu"
+          entries={TWO_SUBsizes}
+          at={at}
+          onChoose={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+      fireEvent.pointerMove(item('Right'));
+      fireEvent.pointerMove(item('Deeper'));
+    };
+    const placeOf = (name: string) => {
+      const { left, top, maxHeight } = screen.getByRole('menu', { name }).style;
+      return [left, top, maxHeight];
+    };
+
+    it('puts a submenu to the right of its item', () => {
+      openAt({ x: 100, y: 100 });
+      expect(placeOf('Right')).toEqual(['300px', '120px', '']);
+      expect(placeOf('Deeper')).toEqual(['500px', '140px', '']);
+    });
+
+    it('puts it to the left where the right has no room, and the next one further to the left', () => {
+      openAt({ x: 750, y: 100 });
+      expect(placeOf('Right')).toEqual(['550px', '120px', '']);
+      expect(placeOf('Deeper')).toEqual(['350px', '140px', '']);
+    });
+
+    it('turns to the other side where the side of the submenu before it has no room', () => {
+      sizes.Right = { width: 700, height: 100 };
+      openAt({ x: 750, y: 100 });
+      // From 750 to 50, and back to the right of it.
+      expect(placeOf('Right')).toEqual(['50px', '120px', '']);
+      expect(placeOf('Deeper')).toEqual(['750px', '140px', '']);
+    });
+
+    it('moves it up beside its item where the window ends below it', () => {
+      sizes.Right = { width: 200, height: 400 };
+      openAt({ x: 100, y: 290 });
+      expect(placeOf('Right')).toEqual(['300px', '200px', '']);
+    });
+
+    it.each([
+      ['below its item where neither side has room', 50, 100, '90px', '510px'],
+      ['below it, no higher than the room there', 50, 540, '90px', '510px'],
+      ['above it where only that has the room', 280, 290, '10px', '300px'],
+      ['above it, no higher than the room there', 280, 500, '0px', '300px'],
+    ])('puts it %s', (_, y, height, top, maxHeight) => {
+      sizes['A menu'] = { width: 900, height: 320 };
+      sizes.Right = { width: 300, height };
+      openAt({ x: 100, y });
+      expect(placeOf('Right')).toEqual(['700px', top, maxHeight]);
+    });
   });
 });
 
