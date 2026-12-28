@@ -28,10 +28,6 @@
 // selected component as one command, a compound of `setFormat` operations. The values that Archi
 // stores as nothing come from core: "Default" is no colour, a font equal to the default view font is
 // no font (FontCompoundCommand), and so is the font colour black.
-// Three formats hold several choices, of which an edit changes one and stores the others as they were
-// read: a legend, the line of a plain connection with its arrows, and what the font dialog sets. Their
-// controls wait while the view could not be read again (`useKept`, #596), as an edit would take an own
-// one back that is not read yet.
 
 import type { Operation } from '@webarchi/app-api-client';
 import {
@@ -67,7 +63,6 @@ import { useTranslation } from 'react-i18next';
 
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { imageEdit, type ImageChoice } from '../editing/imageChoice.ts';
-import { useKept } from '../KeptContent.tsx';
 import {
   useFormatDraft,
   useFormatEdit,
@@ -138,8 +133,6 @@ export interface NumberStyle extends StyleBase {
   readonly min: number;
   readonly max: number;
   readonly step: number;
-  /** Whether no new value begins (`useKept`); one that is being typed goes on. */
-  readonly waits: boolean;
   readonly onDraft: () => void;
   readonly onValue: (value: number) => void;
 }
@@ -154,7 +147,6 @@ export interface CheckStyle extends StyleBase {
 /** A group of check boxes under one label, as a legend's concepts. */
 export interface ChecksStyle extends StyleBase {
   readonly kind: 'checks';
-  readonly disabled: boolean;
   readonly items: readonly {
     readonly id: string;
     readonly label: string;
@@ -169,8 +161,6 @@ export interface FontStyle extends StyleBase {
   /** The font as Archi's button shows it, such as "Arial 11 Bold". */
   readonly text: string;
   readonly isDefault: boolean;
-  /** Whether the font dialog does not open (`useKept`). */
-  readonly waits: boolean;
   readonly onOpen: () => void;
   readonly onDefault: () => void;
 }
@@ -335,7 +325,6 @@ export function useAppearanceStyle(selection: FormatSelection): {
   readonly fontDialog: FontDialogState | undefined;
 } {
   const { t } = useTranslation();
-  const waits = useKept();
   const edit = useFormatEdit(selection);
   // A typed opacity and the font dialog apply at the versions shown when they began, each at its own.
   const fillOpacity = useFormatDraft(selection);
@@ -403,7 +392,6 @@ export function useAppearanceStyle(selection: FormatSelection): {
     min: 0,
     max: 255,
     step: 5,
-    waits: false,
     onDraft: draft.start,
     onValue: (chosen) => {
       edit(label('opacity'), formats(chosen), draft.versions());
@@ -553,7 +541,6 @@ export function useAppearanceStyle(selection: FormatSelection): {
         label: c('font'),
         text: fontText(font),
         isDefault: font === null,
-        waits,
         onOpen: () => {
           fontDraft.start();
           setFontOpen(true);
@@ -604,7 +591,6 @@ export function useAppearanceStyle(selection: FormatSelection): {
           value: index,
           label: c(`connectionLineStyles.${style}`),
         })),
-        disabled: waits,
         onValue: (index) => {
           setLineType({ lineStyle: LINE_STYLES[index] ?? 'solid' });
         },
@@ -613,7 +599,6 @@ export function useAppearanceStyle(selection: FormatSelection): {
         label: c('headArrow'),
         value: ARROWS.indexOf(lineType.target),
         options: arrows,
-        disabled: waits,
         onValue: (index) => {
           setLineType({ target: ARROWS[index] ?? 'none' });
         },
@@ -622,7 +607,6 @@ export function useAppearanceStyle(selection: FormatSelection): {
         label: c('tailArrow'),
         value: ARROWS.indexOf(lineType.source),
         options: arrows,
-        disabled: waits,
         onValue: (index) => {
           setLineType({ source: ARROWS[index] ?? 'none' });
         },
@@ -853,7 +837,6 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
   const { t } = useTranslation();
   const translate = translator(t);
   const c = (key: string) => translate(`properties.component.${key}`);
-  const waits = useKept();
   const edit = useFormatEdit(selection);
   // A typed number applies at the versions shown when the typing began, each at its own.
   const rowsDraft = useFormatDraft(selection);
@@ -881,7 +864,6 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
     kind: 'checks',
     id,
     label: c(id),
-    disabled: waits,
     items: (
       [
         [elements, 'legendElements'],
@@ -905,7 +887,7 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
       id: 'legendSort',
       label: c('legendSort'),
       few: false,
-      disabled: waits,
+      disabled: false,
       value: options.sortMethod,
       options: choices('legendSorts', [0, 1]),
       onValue: (sortMethod) => {
@@ -917,7 +899,7 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
       id: 'legendColours',
       label: c('legendColours'),
       few: false,
-      disabled: waits,
+      disabled: false,
       value: options.colorScheme,
       options: choices('legendColourSchemes', [0, 1, 2]),
       onValue: (colorScheme) => {
@@ -932,7 +914,6 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
       min: LEGEND_ROWS_PER_COLUMN_MIN,
       max: LEGEND_ROWS_PER_COLUMN_MAX,
       step: 1,
-      waits,
       onDraft: rowsDraft.start,
       onValue: (rowsPerColumn) => {
         set('legendRows', { rowsPerColumn }, rowsDraft.versions());
@@ -946,7 +927,6 @@ export function useLegendStyle(selection: FormatSelection): readonly StyleContro
       min: LEGEND_WIDTH_OFFSET_MIN,
       max: LEGEND_WIDTH_OFFSET_MAX,
       step: 1,
-      waits,
       onDraft: offsetDraft.start,
       onValue: (widthOffset) => {
         set('legendOffset', { widthOffset }, offsetDraft.versions());

@@ -18,7 +18,7 @@ import { useTranslation } from 'react-i18next';
 
 import { panelReads } from '../../api/panelReads.ts';
 import { searchQuery, useModel } from '../../api/queries.ts';
-import { NotReadAgain } from '../../KeptContent.tsx';
+import { KeptContent, NotReadAgain } from '../../KeptContent.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import {
   LOADING_ITEM,
@@ -119,8 +119,9 @@ export function FilteredTree({
           })}
         </p>
       ) : null}
-      <FilteredRows key={query} nodes={nodes} {...(onSelect === undefined ? {} : { onSelect })} />
-      <NotReadAgain unanswered={unanswered} />
+      <KeptContent unanswered={unanswered}>
+        <FilteredRows key={query} nodes={nodes} {...(onSelect === undefined ? {} : { onSelect })} />
+      </KeptContent>
     </>
   );
 }

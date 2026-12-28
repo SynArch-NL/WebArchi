@@ -64,6 +64,7 @@ export function TouchLibrary() {
   const { t } = useTranslation();
   const models = useModels();
   const { failed, unanswered } = panelReads(models);
+  const kept = unanswered.length > 0;
   const imports = useFileImport();
   const create = useNewModel();
   const deleteModel = useDeleteModel();
@@ -86,9 +87,13 @@ export function TouchLibrary() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   const newEntries: MenuEntry[] = [
-    { id: 'empty', label: t('touch.library.newEmpty'), disabled: create.emptyPending },
-    { id: 'template', label: t('touch.library.newFromTemplate'), disabled: create.templatePending },
-    { id: 'import', label: t('touch.library.importFile'), disabled: imports.pending },
+    { id: 'empty', label: t('touch.library.newEmpty'), disabled: kept || create.emptyPending },
+    {
+      id: 'template',
+      label: t('touch.library.newFromTemplate'),
+      disabled: kept || create.templatePending,
+    },
+    { id: 'import', label: t('touch.library.importFile'), disabled: kept || imports.pending },
   ];
   const modelEntries = (model: ListedModel): MenuEntry[] => [
     // What the menu offers follows `access` alone: the web decides nothing (ADR-0016).
@@ -103,7 +108,7 @@ export function TouchLibrary() {
           {
             id: 'giveMyself',
             label: t('touch.library.giveMyself'),
-            disabled: giveMyself.isPending,
+            disabled: kept || giveMyself.isPending,
           },
         ]
       : []),
@@ -113,7 +118,7 @@ export function TouchLibrary() {
             id: 'delete',
             label: t('touch.library.delete'),
             separated: true,
-            disabled: deleteModel.isPending,
+            disabled: kept || deleteModel.isPending,
           },
         ]
       : []),
@@ -147,7 +152,7 @@ export function TouchLibrary() {
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = '';
-          if (file !== undefined) {
+          if (file !== undefined && !kept) {
             imports.importFile(file);
           }
         }}
@@ -366,6 +371,7 @@ export function TouchLibrary() {
         <ConfirmDialog
           title={t('library.deleteTitle')}
           question={t('library.deleteQuestion', { name: deleting.name })}
+          unanswered={unanswered}
           onConfirm={() => {
             setDeleting(undefined);
             setDeleted(deleting);

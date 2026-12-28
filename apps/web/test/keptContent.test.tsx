@@ -2,12 +2,13 @@
 
 // What a panel of either shell shows when a later read of it fails (#596, `api/panelReads.ts`): what
 // it read before, with the text being typed, the focus, the caret, and an open dialog, and one note
-// that it may be out of date (`KeptContent.tsx`), for as long as no answer about its object comes.
+// that it may be out of date (`KeptContent.tsx`), for as long as no answer about its object comes. What
+// waits till then is held by `keptWaits.test.tsx`, and for a field that is typed in by `leaving.test.tsx`.
 // An answer about the object, and a first read that fails, show in place of the content. The places
 // that follow the rule are held one by one in `keptPlaces.test.tsx`.
 
 import { focusManager, onlineManager, useQuery } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { useState } from 'react';
@@ -18,7 +19,7 @@ import { OFFLINE, panelReads } from '../src/api/panelReads.ts';
 import { conceptQuery } from '../src/api/queries.ts';
 import { App } from '../src/App.tsx';
 import { EditingProvider } from '../src/editing/EditingContext.tsx';
-import { KeptContent, NotReadAgain } from '../src/KeptContent.tsx';
+import { KeptContent, NotReadAgain, useKept } from '../src/KeptContent.tsx';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { ConceptDetails } from '../src/touch/ObjectDetails.tsx';
@@ -28,7 +29,16 @@ import {
   WorkbenchProvider,
   type Selected,
 } from '../src/workbench/WorkbenchContext.tsx';
-import { failReads, failures, NO_ANSWERS, notes, readAgain, settled } from './failingReads.ts';
+import {
+  expectUsable,
+  failReads,
+  failures,
+  NO_ANSWERS,
+  notes,
+  readAgain,
+  returnToWindow,
+  settled,
+} from './failingReads.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
@@ -66,15 +76,6 @@ afterEach(() => {
   window.localStorage.clear();
   resetShell();
 });
-
-/** Leaves the window and returns to it, which reads again what the screens show. */
-async function returnToWindow() {
-  act(() => {
-    focusManager.setFocused(false);
-    focusManager.setFocused(true);
-  });
-  await settled();
-}
 
 /** Holds the clock of the reads that repeat themselves, and answers how to let it run. */
 function holdClock() {
@@ -188,6 +189,14 @@ async function typing({ open, documentation }: (typeof SHELLS)[number]) {
 }
 
 const ofClient = new RegExp(`/concepts/${CLIENT}(/|$)`);
+/** Has the read of Client bring another documentation, at another version. */
+const storedNow = (documentation: string) => {
+  server.use(
+    http.get(`*/api/models/${MODEL}/concepts/${CLIENT}`, () =>
+      HttpResponse.json({ ...fixtures.concepts[CLIENT], documentation, version: 'v2' }),
+    ),
+  );
+};
 
 /** Watches the page for alerts that are inserted, each of which a screen reader reads out. */
 function alertsAdded(): () => string[] {
@@ -213,12 +222,13 @@ function alertsAdded(): () => string[] {
 }
 
 describe.each(SHELLS)('a concept in $shell whose later read fails (#596)', (shell) => {
-  it('keeps a text that is typed, says once that it may be out of date, and applies the text when the user goes on', async () => {
+  it('keeps a text that is typed, says once that it may be out of date, and applies the text when the user goes on after it is read again', async () => {
     const sent = operations();
-    const { goesOn } = await typing(shell);
+    const { field, goesOn } = await typing(shell);
     const answer = failReads(ofClient);
     await returnToWindow();
     goesOn();
+    expect(field.readOnly).toBe(true);
     expect(notes()).toEqual([STARTING]);
     const alerts = screen.getAllByRole('alert').filter((each) => each.textContent !== '');
     expect(alerts).toHaveLength(1);
@@ -231,9 +241,12 @@ describe.each(SHELLS)('a concept in $shell whose later read fails (#596)', (shel
     expect(notes()).toEqual([STARTING]);
     expect(alerts[0]?.isConnected).toBe(true);
     expect(watched()).toEqual([]);
+    // It brings what someone else stored meanwhile, which the text was not typed over.
+    storedNow('Theirs');
     answer();
     await returnToWindow();
     goesOn();
+    expect(field.readOnly).toBe(false);
     expect(notes()).toEqual([]);
     expect(sent).toEqual([]);
 
@@ -247,6 +260,24 @@ describe.each(SHELLS)('a concept in $shell whose later read fails (#596)', (shel
         expected: fixtures.concepts[CLIENT]?.version,
       },
     ]);
+  });
+
+  it('shows what was read after an own edit that is not read yet, and the edit with the answer', async () => {
+    const sent = operations();
+    const { field } = await typing(shell);
+    const answer = failReads(ofClient);
+    fireEvent.blur(field);
+    await settled();
+    expect(sent).toMatchObject([{ type: 'setDocumentation', documentation: HALF }]);
+    expect(notes()).toEqual([STARTING]);
+    expect(field.value).toBe(fixtures.concepts[CLIENT]?.documentation);
+    expect(field.readOnly).toBe(true);
+    storedNow(HALF);
+    answer();
+    await returnToWindow();
+    expect(notes()).toEqual([]);
+    expect(field.value).toBe(HALF);
+    expect(sent).toHaveLength(1);
   });
 
   it('is read again with the open model once that is answered, and not by itself', async () => {
@@ -278,7 +309,8 @@ describe.each(SHELLS)('a concept in $shell whose later read fails (#596)', (shel
     expect(failures()).toEqual([]);
   });
 
-  it('keeps New Multiple... with the keys that are chosen in it', async () => {
+  it('keeps New Multiple... with the keys that are chosen in it, which wait to be added', async () => {
+    const sent = operations();
     await shell.open();
     await settled();
     shell.showProperties();
@@ -286,23 +318,35 @@ describe.each(SHELLS)('a concept in $shell whose later read fails (#596)', (shel
     const dialog = await screen.findByRole('dialog', { name: 'Add Multiple Properties' });
     const key = await within(dialog).findByRole<HTMLInputElement>('checkbox', { name: 'owner' });
     fireEvent.click(key);
+    const add = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Add Selected' });
     const kept = () => {
       expect(key.isConnected).toBe(true);
       expect(key.checked).toBe(true);
-      return [...dialog.querySelectorAll('[role="alert"]')].map((each) => each.textContent);
+      if (add.disabled) {
+        expectUsable(['Cancel'], dialog);
+      }
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveProperty(
+        'disabled',
+        false,
+      );
+      return { waits: add.disabled, says: within(dialog).queryAllByRole('alert').length };
     };
-    expect(kept()).toEqual([]);
-    const said = `This may be out of date. It could not be read again: ${STARTING}`;
-    // The dialog says it itself, also when the panel under it says it too, which nobody sees then.
-    for (const which of [/\/property-keys$/, /./]) {
+    expect(kept()).toEqual({ waits: false, says: 0 });
+    // The dialog waits and says so for its keys as for the concept that it adds them to, once.
+    for (const which of [/\/property-keys$/, ofClient, /./]) {
       const answer = failReads(which);
       await returnToWindow();
-      expect(kept()).toEqual([said]);
+      expect(kept()).toEqual({ waits: true, says: 1 });
+      expect(new Set(notes())).toEqual(new Set([STARTING]));
       answer();
       await returnToWindow();
-      expect(kept()).toEqual([]);
+      expect(kept()).toEqual({ waits: false, says: 0 });
       expect(notes()).toEqual([]);
     }
+    fireEvent.click(add);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
   });
 
   it('gives way to an answer that the concept is gone, and nothing of the text is sent', async () => {
@@ -652,6 +696,21 @@ describe('the note of a panel (#596)', () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+
+  it('stands for a part in it that reads for itself, and then every control in the panel waits', () => {
+    const Waits = () => <button disabled={useKept()} type="button" />;
+    const panel = (unanswered: readonly Error[]) => (
+      <KeptContent unanswered={[]}>
+        <Waits />
+        <NotReadAgain unanswered={unanswered} />
+      </KeptContent>
+    );
+    const { rerender } = render(panel([]));
+    expect(screen.getByRole('button')).toHaveProperty('disabled', false);
+    rerender(panel([new Error(STARTING)]));
+    expect(notes()).toEqual([STARTING]);
+    expect(screen.getByRole('button')).toHaveProperty('disabled', true);
   });
 
   it.each([

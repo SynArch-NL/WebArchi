@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
+import { NotReadAgain, useKept } from '../KeptContent.tsx';
 import sessionStyles from '../session/Session.module.css';
 import { PasswordChoice, type PasswordMode } from './UserDialog.tsx';
 import { useSetPassword } from './usersApi.ts';
@@ -71,8 +72,13 @@ export function SetPasswordDialog({ user, onClose, onSet }: SetPasswordDialogPro
             {failure}
           </p>
         )}
+        <NotReadAgain dialog />
         <div className={dialogStyles.buttons}>
-          <button type="submit" className={dialogStyles.button} disabled={set.isPending}>
+          <button
+            type="submit"
+            className={dialogStyles.button}
+            disabled={useKept() || set.isPending}
+          >
             {set.isPending ? t('admin.passwordDialog.setting') : t('admin.passwordDialog.set')}
           </button>
           <button type="button" className={dialogStyles.button} onClick={onClose}>

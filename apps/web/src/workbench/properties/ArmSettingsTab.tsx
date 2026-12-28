@@ -18,6 +18,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../../icons.tsx';
+import { useKept } from '../../KeptContent.tsx';
 import {
   ARM_OFFERS,
   armEnabled,
@@ -33,6 +34,7 @@ import styles from './PropertiesPanel.module.css';
 export function ArmSettingsTab({ settings, version }: { settings: ArmSettings; version: string }) {
   const { t } = useTranslation();
   const edit = useEditSelection(useWorkbench());
+  const kept = useKept();
   const change = (next: ArmSettings) => {
     edit(t('editing.labels.setArmSettings'), version, armSettingsEdit(next));
   };
@@ -42,7 +44,7 @@ export function ArmSettingsTab({ settings, version }: { settings: ArmSettings; v
       <input
         type="checkbox"
         checked={settings[name]}
-        disabled={!armEnabled(settings, name)}
+        disabled={kept || !armEnabled(settings, name)}
         onChange={(event) => {
           change({ ...settings, [name]: event.currentTarget.checked });
         }}
@@ -53,7 +55,7 @@ export function ArmSettingsTab({ settings, version }: { settings: ArmSettings; v
   const types = (name: ArmTypeList) => {
     const chosen = new Set<RelationshipType>(settings[name]);
     return (
-      <fieldset className={styles.armTypes} disabled={!armEnabled(settings, name)}>
+      <fieldset className={styles.armTypes} disabled={kept || !armEnabled(settings, name)}>
         <legend>{t(`properties.arm.${name}`)}</legend>
         {ARM_RELATIONSHIP_ORDER.map((type) => (
           <label key={type} className={styles.armType}>

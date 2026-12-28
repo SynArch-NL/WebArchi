@@ -13,7 +13,6 @@ import { createContext, useContext, useEffect, useRef, type ReactNode } from 're
 import { READ_AGAIN_MS, readFailedAgain, useAnsweredAgain } from '../api/answeredAgain.ts';
 import { modelQuery, queryKeys } from '../api/queries.ts';
 import { EditingFor } from '../editing/EditingContext.tsx';
-import { ToldByShell } from '../KeptContent.tsx';
 import { navigate } from '../routing.ts';
 import { canEditWith } from './access.ts';
 import { markLostAccess } from './lostAccess.ts';
@@ -83,8 +82,7 @@ function OpenModelProvider({ modelId, children }: { modelId: string; children: R
   return (
     <OpenModelContext.Provider value={modelId}>
       <EditingFor modelId={modelId} canEdit={canEdit}>
-        {/* Each shell says above its screens that the model could not be read again. */}
-        <ToldByShell error={model.isRefetchError ? model.error : undefined}>{children}</ToldByShell>
+        {children}
       </EditingFor>
     </OpenModelContext.Provider>
   );

@@ -62,7 +62,7 @@ export async function returnAfterAMinute(page: Page): Promise<void> {
 export const notReadAgain = (within: Page | Locator): Locator =>
   within
     .getByRole('alert')
-    .filter({ hasText: 'This may be out of date. It could not be read again:' });
+    .filter({ hasText: 'nothing can be changed here until it is read again:' });
 
 /** A row of the model tree, by its text and, where names repeat, its level. */
 export function treeRow(page: Page, text: string, level?: number): Locator {

@@ -52,6 +52,7 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
   // The table starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...propertyKeyUsageQuery(modelId), refetchOnMount: 'always' });
   const { failed, unanswered } = panelReads(read);
+  const kept = unanswered.length > 0;
   const modal = useModalDialog(onClose);
   const titleId = useId();
   const [rows, setRows] = useState<KeyRow[] | undefined>(undefined);
@@ -156,6 +157,7 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
                         className={`${styles.cell ?? ''} ${row.newName === row.key ? '' : (styles.changed ?? '')}`}
                         aria-label={c('newNameOf', { key: row.key })}
                         value={row.newName}
+                        readOnly={kept}
                         onFocus={() => {
                           editStart.current = row.newName;
                         }}
@@ -196,7 +198,7 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
             <button
               type="button"
               className={dialogStyles.button}
-              disabled={selected.length === 0}
+              disabled={kept || selected.length === 0}
               onClick={() => {
                 setDeleted((current) => [...current, ...selected]);
                 setRows((current) => current?.filter((row) => !selected.includes(row.key)));
@@ -208,7 +210,7 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
             <button
               type="button"
               className={dialogStyles.button}
-              disabled={selected.length === 0}
+              disabled={kept || selected.length === 0}
               onClick={() => {
                 const [first] = selected;
                 const input = first === undefined ? undefined : inputs.current.get(first);
@@ -226,7 +228,7 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
         <button
           type="button"
           className={dialogStyles.button}
-          disabled={change === undefined}
+          disabled={kept || change === undefined}
           onClick={apply}
         >
           {c('ok')}

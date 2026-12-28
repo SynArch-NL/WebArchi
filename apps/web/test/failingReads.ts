@@ -1,9 +1,10 @@
 // Reads of the app-api that fail for as long as a test says (#596), over whatever answers them
 // otherwise: the later reads of a panel, a list, or a dialog.
 
-import type { QueryClient } from '@tanstack/react-query';
-import { act, screen } from '@testing-library/react';
+import { focusManager, type QueryClient } from '@tanstack/react-query';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
+import { expect } from 'vitest';
 
 import { refused } from './mocks/handlers.ts';
 import { readsSettled, server } from './render.tsx';
@@ -68,7 +69,16 @@ export async function readAgain(client: QueryClient): Promise<void> {
   await settled();
 }
 
-const NOTE = 'This may be out of date. It could not be read again: ';
+/** Leaves the window and returns to it, which reads again what the screens show. */
+export async function returnToWindow(): Promise<void> {
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  await settled();
+}
+
+const NOTE = 'This may be out of date, and nothing can be changed here until it is read again: ';
 /** The notes of the panels, the lists, and the dialogs, without what they all begin with. */
 export const notes = (): string[] =>
   screen
@@ -85,3 +95,88 @@ export const failures = (): string[] =>
     })
     .map((each) => each.textContent)
     .filter((text) => !text.startsWith(NOTE));
+
+/** The controls of the page, but its links: what a user can press, type in, choose, or drag. */
+const controls = (within: ParentNode) => [
+  ...within.querySelectorAll<HTMLElement>(
+    'button, input:not([hidden]), select, textarea, summary, [role="option"], [draggable]:not(img)',
+  ),
+];
+/** Whether a control is in a group that is disabled as one, which happy-dom does not know of. */
+const inDisabled = (control: HTMLElement) => control.closest('fieldset[disabled]') !== null;
+const isDisabled = (control: HTMLElement) => control.matches(':disabled') || inDisabled(control);
+/** Whether a control takes no change now: it is disabled, or its text is read-only. */
+export const waits = (control: HTMLElement): boolean =>
+  isDisabled(control) || control.matches('[aria-disabled="true"], [readonly], [draggable="false"]');
+const nameOf = (control: HTMLElement): string => {
+  const text =
+    control.getAttribute('aria-label') ??
+    (control instanceof HTMLInputElement
+      ? control.labels?.[0]?.textContent
+      : control.textContent) ??
+    '';
+  const role = control.getAttribute('role') === 'option' ? 'option' : control.localName;
+  return role === 'option' || role === 'tr' ? `${role} ${text}` : text;
+};
+
+/**
+ * Every control by its name, and the names of those that can be used now, each once; one of a list
+ * begins with `option`, and a row that can be dragged with `tr`.
+ */
+export function usable(within: ParentNode = document): {
+  readonly all: readonly string[];
+  readonly now: readonly string[];
+} {
+  const all = controls(within);
+  return {
+    all: all.map(nameOf),
+    now: [...new Set(all.filter((each) => !waits(each)).map(nameOf))],
+  };
+}
+
+/** Holds what can be used now to a list of names: each of them, and nothing else. */
+export function expectUsable(names: readonly (string | RegExp)[], within?: ParentNode): void {
+  const { now } = usable(within);
+  const is = (name: string, expected: string | RegExp) =>
+    typeof expected === 'string' ? name === expected : expected.test(name);
+  expect({
+    more: now.filter((name) => !names.some((each) => is(name, each))),
+    missing: names.filter((each) => !now.some((name) => is(name, each))),
+  }).toEqual({ more: [], missing: [] });
+}
+
+/**
+ * Tries every control that is there, those that wait first: presses it, twice, types Enter in it, leaves
+ * it, and drags it. Answers the calls that this made besides reads.
+ */
+export async function pressEverything(within: ParentNode = document): Promise<readonly string[]> {
+  const written: string[] = [];
+  const keep = ({ request }: { request: Request }) => {
+    if (request.method !== 'GET') {
+      written.push(`${request.method} ${new URL(request.url).pathname}`);
+    }
+  };
+  server.events.on('request:start', keep);
+  try {
+    const all = controls(within);
+    for (const control of [...all.filter(waits), ...all.filter((each) => !waits(each))]) {
+      if (!control.isConnected || inDisabled(control)) {
+        continue;
+      }
+      fireEvent.click(control);
+      fireEvent.doubleClick(control);
+      // A browser sends the rest to no control that is disabled.
+      if (!isDisabled(control)) {
+        fireEvent.keyDown(control, { key: 'Enter' });
+        fireEvent.keyDown(control, { key: 'Enter', ctrlKey: true });
+        fireEvent.change(control);
+        fireEvent.dragStart(control);
+        fireEvent.blur(control);
+      }
+    }
+    await settled();
+  } finally {
+    server.events.removeListener('request:start', keep);
+  }
+  return written;
+}

@@ -37,7 +37,7 @@ import {
 } from '../../api/queries.ts';
 import { conceptTitle } from '../../model/titles.ts';
 import { ClassIcon } from '../../icons.tsx';
-import { KeptContent, KeptControls } from '../../KeptContent.tsx';
+import { KeptContent } from '../../KeptContent.tsx';
 import { Place } from '../../model/leaving.ts';
 import { openSpecializationsManager } from '../../model/managers.ts';
 import {
@@ -170,15 +170,9 @@ function sheetKind(selected: Selected): string {
     : selected.kind;
 }
 
-function SheetView({
-  selected,
-  tab,
-  setTab,
-  multiple,
-  result: single,
-}: SheetProps & { result: SheetResult }) {
+function SheetView({ result: single, ...props }: SheetProps & { result: SheetResult }) {
   const { t } = useTranslation();
-  const { canEdit } = useWorkbench();
+  const { multiple } = props;
   if (single.status === 'pending') {
     return <p className={styles.empty}>{t('workbench.tree.loading')}</p>;
   }
@@ -189,63 +183,79 @@ function SheetView({
       </p>
     );
   }
-  const result =
+  const { sheet, unanswered } =
     multiple === undefined ? single : ofSeveral(single, multiple, t('workbench.multipleSelection'));
-  const { sheet, unanswered } = result;
-  const tabs = TABS.filter((each) => sheet.tabs[each] !== undefined);
-  const shown = tabs.includes(tab) ? tab : (tabs[0] ?? 'main');
   return (
     <div className={styles.panel}>
       <KeptContent unanswered={unanswered}>
-        <div className={styles.title}>
-          {multiple === undefined || multiple.sameType ? <ClassIcon type={selected.type} /> : null}
-          <h2>{sheet.title}</h2>
-        </div>
-        <div className={styles.sheet}>
-          <div role="tablist" aria-orientation="vertical" className={styles.tabs}>
-            {tabs.map((each) => (
-              <button
-                key={each}
-                type="button"
-                role="tab"
-                id={`properties-tab-${each}`}
-                aria-selected={each === shown}
-                aria-controls={`properties-page-${each}`}
-                tabIndex={each === shown ? 0 : -1}
-                className={styles.tab}
-                onClick={() => {
-                  setTab(each);
-                }}
-                onKeyDown={(event) => {
-                  const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
-                  if (step !== 0) {
-                    event.preventDefault();
-                    const next = tabs[(tabs.indexOf(each) + step + tabs.length) % tabs.length];
-                    if (next !== undefined) {
-                      setTab(next);
-                      document.getElementById(`properties-tab-${next}`)?.focus();
-                    }
-                  }
-                }}
-              >
-                {t(`properties.tabs.${each}`)}
-              </button>
-            ))}
-          </div>
-          <div
-            role="tabpanel"
-            id={`properties-page-${shown}`}
-            aria-labelledby={`properties-tab-${shown}`}
-            className={styles.page}
-          >
-            {/* A reader's fields are disabled, the Analysis tab's reads aside (ADR-0016). */}
-            <fieldset className={styles.fieldset} disabled={!canEdit && shown !== 'analysis'}>
-              {sheet.tabs[shown]}
-            </fieldset>
-          </div>
-        </div>
+        <SheetTabs {...props} sheet={sheet} />
       </KeptContent>
     </div>
+  );
+}
+
+/** The title of a sheet and its tabs, of which one shows. */
+function SheetTabs({
+  selected,
+  tab,
+  setTab,
+  multiple,
+  sheet,
+}: SheetProps & { readonly sheet: Sheet }) {
+  const { t } = useTranslation();
+  const { canEdit } = useWorkbench();
+  const tabs = TABS.filter((each) => sheet.tabs[each] !== undefined);
+  const shown = tabs.includes(tab) ? tab : (tabs[0] ?? 'main');
+  return (
+    <>
+      <div className={styles.title}>
+        {multiple === undefined || multiple.sameType ? <ClassIcon type={selected.type} /> : null}
+        <h2>{sheet.title}</h2>
+      </div>
+      <div className={styles.sheet}>
+        <div role="tablist" aria-orientation="vertical" className={styles.tabs}>
+          {tabs.map((each) => (
+            <button
+              key={each}
+              type="button"
+              role="tab"
+              id={`properties-tab-${each}`}
+              aria-selected={each === shown}
+              aria-controls={`properties-page-${each}`}
+              tabIndex={each === shown ? 0 : -1}
+              className={styles.tab}
+              onClick={() => {
+                setTab(each);
+              }}
+              onKeyDown={(event) => {
+                const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+                if (step !== 0) {
+                  event.preventDefault();
+                  const next = tabs[(tabs.indexOf(each) + step + tabs.length) % tabs.length];
+                  if (next !== undefined) {
+                    setTab(next);
+                    document.getElementById(`properties-tab-${next}`)?.focus();
+                  }
+                }
+              }}
+            >
+              {t(`properties.tabs.${each}`)}
+            </button>
+          ))}
+        </div>
+        <div
+          role="tabpanel"
+          id={`properties-page-${shown}`}
+          aria-labelledby={`properties-tab-${shown}`}
+          className={styles.page}
+        >
+          {/* A reader's fields are disabled, the Analysis tab's reads aside (ADR-0016). */}
+          <fieldset className={styles.fieldset} disabled={!canEdit && shown !== 'analysis'}>
+            {sheet.tabs[shown]}
+          </fieldset>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -307,21 +317,9 @@ function settled<const Queries extends readonly UseQueryResult<object>[]>(
   if (queries.some((query) => query.data === undefined)) {
     return { status: 'pending' };
   }
-  const { title, tabs } = sheet(
-    ...(queries.map((query) => query.data) as unknown as DataOf<Queries>),
-  );
-  // The controls of each tab go by the reads of its own object: a figure's sheet has two.
-  const told = Object.entries(tabs).map(([tab, content]) => [
-    tab,
-    content === undefined ? undefined : (
-      <KeptControls key={tab} unanswered={unanswered}>
-        {content}
-      </KeptControls>
-    ),
-  ]);
   return {
     status: 'success',
-    sheet: { title, tabs: Object.fromEntries(told) as Sheet['tabs'] },
+    sheet: sheet(...(queries.map((query) => query.data) as unknown as DataOf<Queries>)),
     unanswered,
   };
 }

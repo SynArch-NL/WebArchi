@@ -30,6 +30,7 @@ export function TouchAdmin() {
   const screen = useUsersScreen();
   const { me, admin, showDeleted, setShowDeleted, users, items, providerName, setDialog } = screen;
   const { failed, unanswered } = panelReads(users);
+  const kept = unanswered.length > 0;
   /** The user whose `⋯` menu is open, and where. */
   const [menu, setMenu] = useState<
     { readonly at: { x: number; y: number }; readonly user: DirectoryEntry } | undefined
@@ -37,15 +38,21 @@ export function TouchAdmin() {
   const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
 
   const userEntries = (user: DirectoryEntry): MenuEntry[] => [
-    { id: 'edit', label: t('touch.admin.edit') },
-    ...(user.id === me?.id ? [] : [{ id: 'password', label: t('touch.admin.setPassword') }]),
+    { id: 'edit', label: t('touch.admin.edit'), disabled: kept },
+    ...(user.id === me?.id
+      ? []
+      : [{ id: 'password', label: t('touch.admin.setPassword'), disabled: kept }]),
     ...(providerName === undefined
       ? []
       : [{ id: 'identities', label: t('touch.admin.identities') }]),
-    { id: 'endSessions', label: t('touch.admin.endSessions'), disabled: screen.endingSessions },
+    {
+      id: 'endSessions',
+      label: t('touch.admin.endSessions'),
+      disabled: kept || screen.endingSessions,
+    },
     ...(user.id === me?.id
       ? []
-      : [{ id: 'delete', label: t('touch.admin.delete'), separated: true }]),
+      : [{ id: 'delete', label: t('touch.admin.delete'), separated: true, disabled: kept }]),
   ];
   /** What a user's row says below the address: the name, the level, and the state. */
   const details = (user: DirectoryEntry) =>
@@ -82,6 +89,7 @@ export function TouchAdmin() {
             <button
               type="button"
               className={cls('barButton')}
+              disabled={kept}
               aria-label={t('touch.admin.newUser')}
               onClick={() => {
                 setDialog({ kind: 'new' });
@@ -98,7 +106,11 @@ export function TouchAdmin() {
                   id: 'showDeleted',
                   label: showDeleted ? t('touch.admin.hideDeleted') : t('touch.admin.showDeleted'),
                 },
-                { id: 'cleanup', label: t('touch.admin.cleanup'), disabled: screen.cleaningUp },
+                {
+                  id: 'cleanup',
+                  label: t('touch.admin.cleanup'),
+                  disabled: kept || screen.cleaningUp,
+                },
               ]
             : []
         }

@@ -22,6 +22,7 @@ import {
   useEditingStatus,
 } from '../src/editing/EditingContext.tsx';
 import { ErrorBoundary } from '../src/ErrorBoundary.tsx';
+import { KeptControls } from '../src/KeptContent.tsx';
 import { Place, useLeaving } from '../src/model/leaving.ts';
 import { navigate } from '../src/routing.ts';
 import { signOut, signOutEverywhere } from '../src/session/session.ts';
@@ -33,6 +34,7 @@ import {
   WorkbenchProvider,
   type Selected,
 } from '../src/workbench/WorkbenchContext.tsx';
+import { failReads, notes, returnToWindow, waits } from './failingReads.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
@@ -451,6 +453,53 @@ describe.each(FIELDS)('$name that is typed when its field goes (#571)', (each) =
     expect(classic.field.isConnected).toBe(false);
     await expectSent(classic.sent, each.operation);
   });
+
+  it.each([
+    { shell: 'touch', then: 'is dropped as the user goes on before' },
+    { shell: 'touch', then: 'applies as the user goes on after' },
+    { shell: 'classic', then: 'is dropped as the user goes on before' },
+    { shell: 'classic', then: 'applies as the user goes on after' },
+  ])(
+    'stays in the $shell shell while its panel cannot be read again, and $then the answer (#596)',
+    async ({ shell, then }) => {
+      const { sent, field, goOn } =
+        shell === 'touch'
+          ? await typedInTouch().then(({ press, ...shown }) => ({
+              ...shown,
+              goOn: () => {
+                press(INSURANT);
+              },
+            }))
+          : await typedInClassic().then(({ press, ...shown }) => ({
+              ...shown,
+              goOn: () => {
+                press('Choose another');
+              },
+            }));
+      const answer = failReads(/\/(concepts|views)\/\d+$/);
+      await returnToWindow();
+      expect(notes()).toEqual(['The app-api is starting']);
+      expect(waits(field)).toBe(true);
+      // Nothing that ends a typing applies it.
+      fireEvent.keyDown(field, { key: 'Enter' });
+      fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+      fireEvent.change(field);
+      fireEvent.blur(field);
+      expect(field).toHaveProperty('value', each.text);
+      await expectSent(sent);
+      if (then.startsWith('applies')) {
+        answer();
+        await returnToWindow();
+        expect(notes()).toEqual([]);
+        expect(waits(field)).toBe(false);
+        expect(field).toHaveProperty('value', each.text);
+        await expectSent(sent);
+      }
+      goOn();
+      expect(field.isConnected).toBe(false);
+      await expectSent(sent, ...(then.startsWith('applies') ? [each.operation] : []));
+    },
+  );
 
   it('applies once when its field is left in the render in which it goes, in the classic shell', async () => {
     const { sent, press, field } = await typedInClassic();
@@ -1109,18 +1158,38 @@ describe('a field that goes while the user stays (#571)', () => {
     changedElsewhere('rename');
   };
 
-  it('stays with its focus when a read of its panel gets no answer, and applies as the user goes on (#596)', async () => {
-    const { sent, field, press, sheet } = await typedName();
+  it('stays with its focus when a read of its panel gets no answer (#596)', async () => {
+    const { sent, field, sheet } = await typedName();
     field.focus();
     relationsAnswer(503, 'Not now');
-    await within(sheet()).findByText(/could not be read again: Not now$/);
-    expect(field.isConnected).toBe(true);
+    await within(sheet()).findByText(/until it is read again: Not now$/);
     expect(document.activeElement).toBe(field);
     expect(field).toHaveProperty('value', 'Cus');
     await expectSent(sent);
-    press(INSURANT);
-    await expectSent(sent, { type: 'rename', name: 'Cus', ...onClient });
   });
+
+  it.each([{ kept: true }, { kept: false }])(
+    'is asked to apply what is typed as the user goes on, unless its panel waits ($kept, #596)',
+    ({ kept }) => {
+      const leave = vi.fn();
+      const Field = () => {
+        useLeaving(leave);
+        return null;
+      };
+      const shown = (at: string) => (
+        <EditingProvider modelId={MODEL} canEdit>
+          <Place at={at}>
+            <KeptControls unanswered={kept ? [new Error('Not now')] : []}>
+              {at === 'Main' ? <Field /> : null}
+            </KeptControls>
+          </Place>
+        </EditingProvider>
+      );
+      const { rerender, client: queries } = renderWithProviders(shown('Main'));
+      rerender(<QueryClientProvider client={queries}>{shown('Label')}</QueryClientProvider>);
+      expect(leave).toHaveBeenCalledTimes(kept ? 0 : 1);
+    },
+  );
 
   it('sends nothing when a read of its panel answers that its object is gone', async () => {
     const { sent, field, press, sheet } = await typedName();

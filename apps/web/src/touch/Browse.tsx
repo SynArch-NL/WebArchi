@@ -196,6 +196,7 @@ export function Browse({
   const model = useModel(modelId);
   const read = folder === undefined ? top : inside;
   const { failed, unanswered } = panelReads(read);
+  const kept = unanswered.length > 0;
   const items: readonly TreeNode[] | undefined = read.data?.items;
   const topType = path[0]?.folderType;
   // New ▸ of the folder's layer, without the views, which the view picker creates.
@@ -328,16 +329,17 @@ export function Browse({
   // the folder is gone, as after someone else deleted it, so the list gave way to what its read
   // says; or the user may no longer move it, as when the role became reader during the
   // drag. A browser sends the loss of the capture of a removed handle to the document, so the
-  // handle's own events never end the drag; the condition is the one that renders the handle.
+  // handle's own events never end the drag; the condition is the one that renders the handle. A
+  // drag also ends so when the folder could not be read again, and the handles wait (#596).
   useEffect(() => {
     if (dragging === undefined) {
       return;
     }
     const row = shown?.find((each) => each.id === dragging.item.id);
-    if (row === undefined || !hasHandle(row)) {
+    if (kept || row === undefined || !hasHandle(row)) {
       setDragging(undefined);
     }
-  }, [dragging, hasHandle, shown]);
+  }, [dragging, hasHandle, shown, kept]);
   /** The menu of an item at a point, or at its row when the keys asked for it (no point). */
   const openMenu = (event: ReactMouseEvent, item: TreeNode) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -349,7 +351,9 @@ export function Browse({
   };
   /** The menu of an item, which moves it, or shows its sheet. */
   const menuEntries = (item: TreeNode): MenuEntry[] => [
-    ...(canEdit && canMove(item) ? [{ id: 'moveTo', label: t('touch.object.moveTo') }] : []),
+    ...(canEdit && canMove(item)
+      ? [{ id: 'moveTo', label: t('touch.object.moveTo'), disabled: kept }]
+      : []),
     { id: 'details', label: t('touch.browse.detailsEntry') },
   ];
   const rowPress = {
@@ -421,6 +425,7 @@ export function Browse({
           <button
             type="button"
             className={cls('action')}
+            disabled={kept}
             aria-haspopup="menu"
             onClick={(event) => {
               const box = event.currentTarget.getBoundingClientRect();
@@ -457,6 +462,7 @@ export function Browse({
                 <button
                   type="button"
                   className={cls('dragHandle')}
+                  disabled={kept}
                   aria-label={t('touch.browse.drag', { name: item.text })}
                   onPointerDown={(event) => {
                     startDrag(event, item);
@@ -597,7 +603,7 @@ export function Browse({
       <PointMenu
         at={newAt}
         label={t('touch.browse.new')}
-        entries={entries}
+        entries={kept ? entries.map((entry) => ({ ...entry, disabled: true })) : entries}
         onAction={(id) => {
           if (folder !== undefined) {
             const label = entries.find((entry) => entry.id === id)?.label ?? '';

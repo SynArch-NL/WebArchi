@@ -19,6 +19,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { useKept } from '../../KeptContent.tsx';
 import { MODEL_ITEM, ROOT_ITEM, type TreeItem } from '../../model/treeItems.ts';
 import { canDrag, canDropOn, type Placed, type useMove } from '../../model/treeMove.ts';
 import { clearCopy, heldCopy, onCopyChange } from '../../views/clipboard.ts';
@@ -70,7 +71,8 @@ export function nameModelOfDrag(dataTransfer: DataTransfer | null, modelId: stri
  * folder is open so that they stay in sight and selected. The drag also carries the objects to a
  * view, as a move or, with Ctrl, a copy (which adds no connections there). A user who may not
  * edit the model, by the app-api's `access` answer, starts no drag and drops nothing (#357): a
- * drag can only move in the tree or add to a view of the same model, and both are edits.
+ * drag can only move in the tree or add to a view of the same model, and both are edits. Nor does
+ * anyone while the tree could not be read again (`KeptContent.tsx`, #596).
  *
  * The tree takes no drag that did not start in it, as it drops none (headless-tree's default
  * `canDropForeignDragObject`). headless-tree's default for the drag over a row takes any such
@@ -78,7 +80,8 @@ export function nameModelOfDrag(dataTransfer: DataTransfer | null, modelId: stri
  * drag rests on it (`openOnDropDelay`), for a drop that does nothing (#428).
  */
 export function useTreeDrag(move: ReturnType<typeof useMove>) {
-  const { modelId, canEdit } = useWorkbench();
+  const { modelId, canEdit: mayEdit } = useWorkbench();
+  const canEdit = !useKept() && mayEdit;
   return useMemo(
     () => ({
       canReorder: false,

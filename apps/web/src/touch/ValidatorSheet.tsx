@@ -68,7 +68,7 @@ function InvalidIds({
 }: {
   modelId: string;
   entries: readonly InvalidIdObject[];
-  /** Whether a validation is under way, whose answer the entries are not yet. */
+  /** Whether a validation is under way, or the last one got no answer: the entries are from before. */
   fetching: boolean;
 }) {
   const { t } = useTranslation();
@@ -315,7 +315,7 @@ export function ValidatorSheet({
                 <InvalidIds
                   modelId={modelId}
                   entries={validation.data.invalidIds}
-                  fetching={validation.isFetching}
+                  fetching={validation.isFetching || unanswered.length > 0}
                 />
                 {categories.length === 0 ? (
                   <p className={cls('pickerNote')}>

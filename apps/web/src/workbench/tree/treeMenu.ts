@@ -12,7 +12,7 @@ import type { TFunction } from 'i18next';
 
 import type { MenuEntry } from '../../menu/ContextMenu.tsx';
 import { canDelete, canDuplicate } from '../../model/removeAndDuplicate.tsx';
-import { joined, newEntries, type NewIn } from '../../model/treeActions.ts';
+import { editsShown, joined, newEntries, type NewIn } from '../../model/treeActions.ts';
 import { canRename, type TreeItem } from '../../model/treeItems.ts';
 import { canMove } from '../../model/treeMove.ts';
 
@@ -37,6 +37,8 @@ export function treeMenu(
     readonly canPaste?: boolean;
     readonly canEdit: boolean;
     readonly isOwner: boolean;
+    /** Whether the tree could not be read again, so that what edits its content waits (#596). */
+    readonly waits?: boolean;
   },
 ): MenuEntry[] {
   const groups: MenuEntry[][] = [];
@@ -192,5 +194,15 @@ export function treeMenu(
       },
     ]);
   }
-  return joined(groups);
+  return options.waits === true ? waiting(joined(groups)) : joined(groups);
 }
+
+/** The entries with those disabled that edit what the tree shows. */
+const waiting = (entries: readonly MenuEntry[]): MenuEntry[] =>
+  entries.map((entry) =>
+    entry.kind === 'submenu'
+      ? { ...entry, entries: waiting(entry.entries) }
+      : entry.kind === 'action' && editsShown(entry.id)
+        ? { ...entry, disabled: true }
+        : entry,
+  );

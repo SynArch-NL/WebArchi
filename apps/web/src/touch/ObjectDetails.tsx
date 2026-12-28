@@ -28,7 +28,7 @@ import {
   useModel,
 } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
-import { KeptContent, KeptControls } from '../KeptContent.tsx';
+import { KeptContent, useKept } from '../KeptContent.tsx';
 import { useDraft } from '../model/draft.ts';
 import { PREVIEW_MAX_LENGTH, useLabelPreview, type PreviewScope } from '../model/labelPreview.ts';
 import {
@@ -135,10 +135,7 @@ export function ConceptDetails({
   };
   return (
     <KeptContent unanswered={unanswered}>
-      {/* The fields go by the read of the concept, whatever its relations and views get. */}
-      <KeptControls unanswered={panelReads(concept).unanswered}>
-        <ConceptFields modelId={modelId} object={object} concept={data} canEdit={canEdit} />
-      </KeptControls>
+      <ConceptFields modelId={modelId} object={object} concept={data} canEdit={canEdit} />
       <Section heading={t('touch.details.properties')}>
         <PropertyList modelId={modelId} object={object} canEdit={canEdit} />
       </Section>
@@ -445,6 +442,7 @@ export function LabelExpression<Version>({
   onCommit: (expression: string, version: Version) => void;
 }) {
   const { t } = useTranslation();
+  const kept = useKept();
   const { draft, change, commit, leave, giveUp } = useDraft(expression, version, onCommit);
   const { settled, previewable, rendered } = useLabelPreview({ modelId, text: draft, preview });
   const result = rendered.data;
@@ -456,7 +454,7 @@ export function LabelExpression<Version>({
           className={cls('input', 'textArea')}
           placeholder={t('properties.label.placeholder')}
           value={draft}
-          readOnly={readOnly}
+          readOnly={readOnly || kept}
           rows={3}
           onChange={(event) => {
             change(event.currentTarget.value);
@@ -561,13 +559,14 @@ function ModelSettingsSections({
   canEdit: boolean;
 }) {
   const { edit } = useObjectEdits(modelId, object, canEdit);
+  const kept = useKept();
   return (
     <>
       <ArmSettingsSection settings={arm} version={version} canEdit={canEdit} edit={edit} />
       <AppearanceDefaultsSection
         defaults={appearance}
         version={version}
-        canEdit={canEdit}
+        canEdit={canEdit && !kept}
         edit={edit}
       />
     </>

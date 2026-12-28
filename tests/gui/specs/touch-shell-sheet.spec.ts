@@ -8,9 +8,9 @@
 //   it from full (#229);
 // - from 1024 pixels, the panel beside the view does not follow a swipe;
 // - a text that is typed in it stays, at its place on the screen, while the relations of its concept
-//   cannot be read again, and applies as the user goes to the other tab; and while the concept itself
-//   cannot be read, a text goes on from the one applied before it, and the note about that covers no
-//   control with the focus (#596).
+//   cannot be read again, and applies as the user goes to the other tab after that; and while the
+//   concept cannot be read after an edit, nothing can be changed in the sheet, and the note about that
+//   covers no control with the focus (#596).
 // The export passes Archi's checker after every flow.
 
 import { expect, test, type Locator, type Page } from '../test.ts';
@@ -162,7 +162,7 @@ test('follows a swipe on its head below 1024 pixels, and not beside the view', a
   await expect(details.getByRole('heading', { name: /Client/ })).toBeVisible();
 });
 
-test('keeps a text that is typed while the relations cannot be read again, and applies it (#596)', async ({
+test('keeps a text that is typed while the relations cannot be read again, and applies it after (#596)', async ({
   page,
 }) => {
   const details = page.getByRole('complementary', { name: 'Details' });
@@ -181,11 +181,13 @@ test('keeps a text that is typed while the relations cannot be read again, and a
   await returnAfterAMinute(page);
   await expect(notReadAgain(details)).toBeVisible();
   await goesOn();
+  await expect(field).not.toBeEditable();
 
   await answerAgain();
   await returnAfterAMinute(page);
   await expect(notReadAgain(details)).toHaveCount(0);
   await goesOn();
+  await expect(field).toBeEditable();
 
   const sent = page.waitForRequest(
     (request) => request.method() === 'POST' && request.url().endsWith('/operations'),
@@ -198,7 +200,7 @@ test('keeps a text that is typed while the relations cannot be read again, and a
   await expect(page.getByRole('button', { name: 'Undo Change Documentation' })).toBeEnabled();
 });
 
-test('goes on from an applied text while the concept cannot be read again, and hides no focus (#596)', async ({
+test('changes nothing while the concept cannot be read after an edit, and hides no focus (#596)', async ({
   page,
 }) => {
   const details = page.getByRole('complementary', { name: 'Details' });
@@ -206,25 +208,23 @@ test('goes on from an applied text while the concept cannot be read again, and h
   await detailsRead(details);
   const field = details.getByRole('textbox', { name: 'Documentation' });
   const stored = await field.inputValue();
-  /** Types at the end of the text, and applies it. */
-  const apply = async (text: string) => {
-    const answered = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' && response.url().endsWith('/operations'),
-    );
-    await field.press('ControlOrMeta+End');
-    await field.pressSequentially(text);
-    await field.press('ControlOrMeta+Enter');
-    expect((await answered).status()).toBe(200);
-  };
 
   const answerAgain = await stopAnswering(page, '**/api/models/*/concepts/**');
-  await apply(' One.');
+  const answered = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && response.url().endsWith('/operations'),
+  );
+  await field.press('ControlOrMeta+End');
+  await field.pressSequentially(' One.');
+  await field.press('ControlOrMeta+Enter');
+  expect((await answered).status()).toBe(200);
   const note = notReadAgain(details);
   await expect(note).toBeVisible();
-  await expect(field).toHaveValue(`${stored} One.`);
-  await apply(' Two.');
-  await expect(field).toHaveValue(`${stored} One. Two.`);
+  // What was read before the edit, as the note says; the edit is stored, and can be undone.
+  await expect(field).toHaveValue(stored);
+  await expect(field).not.toBeEditable();
+  await expect(details.getByRole('combobox', { name: 'Specialization' })).toBeDisabled();
+  await expect(details.getByRole('button', { name: 'New', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Undo Change Documentation' })).toBeEnabled();
 
   // Through the whole sheet by the keyboard: the note lies over the lower edge of what scrolls.
   await details.getByRole('textbox', { name: 'Name' }).focus();
@@ -242,5 +242,6 @@ test('goes on from an applied text while the concept cannot be read again, and h
   await answerAgain();
   await returnAfterAMinute(page);
   await expect(note).toHaveCount(0);
-  await expect(field).toHaveValue(`${stored} One. Two.`);
+  await expect(field).toHaveValue(`${stored} One.`);
+  await expect(field).toBeEditable();
 });

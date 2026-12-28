@@ -12,11 +12,13 @@
 // SWT's colour and font dialogs are platform widgets; the browser's colour picker and the dialog of
 // FontDialog.tsx take their place. `FormatControlView` draws a control of the style that both shells
 // share (`views/styleControls.ts`) with these; the rules of the colour picker and of the number
-// field are both shells' too (`model/colourPicker.ts`, `model/numberField.ts`, #305).
+// field are both shells' too (`model/colourPicker.ts`, `model/numberField.ts`, #305). All of them wait
+// while the panel could not be read again (`KeptContent.tsx`, #596).
 
 import { useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useKept } from '../../KeptContent.tsx';
 import type { MenuAction, MenuEntry } from '../../menu/ContextMenu.tsx';
 import { MenuButton } from '../../menu/MenuButton.tsx';
 import { NO_COLOUR, useColourPicker } from '../../model/colourPicker.ts';
@@ -80,7 +82,7 @@ export function ColourControl({
           className={styles.swatchInput}
           data-blank={colour === undefined ? 'true' : undefined}
           aria-label={t('properties.component.chooseColour', { label: label.replace(/:$/, '') })}
-          disabled={disabled}
+          disabled={useKept() || disabled}
           defaultValue={colour ?? NO_COLOUR}
         />
         <span className={styles.colourText}>
@@ -116,7 +118,6 @@ export function SpinnerControl({
   min,
   max,
   step = 1,
-  waits = false,
   onDraft,
   onValue,
 }: {
@@ -125,12 +126,10 @@ export function SpinnerControl({
   min: number;
   max: number;
   step?: number;
-  /** Whether no new value begins now; one that is being typed goes on. */
-  waits?: boolean;
   onDraft?: (() => void) | undefined;
   onValue: (value: number) => void;
 }) {
-  const { text, typed, change, commit, leave } = useNumberField(value, {
+  const { text, change, commit, leave } = useNumberField(value, {
     min,
     max,
     onStart: onDraft,
@@ -166,7 +165,7 @@ export function SpinnerControl({
         min={min}
         max={max}
         step={step}
-        disabled={waits && !typed}
+        readOnly={useKept()}
         value={text}
         onChange={(event) => {
           change(event.currentTarget.value);
@@ -204,7 +203,7 @@ export function ChoiceControl({
       <select
         className={styles.input}
         aria-label={label.replace(/:$/, '')}
-        disabled={disabled}
+        disabled={useKept() || disabled}
         value={String(value)}
         onChange={(event) => {
           const chosen = Number(event.currentTarget.value);
@@ -235,6 +234,7 @@ export function ToggleControl({
   options: readonly { readonly value: number; readonly label: string }[];
   onValue: (value: number) => void;
 }) {
+  const kept = useKept();
   return (
     <Field label={label}>
       <span className={styles.toggles} role="group" aria-label={label.replace(/:$/, '')}>
@@ -243,6 +243,7 @@ export function ToggleControl({
             key={option.value}
             type="button"
             className={styles.toggle}
+            disabled={kept}
             aria-pressed={option.value === value}
             onClick={() => {
               if (option.value !== value) {
@@ -273,6 +274,7 @@ export function CheckControl({
       <input
         type="checkbox"
         aria-label={label.replace(/:$/, '')}
+        disabled={useKept()}
         checked={checked}
         onChange={(event) => {
           onChecked(event.currentTarget.checked);
@@ -290,7 +292,6 @@ export function FontControl({
   label,
   text,
   isDefault,
-  waits,
   onOpen,
   onDefault,
 }: {
@@ -298,8 +299,6 @@ export function FontControl({
   /** The font as the button shows it, such as "Arial 11 Bold". */
   text: string;
   isDefault: boolean;
-  /** Whether the font dialog does not open now. */
-  waits: boolean;
   onOpen: () => void;
   onDefault: () => void;
 }) {
@@ -310,8 +309,8 @@ export function FontControl({
         <button
           type="button"
           className={styles.fontButton}
+          disabled={useKept()}
           aria-label={t('properties.component.chooseFont')}
-          disabled={waits}
           onClick={onOpen}
         >
           {text}
@@ -340,6 +339,7 @@ export function FontControl({
  * the Figure and Image tabs draw a figure and an image themselves (`figureImageSections.tsx`).
  */
 export function FormatControlView({ control }: { control: StyleControl }) {
+  const kept = useKept();
   switch (control.kind) {
     case 'colour':
       return (
@@ -380,7 +380,6 @@ export function FormatControlView({ control }: { control: StyleControl }) {
           min={control.min}
           max={control.max}
           step={control.step}
-          waits={control.waits}
           onDraft={control.onDraft}
           onValue={control.onValue}
         />
@@ -401,8 +400,8 @@ export function FormatControlView({ control }: { control: StyleControl }) {
               <label key={item.id} className={styles.check}>
                 <input
                   type="checkbox"
+                  disabled={kept}
                   checked={item.checked}
-                  disabled={control.disabled}
                   onChange={(event) => {
                     item.onChecked(event.currentTarget.checked);
                   }}
@@ -419,7 +418,6 @@ export function FormatControlView({ control }: { control: StyleControl }) {
           label={control.label}
           text={control.text}
           isDefault={control.isDefault}
-          waits={control.waits}
           onOpen={control.onOpen}
           onDefault={control.onDefault}
         />

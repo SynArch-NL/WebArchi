@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
+import { NotReadAgain, useKept } from '../KeptContent.tsx';
 import { currentPasswordMessage } from '../session/CurrentPassword.tsx';
 import sessionStyles from '../session/Session.module.css';
 import { NewAddressHint, useNoNewAddress } from './NewAddressHint.tsx';
@@ -352,8 +353,9 @@ export function UserDialog({
             {saveMessage(failure, t)}
           </p>
         )}
+        <NotReadAgain dialog />
         <div className={dialogStyles.buttons}>
-          <button type="submit" className={dialogStyles.button} disabled={pending}>
+          <button type="submit" className={dialogStyles.button} disabled={useKept() || pending}>
             {user === undefined
               ? pending
                 ? t('admin.userDialog.creating')

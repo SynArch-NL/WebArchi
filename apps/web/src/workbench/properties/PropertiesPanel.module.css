@@ -105,9 +105,9 @@
 }
 
 /* A control that waits by itself, and not with the fields of a reader, which stay easy to read. */
-.input[disabled],
-.fontButton[disabled] {
+.page :is(button, select)[disabled] {
   color: var(--color-muted);
+  cursor: default;
 }
 
 .documentation {

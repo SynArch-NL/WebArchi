@@ -43,6 +43,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
   const { failed, unanswered } = panelReads(grants);
   const items = failed === undefined ? grants.data?.items : undefined;
   const found = panelReads(directory);
+  const kept = unanswered.length + found.unanswered.length > 0;
   const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
 
   const modal = useModalDialog(onClose);
@@ -93,7 +94,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
                   <select
                     aria-label={t('access.roleOf', { name: grant.user.displayName })}
                     value={grant.role}
-                    disabled={give.isPending || take.isPending}
+                    disabled={kept || give.isPending || take.isPending}
                     onChange={(event) => {
                       give.mutate({
                         modelId,
@@ -115,7 +116,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
                     type="button"
                     className={dialogStyles.button}
                     aria-label={t('access.removeFrom', { name: grant.user.displayName })}
-                    disabled={give.isPending || take.isPending}
+                    disabled={kept || give.isPending || take.isPending}
                     onClick={() => {
                       take.mutate({ modelId, userId: grant.user.id });
                     }}
@@ -178,6 +179,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
           <div className={styles.give}>
             <select
               aria-label={t('access.giveTo', { name: chosen.name })}
+              disabled={kept}
               value={role}
               onChange={(event) => {
                 setRole(event.currentTarget.value as GrantRole);
@@ -192,7 +194,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
             <button
               type="button"
               className={dialogStyles.button}
-              disabled={give.isPending}
+              disabled={kept || give.isPending}
               onClick={() => {
                 give.mutate(
                   { modelId, userId: chosen.id, role },

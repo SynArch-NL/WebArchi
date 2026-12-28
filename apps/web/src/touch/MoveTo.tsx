@@ -171,7 +171,7 @@ function Folders({
         <button
           type="button"
           className={cls('primary')}
-          disabled={!allowed}
+          disabled={!allowed || unanswered.length > 0}
           onClick={() => {
             move([object], here);
             onDone();

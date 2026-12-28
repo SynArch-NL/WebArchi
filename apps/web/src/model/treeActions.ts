@@ -38,14 +38,19 @@ export type TreeActionId =
   | 'properties'
   | NewId;
 
-/** The actions of the tree that change the model; a reader gets none of them (ADR-0016). */
-const EDIT_ACTIONS: ReadonlySet<string> = new Set([
+/** The actions that edit what the tree shows, besides New ▸. */
+const EDITS_SHOWN: ReadonlySet<string> = new Set([
   'cut',
   'paste',
   'delete',
   'duplicate',
   'rename',
   'generateView',
+]);
+
+/** The actions of the tree that change the model; a reader gets none of them (ADR-0016). */
+const EDIT_ACTIONS: ReadonlySet<string> = new Set([
+  ...EDITS_SHOWN,
   'propertiesManager',
   'specializationsManager',
   'import:model',
@@ -67,6 +72,10 @@ export function refusedTreeAction(
     (!options.isOwner && action === 'saveAsTemplate')
   );
 }
+
+/** Whether an action edits what the tree shows, so that it waits until that is read again (#596). */
+export const editsShown = (action: string): boolean =>
+  action.startsWith('new:') || EDITS_SHOWN.has(action);
 
 /** What New ▸ creates: a folder, an element of a class or of a specialization, or a view. */
 export type NewId =

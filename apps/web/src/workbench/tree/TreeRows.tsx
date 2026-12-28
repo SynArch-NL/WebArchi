@@ -36,6 +36,7 @@ import { useTranslation } from 'react-i18next';
 import { useModel } from '../../api/queries.ts';
 import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon, MenuIcon } from '../../icons.tsx';
+import { useKept } from '../../KeptContent.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import { openFindReplace } from '../../model/findReplace.ts';
@@ -65,7 +66,12 @@ import {
 } from '../../model/treeItems.ts';
 import { selectionOf } from './items.ts';
 import styles from './ModelTree.module.css';
-import { refusedTreeAction, type NewId, type TreeActionId } from '../../model/treeActions.ts';
+import {
+  editsShown,
+  refusedTreeAction,
+  type NewId,
+  type TreeActionId,
+} from '../../model/treeActions.ts';
 import { menuProfiles, treeMenu, type MenuItemState, type MenuProfile } from './treeMenu.ts';
 import { useEditingActions } from '../../editing/EditingContext.tsx';
 
@@ -444,6 +450,8 @@ export function TreeRows({
   const { modelId, activeView, showPanel, canEdit, isOwner, reveal, openView, closeViews } =
     useWorkbench();
   const { notice } = useEditingActions();
+  /** Whether the tree could not be read again, so that what edits its content waits (#596). */
+  const waits = useKept();
   const client = useQueryClient();
   const model = useModel(modelId);
   const profiles: readonly MenuProfile[] = menuProfiles(modelId, model.data?.profiles);
@@ -549,6 +557,9 @@ export function TreeRows({
       notice(t('workbench.readOnly'));
       return;
     }
+    if (waits && editsShown(action)) {
+      return;
+    }
     if (action.startsWith('new:')) {
       const target = newPlace();
       if (target !== undefined) {
@@ -612,6 +623,8 @@ export function TreeRows({
       case 'rename': {
         const [only] = selection;
         if (selection.length === 1 && only !== undefined) {
+          // One that was left while the tree could not be read again still has its name (#596).
+          rename.commit();
           rename.start(only.getItemData(), only.getId());
         }
         break;
@@ -811,6 +824,7 @@ export function TreeRows({
                   value={rename.renaming.value}
                   // The field takes the focus when the rename starts, as Archi's cell editor does.
                   autoFocus
+                  readOnly={waits}
                   onFocus={(event) => {
                     event.currentTarget.select();
                   }}
@@ -821,13 +835,20 @@ export function TreeRows({
                     event.stopPropagation();
                     if (event.key === 'Enter') {
                       event.preventDefault();
-                      endRename(true);
+                      if (!waits) {
+                        endRename(true);
+                      }
                     } else if (event.key === 'Escape') {
                       event.preventDefault();
                       endRename(false);
                     }
                   }}
-                  onBlur={rename.commit}
+                  // A name that is typed stays while the tree could not be read again (#596).
+                  onBlur={() => {
+                    if (!waits) {
+                      rename.commit();
+                    }
+                  }}
                   onClick={(event) => {
                     event.stopPropagation();
                   }}
@@ -861,6 +882,7 @@ export function TreeRows({
             canPaste: pasteTarget() !== undefined,
             canEdit,
             isOwner,
+            waits,
           })}
           at={menuAt}
           icon={(type) => <MenuIcon icon={type} />}

@@ -20,6 +20,7 @@ import { imageUrl } from '../api/queries.ts';
 import { FontDialog } from '../dialog/FontDialog.tsx';
 import { ImageGalleryDialog } from '../dialog/ImageGalleryDialog.tsx';
 import { useEditingActions } from '../editing/EditingContext.tsx';
+import { useKept } from '../KeptContent.tsx';
 import { NO_COLOUR, useColourPicker } from '../model/colourPicker.ts';
 import { expressionOf } from '../model/labelPreview.ts';
 import { formatSelection } from '../views/componentEdits.ts';
@@ -189,16 +190,20 @@ function ImageField({
   );
 }
 
-/** A control of the style, as the touch shell draws it; a reader's is read-only. */
+/**
+ * A control of the style, as the touch shell draws it; a reader's is read-only, and so is that of a view
+ * that could not be read again (`KeptContent.tsx`, #596).
+ */
 export function StyleField({
   modelId,
   control,
-  readOnly = false,
+  readOnly: reads = false,
 }: {
   modelId: string;
   control: StyleControl;
   readOnly?: boolean;
 }) {
+  const readOnly = useKept() || reads;
   switch (control.kind) {
     case 'colour':
       return <ColourField control={control} readOnly={readOnly} />;
@@ -250,7 +255,6 @@ export function StyleField({
           max={control.max}
           step={control.step}
           readOnly={readOnly}
-          waits={control.waits}
           onStart={control.onDraft}
           onCommit={control.onValue}
         />
@@ -272,7 +276,7 @@ export function StyleField({
               key={item.id}
               label={plain(item.label)}
               checked={item.checked}
-              disabled={readOnly || control.disabled}
+              disabled={readOnly}
               onChange={item.onChecked}
             />
           ))}
@@ -303,7 +307,7 @@ function FontField({
           type="button"
           className={cls('segment')}
           aria-label={t('touch.style.chooseFont', { font: control.text })}
-          disabled={readOnly || control.waits}
+          disabled={readOnly}
           onClick={control.onOpen}
         >
           {control.text}

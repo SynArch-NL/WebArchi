@@ -590,12 +590,14 @@ describe("the model's own fields while the model cannot be read (#580)", () => {
     expect(failures()).toEqual(['The model could not be read again: The app-api is starting']);
     expect(field.isConnected).toBe(true);
     expect(field.value).toBe('A purpose being typed');
+    expect(field.readOnly).toBe(true);
 
     answerAgain();
     await pass(READ_AGAIN_MS);
     expect(failures()).toEqual([]);
     expect(field.isConnected).toBe(true);
     expect(field.value).toBe('A purpose being typed');
+    expect(field.readOnly).toBe(false);
   });
 
   it("keep the table of the model's user properties, and the dialog that it opened", async () => {

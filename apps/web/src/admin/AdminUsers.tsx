@@ -51,6 +51,7 @@ export function AdminUsers() {
   const { status, setStatus } = screen;
   const { failed, unanswered } = panelReads(users);
   const read = failed === undefined && users.data !== undefined;
+  const kept = unanswered.length > 0;
   const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
 
   if (!admin) {
@@ -87,6 +88,7 @@ export function AdminUsers() {
             <button
               type="button"
               className={styles.primary}
+              disabled={kept}
               onClick={() => {
                 setDialog({ kind: 'new' });
               }}
@@ -96,7 +98,7 @@ export function AdminUsers() {
             <button
               type="button"
               className={styles.secondary}
-              disabled={screen.cleaningUp}
+              disabled={kept || screen.cleaningUp}
               onClick={screen.cleanUp}
             >
               {t('admin.users.cleanup')}
@@ -186,6 +188,7 @@ export function AdminUsers() {
                             <button
                               type="button"
                               className={screenStyles.link}
+                              disabled={kept}
                               aria-label={t('admin.users.editUser', { name: user.displayName })}
                               onClick={() => {
                                 setDialog({ kind: 'edit', user });
@@ -197,6 +200,7 @@ export function AdminUsers() {
                               <button
                                 type="button"
                                 className={screenStyles.link}
+                                disabled={kept}
                                 aria-label={t('admin.users.setPasswordOf', {
                                   name: user.displayName,
                                 })}
@@ -227,7 +231,7 @@ export function AdminUsers() {
                               aria-label={t('admin.users.endSessionsOf', {
                                 name: user.displayName,
                               })}
-                              disabled={screen.endingSessions}
+                              disabled={kept || screen.endingSessions}
                               onClick={() => {
                                 screen.endSessionsOf(user);
                               }}
@@ -238,6 +242,7 @@ export function AdminUsers() {
                               <button
                                 type="button"
                                 className={screenStyles.link}
+                                disabled={kept}
                                 aria-label={t('admin.users.deleteUser', {
                                   name: user.displayName,
                                 })}

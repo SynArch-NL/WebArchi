@@ -1,10 +1,12 @@
 // A modal question, as Archi asks with MessageDialog.openQuestion: a title, the question, and
 // Yes and No, with Yes in focus. Escape answers No. The content may add more below the question,
-// such as what a delete takes along.
+// such as what a delete takes along. While what the answer would change could not be read again, the
+// answer that goes ahead waits, with the note about it (`KeptContent.tsx`, #596).
 
 import { useId, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { NotReadAgain, useKept } from '../KeptContent.tsx';
 import styles from './ConfirmDialog.module.css';
 import { useModalDialog } from './useModalDialog.ts';
 
@@ -20,6 +22,8 @@ export interface ConfirmDialogProps {
   readonly single?: boolean;
   /** Whether the answer that goes ahead is not possible yet, as a wizard's Finish without a file. */
   readonly confirmDisabled?: boolean;
+  /** Why what the answer would change could not be read again, besides the panel around the dialog. */
+  readonly unanswered?: readonly Error[];
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }
@@ -32,6 +36,7 @@ export function ConfirmDialog({
   cancelLabel,
   single = false,
   confirmDisabled = false,
+  unanswered,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -55,12 +60,13 @@ export function ConfirmDialog({
         {question}
       </p>
       {children}
+      <NotReadAgain dialog unanswered={unanswered} />
       <div className={styles.buttons}>
         <button
           ref={confirm}
           type="button"
           className={styles.button}
-          disabled={confirmDisabled}
+          disabled={useKept(unanswered) || confirmDisabled}
           onClick={onConfirm}
         >
           {confirmLabel ?? t('dialog.yes')}

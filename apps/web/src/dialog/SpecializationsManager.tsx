@@ -165,6 +165,7 @@ export function SpecializationsManager({
   // The working copy starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...profilesQuery(modelId), refetchOnMount: 'always' });
   const { failed, unanswered } = panelReads(read);
+  const kept = unanswered.length > 0;
   const modal = useModalDialog(onClose);
   const titleId = useId();
   const [rows, setRows] = useState<Row[] | undefined>(undefined);
@@ -211,8 +212,8 @@ export function SpecializationsManager({
   const all = rows ?? [];
   const chosen = all.filter((row) => selected.includes(row.id));
   const canChoose =
-    chosen.length > 0 && chosen.every((row) => canHaveProfileImage(row.conceptType));
-  const canRemove = chosen.some((row) => row.imagePath !== undefined);
+    !kept && chosen.length > 0 && chosen.every((row) => canHaveProfileImage(row.conceptType));
+  const canRemove = !kept && chosen.some((row) => row.imagePath !== undefined);
   const [first] = chosen;
   const update = (id: string, change: (row: Row) => Row) => {
     setRows((current) => current?.map((row) => (row.id === id ? change(row) : row)));
@@ -316,6 +317,7 @@ export function SpecializationsManager({
                         className={styles.cell}
                         aria-label={c('nameOf', { name: row.name })}
                         defaultValue={row.name}
+                        readOnly={kept}
                         autoFocus={focusName === row.id}
                         onFocus={(event) => {
                           if (focusName === row.id) {
@@ -350,7 +352,7 @@ export function SpecializationsManager({
                         aria-label={c('typeOf', { name: row.name })}
                         value={row.conceptType}
                         // The type of a specialization in use stays (TypeCellEditingSupport).
-                        disabled={row.usage > 0}
+                        disabled={kept || row.usage > 0}
                         onChange={(event) => {
                           const type = event.currentTarget.value;
                           if (canChangeProfileType(all, row, type, row.usage > 0)) {
@@ -378,13 +380,13 @@ export function SpecializationsManager({
             </table>
           </div>
           <div className={styles.side}>
-            <button type="button" className={dialogStyles.button} onClick={addNew}>
+            <button type="button" className={dialogStyles.button} disabled={kept} onClick={addNew}>
               {c('new')}
             </button>
             <button
               type="button"
               className={dialogStyles.button}
-              disabled={chosen.length === 0}
+              disabled={kept || chosen.length === 0}
               onClick={() => {
                 setAsking(true);
               }}
@@ -430,7 +432,7 @@ export function SpecializationsManager({
         <button
           type="button"
           className={dialogStyles.button}
-          disabled={rows === undefined || choosing > 0}
+          disabled={kept || rows === undefined || choosing > 0}
           onClick={apply}
         >
           {c('ok')}

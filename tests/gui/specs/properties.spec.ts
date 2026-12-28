@@ -53,7 +53,7 @@ test('shows the analysis of a concept, and a relation in the tree on a double cl
   ).toBeVisible();
 });
 
-test('keeps a text that is typed, with its caret, while the concept cannot be read again (#596)', async ({
+test('keeps a text that is typed, with its caret, and changes nothing while the concept cannot be read again (#596)', async ({
   page,
 }) => {
   await selectClient(page);
@@ -73,11 +73,18 @@ test('keeps a text that is typed, with its caret, while the concept cannot be re
   await returnAfterAMinute(page);
   await expect(notReadAgain(page)).toBeVisible();
   await goesOn();
+  await expect(field).not.toBeEditable();
+  await expect(page.getByRole('combobox', { name: 'Specialization:' })).toBeDisabled();
+  await page.keyboard.type('more');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await goesOn();
+  await expect(page.getByRole('button', { name: /^Undo/ })).toBeDisabled();
 
   await answerAgain();
   await returnAfterAMinute(page);
   await expect(notReadAgain(page)).toHaveCount(0);
   await goesOn();
+  await expect(field).toBeEditable();
   // As it was, so that leaving the field changes nothing in the demo model.
   await field.fill(stored);
 });

@@ -14,7 +14,7 @@ import { panelReads } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
-import { NotReadAgain } from '../KeptContent.tsx';
+import { NotReadAgain, useKept } from '../KeptContent.tsx';
 import styles from '../Screen.module.css';
 import { currentPasswordMessage } from '../session/CurrentPassword.tsx';
 import sessionStyles from '../session/Session.module.css';
@@ -39,11 +39,14 @@ function addressOf(
 export function LinkAttemptDialog({
   attempt,
   users,
+  unanswered,
   onClose,
   onLinked,
 }: {
   readonly attempt: AttemptRecord;
   readonly users: readonly DirectoryEntry[];
+  /** Why the attempts could not be read again. */
+  readonly unanswered?: readonly Error[];
   readonly onClose: () => void;
   readonly onLinked: (user: DirectoryEntry) => void;
 }) {
@@ -54,6 +57,7 @@ export function LinkAttemptDialog({
   const [currentPassword, setCurrentPassword] = useState('');
   const own = useSessionUser()?.id === userId;
   const link = useLinkIdentity();
+  const kept = useKept(unanswered);
   const modal = useModalDialog(onClose, { first: select });
 
   return (
@@ -120,11 +124,12 @@ export function LinkAttemptDialog({
               t('admin.attempts.linkFailed', { message: messageOf(link.error) })}
           </p>
         )}
+        <NotReadAgain dialog unanswered={unanswered} />
         <div className={dialogStyles.buttons}>
           <button
             type="submit"
             className={dialogStyles.button}
-            disabled={link.isPending || userId === ''}
+            disabled={kept || link.isPending || userId === ''}
           >
             {link.isPending ? t('admin.attempts.linking') : t('admin.attempts.linkSubmit')}
           </button>
@@ -154,6 +159,7 @@ export function AttemptsPanel({
   const attempts = useAttempts();
   const { failed, unanswered } = panelReads(attempts);
   const read = failed === undefined && attempts.data !== undefined;
+  const kept = unanswered.length > 0;
   const [linking, setLinking] = useState<AttemptRecord | undefined>();
   const dateFormat = new Intl.DateTimeFormat(i18n.language, {
     dateStyle: 'medium',
@@ -200,6 +206,7 @@ export function AttemptsPanel({
                   <button
                     type="button"
                     className={styles.link}
+                    disabled={kept}
                     aria-label={t('admin.attempts.linkOf', { subject: attempt.subject })}
                     onClick={() => {
                       setLinking(attempt);
@@ -210,6 +217,7 @@ export function AttemptsPanel({
                   <button
                     type="button"
                     className={styles.link}
+                    disabled={kept}
                     aria-label={t('admin.attempts.newUserOf', { subject: attempt.subject })}
                     onClick={() => {
                       onNewUser(attempt);
@@ -228,6 +236,7 @@ export function AttemptsPanel({
         <LinkAttemptDialog
           attempt={linking}
           users={users}
+          unanswered={unanswered}
           onClose={() => {
             setLinking(undefined);
           }}

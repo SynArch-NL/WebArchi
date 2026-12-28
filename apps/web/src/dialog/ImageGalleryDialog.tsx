@@ -19,7 +19,7 @@ import { panelReads } from '../api/panelReads.ts';
 import { imageUrl, modelImagesQuery, useModel, useModels } from '../api/queries.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import type { ImageChoice } from '../editing/imageChoice.ts';
-import { NotReadAgain } from '../KeptContent.tsx';
+import { NotReadAgain, useKept } from '../KeptContent.tsx';
 import styles from './ConfirmDialog.module.css';
 import { useModalDialog } from './useModalDialog.ts';
 
@@ -52,6 +52,7 @@ export function ImageGalleryDialog({
   const [source, setSource] = useState(modelId);
   const images = useQuery(modelImagesQuery(source));
   const { failed, unanswered } = panelReads(images);
+  const kept = useKept(unanswered);
   const [chosen, setChosen] = useState<string | null>(current);
   const [size, setSize] = useState(120);
 
@@ -61,9 +62,11 @@ export function ImageGalleryDialog({
       values,
     );
   const choose = (path: string) => {
-    onChoose(
-      source === modelId ? { kind: 'stored', path } : { kind: 'model', modelId: source, path },
-    );
+    if (!kept) {
+      onChoose(
+        source === modelId ? { kind: 'stored', path } : { kind: 'model', modelId: source, path },
+      );
+    }
   };
   const confirm = () => {
     if (chosen !== null) {
@@ -81,7 +84,9 @@ export function ImageGalleryDialog({
     ...others.map((other) => ({ id: other.id, name: other.name })),
   ];
   const openFile = () => {
-    file.current?.click();
+    if (!kept) {
+      file.current?.click();
+    }
   };
   /** Shows the images of a model, with the current image chosen in the open model. */
   const show = (id: string) => {
@@ -149,6 +154,7 @@ export function ImageGalleryDialog({
               role="option"
               tabIndex={0}
               aria-selected={false}
+              aria-disabled={kept}
               className={styles.source}
               data-open-file=""
               onClick={openFile}
@@ -171,7 +177,7 @@ export function ImageGalleryDialog({
             onChange={(event) => {
               const [picked] = event.currentTarget.files ?? [];
               event.currentTarget.value = '';
-              if (picked !== undefined) {
+              if (picked !== undefined && !kept) {
                 onChoose({ kind: 'file', file: picked });
               }
             }}
@@ -230,7 +236,7 @@ export function ImageGalleryDialog({
           <button
             type="button"
             className={styles.button}
-            disabled={selected === undefined || selected.used}
+            disabled={kept || selected === undefined || selected.used}
             title={c('deleteHint')}
             onClick={() => {
               if (selected !== undefined && !selected.used) {
@@ -248,7 +254,7 @@ export function ImageGalleryDialog({
         <button
           type="button"
           className={styles.button}
-          disabled={chosen === null}
+          disabled={kept || chosen === null}
           onClick={confirm}
         >
           {c('ok')}

@@ -19,15 +19,9 @@
 // returns to the window, after an edit or a change by someone else that concerns it, and when it is
 // next shown. The note goes with the answer.
 //
-// What stays may be old. An edit made on it that carries versions carries those that it shows, so that
-// it conflicts with a change by someone else, but is moved on over an own edit (`own-versions.ts` of
-// `@webarchi/editing`). So that it does not take an own edit back that is not read yet:
-// - a field, a number, and a colour go on showing what was applied in them (`model/appliedValue.ts`);
-// - a control that stores the whole of a value of which it changes a part waits for an answer: those of
-//   a legend, the line and the arrows of a connection, the font dialog (`views/styleControls.ts`), and a
-//   cell of the classic table of properties.
-// An action that names its object by a number that another one can have by now waits too
-// (`users/IdentitiesDialog.tsx`).
+// What stays may be old, so nothing can be changed in it until it is read again (`KeptContent.tsx`). An
+// edit that was made just before the read that fails is stored, but shows only with the next answer: till
+// then a field shows the value that was read, as the note says.
 
 import { onlineManager, type Query, type UseQueryResult } from '@tanstack/react-query';
 import { AppApiError } from '@webarchi/app-api-client';

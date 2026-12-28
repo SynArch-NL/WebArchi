@@ -43,6 +43,7 @@ export function ModelLibrary() {
   const { t, i18n } = useTranslation();
   const models = useModels();
   const { failed, unanswered } = panelReads(models);
+  const kept = unanswered.length > 0;
   const items = failed === undefined ? models.data?.items : undefined;
   const imports = useFileImport();
   const create = useNewModel();
@@ -72,7 +73,7 @@ export function ModelLibrary() {
   const onFile = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (file !== undefined) {
+    if (file !== undefined && !kept) {
       imports.importFile(file);
     }
   };
@@ -99,7 +100,7 @@ export function ModelLibrary() {
             <button
               type="button"
               className={styles.secondary}
-              disabled={create.emptyPending}
+              disabled={kept || create.emptyPending}
               onClick={create.empty}
             >
               {t('library.newModel')}
@@ -107,7 +108,7 @@ export function ModelLibrary() {
             <button
               type="button"
               className={styles.secondary}
-              disabled={create.templatePending}
+              disabled={kept || create.templatePending}
               onClick={() => {
                 setTemplates('gallery');
               }}
@@ -117,7 +118,7 @@ export function ModelLibrary() {
             <button
               type="button"
               className={styles.primary}
-              disabled={imports.pending}
+              disabled={kept || imports.pending}
               onClick={() => fileInput.current?.click()}
             >
               {t('library.import')}
@@ -127,6 +128,7 @@ export function ModelLibrary() {
               type="file"
               accept=".archimate,.xml,.architemplate"
               className={styles.fileInput}
+              disabled={kept}
               aria-label={t('library.import')}
               onChange={onFile}
             />
@@ -273,7 +275,7 @@ export function ModelLibrary() {
                             type="button"
                             className={screenStyles.link}
                             aria-label={t('library.deleteModel', { name: model.name })}
-                            disabled={deleteModel.isPending}
+                            disabled={kept || deleteModel.isPending}
                             onClick={() => {
                               setDeleting({ id: model.id, name: model.name });
                             }}
@@ -298,7 +300,7 @@ export function ModelLibrary() {
                             type="button"
                             className={screenStyles.link}
                             aria-label={t('library.giveMyselfTo', { name: model.name })}
-                            disabled={giveMyself.isPending}
+                            disabled={kept || giveMyself.isPending}
                             onClick={() => {
                               giveMyself.mutate({
                                 modelId: model.id,
@@ -383,6 +385,7 @@ export function ModelLibrary() {
         <ConfirmDialog
           title={t('library.deleteTitle')}
           question={t('library.deleteQuestion', { name: deleting.name })}
+          unanswered={unanswered}
           onConfirm={() => {
             setDeleting(undefined);
             setDeleted(deleting);

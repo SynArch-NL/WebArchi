@@ -2,7 +2,8 @@
 // (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/propertysections/), read-only:
 // a labelled field (`createNameControl` and friends), the documentation with its Markdown preview
 // (MarkdownControl), the user properties (UserPropertiesSection), "Model Relations"
-// (UsedInRelationshipsSection), and "Used in Views" (UsedInViewsSection).
+// (UsedInRelationshipsSection), and "Used in Views" (UsedInViewsSection). Its fields wait while their
+// panel could not be read again (`KeptContent.tsx`, #596).
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConceptViewsResponse, RelationsResponse } from '@webarchi/app-api-client';
@@ -12,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 
 import { readQuery, treePathQuery } from '../../api/queries.ts';
 import { ClassIcon } from '../../icons.tsx';
+import { useKept } from '../../KeptContent.tsx';
 import { useDraft } from '../../model/draft.ts';
 import { markdownQuery, savedPreview, savePreview } from '../../model/markdownPreview.ts';
 import { PreviewCut } from '../../model/PreviewCut.tsx';
@@ -50,13 +52,14 @@ export function TextField({
   readOnly?: boolean;
   onCommit: (value: string, version: string) => void;
 }) {
+  const kept = useKept();
   const { draft: text, change, commit, leave } = useDraft(value, version, onCommit);
   return (
     <Field label={label}>
       <input
         className={styles.input}
         value={text}
-        readOnly={readOnly}
+        readOnly={readOnly || kept}
         aria-label={label}
         onChange={(event) => {
           change(nameText(event.currentTarget.value));
@@ -93,6 +96,7 @@ export function SelectField({
   const select = (
     <select
       className={styles.input}
+      disabled={useKept()}
       value={value}
       aria-label={label}
       onChange={(event) => {
@@ -142,6 +146,7 @@ export function CheckField({
     <Field label={label}>
       <input
         type="checkbox"
+        disabled={useKept()}
         checked={checked}
         aria-label={label}
         onChange={(event) => {
@@ -184,6 +189,7 @@ export function Documentation({
   onCommit?: (text: string, version: string) => void;
 }) {
   const { t } = useTranslation();
+  const kept = useKept();
   const [preview, setPreview] = useState(savedPreview);
   const { draft, change, commit, leave } = useDraft(text, version, onCommit);
   // markdown-it and DOMPurify load only when a preview is asked for.
@@ -207,7 +213,7 @@ export function Documentation({
           <textarea
             id={id}
             className={styles.text}
-            readOnly={onCommit === undefined}
+            readOnly={onCommit === undefined || kept}
             value={draft}
             aria-label={label}
             onChange={(event) => {

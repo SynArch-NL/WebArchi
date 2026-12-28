@@ -17,7 +17,7 @@ export function InvalidIds({
 }: {
   modelId: string;
   entries: readonly InvalidIdObject[];
-  /** Whether a validation is under way, whose answer the entries are not yet. */
+  /** Whether a validation is under way, or the last one got no answer: the entries are from before. */
   fetching: boolean;
 }) {
   const { t } = useTranslation();

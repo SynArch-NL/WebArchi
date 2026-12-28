@@ -24,8 +24,9 @@ export const en = {
     unaddressableId:
       'No address can name the ID {{id}}. New ID in the Validator gives the object an ID that one can.',
     // Below what a panel, a list, or a dialog of either shell shows, when a later read of it gets no
-    // answer (#596). The open model's own read has its text at `workbench.notReadAgain`.
-    notReadAgain: 'This may be out of date. It could not be read again: {{message}}',
+    // answer (#596). Above the panels, `workbench.notReadAgain` tells of the open model's own read.
+    notReadAgain:
+      'This may be out of date, and nothing can be changed here until it is read again: {{message}}',
   },
   library: {
     heading: 'Models',

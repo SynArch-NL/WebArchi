@@ -260,7 +260,12 @@ export function ViewPicker({
               </SearchField>
               {canEdit ? (
                 <div className={cls('objectActions')}>
-                  <button type="button" className={cls('action', 'segmentAside')} onClick={onNew}>
+                  <button
+                    type="button"
+                    className={cls('action', 'segmentAside')}
+                    disabled={reads.unanswered.length > 0}
+                    onClick={onNew}
+                  >
                     {t('touch.views.new')}
                   </button>
                 </div>

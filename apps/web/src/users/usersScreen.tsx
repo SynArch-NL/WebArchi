@@ -17,12 +17,12 @@ import type { AttemptRecord, DirectoryEntry, UserWithPassword } from '@webarchi/
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { panelReads } from '../api/panelReads.ts';
+import { laterFailures, panelReads } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
-import { NotReadAgain } from '../KeptContent.tsx';
+import { KeptControls } from '../KeptContent.tsx';
 import styles from '../Screen.module.css';
 import { methodsOptions } from '../session/session.ts';
 import { useSessionUser } from '../session/SessionGate.tsx';
@@ -62,6 +62,7 @@ function DeleteUserDialog({
       title={t('admin.users.deleteTitle')}
       question={t('admin.users.deleteQuestion', { name: user.displayName })}
       confirmDisabled={owned.isPending || remove.isPending}
+      unanswered={unanswered}
       onConfirm={() => {
         remove.mutate({ userId: user.id }, { onSuccess: onDeleted });
       }}
@@ -91,7 +92,6 @@ function DeleteUserDialog({
           </>
         )
       ) : null}
-      <NotReadAgain dialog unanswered={unanswered} />
       {remove.isError ? (
         <p role="alert" className={styles.error}>
           {t('admin.users.deleteFailed', {
@@ -213,8 +213,20 @@ export function useUsersScreen() {
 
 export type UsersScreen = ReturnType<typeof useUsersScreen>;
 
-/** The dialog of the administration that is open, over either shell's screen. */
+/**
+ * The dialog of the administration that is open, over either shell's screen. It waits with the list of
+ * the users that it edits, but the identities, which go by a read of their own (#596).
+ */
 export function UsersDialogs({ screen }: { screen: UsersScreen }) {
+  const list = screen.dialog?.kind === 'identities' ? [] : laterFailures(screen.users);
+  return (
+    <KeptControls unanswered={list}>
+      <OpenDialog screen={screen} />
+    </KeptControls>
+  );
+}
+
+function OpenDialog({ screen }: { screen: UsersScreen }) {
   const { t } = useTranslation();
   const { dialog, me, providerName, setDialog, setStatus } = screen;
   const close = () => {

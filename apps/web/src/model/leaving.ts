@@ -15,8 +15,9 @@
 //   That last one still takes the user's own selection away, and what is typed there with it (#602).
 // - A field that goes while its places are as they were, or together with them, sends nothing and
 //   says nothing. Its object was deleted, a screen failed, the user may only read by now or not even
-//   that, or the session ended or is another user's. A panel whose later read gets no answer keeps its
-//   fields (`api/panelReads.ts`, #596).
+//   that, or the session ended or is another user's.
+// - Nor does a field that goes, for whatever reason, while its panel could not be read again
+//   (`KeptContent.tsx`, #596): nothing can be changed there. The panel keeps its fields until then.
 // - Whatever ended the typing before leaves nothing here: Enter, a blur, and Escape or back in the
 //   touch shell. A text that a refusal gave back is not being typed either.
 //
@@ -36,6 +37,7 @@ import {
 } from 'react';
 
 import { useEditingActions } from '../editing/EditingContext.tsx';
+import { useKept } from '../KeptContent.tsx';
 import { wentByItself } from '../routing.ts';
 import { useBackLayer } from '../shells/backLayers.tsx';
 
@@ -123,30 +125,32 @@ export function useUserSelection<T>(keyOf: (object: T) => string): {
 /**
  * Calls `leave` as the last render gave it, so with the object that the field was for, when the field
  * goes, or shows another object, because the user went to something else. It applies what is typed or
- * chosen, if anything is, as the edit of a field that goes (`EditingActions.leaving`). Answers a
- * function that does so at once.
+ * chosen, if anything is, as the edit of a field that goes (`EditingActions.leaving`). A field of a
+ * panel that could not be read again drops it. Answers a function that applies it at once.
  */
 export function useLeaving(leave: () => void, of = ''): () => void {
   const { leaving } = useEditingActions();
   const outer = useContext(PlacesContext);
+  const kept = useKept();
   const now = usePlace(of);
-  const drawn = useRef<{ readonly last: () => void; readonly places: Places }>({
-    last: leave,
-    places: outer,
-  });
+  const drawn = useRef<{
+    readonly last: () => void;
+    readonly places: Places;
+    readonly kept: boolean;
+  }>({ last: leave, places: outer, kept });
   // Of a render, every cleanup comes before the effects: this one still finds what the render before
   // left. A cleanup of a layout effect runs before the element leaves the page.
   useLayoutEffect(
     () => () => {
-      const { last, places } = drawn.current;
-      if (places.some((place) => place.now.shows && place.now.at !== place.at)) {
+      const { last, places, kept: dropped } = drawn.current;
+      if (!dropped && places.some((place) => place.now.shows && place.now.at !== place.at)) {
         leaving(last);
       }
     },
     [leaving, of],
   );
   useLayoutEffect(() => {
-    drawn.current = { last: leave, places: [...outer, { now, at: of }] };
+    drawn.current = { last: leave, places: [...outer, { now, at: of }], kept };
   });
   return () => {
     leaving(leave);

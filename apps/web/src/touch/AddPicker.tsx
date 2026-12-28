@@ -460,7 +460,8 @@ function PickerContent({
     create,
     notRead: (message) => t('touch.add.notCreated', { message }),
   });
-  const waits = waiting !== undefined;
+  // Nothing is added while the list could not be read again (#596), nor while something waits.
+  const waits = waiting !== undefined || reads.unanswered.length > 0;
   const add = (match: SearchNode, withConnections: boolean) => {
     if (waits) {
       return;
@@ -613,7 +614,7 @@ function PickerContent({
           aria-label={connect === undefined ? t('touch.add.search') : t('touch.connect.search')}
           value={text}
           // The name that was asked for is the one that is made.
-          isReadOnly={waits}
+          isReadOnly={waiting !== undefined}
           onChange={(value) => {
             setText(value);
             setAllMatches(false);

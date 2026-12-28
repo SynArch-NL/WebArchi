@@ -1,19 +1,19 @@
 # Commit summary: the review fixes of a panel that keeps what it shows (#596)
 
-The first own review of the pull request for #596. Seventeen findings stood after the check of each: one P1, six P2, and ten P3; none was refuted. Sixteen are fixed here. The seventeenth, about the scope of the issue, is with the owner.
+The first own review of the pull request for #596. Seventeen findings stood after the check of each: one P1, six P2, and ten P3; none was refuted. Sixteen are fixed. The seventeenth, about the scope of the issue, was for the owner.
 
-The second round of the review took a part of this back: the rule of values in `own-versions.ts`, the wider rule of when the editing is at rest, the edits of a legend, and the message that names the user's own change. What holds in their place for the findings 1 and 2 is in [the second summary](commit-summary-596-panel-keeps-content-review-fixes-2.md), and the statements about them are taken out here.
+The owner decided on 2026-12-28 that nothing can be changed in a panel until it is read again ([summary](commit-summary-596-panel-keeps-content-read-only.md)). That settles the findings 1 and 2, and the one about the scope. What this commit made for the first two has gone.
 
-The branch has `main` merged in, and the branch of #573 (pull request #616), which holds the branch of #571 (pull request #620). #573 made one rule of what a field shows around its edit, on which the first two fixes build.
+The branch has `main` merged in, and the branch of #573 (pull request #616), which holds the branch of #571 (pull request #620).
 
 ## Scope
 
-What a user can do in a panel that stays while its read gets no answer; which answers a panel remembers; and where the note stands.
+Which answers a panel remembers, and where the note stands.
 
 ## Findings
 
 1. **After an own edit, the kept field showed the text from before it, and the next text overwrote the stored one** (P1), and
-2. **a second change of a legend undid the first, and a number set back to what the control showed was not sent** (P2). Fixed since the second round, by another rule than the one of this commit.
+2. **a second change of a legend undid the first, and a number set back to what the control showed was not sent** (P2). Neither can be made: every control waits until the panel is read again.
 3. **The content that a `404` overtook came back, for several objects, when the tab was opened again** (P3), and
 4. **a `403` that came while the panel did not show was forgotten** (P3). The query client of the app remembers both for the query, whoever made the read (`apps/web/src/api/queryClient.ts`, `panelReads.ts`).
 5. **New Multiple... showed old property keys without a word** (P3). It has the note now, in both shells.
@@ -26,16 +26,15 @@ What a user can do in a panel that stays while its read gets no answer; which an
 12. **Two statements in ADR-0016** (P3): one pointed at the wrong point, and one said that every edit carries versions, which a change of property keys does not.
 13. **Two summaries of #571 were rewritten** (P3). They are as they were.
 
-### Not fixed
+### For the owner
 
-- **The change does more than its issue says** (P2): three more places, the held Unlink, and the issues that the touch Validator keeps. The owner has the choice in the issue. This change follows the first option there: the panel stays usable.
+- **The change does more than its issue says** (P2): three more places, the held Unlink, and the issues that the touch Validator keeps. The owner's decision holds for the comparable places too, and the issue names them.
 
 ## Tests
 
-- `apps/web/test/ownEditUnread.test.tsx`, new, against an app-api that stores the edits and compares their versions as the real one does. The second round wrote it anew.
 - `keptContent.test.tsx` and `keptPlaces.test.tsx`: the findings 3 to 11.
-- `tests/gui/specs/touch-shell-sheet.spec.ts`: a second text on a concept that cannot be read, and a walk by the keyboard through the sheet, in which the note covers no control with the focus.
-- Mutations: 37 one-line changes. Each failed a test; those of the parts that were taken back went with them.
+- `tests/gui/specs/touch-shell-sheet.spec.ts`: a walk by the keyboard through the sheet of a concept that cannot be read, in which the note covers no control with the focus.
+- Mutations: 37 one-line changes, each of which failed a test.
 
 ## Validation
 
@@ -47,4 +46,4 @@ What a user can do in a panel that stays while its read gets no answer; which an
 
 ## Known limitations and follow-up
 
-The limitations are those of [the second summary](commit-summary-596-panel-keeps-content-review-fixes-2.md).
+The limitations are those of [the summary of what waits](commit-summary-596-panel-keeps-content-read-only.md).

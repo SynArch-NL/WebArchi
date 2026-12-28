@@ -36,7 +36,7 @@ export interface NewModelFromTemplateDialogProps {
 }
 
 export function NewModelFromTemplateDialog({
-  busy,
+  busy: creating,
   onCreate,
   onOpenFile,
   onManage,
@@ -47,6 +47,8 @@ export function NewModelFromTemplateDialog({
   const titleId = useId();
   const templates = useTemplates();
   const { failed, unanswered } = panelReads(templates);
+  const kept = unanswered.length > 0;
+  const busy = creating || kept;
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [size, setSize] = useState(120);
   /** The thumbnail that the pointer shows of a template, and where it was last. */
@@ -123,7 +125,7 @@ export function NewModelFromTemplateDialog({
           <p className={styles.label}>{t('templates.newModel.templates')}</p>
           <ul className={styles.sources} aria-label={t('templates.newModel.templates')}>
             <li className={styles.source}>
-              <button type="button" className={own.linkButton} onClick={openFile}>
+              <button type="button" className={own.linkButton} disabled={kept} onClick={openFile}>
                 {t('templates.newModel.open')}
               </button>
             </li>
@@ -152,7 +154,7 @@ export function NewModelFromTemplateDialog({
             onChange={(event) => {
               const [picked] = event.currentTarget.files ?? [];
               event.currentTarget.value = '';
-              if (picked !== undefined) {
+              if (picked !== undefined && !kept) {
                 onOpenFile(picked);
               }
             }}

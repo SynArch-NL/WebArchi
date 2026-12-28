@@ -6,6 +6,7 @@
 // someone else read meanwhile conflicts rather than being overwritten. It also applies at a tap on
 // another object, which takes the field away (`model/leaving.ts`, #571), and Escape gives the typing
 // up, as back does. Their text is at least 16 pixels, so that a phone does not zoom into the field.
+// All of them wait while the panel around them could not be read again (`KeptContent.tsx`, #596).
 
 import { useQuery } from '@tanstack/react-query';
 import { nameText, xmlText } from '@webarchi/editing';
@@ -20,6 +21,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../icons.tsx';
+import { useKept } from '../KeptContent.tsx';
 import { useDraft } from '../model/draft.ts';
 import { markdownQuery, savedPreview, savePreview } from '../model/markdownPreview.ts';
 import { PreviewCut } from '../model/PreviewCut.tsx';
@@ -106,6 +108,7 @@ export function TextInput<Version>({
   onCommit: (text: string, version: Version) => void;
 }) {
   const id = useId();
+  const kept = useKept();
   const { draft, change, commit, leave, giveUp } = useDraft(value, version, onCommit);
   const input = useRef<HTMLInputElement>(null);
   // A field `selected` takes the focus with its text chosen when it shows. The dialog around it
@@ -157,7 +160,7 @@ export function TextInput<Version>({
         id={id}
         className={cls('input')}
         value={draft}
-        readOnly={readOnly}
+        readOnly={readOnly || kept}
         placeholder={placeholder}
         enterKeyHint="done"
         onChange={(event) => {
@@ -196,6 +199,7 @@ export function TextArea<Version>({
 }) {
   const { t } = useTranslation();
   const id = useId();
+  const kept = useKept();
   const [preview, setPreview] = useState(() => markdown && savedPreview());
   const { draft, change, commit, leave, giveUp } = useDraft(value, version, onCommit);
   const html = useQuery(markdownQuery(draft, preview));
@@ -231,7 +235,7 @@ export function TextArea<Version>({
           id={id}
           className={cls('input', 'textArea')}
           value={draft}
-          readOnly={readOnly}
+          readOnly={readOnly || kept}
           placeholder={placeholder}
           rows={4}
           onChange={(event) => {
@@ -259,7 +263,6 @@ export function NumberInput({
   max,
   step = 1,
   readOnly = false,
-  waits = false,
   onStart,
   onCommit,
 }: {
@@ -270,14 +273,12 @@ export function NumberInput({
   /** The step of the field's arrows, such as 5 for an opacity; any whole number may be typed. */
   step?: number;
   readOnly?: boolean;
-  /** Whether no new value begins now; one that is being typed goes on. */
-  waits?: boolean;
   /** Tells that a typing began, so that an edit can take the versions shown then. */
   onStart?: () => void;
   onCommit: (value: number) => void;
 }) {
   const id = useId();
-  const { text, typed, change, commit, leave, giveUp } = useNumberField(value, {
+  const { text, change, commit, leave, giveUp } = useNumberField(value, {
     min,
     max,
     onStart,
@@ -296,7 +297,6 @@ export function NumberInput({
         step={step}
         value={text}
         readOnly={readOnly}
-        disabled={waits && !typed}
         enterKeyHint="done"
         onChange={(event) => {
           change(event.currentTarget.value);
@@ -339,7 +339,7 @@ export function Choice({
         id={id}
         className={cls('input')}
         value={value}
-        disabled={disabled}
+        disabled={useKept() || disabled}
         onChange={(event) => {
           onChange(event.currentTarget.value);
         }}
@@ -373,7 +373,7 @@ export function Check({
       <input
         type="checkbox"
         checked={checked}
-        disabled={disabled}
+        disabled={useKept() || disabled}
         onChange={(event) => {
           onChange(event.currentTarget.checked);
         }}

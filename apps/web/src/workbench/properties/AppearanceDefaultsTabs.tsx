@@ -19,6 +19,7 @@ import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
+import { useKept } from '../../KeptContent.tsx';
 import {
   appearanceDefaultsEdit,
   COLOUR_GROUPS,
@@ -57,6 +58,7 @@ export function ColoursTab({
   const { t } = useTranslation();
   const translate = t as unknown as (key: string) => string;
   const set = useSetDefaults(version);
+  const kept = useKept();
   const [chosen, setChosen] = useState<string | undefined>(undefined);
 
   const colourOf = (item: string) => defaultColourOf(defaults, item);
@@ -138,7 +140,7 @@ export function ColoursTab({
         <div className={styles.defaultsButtons}>
           <button
             type="button"
-            disabled={chosen === undefined}
+            disabled={kept || chosen === undefined}
             onClick={() => {
               if (chosen !== undefined) {
                 editChosen(chosen);
@@ -149,7 +151,7 @@ export function ColoursTab({
           </button>
           <button
             type="button"
-            disabled={chosen === undefined || !colourOf(chosen).own}
+            disabled={kept || chosen === undefined || !colourOf(chosen).own}
             onClick={() => {
               if (chosen !== undefined) {
                 set(withColour(chosen, null));
@@ -164,6 +166,7 @@ export function ColoursTab({
         ref={picker}
         type="color"
         className={styles.hiddenPicker}
+        disabled={kept}
         tabIndex={-1}
         aria-label={t('properties.colours.choose', {
           label: chosen === undefined ? '' : labelOf(chosen),
@@ -173,6 +176,7 @@ export function ColoursTab({
       <label className={styles.armFlag}>
         <input
           type="checkbox"
+          disabled={kept}
           checked={defaults.deriveElementLineColours}
           onChange={(event) => {
             set({ ...defaults, deriveElementLineColours: event.currentTarget.checked });
@@ -194,6 +198,7 @@ export function FiguresTab({
 }) {
   const { t } = useTranslation();
   const set = useSetDefaults(version);
+  const kept = useKept();
   const choose = (elementClass: string, figure: number) => {
     set(withDefaultFigure(defaults, elementClass, figure));
   };
@@ -215,6 +220,7 @@ export function FiguresTab({
                     aria-checked={figure === chosen}
                     aria-label={`${name}: ${t(`properties.component.figureTypes.${String(figure) as '0' | '1'}`)}`}
                     className={styles.figure}
+                    disabled={kept}
                     onClick={() => {
                       if (figure !== chosen) {
                         choose(elementClass, figure);

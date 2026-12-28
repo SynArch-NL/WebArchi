@@ -144,7 +144,7 @@ const DIALOGS: Record<string, Record<string, (cancel: () => void) => ReactElemen
   },
   'workbench/properties/PropertiesTab.tsx': {
     AddMultipleDialog: (cancel) => (
-      <AddMultipleDialog keys={['a', 'b']} notReadAgain={[]} onAdd={nothing} onCancel={cancel} />
+      <AddMultipleDialog keys={['a', 'b']} onAdd={nothing} onCancel={cancel} />
     ),
   },
 };

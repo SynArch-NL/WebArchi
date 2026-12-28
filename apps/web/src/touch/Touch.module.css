@@ -351,7 +351,8 @@
   cursor: pointer;
 }
 
-.segment:disabled {
+.segment:disabled,
+.fieldSwitch:disabled {
   color: var(--color-muted);
   cursor: default;
 }
@@ -438,7 +439,9 @@
 }
 
 .row[aria-disabled='true'],
-.pickRow .barButton:disabled {
+.pickRow .barButton:disabled,
+.propertyTools .barButton:disabled,
+.dragHandle:disabled {
   background: transparent;
   cursor: default;
   opacity: 0.5;
@@ -510,6 +513,11 @@
   color: var(--color-on-accent);
   font: inherit;
   cursor: pointer;
+}
+
+.primary:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 .canvasArea {

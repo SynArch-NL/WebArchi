@@ -96,9 +96,10 @@ export function PropertiesTab() {
 
 function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   const { t } = useTranslation();
-  const { modelId, canEdit } = useWorkbench();
+  const { modelId, canEdit: mayEdit } = useWorkbench();
   const { run } = useEditingActions();
   const kept = useKept();
+  const canEdit = mayEdit && !kept;
   const rows = propertyRows(owners);
   const [only] = owners;
   const single = owners.length === 1 ? only : undefined;
@@ -152,9 +153,11 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
 
   const startEdit = (row: number, column: Column) => {
     const shown = rows[row];
-    // A cell starts from the text as read, which can be from before an own edit of it while the panel
-    // could not be read again: its text would take that edit back (#596).
     if (shown !== undefined && !kept) {
+      // One that was left while the panel could not be read again still has its text (#596).
+      if (editing?.row !== row || editing.column !== column) {
+        commitCell();
+      }
       setEditing({
         row,
         shown,
@@ -170,7 +173,8 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   /** Applies the cell, once, and goes on to the next or previous cell for Tab. */
   const commitCell = (step?: 1 | -1) => {
     const current = editing;
-    if (current === undefined || current === applied.current) {
+    // While the panel could not be read again, the cell stays open with what is typed (#596).
+    if (current === undefined || current === applied.current || kept) {
       return;
     }
     applied.current = current;
@@ -211,6 +215,9 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   });
 
   const newRow = () => {
+    if (kept) {
+      return;
+    }
     const [after] = single === undefined ? [] : chosen.slice(-1);
     const at = after === undefined ? rows.length : rows.indexOf(after) + 1;
     const operation = addRow(owners, after);
@@ -227,6 +234,9 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   };
 
   const removeChosen = () => {
+    if (kept) {
+      return;
+    }
     setSelected(new Set());
     apply(t('editing.labels.removeProperty'), removeRows(owners, chosen));
   };
@@ -333,6 +343,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
         }
         list={column === 'key' ? keysList : valuesList}
         value={editing.text}
+        readOnly={kept}
         // The cell takes the focus when it is edited, as Archi's cell editor does.
         autoFocus
         onFocus={(event) => {
@@ -402,6 +413,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
                     type="button"
                     className={styles.sort}
                     title={t('properties.table.sortByName')}
+                    disabled={kept}
                     onClick={sort}
                   >
                     {t('properties.name')}
@@ -516,12 +528,13 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
         </datalist>
       </div>
       <div className={styles.tools} role="toolbar" aria-label={t('properties.table.tools')}>
-        <button type="button" className={styles.tool} onClick={newRow}>
+        <button type="button" className={styles.tool} disabled={kept} onClick={newRow}>
           {t('properties.table.new')}
         </button>
         <button
           type="button"
           className={styles.tool}
+          disabled={kept}
           onClick={() => {
             setAdding(true);
           }}
@@ -531,7 +544,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
         <button
           type="button"
           className={styles.tool}
-          disabled={chosen.length === 0}
+          disabled={kept || chosen.length === 0}
           onClick={removeChosen}
         >
           {t('properties.table.remove')}
@@ -544,13 +557,18 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
         <ContextMenu
           label={t('properties.table.tools')}
           entries={[
-            { kind: 'action', id: 'new', label: t('properties.table.new') },
-            { kind: 'action', id: 'newMultiple', label: t('properties.table.newMultiple') },
+            { kind: 'action', id: 'new', label: t('properties.table.new'), disabled: kept },
+            {
+              kind: 'action',
+              id: 'newMultiple',
+              label: t('properties.table.newMultiple'),
+              disabled: kept,
+            },
             {
               kind: 'action',
               id: 'remove',
               label: t('properties.table.remove'),
-              disabled: chosen.length === 0,
+              disabled: kept || chosen.length === 0,
             },
             { kind: 'separator' },
             { kind: 'action', id: 'manage', label: t('properties.table.manage') },
@@ -575,7 +593,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       {adding ? (
         <AddMultipleDialog
           keys={keys.data?.keys ?? []}
-          notReadAgain={laterFailures(keys)}
+          unanswered={laterFailures(keys)}
           onAdd={(chosenKeys, unique) => {
             setAdding(false);
             apply(t('editing.labels.addProperties'), addKeys(owners, chosenKeys, unique));
@@ -596,17 +614,18 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
  */
 export function AddMultipleDialog({
   keys,
-  notReadAgain,
+  unanswered,
   onAdd,
   onCancel,
 }: {
   keys: readonly string[];
-  /** Why the keys that show could not be read again. */
-  notReadAgain: readonly Error[];
+  /** Why the keys could not be read again. */
+  unanswered?: readonly Error[];
   onAdd: (keys: readonly string[], unique: boolean) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
+  const kept = useKept(unanswered);
   const modal = useModalDialog(onCancel);
   const titleId = useId();
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
@@ -626,6 +645,7 @@ export function AddMultipleDialog({
               <label>
                 <input
                   type="checkbox"
+                  disabled={kept}
                   checked={checked.has(key)}
                   onChange={(event) => {
                     const next = new Set(checked);
@@ -643,11 +663,12 @@ export function AddMultipleDialog({
           ))}
         </ul>
       )}
-      <NotReadAgain dialog unanswered={notReadAgain} />
+      <NotReadAgain dialog unanswered={unanswered} />
       <div className={styles.dialogButtons}>
         <button
           type="button"
           className={styles.tool}
+          disabled={kept}
           onClick={() => {
             setChecked(new Set(keys));
           }}
@@ -657,6 +678,7 @@ export function AddMultipleDialog({
         <button
           type="button"
           className={styles.tool}
+          disabled={kept}
           onClick={() => {
             setChecked(new Set());
           }}
@@ -667,7 +689,7 @@ export function AddMultipleDialog({
         <button
           type="button"
           className={styles.tool}
-          disabled={keys.length === 0}
+          disabled={kept || keys.length === 0}
           onClick={() => {
             onAdd(chosen, false);
           }}
@@ -677,7 +699,7 @@ export function AddMultipleDialog({
         <button
           type="button"
           className={styles.tool}
-          disabled={keys.length === 0}
+          disabled={kept || keys.length === 0}
           onClick={() => {
             onAdd(chosen, true);
           }}

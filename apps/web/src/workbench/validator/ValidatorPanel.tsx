@@ -388,7 +388,7 @@ export function ValidatorPanel() {
           <InvalidIds
             modelId={modelId}
             entries={validation.data.invalidIds}
-            fetching={validation.isFetching}
+            fetching={validation.isFetching || unanswered.length > 0}
           />
           <div className={styles.frame}>
             <table

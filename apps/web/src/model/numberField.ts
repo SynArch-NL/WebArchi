@@ -16,8 +16,6 @@ import { wholeNumberWithin } from './wholeNumber.ts';
 export interface NumberField {
   /** The text that the field shows. */
   readonly text: string;
-  /** Whether something is typed that is not applied yet. */
-  readonly typed: boolean;
   /** Takes the text typed so far. */
   readonly change: (text: string) => void;
   /** Ends the typing: applies the number of the text, or shows the value again without one. */
@@ -77,7 +75,6 @@ export function useNumberField(
   });
   return {
     text,
-    typed,
     change: (entered) => {
       if (begin()) {
         onStart?.();

@@ -42,6 +42,11 @@
   cursor: pointer;
 }
 
+.button:disabled {
+  color: var(--color-muted);
+  cursor: default;
+}
+
 .button:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 1px;

@@ -1,20 +1,23 @@
-// The note of a panel, a list, or a dialog of either shell while a later read of it gets no answer
-// (#596): what it shows was read before, stays (`api/panelReads.ts`), and may be out of date. The
-// note comes below the content, at the lower edge of what scrolls. A panel does not move for it. A
-// dialog that lies in the middle of the window grows by the note, so what is above it goes up by half
-// the note's height, and back as the note goes.
+// What a panel, a list, or a dialog of either shell does while a later read of it gets no answer (#596):
+// what it shows was read before, stays (`api/panelReads.ts`), and may be out of date. So it has a note,
+// and nothing can be changed in it until it is read again (the owner, 2026-12-28).
 //
-// It never covers the control with the focus: what scrolls keeps the room of the note free
-// (`useRoomForNote`), also when the note comes over a control that has the focus.
+// The controls in it are told once, by the context here: the fields, buttons, and choosers that the
+// panels of a shell share follow `useKept`. A text field is read-only then, and keeps the focus, the
+// caret, and what is typed (`model/appliedValue.ts`); every other control that edits is disabled. What
+// only looks, opens, or searches goes on. Everything in a panel goes by all of its reads, as the note
+// does: the two always come together.
+//
+// The note comes below the content, at the lower edge of what scrolls. A panel does not move for it. A
+// dialog that lies in the middle of the window grows by the note, so what is above it goes up by half
+// the note's height, and back as the note goes. It never covers the control with the focus: what scrolls
+// keeps the room of the note free (`useRoomForNote`), also when the note comes over a control that has
+// the focus.
 //
 // It is said once, at one place: what lies in a panel, such as the user properties in the Properties,
 // hands its failures over to the panel. So a second one, or another one in its place, does not have the
-// note announced again. Nor does a panel tell of a read that the shell tells of above the panels, the
-// open model's (`model/OpenModel.tsx`). A dialog is a place of its own, also when a panel opened it, and
-// has one note.
-//
-// The controls in the panel are told too (`useKept`), each of the read of its own object alone: they do
-// not take an own edit back that the panel does not show yet (`api/panelReads.ts`).
+// note announced again. A dialog is a place of its own, and has one note: for its own reads, and for
+// those of the panel that opened it, whose object it edits.
 
 import {
   createContext,
@@ -22,7 +25,6 @@ import {
   useContext,
   useId,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -34,36 +36,24 @@ import { OFFLINE } from './api/panelReads.ts';
 import { messageOf } from './api/queries.ts';
 import styles from './KeptContent.module.css';
 
-/** What is told around a place. */
-interface Told {
-  /** The failure that the shell tells of. */
-  readonly byShell?: Error | undefined;
-  /** Hands the failures of a place in a panel over to the panel; none when it has none. */
-  readonly byPanel?: (place: string, unanswered: readonly Error[]) => void;
-}
-
-const NOTHING: Told = {};
 const NONE: readonly Error[] = [];
-const ToldContext = createContext<Told>(NOTHING);
 
-/** Around what a shell shows: the failure that it tells of itself, if any. */
-export function ToldByShell({
-  error,
-  children,
-}: {
-  readonly error: Error | undefined;
-  readonly children: ReactNode;
-}) {
-  const told = useMemo(() => ({ byShell: error }), [error]);
-  return <ToldContext.Provider value={told}>{children}</ToldContext.Provider>;
+/** Why what shows around a control could not be read again; empty when all of it could. */
+const KeptContext = createContext(NONE);
+/** Hands the failures of a place in a panel over to the panel; nothing outside one. */
+const HandOverContext = createContext<
+  ((place: string, unanswered: readonly Error[]) => void) | undefined
+>(undefined);
+
+/**
+ * Whether what a control edits could not be read again, so that it waits; `unanswered` are the failures
+ * of the dialog that asks, from `panelReads`.
+ */
+export function useKept(unanswered = NONE): boolean {
+  return useContext(KeptContext).length > 0 || unanswered.length > 0;
 }
 
-const KeptContext = createContext(false);
-
-/** Whether the object that a control shows could not be read again, so that it shows an older state. */
-export const useKept = (): boolean => useContext(KeptContext);
-
-/** Around the controls of an object: why it could not be read again, from `panelReads`. */
+/** Around controls that edit: why what they edit could not be read again, from `panelReads`. */
 export function KeptControls({
   unanswered,
   children,
@@ -71,7 +61,12 @@ export function KeptControls({
   readonly unanswered: readonly Error[];
   readonly children: ReactNode;
 }) {
-  return <KeptContext.Provider value={unanswered.length > 0}>{children}</KeptContext.Provider>;
+  const around = useContext(KeptContext);
+  return (
+    <KeptContext.Provider value={unanswered.length === 0 ? around : [...around, ...unanswered]}>
+      {children}
+    </KeptContext.Provider>
+  );
 }
 
 /** The nearest box around an element that scrolls. */
@@ -130,15 +125,16 @@ function Note({ error }: { readonly error: Error | undefined }) {
 
 /** The note, below the content of a list or a dialog; nothing while all of it could be read. */
 export function NotReadAgain({
-  unanswered,
+  unanswered = NONE,
   dialog = false,
 }: {
   /** Why the content could not be read again, from `panelReads`. */
-  readonly unanswered: readonly Error[];
+  readonly unanswered?: readonly Error[] | undefined;
   /** Whether the content is a dialog's. */
   readonly dialog?: boolean;
 }) {
-  const { byShell, byPanel } = useContext(ToldContext);
+  const around = useContext(KeptContext);
+  const byPanel = useContext(HandOverContext);
   const place = useId();
   const handOver = dialog ? undefined : byPanel;
   // One value for the same failures, as each render makes another list.
@@ -160,14 +156,11 @@ export function NotReadAgain({
     [handOver, place],
   );
   return handOver === undefined ? (
-    <Note error={current.find((error) => dialog || error !== byShell)} />
+    <Note error={current[0] ?? (dialog ? around[0] : undefined)} />
   ) : null;
 }
 
-/**
- * The content of a panel in which other parts read for themselves, with the note of them all. Its
- * controls are told of its own reads.
- */
+/** The content of a panel, whose other parts can read for themselves, with the note of them all. */
 export function KeptContent({
   unanswered,
   children,
@@ -175,20 +168,20 @@ export function KeptContent({
   readonly unanswered: readonly Error[];
   readonly children: ReactNode;
 }) {
-  const told = useContext(ToldContext);
+  const outer = useContext(HandOverContext);
   const [within, setWithin] = useState<ReadonlyMap<string, readonly Error[]>>(new Map());
-  const byPanel = useCallback((place: string, failures: readonly Error[]) => {
+  const handOver = useCallback((place: string, failures: readonly Error[]) => {
     setWithin((current) =>
       (current.get(place) ?? NONE) === failures ? current : new Map(current).set(place, failures),
     );
   }, []);
-  const around = useMemo(() => ({ byPanel, ...told }), [byPanel, told]);
+  const all = [...unanswered, ...[...within.values()].flat()];
   return (
     <>
-      <ToldContext.Provider value={around}>
-        <KeptControls unanswered={unanswered}>{children}</KeptControls>
-      </ToldContext.Provider>
-      <NotReadAgain unanswered={[...unanswered, ...[...within.values()].flat()]} />
+      <HandOverContext.Provider value={outer ?? handOver}>
+        <KeptControls unanswered={all}>{children}</KeptControls>
+      </HandOverContext.Provider>
+      <NotReadAgain unanswered={all} />
     </>
   );
 }

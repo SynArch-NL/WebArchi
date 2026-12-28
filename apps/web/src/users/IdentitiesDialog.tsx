@@ -73,8 +73,6 @@ export function IdentitiesDialog({
                     type="button"
                     className={styles.link}
                     aria-label={t('admin.identities.unlinkOf', { subject: identity.subject })}
-                    // Unlinked by its number, which another identity of the user can have by now
-                    // when the list could not be read again (`api/panelReads.ts`).
                     disabled={unlink.isPending || unanswered.length > 0}
                     onClick={() => {
                       setFailure(undefined);
