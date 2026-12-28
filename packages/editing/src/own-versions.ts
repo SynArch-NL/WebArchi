@@ -15,16 +15,23 @@
 // read, over an own edit of the same. Such an edit keeps the version it was built on and meets the
 // conflict, after which the panel reads the object again.
 //
+// A control that changes a part of a value that is stored as a whole (`Wholes`) builds its edit on what
+// the own edits left of it, and not on the read (#570). So the edit is made when its turn comes
+// (`EditInTurn`), once the edits before it are answered, and `left` gives the value and its version: the
+// value of the last own edit that was stored, an undo or a redo as well, or else the value as read. One
+// that was refused, or whose outcome is not known, left nothing; when that one was stored after all, the
+// edit meets it as a conflict.
+//
 // An undo or redo expects exactly the version its command produced, and returns an object to an
-// earlier version. After one, the changes of a concept, a folder, or the model are forgotten, so that
-// a read of the earlier version is not taken for a stale one. Those of a view and its components are
-// followed (#566), as a view shows what an undo or redo leaves of it at once, before its read: a
-// gesture made on that scene expects the version of the read, and is moved on to the one after the
-// step. What no view shows of the step is `drawing`, so a gesture on it meets the conflict.
+// earlier version. It is followed as an edit is (#566, #570), so an edit made before the read after it is
+// moved on to the version that it led to. What no view shows of the step is `drawing`, so a gesture on
+// it meets the conflict.
 //
 // A version follows from the content of its object, so an object can get one again that an own change
-// replaced, by someone else or by an own edit whose answer was lost. A read that began after that own
-// change and shows the version says so, and the version leads on no more (`seen`).
+// replaced, by someone else or by an own edit whose answer was lost. A read of a view that began after
+// that own change and shows the version says so, and the version leads on no more (`seen`). Another edit
+// of such an object meets one conflict, after which nothing leads on to the version that it expected
+// (`forget`), so the next one goes by what is read.
 //
 // An operation may change objects whose versions it does not expect: a change of property keys
 // changes every object with the keys, an import the objects it updates, a deleted specialization
@@ -47,11 +54,30 @@
 // objects.
 
 import type { Operation } from '@webarchi/app-api-client';
+import type { AppearanceDefaults, ArmSettings, Formats } from '@webarchi/core';
 
 import type { VersionedTarget as Target } from './targets.ts';
 
 type Single = Extract<Operation, { type: 'compound' }>['operations'][number];
 type SingleType = Single['type'];
+
+/**
+ * The values that are stored as a whole while a control changes a part of them: the ARM settings and the
+ * appearance defaults of a model, and each format of a component, such as the options of a legend.
+ */
+export interface Wholes extends Formats {
+  readonly arm?: ArmSettings;
+  readonly appearance?: AppearanceDefaults;
+}
+
+/** What the own edits left of a value that was read, and its version (`OwnVersions.left`). */
+export type Left = OwnVersions['left'];
+
+/** An edit of a part of a value that is stored as a whole, which is made when its turn comes. */
+export type EditInTurn = (left: Left) => Operation;
+
+/** What is read, as when no own edit changed it since. */
+export const AS_READ: Left = (_target, version, value) => ({ value, version });
 
 /** A version that an operation expects of an object, with the type of the operation. */
 export interface Expectation {
@@ -65,9 +91,9 @@ export interface Expectation {
  * operation names, the values or the list of its properties, a model's ARM settings or appearance
  * defaults, what a view draws of it that the view shows only after it reads the view again
  * (`drawing`: the ends of a connection that a reconnect or a turn of its relationship moved, and
- * what an import changed of a component), or something else (its place in the tree, a
- * relationship's ends, its format, its being there). No operation depends on `fields` or `other`
- * today; they say what the edit was.
+ * what an import changed of a component), what it left without saying so, as only an import does
+ * (`unsaid`, for `left`), or something else (its place in the tree, a relationship's ends, its format,
+ * its being there). No operation depends on `fields` or `other` today; they say what the edit was.
  */
 export type OwnChange =
   | 'fields'
@@ -76,6 +102,7 @@ export type OwnChange =
   | 'armSettings'
   | 'appearanceDefaults'
   | 'drawing'
+  | 'unsaid'
   | 'other';
 
 /** Gives the version to expect of an object in place of the one that the operation carries. */
@@ -161,6 +188,7 @@ const EVERYTHING = [
   'armSettings',
   'appearanceDefaults',
   'drawing',
+  'unsaid',
   'other',
 ] as const;
 /**
@@ -434,6 +462,24 @@ export function expectations(operation: Operation): Expectation[] {
   return found;
 }
 
+/** What an operation leaves of the values of an object that are stored as a whole. */
+const wholesOf = (operation: Operation, target: Target): Wholes =>
+  Object.assign(
+    {},
+    ...singlesOf(operation).map((single) => {
+      switch (single.type) {
+        case 'setArmSettings':
+          return { arm: single.settings };
+        case 'setAppearanceDefaults':
+          return { appearance: single.defaults };
+        case 'setFormat':
+          return keyOf(single.target) === keyOf(target) ? single.formats : {};
+        default:
+          return {};
+      }
+    }),
+  ) as Wholes;
+
 /** The operation with every expected version as `replace` gives it. */
 function replaced(
   operation: Operation,
@@ -452,12 +498,13 @@ function replaced(
 }
 
 /**
- * A version that own edits replaced: the version after them, what they changed, and when the last of
- * them was recorded, in the order of events.
+ * A version that own edits replaced: the version after them, what they changed, what they left of the
+ * values that are stored as a whole, and when the last of them was recorded, in the order of events.
  */
 interface Replaced {
   readonly current: string;
   readonly changes: ReadonlySet<OwnChange>;
+  readonly wholes: Wholes;
   readonly at: number;
 }
 
@@ -481,6 +528,22 @@ export class OwnVersions {
       return after !== undefined && independentOf(single, after.changes) ? after.current : expected;
     });
   }
+
+  /**
+   * What the own edits left of the values that are stored as a whole, of an object that was read with
+   * `read` of them at `version`, and the version that an edit made on that expects (#570): both as read
+   * when an own edit does not say what it left (`unsaid`), so that the edit conflicts.
+   */
+  readonly left = <Read extends Wholes>(
+    target: Target,
+    version: string,
+    read: Read,
+  ): { readonly value: Read; readonly version: string } => {
+    const own = this.replacedBy.get(keyOf(target))?.get(version);
+    return own === undefined || own.changes.has('unsaid')
+      ? { value: read, version }
+      : { value: { ...read, ...own.wholes }, version: own.current };
+  };
 
   /**
    * Keeps the versions that an edit produced, as `sent` expected them and `answered` gives them,
@@ -517,6 +580,7 @@ export class OwnVersions {
           before,
           after,
           changesOf(target, [decisionOf(type)?.changes ?? 'other', ...alongside]),
+          wholesOf(sent, target),
         );
       }
     }
@@ -532,7 +596,13 @@ export class OwnVersions {
   }
 
   /** Keeps that own edits that made these changes replaced the version `before` by `after`. */
-  private replace(key: string, before: string, after: string, changes: readonly OwnChange[]): void {
+  private replace(
+    key: string,
+    before: string,
+    after: string,
+    changes: readonly OwnChange[],
+    wholes: Wholes = {},
+  ): void {
     if (after === before) {
       return;
     }
@@ -545,11 +615,12 @@ export class OwnVersions {
         versions.set(stale, {
           current: after,
           changes: new Set([...replaced.changes, ...changes]),
+          wholes: { ...replaced.wholes, ...wholes },
           at,
         });
       }
     }
-    versions.set(before, { current: after, changes: new Set(changes), at });
+    versions.set(before, { current: after, changes: new Set(changes), wholes, at });
     versions.delete(after);
     this.replacedBy.set(key, versions);
   }
@@ -569,24 +640,29 @@ export class OwnVersions {
   }
 
   /**
-   * Forgets the own changes of what an undo or a redo names whose answer was lost: it may have led the
-   * objects back to an earlier version, which the read after it then shows, and which is not to be moved
-   * on to the later one.
+   * Forgets what led to versions that an operation expected of objects which may not have them any more:
+   * after a conflict, those of the objects that it was about, and after an undo or a redo whose answer was
+   * lost, which may have led them back to an earlier version, all of them. An edit built on the read after
+   * it then expects that one.
    */
-  forgetNamed(sent: Operation): void {
-    for (const { target } of expectations(sent)) {
-      this.replacedBy.delete(keyOf(target));
+  forget(versions: readonly Omit<Expectation, 'type'>[]): void {
+    for (const { target, expected } of versions) {
+      const replaced = this.replacedBy.get(keyOf(target));
+      replaced?.forEach(({ current }, stale) => {
+        if (current === expected) {
+          replaced.delete(stale);
+        }
+      });
     }
   }
 
   /**
    * Follows an undo or a redo, which `sent` the operation that its command answered: the versions that
-   * it led to of views and their components, as `record` follows those of an edit (#566). `shown` names
-   * the components that a view shows as the step leaves them; another whose place, bendpoints, or ends
-   * the step changed is `drawing`. The own changes of the other objects that it changed are
-   * forgotten, and so are those of every object after the undo or redo of an import, which does not
-   * tell what it changes. An object that it brings back into a view has the version from before it
-   * left, to which its own changes still lead.
+   * it led to, as `record` follows those of an edit (#566, #570). `shown` names the components that a view
+   * shows as the step leaves them; another whose place, bendpoints, or ends the step changed is
+   * `drawing`. The own changes of every object that the undo or redo of an import changed are
+   * forgotten, as it does not tell what it changes. An object that a step brings back has the version
+   * from before it left, to which its own changes still lead.
    */
   followStep(
     sent: Operation,
@@ -597,13 +673,10 @@ export class OwnVersions {
     }[],
     shown: readonly string[] = [],
   ): void {
-    const everything = singlesOf(sent).some(({ type }) => type === 'replaceModel');
-    for (const { target } of answered) {
-      if (everything || (target.kind !== 'component' && target.kind !== 'view')) {
+    if (singlesOf(sent).some(({ type }) => type === 'replaceModel')) {
+      for (const { target } of answered) {
         this.replacedBy.delete(keyOf(target));
       }
-    }
-    if (everything) {
       return;
     }
     const seen = new Set(shown);
@@ -622,16 +695,15 @@ export class OwnVersions {
     }
     const alongside = [...answeredChanges(sent)];
     for (const { target, version, previous } of answered) {
-      if (target.kind !== 'component' && target.kind !== 'view') {
-        continue;
-      }
       const known = named.get(keyOf(target));
       if (known !== undefined) {
-        this.replace(keyOf(target), known.before, version, known.changes);
+        this.replace(keyOf(target), known.before, version, known.changes, wholesOf(sent, target));
       } else if (previous !== undefined) {
         // Changed without being named, such as the connections of a turned relationship.
         const changes = alongside.map((change) =>
-          change === 'drawing' && seen.has(target.id) ? 'other' : change,
+          change === 'drawing' && target.kind === 'component' && seen.has(target.id)
+            ? 'other'
+            : change,
         );
         this.replace(keyOf(target), previous, version, changes);
       }

@@ -57,7 +57,7 @@ describe('the edits of the properties table', () => {
     throw new Error('The rows are missing');
   }
 
-  it('sets a key or value of one row on every object, leaving unchanged ones alone', () => {
+  it('sets a key or value of one row on every object, also where it was that when it was read', () => {
     const [, size] = propertyRows([a]);
     expect(setRow([a], size ?? colour, { value: 'small' })).toEqual({
       type: 'setProperty',
@@ -66,12 +66,13 @@ describe('the edits of the properties table', () => {
       value: 'small',
       expected: 'v-a',
     });
+    // An own edit that waits may give the first another one, which this one then sets back (#570).
     expect(setRow([a, b], owners, { value: 'Ann' })).toEqual({
-      type: 'setProperty',
-      target: { kind: 'concept', id: 'b' },
-      index: 0,
-      value: 'Ann',
-      expected: 'v-b',
+      type: 'compound',
+      operations: [
+        { type: 'setProperty', target: a.target, index: 3, value: 'Ann', expected: 'v-a' },
+        { type: 'setProperty', target: b.target, index: 0, value: 'Ann', expected: 'v-b' },
+      ],
     });
     expect(setRow([a, b], colour, { key: 'hue' })).toEqual({
       type: 'compound',
@@ -80,7 +81,11 @@ describe('the edits of the properties table', () => {
         { type: 'setProperty', target: b.target, index: 1, key: 'hue', expected: 'v-b' },
       ],
     });
-    expect(setRow([a], colour, { key: 'colour' })).toBeUndefined();
+    // An object that left since the row was shown gets nothing.
+    expect(setRow([a, { ...b, properties: [] }], colour, { key: 'hue' })).toMatchObject({
+      type: 'setProperty',
+      target: a.target,
+    });
   });
 
   it('adds after the selected row of one object, or at the end of every object', () => {
