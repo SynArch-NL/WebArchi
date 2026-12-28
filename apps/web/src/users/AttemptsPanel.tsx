@@ -4,9 +4,11 @@
 // with the address and the name prefilled and the address verified as the claim gave it; the
 // attempt then leaves the list. Nothing links by itself, and no subject is typed (the plan's
 // section 10.3); a link to the admin's own account is confirmed with the current password (ADR-0017).
+// The dialogs of an attempt open with the others of the administration (`usersScreen.tsx`).
 // Archi has no counterpart; the texts are the web's own.
 
-import type { AttemptRecord, DirectoryEntry } from '@webarchi/app-api-client';
+import type { AttemptList, AttemptRecord, DirectoryEntry } from '@webarchi/app-api-client';
+import type { UseQueryResult } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -20,7 +22,7 @@ import { currentPasswordMessage } from '../session/CurrentPassword.tsx';
 import sessionStyles from '../session/Session.module.css';
 import { useSessionUser } from '../session/SessionGate.tsx';
 import { OwnAccountConfirmation } from './OwnAccountConfirmation.tsx';
-import { useAttempts, useLinkIdentity } from './usersApi.ts';
+import { useLinkIdentity } from './usersApi.ts';
 
 /** The address of an attempt as the list shows it, with its verification. */
 function addressOf(
@@ -39,14 +41,11 @@ function addressOf(
 export function LinkAttemptDialog({
   attempt,
   users,
-  unanswered,
   onClose,
   onLinked,
 }: {
   readonly attempt: AttemptRecord;
   readonly users: readonly DirectoryEntry[];
-  /** Why the attempts could not be read again. */
-  readonly unanswered?: readonly Error[];
   readonly onClose: () => void;
   readonly onLinked: (user: DirectoryEntry) => void;
 }) {
@@ -57,7 +56,7 @@ export function LinkAttemptDialog({
   const [currentPassword, setCurrentPassword] = useState('');
   const own = useSessionUser()?.id === userId;
   const link = useLinkIdentity();
-  const kept = useKept(unanswered);
+  const kept = useKept();
   const modal = useModalDialog(onClose, { first: select });
 
   return (
@@ -124,7 +123,7 @@ export function LinkAttemptDialog({
               t('admin.attempts.linkFailed', { message: messageOf(link.error) })}
           </p>
         )}
-        <NotReadAgain dialog unanswered={unanswered} />
+        <NotReadAgain dialog />
         <div className={dialogStyles.buttons}>
           <button
             type="submit"
@@ -144,23 +143,21 @@ export function LinkAttemptDialog({
 
 export function AttemptsPanel({
   providerName,
-  users,
+  attempts,
+  onLink,
   onNewUser,
-  onStatus,
 }: {
   readonly providerName: string;
-  /** The users an attempt can be linked to: those who may sign in. */
-  readonly users: readonly DirectoryEntry[];
+  readonly attempts: UseQueryResult<AttemptList>;
+  /** "Link to User...": the screen opens the dialog with the attempt. */
+  readonly onLink: (attempt: AttemptRecord) => void;
   /** "New User from Attempt...": the screen opens its user dialog with the attempt. */
   readonly onNewUser: (attempt: AttemptRecord) => void;
-  readonly onStatus: (message: string) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const attempts = useAttempts();
   const { failed, unanswered } = panelReads(attempts);
   const read = failed === undefined && attempts.data !== undefined;
   const kept = unanswered.length > 0;
-  const [linking, setLinking] = useState<AttemptRecord | undefined>();
   const dateFormat = new Intl.DateTimeFormat(i18n.language, {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -209,7 +206,7 @@ export function AttemptsPanel({
                     disabled={kept}
                     aria-label={t('admin.attempts.linkOf', { subject: attempt.subject })}
                     onClick={() => {
-                      setLinking(attempt);
+                      onLink(attempt);
                     }}
                   >
                     {t('admin.attempts.link')}
@@ -232,22 +229,6 @@ export function AttemptsPanel({
         </table>
       ) : null}
       <NotReadAgain unanswered={unanswered} />
-      {linking === undefined ? null : (
-        <LinkAttemptDialog
-          attempt={linking}
-          users={users}
-          unanswered={unanswered}
-          onClose={() => {
-            setLinking(undefined);
-          }}
-          onLinked={(user) => {
-            onStatus(
-              t('admin.attempts.linked', { subject: linking.subject, name: user.displayName }),
-            );
-            setLinking(undefined);
-          }}
-        />
-      )}
     </section>
   );
 }

@@ -553,10 +553,14 @@ function PickerContent({
                       add(match, key !== 'withoutConnections');
                     }}
                   >
-                    <MenuItem id="add" className={cls('menuItem')}>
+                    <MenuItem id="add" className={cls('menuItem')} isDisabled={waits}>
                       {t('touch.add.add')}
                     </MenuItem>
-                    <MenuItem id="withoutConnections" className={cls('menuItem')}>
+                    <MenuItem
+                      id="withoutConnections"
+                      className={cls('menuItem')}
+                      isDisabled={waits}
+                    >
                       {t('touch.add.withoutConnections')}
                     </MenuItem>
                   </Menu>

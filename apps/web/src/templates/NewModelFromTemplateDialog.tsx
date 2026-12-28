@@ -8,6 +8,8 @@
 // other thumbnails in turn, one per 6 pixels. A double click, Enter in the gallery, or Create
 // makes the model, which opens; Open... makes one from an .architemplate file, without keeping
 // the template.
+// While the templates, or the library that opened the dialog, could not be read again, no model is made
+// (`KeptContent.tsx`, #596).
 // Where WebArchi differs (the refinement of iteration 17): the templates are those of the dataset,
 // without Archi's categories and its installed template, so "My Templates" holds All only; the
 // model opens in its workbench, which renames it at once, as Archi edits its name in the tree.
@@ -15,10 +17,10 @@
 import { useId, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { panelReads } from '../api/panelReads.ts';
+import { laterFailures, panelReads } from '../api/panelReads.ts';
 import styles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
-import { NotReadAgain } from '../KeptContent.tsx';
+import { NotReadAgain, useKept } from '../KeptContent.tsx';
 import own from './TemplateDialogs.module.css';
 import { thumbnailUrl, useTemplates } from './templatesApi.ts';
 
@@ -47,7 +49,7 @@ export function NewModelFromTemplateDialog({
   const titleId = useId();
   const templates = useTemplates();
   const { failed, unanswered } = panelReads(templates);
-  const kept = unanswered.length > 0;
+  const kept = useKept(laterFailures(templates));
   const busy = creating || kept;
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [size, setSize] = useState(120);

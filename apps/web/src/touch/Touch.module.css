@@ -439,8 +439,7 @@
 }
 
 .row[aria-disabled='true'],
-.pickRow .barButton:disabled,
-.propertyTools .barButton:disabled,
+.barButton:disabled,
 .dragHandle:disabled {
   background: transparent;
   cursor: default;

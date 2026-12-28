@@ -31,14 +31,14 @@ import {
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { panelReads } from '../api/panelReads.ts';
+import { laterFailures, panelReads } from '../api/panelReads.ts';
 import { imageUrl, profilesQuery, useModel } from '../api/queries.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { ImageGalleryDialog } from './ImageGalleryDialog.tsx';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { imageEdit, imageSource, type AddImage } from '../editing/imageChoice.ts';
 import { ClassIcon } from '../icons.tsx';
-import { NotReadAgain } from '../KeptContent.tsx';
+import { KeptControls, NotReadAgain } from '../KeptContent.tsx';
 import { MenuButton } from '../menu/MenuButton.tsx';
 import dialogStyles from './ConfirmDialog.module.css';
 import styles from './Managers.module.css';
@@ -165,7 +165,9 @@ export function SpecializationsManager({
   // The working copy starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...profilesQuery(modelId), refetchOnMount: 'always' });
   const { failed, unanswered } = panelReads(read);
-  const kept = unanswered.length > 0;
+  // Also after a 403 or a 404, which shows in place of the table that OK would send.
+  const later = laterFailures(read);
+  const kept = later.length > 0;
   const modal = useModalDialog(onClose);
   const titleId = useId();
   const [rows, setRows] = useState<Row[] | undefined>(undefined);
@@ -441,56 +443,59 @@ export function SpecializationsManager({
           {c('cancel')}
         </button>
       </div>
-      {asking ? (
-        <ConfirmDialog
-          title={c('deleteTitle')}
-          question={c('deleteQuestion')}
-          confirmLabel={c('yes')}
-          cancelLabel={c('no')}
-          onConfirm={() => {
-            setAsking(false);
-            setRows((current) => current?.filter((row) => !selected.includes(row.id)));
-            setSelected([]);
-          }}
-          onCancel={() => {
-            setAsking(false);
-          }}
-        />
-      ) : null}
-      {gallery ? (
-        <ImageGalleryDialog
-          modelId={modelId}
-          current={first?.imagePath ?? null}
-          deletable={false}
-          onCancel={() => {
-            setGallery(false);
-          }}
-          onChoose={(choice) => {
-            setGallery(false);
-            setChoosing((count) => count + 1);
-            void imageEdit(dryRun, choice)
-              .then(
-                ({ path, add }) => {
-                  // The same bytes chosen again keep the path of the new image that has them.
-                  const same =
-                    add === undefined
-                      ? undefined
-                      : [...newImages].find(([, each]) => each.data === add.data)?.[0];
-                  if (add !== undefined && same === undefined) {
-                    setNewImages((current) => new Map([...current, [path, add]]));
-                  }
-                  setImage(same ?? path);
-                },
-                (error: unknown) => {
-                  report(c('chooseImage'), error);
-                },
-              )
-              .finally(() => {
-                setChoosing((count) => count - 1);
-              });
-          }}
-        />
-      ) : null}
+      {/* The question and the gallery change the table, so they wait with it (#596). */}
+      <KeptControls unanswered={later}>
+        {asking ? (
+          <ConfirmDialog
+            title={c('deleteTitle')}
+            question={c('deleteQuestion')}
+            confirmLabel={c('yes')}
+            cancelLabel={c('no')}
+            onConfirm={() => {
+              setAsking(false);
+              setRows((current) => current?.filter((row) => !selected.includes(row.id)));
+              setSelected([]);
+            }}
+            onCancel={() => {
+              setAsking(false);
+            }}
+          />
+        ) : null}
+        {gallery ? (
+          <ImageGalleryDialog
+            modelId={modelId}
+            current={first?.imagePath ?? null}
+            deletable={false}
+            onCancel={() => {
+              setGallery(false);
+            }}
+            onChoose={(choice) => {
+              setGallery(false);
+              setChoosing((count) => count + 1);
+              void imageEdit(dryRun, choice)
+                .then(
+                  ({ path, add }) => {
+                    // The same bytes chosen again keep the path of the new image that has them.
+                    const same =
+                      add === undefined
+                        ? undefined
+                        : [...newImages].find(([, each]) => each.data === add.data)?.[0];
+                    if (add !== undefined && same === undefined) {
+                      setNewImages((current) => new Map([...current, [path, add]]));
+                    }
+                    setImage(same ?? path);
+                  },
+                  (error: unknown) => {
+                    report(c('chooseImage'), error);
+                  },
+                )
+                .finally(() => {
+                  setChoosing((count) => count - 1);
+                });
+            }}
+          />
+        ) : null}
+      </KeptControls>
     </dialog>
   );
 }

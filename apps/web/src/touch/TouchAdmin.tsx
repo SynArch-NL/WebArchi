@@ -186,13 +186,13 @@ export function TouchAdmin() {
             {providerName === undefined ? null : (
               <AttemptsPanel
                 providerName={providerName}
-                users={items.filter(
-                  (user) => user.deletedAt === undefined && user.enabled !== false,
-                )}
+                attempts={screen.attempts}
+                onLink={(attempt) => {
+                  setDialog({ kind: 'linkAttempt', attempt });
+                }}
                 onNewUser={(attempt) => {
                   setDialog({ kind: 'fromAttempt', attempt });
                 }}
-                onStatus={screen.setStatus}
               />
             )}
           </>

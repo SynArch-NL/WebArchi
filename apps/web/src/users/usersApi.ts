@@ -177,8 +177,8 @@ export const attemptsQuery = () =>
       expectData(getApiSessionOidcAttempts({ client: api, signal })),
   });
 
-export function useAttempts() {
-  return useQuery(attemptsQuery());
+export function useAttempts(enabled: boolean) {
+  return useQuery({ ...attemptsQuery(), enabled });
 }
 
 export interface IdentityLink {

@@ -13,7 +13,7 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { panelReads } from '../api/panelReads.ts';
+import { laterFailures, panelReads } from '../api/panelReads.ts';
 import { useDeleteModel, useModels } from '../api/queries.ts';
 import { AccessDialog } from '../access/AccessDialog.tsx';
 import { useGiveAccess } from '../access/accessApi.ts';
@@ -22,7 +22,7 @@ import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
 import { useFileImport } from '../exchange/fileImport.ts';
 import { ImportReports } from '../exchange/ImportReport.tsx';
 import { exportModel, isModelExport, MODEL_EXPORTS } from '../exchange/modelExports.ts';
-import { NotReadAgain } from '../KeptContent.tsx';
+import { KeptControls, NotReadAgain } from '../KeptContent.tsx';
 import { ContextMenu } from '../menu/ContextMenu.tsx';
 import { hrefOf } from '../routing.ts';
 import { useSessionUser } from '../session/SessionGate.tsx';
@@ -347,26 +347,43 @@ export function ModelLibrary() {
         />
       )}
       <ExchangeDialogs />
-      {templates === 'none' ? null : (
-        <NewModelFromTemplateDialog
-          busy={create.templatePending}
-          onCreate={(templateId) => {
-            create.fromTemplate(templateId, () => {
+      {/* What makes or deletes a model waits with the list of the models (#596). */}
+      <KeptControls unanswered={laterFailures(models)}>
+        {templates === 'none' ? null : (
+          <NewModelFromTemplateDialog
+            busy={create.templatePending}
+            onCreate={(templateId) => {
+              create.fromTemplate(templateId, () => {
+                setTemplates('none');
+              });
+            }}
+            onOpenFile={(file) => {
               setTemplates('none');
-            });
-          }}
-          onOpenFile={(file) => {
-            setTemplates('none');
-            imports.importFile(file);
-          }}
-          onManage={() => {
-            setTemplates('manager');
-          }}
-          onCancel={() => {
-            setTemplates('none');
-          }}
-        />
-      )}
+              imports.importFile(file);
+            }}
+            onManage={() => {
+              setTemplates('manager');
+            }}
+            onCancel={() => {
+              setTemplates('none');
+            }}
+          />
+        )}
+        {deleting === undefined ? null : (
+          <ConfirmDialog
+            title={t('library.deleteTitle')}
+            question={t('library.deleteQuestion', { name: deleting.name })}
+            onConfirm={() => {
+              setDeleting(undefined);
+              setDeleted(deleting);
+              deleteModel.mutate(deleting.id);
+            }}
+            onCancel={() => {
+              setDeleting(undefined);
+            }}
+          />
+        )}
+      </KeptControls>
       {templates === 'manager' ? (
         <TemplateManagerDialog
           onClose={() => {
@@ -374,21 +391,6 @@ export function ModelLibrary() {
           }}
         />
       ) : null}
-      {deleting === undefined ? null : (
-        <ConfirmDialog
-          title={t('library.deleteTitle')}
-          question={t('library.deleteQuestion', { name: deleting.name })}
-          unanswered={unanswered}
-          onConfirm={() => {
-            setDeleting(undefined);
-            setDeleted(deleting);
-            deleteModel.mutate(deleting.id);
-          }}
-          onCancel={() => {
-            setDeleting(undefined);
-          }}
-        />
-      )}
       <ImportReports state={imports} />
     </div>
   );

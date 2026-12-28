@@ -15,7 +15,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { panelReads } from '../api/panelReads.ts';
+import { laterFailures, panelReads } from '../api/panelReads.ts';
 import { propertyKeyUsageQuery, useModel } from '../api/queries.ts';
 import dialogStyles from './ConfirmDialog.module.css';
 import { useEditingActions } from '../editing/EditingContext.tsx';
@@ -52,7 +52,8 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
   // The table starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...propertyKeyUsageQuery(modelId), refetchOnMount: 'always' });
   const { failed, unanswered } = panelReads(read);
-  const kept = unanswered.length > 0;
+  // Also after a 403 or a 404, which shows in place of the table that OK would send.
+  const kept = laterFailures(read).length > 0;
   const modal = useModalDialog(onClose);
   const titleId = useId();
   const [rows, setRows] = useState<KeyRow[] | undefined>(undefined);

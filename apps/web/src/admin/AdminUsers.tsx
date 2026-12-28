@@ -48,7 +48,6 @@ export function AdminUsers() {
   const { t, i18n } = useTranslation();
   const screen = useUsersScreen();
   const { me, admin, showDeleted, setShowDeleted, users, items, providerName, setDialog } = screen;
-  const { status, setStatus } = screen;
   const { failed, unanswered } = panelReads(users);
   const read = failed === undefined && users.data !== undefined;
   const kept = unanswered.length > 0;
@@ -116,7 +115,7 @@ export function AdminUsers() {
           </div>
           <p className={screenStyles.intro}>{t('admin.users.intro')}</p>
           <div role="status" aria-live="polite" className={styles.importStatus}>
-            {status}
+            {screen.status}
           </div>
 
           {users.isPending ? (
@@ -267,11 +266,13 @@ export function AdminUsers() {
         {providerName === undefined ? null : (
           <AttemptsPanel
             providerName={providerName}
-            users={items.filter((user) => user.deletedAt === undefined && user.enabled !== false)}
+            attempts={screen.attempts}
+            onLink={(attempt) => {
+              setDialog({ kind: 'linkAttempt', attempt });
+            }}
             onNewUser={(attempt) => {
               setDialog({ kind: 'fromAttempt', attempt });
             }}
-            onStatus={setStatus}
           />
         )}
       </main>

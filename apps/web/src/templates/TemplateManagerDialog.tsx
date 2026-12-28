@@ -15,7 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { panelReads } from '../api/panelReads.ts';
+import { laterFailures } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
 import styles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
@@ -47,7 +47,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
   const fileInput = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const templates = useTemplates();
-  const { unanswered } = panelReads(templates);
+  const unanswered = laterFailures(templates);
   const kept = unanswered.length > 0;
   const [rows, setRows] = useState<Row[] | undefined>(undefined);
   const [removed, setRemoved] = useState<string[]>([]);

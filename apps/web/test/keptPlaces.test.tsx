@@ -11,7 +11,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { TemplateList } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { useState, type ReactElement } from 'react';
+import { useState, type ComponentProps, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AccessDialog } from '../src/access/AccessDialog.tsx';
@@ -54,6 +54,7 @@ import {
   readAgain,
   settled,
   usable,
+  waits,
 } from './failingReads.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import { MILA_ID } from './fixtures/access.ts';
@@ -71,6 +72,11 @@ const GROUP = '4073';
 const ACTORS = 'fa63373b';
 const HALF = 'Half a sentence';
 const nothing = () => undefined;
+const editing = (panel: ReactElement) => () => (
+  <EditingProvider modelId={MODEL} canEdit>
+    {panel}
+  </EditingProvider>
+);
 
 /** What the Validator repairs. */
 const INVALID_IDS = [
@@ -161,6 +167,37 @@ afterEach(() => {
   resetShell();
 });
 
+type PickerProps = Partial<ComponentProps<typeof AddPicker>>;
+/** The picker of Add… in the touch shell. */
+const picker = (props: PickerProps = {}) =>
+  editing(
+    <AddPicker
+      modelId={MODEL}
+      open
+      client={undefined}
+      viewpoint={undefined}
+      profiles={[]}
+      foldersRead
+      inView={new Set()}
+      onClose={nothing}
+      onAdd={nothing}
+      onCreate={() => false}
+      {...props}
+    />,
+  );
+const viewPicker = () => (
+  <ViewPicker
+    modelId={MODEL}
+    open
+    overView
+    canEdit
+    onClose={nothing}
+    onChoose={nothing}
+    onDetails={nothing}
+    onNew={nothing}
+  />
+);
+
 /** What a test looks at in a place: something of its content, and what has to hold of it. */
 interface Shown {
   readonly content: HTMLElement;
@@ -179,8 +216,6 @@ interface Place {
    * read of them that fails; `false` where nothing can be gone.
    */
   readonly gone?: RegExp | false;
-  /** How often the note shows: twice where a dialog that the place opened has one too. */
-  readonly noted?: number;
   /** What can be used while it could not be read again, but for the panels of `keptWaits.test.tsx`. */
   readonly goesOn?: readonly (string | RegExp)[];
   /** The place itself, on a screen that shows other ones. */
@@ -221,11 +256,6 @@ const touchLibrary = () => (
   <SessionGate>
     <TouchLibrary />
   </SessionGate>
-);
-const editing = (panel: ReactElement) => () => (
-  <EditingProvider modelId={MODEL} canEdit>
-    {panel}
-  </EditingProvider>
 );
 
 /** Types a text in a field, which keeps it with the focus. */
@@ -516,18 +546,7 @@ const PLACES: readonly Place[] = [
   },
   {
     name: 'the view picker of the touch shell',
-    show: () => (
-      <ViewPicker
-        modelId={MODEL}
-        open
-        overView
-        canEdit
-        onClose={nothing}
-        onChoose={nothing}
-        onDetails={nothing}
-        onNew={nothing}
-      />
-    ),
+    show: viewPicker,
     use: () => search('Search the views', 'Layered', 'Layered View'),
     reads: /\/search\?/,
     gone: /^The views could not be read/,
@@ -535,20 +554,7 @@ const PLACES: readonly Place[] = [
   },
   {
     name: 'the picker of Add… in the touch shell',
-    show: editing(
-      <AddPicker
-        modelId={MODEL}
-        open
-        client={undefined}
-        viewpoint={undefined}
-        profiles={[]}
-        foldersRead
-        inView={new Set()}
-        onClose={nothing}
-        onAdd={nothing}
-        onCreate={() => false}
-      />,
-    ),
+    show: picker(),
     use: () => search('Find or name an element', 'client', 'Client, Business Actor'),
     reads: /\/search\?/,
     gone: /^The elements could not be read/,
@@ -593,23 +599,10 @@ const PLACES: readonly Place[] = [
   {
     name: 'the sign-in attempts',
     show: () => <AdminUsers />,
-    use: async () => {
-      const content = await screen.findByRole('button', { name: 'Link sub-bare to a user' });
-      fireEvent.click(content);
-      const user = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'User' });
-      fireEvent.change(user, { target: { value: MILA_ID } });
-      return {
-        content,
-        holds: () => {
-          expect(user.isConnected).toBe(true);
-          expect(user.value).toBe(MILA_ID);
-        },
-      };
-    },
+    use: button('Link sub-bare to a user'),
     reads: /\/oidc\/attempts/,
     gone: /^The attempts could not be read/,
-    noted: 2,
-    goesOn: [/^Administrator/, 'Cancel'],
+    goesOn: [],
     within: () => screen.getByRole('region', { name: 'Sign-in attempts' }),
   },
   {
@@ -727,7 +720,7 @@ const PLACES: readonly Place[] = [
 ];
 
 describe('what a place shows when a later read of it fails (#596)', () => {
-  it.each(PLACES)('stays in $name', async ({ show, use, reads, gone, noted = 1 }) => {
+  it.each(PLACES)('stays in $name', async ({ show, use, reads, gone }) => {
     const { client } = renderWithProviders(show());
     const { content, holds = nothing } = await use();
     const { textContent } = content;
@@ -735,7 +728,7 @@ describe('what a place shows when a later read of it fails (#596)', () => {
     const kept = (note?: string) => {
       expect(content.isConnected).toBe(true);
       holds();
-      expect(notes()).toEqual(note === undefined ? [] : Array<string>(noted).fill(note));
+      expect(notes()).toEqual(note === undefined ? [] : [note]);
       expect(failures()).toEqual([]);
     };
     kept();
@@ -804,7 +797,37 @@ describe('a dialog that a place opened before it could not be read again (#596)'
     show: () => <AdminUsers />,
     reads: /\/api\/users\?includeDeleted/,
   };
+  const attempts = { ...users, reads: /\/oidc\/attempts/ };
+  const link = {
+    open: async () => {
+      await press('Link sub-bare to a user');
+      fireEvent.change(await screen.findByRole('combobox', { name: 'User' }), {
+        target: { value: MILA_ID },
+      });
+    },
+    dialog: 'Link to User',
+    ok: 'Link',
+  };
+  const fromAttempt = {
+    open: () => press('New user from sub-bare'),
+    dialog: 'New User from Attempt',
+    ok: 'Create',
+  };
   const deletes = { reads: /\/api\/models$/, dialog: 'Delete Model', ok: 'Yes' };
+  const fromTemplate = { reads: /\/api\/models$/, dialog: 'New ArchiMate Model', ok: 'Create' };
+  const specializations = {
+    show: editing(
+      <SpecializationsManager modelId={MODEL} conceptType="BusinessActor" onClose={nothing} />,
+    ),
+    reads: /\/profiles/,
+  };
+  const inMenu = async (menu: string, entry: string) => {
+    await press(menu);
+    fireEvent.click(await screen.findByRole('menuitem', { name: entry }));
+  };
+  const partner = async () => {
+    fireEvent.click(await screen.findByRole('textbox', { name: 'Name of Partner' }));
+  };
   const group = {
     show: properties({
       id: GROUP,
@@ -839,7 +862,7 @@ describe('a dialog that a place opened before it could not be read again (#596)'
     ),
     reads: /\/concepts\/1337$/,
   };
-  it.each([
+  const OPENED = [
     { ...users, open: () => press('New User...'), dialog: 'New User', ok: 'Create' },
     { ...users, open: () => press('Edit Mila Jansen'), dialog: 'Edit User', ok: 'Save' },
     {
@@ -849,38 +872,83 @@ describe('a dialog that a place opened before it could not be read again (#596)'
       ok: 'Set',
     },
     { ...users, open: () => press('Delete Mila Jansen'), dialog: 'Delete User', ok: 'Yes' },
-    {
-      ...users,
-      open: () => press('New user from sub-bare'),
-      dialog: 'New User from Attempt',
-      ok: 'Create',
-    },
+    // An attempt is given to a user, or makes one: its dialogs come from both lists.
+    { ...users, ...fromAttempt },
+    { ...attempts, ...fromAttempt },
+    { ...users, ...link },
+    { ...attempts, ...link },
+    { ...attempts, ...link, show: () => <TouchAdmin /> },
     { ...deletes, show: library, open: () => press('Delete Archisurance') },
     {
       ...deletes,
       show: touchLibrary,
-      open: async () => {
-        await press('Actions of Archisurance');
-        fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete Model…' }));
-      },
+      open: () => inMenu('Actions of Archisurance', 'Delete Model…'),
     },
+    { ...fromTemplate, show: library, open: () => press('New Model From Template...') },
+    {
+      ...fromTemplate,
+      show: touchLibrary,
+      open: () => inMenu('New Model', 'New Model From Template…'),
+    },
+    {
+      ...fromTemplate,
+      show: library,
+      open: () => press('New Model From Template...'),
+      reads: /\/api\/templates$/,
+    },
+    {
+      show: library,
+      open: async () => {
+        await press('New Model From Template...');
+        await press('Manage...');
+      },
+      reads: /\/api\/templates$/,
+      dialog: 'Manage Templates',
+      ok: 'OK',
+    },
+    {
+      ...specializations,
+      open: async () => {
+        await partner();
+        await press('Delete');
+      },
+      dialog: 'Delete',
+      ok: 'Yes',
+    },
+    {
+      ...specializations,
+      open: async () => {
+        await partner();
+        await inMenu('Image menu', 'Choose Image...');
+      },
+      dialog: 'My Images',
+      ok: 'OK',
+    },
+  ];
+  const OF_PANELS = [
     { ...group, open: openGroup('Appearance', 'Choose the font'), dialog: 'Font', ok: 'OK' },
     { ...group, open: openGroup('Image', 'Choose an image'), dialog: 'My Images', ok: 'OK' },
     { ...sheet, open: () => press('Generate View For…'), dialog: 'Generate View', ok: 'OK' },
-  ])(
-    'waits with its $ok in $dialog, and can be cancelled',
-    async ({ show, open, reads, ...of }) => {
-      const { client } = renderWithProviders(show());
-      await open();
-      const dialog = await screen.findByRole('dialog', { name: of.dialog });
-      await settled();
-      // An image to choose, for the gallery.
-      const image = within(dialog).queryByRole('option', { name: 'images/a.png' });
-      if (image !== null) {
-        fireEvent.click(image);
-      }
-      const ok = within(dialog).getByRole<HTMLButtonElement>('button', { name: of.ok });
-      expect(ok.disabled).toBe(false);
+  ];
+  /** Opens a dialog of a place, which can go ahead. */
+  const opened = async ({ show, open, ...of }: (typeof OPENED)[number]) => {
+    const { client } = renderWithProviders(show());
+    await open();
+    const dialog = await screen.findByRole('dialog', { name: of.dialog });
+    await settled();
+    // An image to choose, for the gallery.
+    const image = within(dialog).queryByRole('option', { name: 'images/a.png' });
+    if (image !== null) {
+      fireEvent.click(image);
+    }
+    const ok = within(dialog).getByRole<HTMLButtonElement>('button', { name: of.ok });
+    expect(ok.disabled).toBe(false);
+    return { client, dialog, ok };
+  };
+  it.each([...OPENED, ...OF_PANELS])(
+    'waits with its $ok in $dialog for $reads, and can be cancelled',
+    async ({ reads, ...of }) => {
+      const { client, dialog, ok } = await opened({ reads, ...of });
       const answer = failReads(reads);
       await readAgain(client);
       expect(ok.disabled).toBe(true);
@@ -894,6 +962,23 @@ describe('a dialog that a place opened before it could not be read again (#596)'
       await readAgain(client);
       expect(await pressEverything(dialog)).toEqual([]);
       expect(dialog.isConnected).toBe(false);
+    },
+  );
+
+  it.each(OPENED)(
+    'waits in $dialog too when the answer for $reads is that it is gone, or not for the user',
+    async ({ reads, ...of }) => {
+      const { client, dialog, ok } = await opened({ reads, ...of });
+      for (const refusal of [
+        () => refused(403, 'Forbidden', 'Not for you'),
+        () => refused(404, 'NotFound', 'It is gone'),
+      ]) {
+        const answer = failReads(reads, refusal);
+        await readAgain(client);
+        expect(ok.disabled).toBe(true);
+        expect(within(dialog).getAllByRole('alert')).toHaveLength(1);
+        answer();
+      }
     },
   );
 
@@ -966,6 +1051,13 @@ describe('a menu that is open as its list could not be read again (#596)', () =>
       reads: /\/tree/,
       waits: [/./],
     },
+    {
+      of: 'an element in the picker of Add…',
+      show: picker(),
+      menu: 'Options for Client',
+      reads: /\/search\?/,
+      waits: ['Add', 'Add without connections'],
+    },
   ])('has the edits of $of wait', async ({ show, path = [], menu, reads, waits }) => {
     const { client } = renderWithProviders(show());
     await openFolders(...path);
@@ -990,22 +1082,7 @@ describe('a menu that is open as its list could not be read again (#596)', () =>
 
   it('adds and creates nothing in the picker of Add… in the touch shell', async () => {
     const [add, create] = [vi.fn(), vi.fn(() => false)];
-    const { client } = renderWithProviders(
-      editing(
-        <AddPicker
-          modelId={MODEL}
-          open
-          client={undefined}
-          viewpoint={undefined}
-          profiles={[]}
-          foldersRead
-          inView={new Set()}
-          onClose={nothing}
-          onAdd={add}
-          onCreate={create}
-        />,
-      )(),
-    );
+    const { client } = renderWithProviders(picker({ onAdd: add, onCreate: create })());
     await search('Find or name an element', 'client', 'Client, Business Actor');
     const rows = () => {
       fireEvent.click(screen.getByRole('button', { name: 'Client, Business Actor' }));
@@ -1048,7 +1125,7 @@ describe('a menu that is open as its list could not be read again (#596)', () =>
 });
 
 describe('a file that is chosen as a place could not be read again (#596)', () => {
-  const [choose, open] = [vi.fn(), vi.fn()];
+  const [choose, open, create] = [vi.fn(), vi.fn(), vi.fn()];
   it.each([
     { of: 'the library', show: library, reads: /\/api\/models$/ },
     { of: 'the library of the touch shell', show: touchLibrary, reads: /\/models$/ },
@@ -1062,7 +1139,7 @@ describe('a file that is chosen as a place could not be read again (#596)', () =
       show: () => (
         <NewModelFromTemplateDialog
           busy={false}
-          onCreate={nothing}
+          onCreate={create}
           onOpenFile={open}
           onManage={nothing}
           onCancel={nothing}
@@ -1097,15 +1174,128 @@ describe('a file that is chosen as a place could not be read again (#596)', () =
     for (const option of screen.queryAllByRole('option', { name: /^Open from File/ })) {
       fireEvent.click(option);
     }
-    // Nor is an image of the gallery, by a double click or Enter.
-    for (const option of screen.queryAllByRole('option', { name: /^images\// })) {
+    // Nor is an image or a template of a gallery, by a double click or Enter.
+    for (const option of screen.queryAllByRole('option', { name: /^(images\/|Alpha$|Beta$)/ })) {
       fireEvent.doubleClick(option);
       fireEvent.keyDown(option, { key: 'Enter' });
     }
     await settled();
     server.events.removeAllListeners();
-    expect([press, written, choose, open].flatMap((each) => each.mock.calls)).toEqual([]);
+    expect([press, written, choose, open, create].flatMap((each) => each.mock.calls)).toEqual([]);
     press.mockRestore();
+  });
+});
+
+describe('the pages of a list that could not be read again (#596)', () => {
+  const page = (offset: number, kind: 'element' | 'view') => ({
+    matches: [`${kind} ${String(offset)}`].map((label) => ({
+      id: label,
+      kind,
+      type: kind === 'view' ? 'ArchimateDiagramModel' : 'BusinessActor',
+      name: label,
+      label,
+      text: label,
+      path: [],
+    })),
+    folders: [],
+    total: 3,
+  });
+  it.each([
+    {
+      of: 'the picker of Add…',
+      show: picker(),
+      edit: 'element 0, Business Actor',
+      more: /^More matches/,
+    },
+    { of: 'the view picker', show: viewPicker, edit: 'New View', more: /^More views/ },
+  ])('are not taken for read by the next one in $of', async ({ show, edit, more }) => {
+    const asked: string[] = [];
+    server.use(
+      http.get('*/api/models/:modelId/search', ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        const offset = query.get('offset') ?? '0';
+        asked.push(offset);
+        return HttpResponse.json(page(Number(offset), query.has('views') ? 'view' : 'element'));
+      }),
+    );
+    const { client } = renderWithProviders(show());
+    const next = await screen.findByRole<HTMLButtonElement>('button', { name: more });
+    const edits = screen.getByRole('button', { name: edit });
+    const wait = () => [waits(edits), next.disabled];
+    expect(wait()).toEqual([false, false]);
+    const answer = failReads(/\/search\?/);
+    await readAgain(client);
+    expect(notes()).toEqual(['The app-api is starting']);
+    expect(wait()).toEqual([true, true]);
+    fireEvent.click(next);
+    await settled();
+    expect(notes()).toHaveLength(1);
+    expect(asked).toEqual(['0']);
+    answer();
+    await readAgain(client);
+    expect(notes()).toEqual([]);
+    expect(wait()).toEqual([false, false]);
+
+    // A failure of the next page alone says nothing of the pages before it.
+    const answerNext = failReads(/offset=/);
+    fireEvent.click(next);
+    await settled();
+    const onlyNext = () => {
+      expect(failures()).toEqual([expect.stringMatching(more)]);
+      expect(notes()).toEqual([]);
+    };
+    onlyNext();
+    expect(wait()).toEqual([false, false]);
+    // Nor does it as these are read again.
+    const held = gate();
+    server.use(
+      http.get('*/api/models/:modelId/search', async () => {
+        await held.passed;
+        return undefined;
+      }),
+    );
+    const again = act(() => client.refetchQueries({ type: 'active' }));
+    await waitFor(() => {
+      expect(wait()).toEqual([false, true]);
+    });
+    onlyNext();
+    held.open();
+    await again;
+    await settled();
+    expect(failures()).toEqual([]);
+    answerNext();
+    fireEvent.click(next);
+    await settled();
+    expect(asked).toEqual(['0', '0', '0', '1']);
+    expect(failures()).toEqual([]);
+  });
+});
+
+describe('a manager whose table is gone (#596)', () => {
+  it.each([
+    {
+      name: 'the Properties Manager',
+      show: editing(<PropertiesManager modelId={MODEL} onClose={nothing} />),
+      field: 'New Name of owner',
+      reads: /\/property-key-usage/,
+    },
+    {
+      name: 'the Specializations Manager',
+      show: editing(
+        <SpecializationsManager modelId={MODEL} conceptType="BusinessActor" onClose={nothing} />,
+      ),
+      field: 'Name of Partner',
+      reads: /\/profiles/,
+    },
+  ])('has nothing to apply in $name', async ({ show, field, reads }) => {
+    const { client } = renderWithProviders(show());
+    await typed(field);
+    const ok = screen.getByRole<HTMLButtonElement>('button', { name: 'OK' });
+    expect(ok.disabled).toBe(false);
+    failReads(reads, () => refused(404, 'NotFound', 'It is gone'));
+    await readAgain(client);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(ok.disabled).toBe(true);
   });
 });
 
