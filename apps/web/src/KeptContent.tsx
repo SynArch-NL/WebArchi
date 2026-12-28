@@ -96,7 +96,8 @@ function scrollerOf(element: Element): HTMLElement | undefined {
 /** Keeps the room of a note at the lower edge of what scrolls free for the control with the focus. */
 function useRoomForNote(note: RefObject<HTMLElement | null>, message: string | undefined): void {
   useLayoutEffect(() => {
-    const element = note.current;
+    // The place of a note that went, which may have the focus, takes no room.
+    const element = message === undefined ? null : note.current;
     const scroller = element === null ? undefined : scrollerOf(element);
     if (element === null || scroller === undefined) {
       return;

@@ -784,13 +784,18 @@ describe('the note of a panel (#596)', () => {
     await settled();
     const { style } = screen.getByTestId('scrolls');
     /** The note comes and goes while the field has the focus at a height. */
-    const through = async (top: number) => {
+    const through = async (top: number, byButton = false) => {
       field.getBoundingClientRect = box(top, 44);
       field.focus();
       seen.length = 0;
       const answer = failReads(ofClient);
       await readAgain(client);
       expect(style.scrollPaddingBottom).toBe('55px');
+      if (byButton) {
+        act(() => {
+          againButtons()[0]?.focus();
+        });
+      }
       answer();
       await readAgain(client);
       expect(style.scrollPaddingBottom).toBe('');
@@ -800,6 +805,8 @@ describe('the note of a panel (#596)', () => {
       // Above the note, and under it.
       expect(await through(600)).toEqual([]);
       expect(await through(690)).toEqual([field]);
+      // And none is kept for a note that went while its button had the focus.
+      await through(600, true);
     } finally {
       vi.restoreAllMocks();
     }
