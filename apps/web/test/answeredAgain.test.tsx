@@ -160,6 +160,20 @@ async function classicView() {
   return rendered;
 }
 
+/** Chooses a figure of that view, with its appearance in the Properties. */
+async function chooseFigure() {
+  const figure = document.querySelector(`[data-view="${LAYERED}"] svg [data-id="4071"]`);
+  const [, x, y] =
+    /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '') ?? [];
+  const at = { bubbles: true, button: 0, clientX: Number(x) + 12, clientY: Number(y) + 12 };
+  for (const type of ['pointerdown', 'pointerup']) {
+    act(() => {
+      figure?.dispatchEvent(new PointerEvent(type, at));
+    });
+  }
+  fireEvent.click(await screen.findByRole('tab', { name: 'Appearance' }));
+}
+
 /** The touch shell with the Layered View, all read. */
 async function touchView() {
   window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
@@ -301,6 +315,83 @@ describe('the reads that failed, once the app-api answers again (#580)', () => {
       expect(reads).toEqual([]);
     },
   );
+});
+
+describe('an open model whose later read fails alone (#607)', () => {
+  const FAILED = 'The model could not be read again: The app-api is starting';
+  const lastChange = { ...renameResult.lastChange, at: '2026-12-26T10:00:00.000Z' };
+  /** The workbench with the opacity of a figure in the Properties. */
+  const opacityShown = async () => {
+    await classicView();
+    await chooseFigure();
+    await screen.findByLabelText('Fill Opacity');
+    await settled();
+  };
+  // Both change the format of a figure, after which only views are read again.
+  const edit = () => {
+    server.use(
+      http.post('*/api/models/:modelId/operations', () =>
+        HttpResponse.json({ ...renameResult, versions: [], lastChange }),
+      ),
+    );
+    const opacity = screen.getByLabelText('Fill Opacity');
+    fireEvent.input(opacity, { target: { value: '100' } });
+    fireEvent.change(opacity);
+  };
+  const told = () => {
+    act(() => {
+      FakeEventSource.opened.at(-1)?.emit('change', { lastChange, operations: ['setBounds'] });
+    });
+  };
+  it.each([
+    { by: 'an own edit', shell: 'the workbench', open: opacityShown, change: edit, missed: true },
+    {
+      by: 'a change over the event stream',
+      shell: 'the workbench',
+      open: classicView,
+      change: told,
+      missed: false,
+    },
+    {
+      by: 'a change over the event stream',
+      shell: 'the touch shell',
+      open: touchView,
+      change: told,
+      missed: false,
+    },
+  ])('is read again after $by in $shell, and says so until it is answered', async (each) => {
+    await each.open();
+    const pass = holdClock();
+    server.use(http.get('*/api/models/:modelId', unavailable));
+    await returnToWindow();
+    expect(failures()).toEqual([FAILED]);
+
+    forget();
+    each.change();
+    await settled();
+    expect(failures()).toEqual([FAILED]);
+    // The model once, and nothing as if a change had been missed.
+    expect(reads.filter((path) => !path.endsWith('/operations')).sort()).toEqual([
+      MODEL_PATH,
+      VIEW_PATH,
+    ]);
+    forget();
+    await pass(READ_AGAIN_MS);
+    expect(reads).toEqual([MODEL_PATH]);
+    expect(failures()).toEqual([FAILED]);
+
+    server.use(
+      http.get('*/api/models/:modelId', () => HttpResponse.json({ ...fixtures.model, lastChange })),
+    );
+    forget();
+    await pass(READ_AGAIN_MS);
+    expect(failures()).toEqual([]);
+    // The stream tells of every change. Before an own edit somebody else's may have been missed (#596).
+    expect(reads.includes(VIEW_PATH)).toBe(each.missed);
+    forget();
+    await pass(READ_AGAIN_MS);
+    expect(reads).toEqual([]);
+  });
 });
 
 describe('what somebody else changed while the app-api did not answer (#580)', () => {
@@ -544,18 +635,9 @@ describe('the model tree while the app-api does not answer (#580)', () => {
     });
     let last = lastChange('2026-12-26T10:00:00.000Z');
     await classicView();
-    const figure = document.querySelector(`[data-view="${LAYERED}"] svg [data-id="4071"]`);
-    const [, x, y] =
-      /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '') ?? [];
-    const at = { bubbles: true, button: 0, clientX: Number(x) + 12, clientY: Number(y) + 12 };
-    for (const type of ['pointerdown', 'pointerup']) {
-      act(() => {
-        figure?.dispatchEvent(new PointerEvent(type, at));
-      });
-    }
-    fireEvent.click(await screen.findByRole('tab', { name: 'Appearance' }));
+    await chooseFigure();
     const opacity = await screen.findByLabelText('Fill Opacity');
-    const pass = holdClock();
+    holdClock();
     stopAnswering();
     await refuseStream();
     answerAgain();
@@ -577,8 +659,8 @@ describe('the model tree while the app-api does not answer (#580)', () => {
     await settled();
     fireEvent.click(screen.getByRole('tab', { name: 'Main' }));
     const name = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name:' });
-    expect(name.value).toBe('Client');
-    await pass(READ_AGAIN_MS);
+    // At the answer of the edit, which tells that the app-api answers again (#607).
+    await settled();
     expect(name.value).toBe('Theirs');
   });
 

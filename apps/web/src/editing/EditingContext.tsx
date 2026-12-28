@@ -769,20 +769,20 @@ export function EditingProvider({
       }
     };
     /**
-     * Changes what was read of a query, if anything was. One whose later read failed stays failed, with
-     * its error, which `setQueryData` would take away: this is no answer to that read (#596).
+     * Changes what was read of a query, if anything was, and starts a read of it under way again. One
+     * whose later read failed is read again instead: `setQueryData` would take its error away, as if that
+     * read had been answered (#596), and the answer that brought the change tells that the app-api
+     * answers again (#607).
      */
     const putIn = <T,>(queryKey: readonly unknown[], change: (current: T) => T) => {
-      const query = client.getQueryCache().find<T>({ queryKey });
-      if (query?.state.data === undefined) {
+      if (client.getQueryState(queryKey)?.status === 'error') {
+        void readAgain(client, { queryKey, exact: true });
         return;
       }
-      const data = change(query.state.data);
-      if (query.state.error === null) {
-        client.setQueryData(queryKey, data);
-      } else {
-        query.setState({ data });
-      }
+      client.setQueryData<T>(queryKey, (current) =>
+        current === undefined ? current : change(current),
+      );
+      restartUnderWay(queryKey);
     };
     /**
      * The model's last change, which every operation rewrites and the validator and the list of
@@ -801,8 +801,6 @@ export function EditingProvider({
         ...models,
         items: models.items.map((item) => (item.id === modelId ? { ...item, lastChange } : item)),
       }));
-      restartUnderWay(queryKeys.model(modelId));
-      restartUnderWay(queryKeys.models);
     };
     /**
      * Marks what an edit changed as to be read again, which `tryFlush` does once the stack is idle.
@@ -1123,6 +1121,9 @@ export function EditingProvider({
           }
           takeLastChange(data.lastChange);
           remote(readsChangedByTypes(data.operations));
+          // An open stream tells of every change, so none was missed before this one. An own edit does not
+          // say so: someone else's change may have come before it while the stream was away.
+          known.current = data.lastChange;
         },
         access: () => {
           remote(ACCESS_READ);
@@ -1151,12 +1152,9 @@ export function EditingProvider({
       remote(EVERYTHING_READ);
     }
   });
-  // While the read has no answer, an own edit puts its last change there: not one that was read (#596).
   useEffect(() => {
-    if (!isRefetchError) {
-      known.current = lastChange;
-    }
-  }, [lastChange, isRefetchError]);
+    known.current = lastChange;
+  }, [lastChange]);
 
   /** The notices as they are now, also before they are drawn (`droppedTyping.ts`). */
   const showing = useRef<readonly Notice[]>([]);

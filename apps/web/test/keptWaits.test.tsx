@@ -772,7 +772,7 @@ describe('what has no control of its own in a panel that could not be read again
     },
   );
 
-  it('keeps the sheet of the model waiting while another edit puts its last change in the model', async () => {
+  it('keeps the sheet of the model waiting while another edit is answered, which has the model read again', async () => {
     const lastChange = { by: 'a-user', at: '2026-12-28T10:00:00.000Z', operation: 'rename' };
     const { client } = await kept({
       ...sheetOf('the Main tab of the model'),
@@ -780,10 +780,10 @@ describe('what has no control of its own in a panel that could not be read again
     });
     const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name:' });
     expect(name.readOnly).toBe(true);
-    // The list of the models, whose last read failed too.
-    const failure = new Error('The app-api is starting');
+    // The list of the models, whose last read failed too, and which no screen shows.
+    const failed = { status: 'error', error: new Error('The app-api is starting') } as const;
     client.setQueryData(queryKeys.models, { items: [{ id: MODEL }, { id: 'another' }] });
-    client.getQueryCache().find({ queryKey: queryKeys.models })?.setState({ error: failure });
+    client.getQueryCache().find({ queryKey: queryKeys.models })?.setState(failed);
     // The next read of the model is still under way as the edit shows.
     const { passed, open } = gate();
     server.use(
@@ -794,13 +794,15 @@ describe('what has no control of its own in a panel that could not be read again
     );
     fireEvent.click(screen.getByRole('button', { name: 'Edit elsewhere' }));
     await waitFor(() => {
-      expect(client.getQueryData(queryKeys.model(MODEL))).toMatchObject({ lastChange });
+      expect(client.getQueryState(queryKeys.model(MODEL))?.fetchStatus).toBe('fetching');
     });
     expect(notes()).toHaveLength(1);
     expect(name.readOnly).toBe(true);
+    // It is read when it shows again.
     expect(client.getQueryState(queryKeys.models)).toMatchObject({
-      error: failure,
-      data: { items: [{ id: MODEL, lastChange }, { id: 'another' }] },
+      ...failed,
+      isInvalidated: true,
+      fetchStatus: 'idle',
     });
     open();
     await settled();
