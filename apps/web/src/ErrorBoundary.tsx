@@ -27,6 +27,7 @@
 import { Component, useEffect, type ErrorInfo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { takeDropped } from './editing/droppedTyping.ts';
 import styles from './session/Session.module.css';
 
 /** Code of a screen that could not be loaded; its cause is what the import was refused with. */
@@ -86,6 +87,10 @@ function ErrorScreen({
   readonly onRetry: () => void;
 }) {
   const { t } = useTranslation();
+  // Its text says that what was still being typed is lost, so no screen after it tells so too (#571).
+  useEffect(() => {
+    takeDropped();
+  }, []);
   // Another route, by the browser's Back or a link the user follows, is drawn anew.
   useEffect(() => {
     window.addEventListener('hashchange', onRetry);

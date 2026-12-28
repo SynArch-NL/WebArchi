@@ -8,6 +8,7 @@ import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 
 import { createQueryClient } from '../src/api/queryClient.ts';
+import { takeDropped } from '../src/editing/droppedTyping.ts';
 import { startI18n } from '../src/i18n/index.ts';
 import type { ModelAccess } from '../src/workbench/WorkbenchContext.tsx';
 import { resetShell } from '../src/shells/shell.ts';
@@ -42,6 +43,10 @@ export function useClassicShell(): void {
 export function useFixtureServer(): void {
   beforeAll(() => {
     server.listen({ onUnhandledFrame: 'error' });
+  });
+  // What a field still held as the test before took its screens away is not for this one's to tell.
+  beforeEach(() => {
+    takeDropped();
   });
   afterEach(async () => {
     // The next test starts with the history's state of a new page, before this test's screen goes:

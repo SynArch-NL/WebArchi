@@ -2,7 +2,8 @@
 
 // What is typed in the Properties while the selection changes by itself (#571), in the whole classic
 // shell: another tab deletes what is selected, the linked tree follows, an object gets its new ID, or a
-// new one is selected as it shows. None of it is a choice of the user, whose next press is one again.
+// new one is selected as it shows. None of it is a choice of the user, whose next press is one again. What
+// is given up is told in a notice.
 // The rule itself is held by leaving.test.tsx.
 
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -10,6 +11,7 @@ import type { Operation } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import {
   click,
@@ -32,6 +34,7 @@ import {
   useLayeredView,
 } from './layeredView.tsx';
 import { gate } from './gate.ts';
+import { dropped, notices } from './notices.ts';
 import * as recorded from './fixtures/operations.ts';
 import { readsSettled, renderWithProviders, server } from './render.tsx';
 import { answerNewId, giveNewId, Repair } from './repairId.tsx';
@@ -128,6 +131,7 @@ describe('what is typed in the Properties while another tab deletes what is sele
     });
     await readsSettled();
     expect(stored.sent).toEqual([]);
+    expect(notices()).toEqual([dropped('Name "Half a na"')]);
   });
 
   it('stays when the linked tree selects what the user selected in the view', async () => {
@@ -184,6 +188,7 @@ describe('what is typed in the Properties while another tab deletes what is sele
 
 describe('what is typed in the Properties while the selection changes by itself (#571)', () => {
   const HALF = 'Half a na';
+  const TOLD = [dropped(`Name "${HALF}"`)];
   /** The folder of the actors open in the model tree. */
   async function openActors() {
     await open('Business');
@@ -254,6 +259,7 @@ describe('what is typed in the Properties while the selection changes by itself 
     await readsSettled();
     expect(field.isConnected).toBe(false);
     expect(stored.sent).toEqual([]);
+    expect(notices()).toEqual(TOLD);
   });
 
   it('stays when the view reads what an Undo brought back, after another took an object away', async () => {
@@ -317,6 +323,7 @@ describe('what is typed in the Properties while the selection changes by itself 
     await readsSettled();
     expect(field.isConnected).toBe(false);
     expect(stored.sent).toEqual([]);
+    expect(notices()).toEqual(TOLD);
   });
 
   it('stays when one of the concepts selected gets its new ID', async () => {
@@ -370,6 +377,7 @@ describe('what is typed in the Properties while the selection changes by itself 
     });
     await readsSettled();
     expect(stored.sent).toEqual([]);
+    expect(notices()).toEqual(TOLD);
   });
 
   it('is given up when a new object shows, which is then selected', async () => {
@@ -385,6 +393,7 @@ describe('what is typed in the Properties while the selection changes by itself 
     });
     await readsSettled();
     expect(singles(stored).map((each) => each.type)).toEqual(['addComponents']);
+    expect(notices()).toEqual(TOLD);
   });
 
   it('is given up when a copy is stored, which the model tree selects', async () => {
@@ -426,6 +435,44 @@ describe('what is typed in the Properties while the selection changes by itself 
     await readsSettled();
     expect(field.isConnected).toBe(false);
     expect(sent.map(({ type }) => type)).toEqual(['duplicate']);
+    expect(notices()).toEqual(TOLD);
+  });
+
+  it.each([
+    { tab: 'Main', name: 'Name:', text: HALF },
+    { tab: 'Appearance', name: 'Fill Opacity', text: '100' },
+    { tab: 'Appearance', name: 'Choose Fill Colour', text: '#123456' },
+  ])('stays in $name once the user may only read, until the next press', async (each) => {
+    const stored = await openView();
+    await select(FIRST);
+    fireEvent.click(await screen.findByRole('tab', { name: each.tab }));
+    const field = await screen.findByLabelText<HTMLInputElement>(each.name);
+    // Without the focus, which Chromium takes from a field that is disabled, without a blur.
+    fireEvent.input(field, { target: { value: each.text } });
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}`, () =>
+        HttpResponse.json({ ...fixtures.model, access: { role: 'reader', manage: false } }),
+      ),
+    );
+    act(() => {
+      FakeEventSource.opened.at(-1)?.emit('access', {});
+    });
+    await waitFor(() => {
+      expect(field.closest('fieldset')?.disabled).toBe(true);
+    });
+    // It reports a change of that field, though.
+    act(() => {
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(field.value).toBe(each.text);
+    expect(notices()).toEqual([]);
+    act(() => {
+      click(THIRD);
+    });
+    await readsSettled();
+    expect(stored.sent).toEqual([]);
+    const label = each.name.replace(/^Choose |:$/g, '');
+    expect(notices()).toEqual([dropped(`${label} "${each.text}"`)]);
   });
 });
 

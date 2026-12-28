@@ -18,6 +18,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isDisabled } from '../../focusMoves.ts';
 import { useKept } from '../../KeptContent.tsx';
 import type { MenuAction, MenuEntry } from '../../menu/ContextMenu.tsx';
 import { MenuButton } from '../../menu/MenuButton.tsx';
@@ -58,7 +59,7 @@ export function ColourControl({
 }) {
   const { t } = useTranslation();
   const colour = value ?? shown;
-  const picker = useColourPicker(colour, onColour);
+  const picker = useColourPicker(label, colour, onColour);
   const entries: MenuEntry[] = [
     ...(defaultItem
       ? [
@@ -129,7 +130,7 @@ export function SpinnerControl({
   onDraft?: (() => void) | undefined;
   onValue: (value: number) => void;
 }) {
-  const { text, change, commit, leave } = useNumberField(value, {
+  const { text, change, commit, leave } = useNumberField(label, value, {
     min,
     max,
     onStart: onDraft,
@@ -148,7 +149,9 @@ export function SpinnerControl({
       return;
     }
     const changed = () => {
-      latest.current(element.value);
+      if (!isDisabled(element)) {
+        latest.current(element.value);
+      }
     };
     element.addEventListener('change', changed);
     return () => {

@@ -72,6 +72,8 @@ interface Editing {
   readonly owners: readonly Owner[];
   readonly column: Column;
   readonly text: string;
+  /** Whether the user changed the text: a value that differs between several objects shows empty. */
+  readonly changed: boolean;
 }
 
 export function PropertiesTab() {
@@ -122,8 +124,8 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     enabled: editing?.column === 'value',
   });
 
-  // A cell goes with its row, as when another tab removes the property, and its typing ends with it:
-  // nothing is sent, now or when the panel goes (`model/leaving.ts`, #571).
+  // A cell goes with its row, as when another tab removes the property, and its typing ends with it
+  // (`LeaveCell`): it does not come back with a row there.
   if (editing !== undefined && rows[editing.row] === undefined) {
     setEditing(undefined);
   }
@@ -146,7 +148,8 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       setPendingNew(undefined);
       setSelected(new Set([pendingNew.at]));
       if (row !== undefined && focusIsFree(pendingNew.from)) {
-        setEditing({ row: pendingNew.at, shown: row, owners, column: 'key', text: row.key });
+        const at = { row: pendingNew.at, shown: row, owners };
+        setEditing({ ...at, column: 'key', text: row.key, changed: false });
       }
     }
   }, [pendingNew, rows, owners]);
@@ -164,20 +167,21 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
         owners,
         column,
         text: column === 'key' ? shown.key : (shown.value ?? ''),
+        changed: false,
       });
     }
   };
 
-  /** The edit of a cell that was applied last, which the next render ends. */
-  const applied = useRef<Editing | undefined>(undefined);
+  /** The edit of a cell that was applied or cancelled last, which the next render ends. */
+  const ended = useRef<Editing | undefined>(undefined);
   /** Applies the cell, once, and goes on to the next or previous cell for Tab. */
   const commitCell = (step?: 1 | -1) => {
     const current = editing;
     // While the panel could not be read again, the cell stays open with what is typed (#596).
-    if (current === undefined || current === applied.current || kept) {
+    if (current === undefined || current === ended.current || kept) {
       return;
     }
-    applied.current = current;
+    ended.current = current;
     setEditing(undefined);
     const row = current.shown;
     const change = current.column === 'key' ? { key: current.text } : { value: current.text };
@@ -209,10 +213,16 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     }
   };
 
-  // A cell that goes with the panel at a press on another object applies like one that is left.
-  useLeaving(() => {
-    commitCell();
-  });
+  /** What is typed in the cell, also when the user emptied one that showed empty for several objects. */
+  const heldInCell = () => {
+    if (editing === undefined || editing === ended.current || !editing.changed) {
+      return undefined;
+    }
+    const { column, shown, text } = editing;
+    return text === (column === 'key' ? shown.key : shown.value)
+      ? undefined
+      : { field: t(`properties.table.${column}Field`), text };
+  };
 
   const newRow = () => {
     if (kept) {
@@ -350,7 +360,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
           event.currentTarget.select();
         }}
         onChange={(event) => {
-          setEditing({ ...editing, text: nameText(event.currentTarget.value) });
+          setEditing({ ...editing, text: nameText(event.currentTarget.value), changed: true });
         }}
         onKeyDown={(event) => {
           event.stopPropagation();
@@ -362,6 +372,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
             commitCell(event.shiftKey ? -1 : 1);
           } else if (event.key === 'Escape') {
             event.preventDefault();
+            ended.current = editing;
             setEditing(undefined);
           }
         }}
@@ -506,6 +517,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
                             startEdit(index, column);
                           }}
                         >
+                          {editingHere ? <LeaveCell held={heldInCell} leave={commitCell} /> : null}
                           {editingHere ? cellEditor(column) : text}
                         </td>
                       );
@@ -605,6 +617,12 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       ) : null}
     </div>
   );
+}
+
+/** The cell that is edited goes with its row, its tab, or the panel (`model/leaving.ts`, #571). */
+function LeaveCell(cell: Parameters<typeof useLeaving>[0]) {
+  useLeaving(cell);
+  return null;
 }
 
 /**

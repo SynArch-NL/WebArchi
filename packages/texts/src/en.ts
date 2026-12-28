@@ -697,6 +697,9 @@ export const en = {
     checkUnknown:
       '{{label}} was not done: {{reason}}. Nothing was changed, and the model has been read again.',
     dropped: '{{label}} was not done: an edit before it was not done.',
+    // What was typed or chosen in a field that went before the user entered it (issue #571).
+    typingDropped: 'What you had not entered yet was dropped: {{what}}.',
+    typing: '{{field}} "{{text}}"',
     laterDroppedOne: 'The edit of this view after it was not done either.',
     laterDropped: 'The {{count}} edits of this view after it were not done either.',
     childrenNotRead:

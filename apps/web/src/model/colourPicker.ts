@@ -5,8 +5,8 @@
 //   an `input` event has brought that colour back, which ends the choice. The colour is the one held
 //   at the click that opened the picker, so whoever opens one from a program clicks it.
 // - A picker that goes, or shows another object, while it is open applies the colour that it moved to
-//   when the user went to something else (`model/leaving.ts`, #571): the press that closes it may take
-//   its object away first. One that stays open after that, as a window of its own, was opened for the
+//   when the user went to something else, and drops it with a notice otherwise (`model/leaving.ts`,
+//   #571): the press that closes it may take its object away first. One that stays open after that, as a window of its own, was opened for the
 //   object before: what it reports is no choice for the object shown since, until a click opens it.
 // - It is not a controlled input: React would set a controlled value back on every input event
 //   while the picker is open, before its change event reports the choice. What it shows around an
@@ -14,6 +14,7 @@
 
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
+import { isDisabled } from '../focusMoves.ts';
 import { useAppliedValue } from './appliedValue.ts';
 import { useLeaving } from './leaving.ts';
 
@@ -21,17 +22,18 @@ import { useLeaving } from './leaving.ts';
 export const NO_COLOUR = '#000000';
 
 /**
- * The input of a colour picker that shows `colour`; `onColour` applies another one chosen, in lower
+ * The input `label` of a colour picker that shows `colour`; `onColour` applies another one chosen, in lower
  * case. The input's `defaultValue` is `colour ?? NO_COLOUR`. A picker that serves several objects
  * names the one it shows by `of`.
  */
 export function useColourPicker(
+  label: string,
   colour: string | undefined,
   onColour: (colour: string) => void,
   of?: string,
 ): RefObject<HTMLInputElement | null> {
   const picker = useRef<HTMLInputElement>(null);
-  const { begin, underWay, apply, giveUp } = useAppliedValue(
+  const { begin, underWay, changes, apply, giveUp } = useAppliedValue(
     colour?.toLowerCase(),
     (shown) => {
       if (picker.current !== null) {
@@ -48,14 +50,19 @@ export function useColourPicker(
   const openedOf = useRef<{ readonly of: string | undefined } | undefined>(undefined);
   /** The colour that the open picker moved to last. */
   const moving = useRef(NO_COLOUR);
-  useLeaving(() => {
-    if (underWay()) {
-      const chosen = moving.current;
-      apply(chosen, () => {
-        onColour(chosen);
-      });
-    }
-  }, of);
+  useLeaving(
+    {
+      held: () =>
+        underWay() && changes(moving.current) ? { field: label, text: moving.current } : undefined,
+      leave: () => {
+        const chosen = moving.current;
+        apply(chosen, () => {
+          onColour(chosen);
+        });
+      },
+    },
+    of,
+  );
   // Not heard any more as the input goes, which may report a change of its own then (`useLeaving`).
   useLayoutEffect(() => {
     const element = picker.current;
@@ -79,6 +86,9 @@ export function useColourPicker(
       }
     };
     const changed = () => {
+      if (isDisabled(element)) {
+        return;
+      }
       if (outlived()) {
         giveUp();
         return;

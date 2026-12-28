@@ -13,13 +13,15 @@
 // - What the app does by itself is no such choice: it goes from a view that is gone (`navigate`),
 //   takes what is gone out of the selection, follows a new ID, or selects a new object once it shows.
 //   That last one still takes the user's own selection away, and what is typed there with it (#602).
-// - A field that goes while its places are as they were, or together with them, sends nothing and
-//   says nothing. Its object was deleted, a screen failed, the user may only read by now or not even
-//   that, or the session ended or is another user's.
-// - Nor does a field that goes, for whatever reason, while its panel could not be read again
+// - A field that goes while its places are as they were, or together with them, sends nothing. A short
+//   notice says that what was typed there was dropped, and what it was (decided by the owner on
+//   2026-12-28, `editing/droppedTyping.ts`): its object was deleted, the user may only read by now or
+//   not even that, or the app moved. When the screen failed, the session ended, or it is another user's,
+//   the notices go too, and nothing is told here.
+// - So does a field that goes, for whatever reason, while its panel could not be read again
 //   (`KeptContent.tsx`, #596): nothing can be changed there. The panel keeps its fields until then.
-// - Whatever ended the typing before leaves nothing here: Enter, a blur, and Escape or back in the
-//   touch shell. A text that a refusal gave back is not being typed either.
+// - Whatever ended the typing before leaves nothing here, and no notice: Enter, a blur, and Escape or
+//   back in the touch shell. A text that a refusal gave back is not being typed either.
 //
 // The text fields (`model/draft.ts`), the number fields (`model/numberField.ts`), the colour pickers
 // (`model/colourPicker.ts`), and the cells of the classic Properties tab leave by it.
@@ -36,6 +38,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import type { Typing } from '../editing/droppedTyping.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { useKept } from '../KeptContent.tsx';
 import { wentByItself } from '../routing.ts';
@@ -122,53 +125,64 @@ export function useUserSelection<T>(keyOf: (object: T) => string): {
   return { selection, made, fields, select };
 }
 
+/** A field as its last render gave it, so with the object that it was for. */
+interface LeftField {
+  /** What is typed or chosen in it and would be an edit; nothing when it would be none. */
+  readonly held: () => Typing | undefined;
+  /** Applies that. */
+  readonly leave: () => void;
+}
+
 /**
- * Calls `leave` as the last render gave it, so with the object that the field was for, when the field
- * goes, or shows another object, because the user went to something else. It applies what is typed or
- * chosen, if anything is, as the edit of a field that goes (`EditingActions.leaving`). A field of a
- * panel that could not be read again drops it. Answers a function that applies it at once.
+ * Applies what a field holds when the field goes, or shows another object, because the user went to
+ * something else, as the edit of a field that goes (`EditingActions.leaving`). When the field goes for
+ * another reason, or in a panel that could not be read again, a notice says that it is dropped.
  */
-export function useLeaving(leave: () => void, of = ''): () => void {
-  const { leaving } = useEditingActions();
+export function useLeaving(field: LeftField, of = ''): void {
+  const { leaving, dropTyping } = useEditingActions();
   const outer = useContext(PlacesContext);
   const kept = useKept();
   const now = usePlace(of);
   const drawn = useRef<{
-    readonly last: () => void;
+    readonly last: LeftField;
     readonly places: Places;
     readonly kept: boolean;
-  }>({ last: leave, places: outer, kept });
+  }>({ last: field, places: outer, kept });
   // Of a render, every cleanup comes before the effects: this one still finds what the render before
   // left. A cleanup of a layout effect runs before the element leaves the page.
   useLayoutEffect(
     () => () => {
-      const { last, places, kept: dropped } = drawn.current;
-      if (!dropped && places.some((place) => place.now.shows && place.now.at !== place.at)) {
-        leaving(last);
+      const { last, places, kept: waits } = drawn.current;
+      const typing = last.held();
+      if (typing === undefined) {
+        return;
+      }
+      if (!waits && places.some((place) => place.now.shows && place.now.at !== place.at)) {
+        leaving(last.leave, typing);
+      } else {
+        dropTyping(typing);
       }
     },
-    [leaving, of],
+    [leaving, dropTyping, of],
   );
   useLayoutEffect(() => {
-    drawn.current = { last: leave, places: [...outer, { now, at: of }], kept };
+    drawn.current = { last: field, places: [...outer, { now, at: of }], kept };
   });
-  return () => {
-    leaving(leave);
-  };
 }
 
 /**
- * A field in which something is typed while `typed`: `leave` applies it, and `giveUp` ends the typing
- * without applying it. Back gives it up while the screen stays (#220). A move to another screen, such
- * as a view that opens after the user created it, comes to the layers of back in the same way, before
- * the address is a place that changed, and leaves the field. A move of the app itself does neither:
- * the typing goes on where its sheet stays, as that of an object over a view that is gone.
+ * A field in which something is typed while `typed`; `giveUp` ends the typing without applying it.
+ * Back gives it up while the screen stays (#220). A move to another screen, such as a view that opens
+ * after the user created it, comes to the layers of back in the same way, before the address is a
+ * place that changed, and leaves the field. A move of the app itself does neither: the typing goes on
+ * where its sheet stays, as that of an object over a view that is gone.
  */
 export function useTyping(
   typed: boolean,
-  { leave, giveUp }: { readonly leave: () => void; readonly giveUp: () => void },
+  { giveUp, ...field }: LeftField & { readonly giveUp: () => void },
 ): void {
-  const leaveNow = useLeaving(leave);
+  const { leaving } = useEditingActions();
+  useLeaving(field);
   /** The address of the screen on which the typing began. */
   const screen = useRef('');
   useLayoutEffect(() => {
@@ -179,10 +193,13 @@ export function useTyping(
   useBackLayer(typed, () => {
     if (wentByItself()) {
       screen.current = window.location.href;
-    } else if (window.location.href === screen.current) {
+      return;
+    }
+    const typing = window.location.href === screen.current ? undefined : field.held();
+    if (typing === undefined) {
       giveUp();
     } else {
-      leaveNow();
+      leaving(field.leave, typing);
     }
   });
 }

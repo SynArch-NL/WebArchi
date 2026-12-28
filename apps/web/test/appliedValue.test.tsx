@@ -22,6 +22,7 @@ import {
 } from '../src/editing/EditingContext.tsx';
 import { useColourPicker } from '../src/model/colourPicker.ts';
 import { useDraft } from '../src/model/draft.ts';
+import { Place } from '../src/model/leaving.ts';
 import { useNumberField } from '../src/model/numberField.ts';
 import { documentationEdit, useEditSelection } from '../src/model/propertyEdits.ts';
 import { useFormatDraft } from '../src/views/componentEdits.ts';
@@ -47,13 +48,13 @@ interface ControlProps {
 }
 
 function Swatch({ stored, onValue }: ControlProps) {
-  const picker = useColourPicker(stored, onValue);
+  const picker = useColourPicker('Value', stored, onValue);
   return <input ref={picker} type="color" aria-label="Value" defaultValue={stored} />;
 }
 
 function NumberControl({ stored, version, onValue }: ControlProps) {
   const draft = useFormatDraft({ components: [], versions: { [CLIENT]: version }, viewId: '' });
-  const { text, change, commit, leave } = useNumberField(Number(stored), {
+  const { text, change, commit, leave } = useNumberField('Value', Number(stored), {
     min: 0,
     max: 255,
     onStart: draft.start,
@@ -82,7 +83,7 @@ function NumberControl({ stored, version, onValue }: ControlProps) {
 }
 
 function TextControl({ stored, version, onValue }: ControlProps) {
-  const { draft, change, commit, leave, giveUp } = useDraft(stored, version, onValue);
+  const { draft, change, commit, leave, giveUp } = useDraft('Value', stored, version, onValue);
   return (
     <input
       aria-label="Value"
@@ -185,6 +186,8 @@ function Panel({
   });
   const { data } = useQuery(conceptQuery(MODEL, CLIENT));
   const [shown, setShown] = useState(0);
+  /** How often the user went to something else, which takes the control away. */
+  const [went, setWent] = useState(0);
   if (data === undefined) {
     return null;
   }
@@ -203,7 +206,18 @@ function Panel({
   };
   return (
     <>
-      <Control key={shown} stored={data.documentation} version={data.version} onValue={onValue} />
+      <Place at={`${went}`}>
+        <Control key={shown} stored={data.documentation} version={data.version} onValue={onValue} />
+      </Place>
+      <button
+        type="button"
+        onClick={() => {
+          setWent(went + 1);
+          setShown(shown + 1);
+        }}
+      >
+        Go on
+      </button>
       <button
         type="button"
         onClick={() => {
@@ -519,6 +533,42 @@ describe.each(CONTROLS)('what $name shows around an edit (#305)', ({ Control, a,
     await reads.end();
     await changedElsewhere(c);
     expect(field.value).toBe(c);
+    expect(api.sent).toEqual([b]);
+  });
+
+  it('applies as the user goes on, also when it is the value from before an edit that is not read yet (#571)', async () => {
+    const { choose, type, press, sent, holdReads } = await show();
+    const reads = holdReads();
+    choose(b);
+    await sent(b);
+    type(a);
+    press('Go on');
+    await sent(b, a);
+    await reads.end();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('is not told as dropped when it was applied already (#571)', async () => {
+    const { api, choose, type, press, sent, holdReads } = await show();
+    const reads = holdReads();
+    choose(b);
+    await sent(b);
+    type(b);
+    press('Show the control again');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await reads.end();
+    expect(api.sent).toEqual([b]);
+  });
+
+  it('is told of when it is dropped, also when it is the value from before such an edit (#571)', async () => {
+    const { api, choose, type, press, sent, holdReads } = await show();
+    const reads = holdReads();
+    choose(b);
+    await sent(b);
+    type(a);
+    press('Show the control again');
+    expect(screen.getByRole('alert').textContent).toContain(`Value "${a}"`);
+    await reads.end();
     expect(api.sent).toEqual([b]);
   });
 

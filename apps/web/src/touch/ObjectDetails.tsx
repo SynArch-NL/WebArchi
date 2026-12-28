@@ -443,12 +443,13 @@ export function LabelExpression<Version>({
 }) {
   const { t } = useTranslation();
   const kept = useKept();
-  const { draft, change, commit, leave, giveUp } = useDraft(expression, version, onCommit);
+  const label = t('touch.fields.labelExpression');
+  const { draft, change, commit, leave, giveUp } = useDraft(label, expression, version, onCommit);
   const { settled, previewable, rendered } = useLabelPreview({ modelId, text: draft, preview });
   const result = rendered.data;
   return (
     <>
-      <Field label={t('touch.fields.labelExpression')} htmlFor={id}>
+      <Field label={label} htmlFor={id}>
         <textarea
           id={id}
           className={cls('input', 'textArea')}

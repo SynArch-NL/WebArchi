@@ -39,12 +39,10 @@ import { JSON_HEADERS } from './clients.mjs';
  */
 export function createRoles({ client, adminSession, signIn }) {
   /**
-   * What the suite holds of each role; `anonymous` holds no token. The parts of the suite that take
-   * a token by the name of a role read them here.
-   * @type {{ tokens: Record<string, string | undefined>, ids: Record<string, string>,
-   *   iris: Record<string, string> }}
+   * What the suite holds of each role, which its client reads.
+   * @type {{ tokens: Record<string, string>, ids: Record<string, string>, iris: Record<string, string> }}
    */
-  const held = { tokens: { anonymous: undefined }, ids: {}, iris: {} };
+  const held = { tokens: {}, ids: {}, iris: {} };
 
   /**
    * @param {'tokens' | 'ids' | 'iris'} what
@@ -99,8 +97,6 @@ export function createRoles({ client, adminSession, signIn }) {
   }
 
   return {
-    /** The token of each role, as its last sign-in gave it. */
-    tokens: held.tokens,
     clients: {
       nobody: roleUser('nobody'),
       reader: roleUser('reader'),

@@ -358,7 +358,7 @@ function Cell({
   onCommit: (text: string, at: RowAt) => void;
 }) {
   const kept = useKept();
-  const { draft, change, commit, leave, giveUp } = useDraft(value, at, onCommit);
+  const { draft, change, commit, leave, giveUp } = useDraft(label, value, at, onCommit);
   return (
     <input
       ref={inputRef}

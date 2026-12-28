@@ -53,7 +53,7 @@ export function TextField({
   onCommit: (value: string, version: string) => void;
 }) {
   const kept = useKept();
-  const { draft: text, change, commit, leave } = useDraft(value, version, onCommit);
+  const { draft: text, change, commit, leave } = useDraft(label, value, version, onCommit);
   return (
     <Field label={label}>
       <input
@@ -191,7 +191,7 @@ export function Documentation({
   const { t } = useTranslation();
   const kept = useKept();
   const [preview, setPreview] = useState(savedPreview);
-  const { draft, change, commit, leave } = useDraft(text, version, onCommit);
+  const { draft, change, commit, leave } = useDraft(label, text, version, onCommit);
   // markdown-it and DOMPurify load only when a preview is asked for.
   const html = useQuery(markdownQuery(draft, preview));
   const id = useId();

@@ -29,7 +29,7 @@ import {
   type ModelExport,
 } from '../exchange/modelExports.ts';
 import { NotReadAgain } from '../KeptContent.tsx';
-import { takeLostAccess } from '../model/lostAccess.ts';
+import { useLeftModel } from '../model/lostAccess.ts';
 import { useNewModel } from '../model/newModel.ts';
 import { hrefOf } from '../routing.ts';
 import { useSessionUser } from '../session/SessionGate.tsx';
@@ -72,7 +72,7 @@ export function TouchLibrary() {
   const giveMyself = useGiveAccess();
   /** The model whose Access… dialog is open. */
   const [access, setAccess] = useState<ListedModel | undefined>(undefined);
-  const [lost] = useState(() => takeLostAccess());
+  const leftModel = useLeftModel();
   /** Where the menu of `+` was asked. */
   const [newAt, setNewAt] = useState<{ x: number; y: number } | undefined>(undefined);
   /** The model whose `⋯` menu is open, and where. */
@@ -190,13 +190,7 @@ export function TouchLibrary() {
               })}
             </p>
           ) : null}
-          {lost === undefined ? null : (
-            <p className={cls('notice')}>
-              {t(lost.deleted ? 'library.deletedElsewhere' : 'library.lostAccess', {
-                name: lost.name,
-              })}
-            </p>
-          )}
+          {leftModel === undefined ? null : <p className={cls('notice')}>{leftModel}</p>}
           {imports.pending ? (
             <p className={cls('muted')}>{t('library.importing', { fileName: imports.fileName })}</p>
           ) : null}

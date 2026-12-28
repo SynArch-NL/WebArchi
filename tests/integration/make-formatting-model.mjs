@@ -12,11 +12,10 @@
 import '../../scripts/lib/require-stack-lock.mjs';
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import { installSession } from '../../scripts/lib/app-api-session.mjs';
 
-const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
-// Every call to the app-api carries the smoke stack's admin session (ADR-0016; the helper).
-installSession({ appApiUrl: APP_API_URL });
+import { withCleanUp } from '../../scripts/lib/smoke-runner.mjs';
+import { admin } from './measuring.mjs';
+
 const FOLDER = new URL('../../packages/notation/test/fixtures/formatting/', import.meta.url);
 const BASE = new URL('formatting-base.archimate', FOLDER);
 const OUTPUT = new URL('formatting.archimate', FOLDER);
@@ -105,71 +104,36 @@ const EXPRESSIONS = {
   },
 };
 
-/**
- * @param {string} method
- * @param {string} path
- * @param {unknown} [body]
- */
-async function request(method, path, body) {
-  const response = await fetch(`${APP_API_URL}${path}`, {
-    method,
-    headers: {
-      accept: 'application/json',
-      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    signal: AbortSignal.timeout(120_000),
-  });
-  return response;
-}
-
-const imported = await fetch(`${APP_API_URL}/api/models/import?fileName=formatting.archimate`, {
-  method: 'POST',
-  headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
-  body: readFileSync(BASE),
-  signal: AbortSignal.timeout(120_000),
-});
-if (imported.status !== 201) {
-  throw new Error(`the import answered HTTP ${imported.status}: ${await imported.text()}`);
-}
-const { id: modelId } = /** @type {{ id: string }} */ (await imported.json());
-console.log(`imported the base as ${modelId}`);
-try {
+/** @param {string} modelId */
+async function formatModel(modelId) {
   for (const viewId of new Set([...Object.keys(FORMATS), ...Object.keys(EXPRESSIONS)])) {
-    const read = await request('GET', `/api/models/${modelId}/views/${viewId}`);
-    if (!read.ok) {
-      throw new Error(`the read of view ${viewId} answered HTTP ${read.status}`);
-    }
-    const { versions } = /** @type {{ versions: Record<string, unknown> }} */ (await read.json());
+    /** @type {{ json: { versions: Record<string, unknown> } }} */
+    const { json: view } = await admin.read(`/api/models/${modelId}/views/${viewId}`);
     const operations = [
       ...Object.entries(FORMATS[viewId] ?? {}).map(([id, formats]) => ({
         type: 'setFormat',
         target: { kind: 'component', id },
         formats,
-        expected: versions[id],
+        expected: view.versions[id],
       })),
       ...Object.entries(EXPRESSIONS[viewId] ?? {}).map(([id, expression]) => ({
         type: 'setLabelExpression',
         target: { kind: 'component', id },
         expression,
-        expected: versions[id],
+        expected: view.versions[id],
       })),
     ];
-    const answered = await request('POST', `/api/models/${modelId}/operations`, {
-      operation: { type: 'compound', operations },
-    });
-    if (answered.status !== 200) {
-      throw new Error(`view ${viewId} answered HTTP ${answered.status}: ${await answered.text()}`);
-    }
+    await admin.operate(modelId, { type: 'compound', operations }, { what: `view ${viewId}` });
     console.log(`formatted view ${viewId}: ${String(operations.length)} operations`);
   }
-  const exported = await request('GET', `/api/models/${modelId}/export`);
-  if (!exported.ok) {
-    throw new Error(`the export answered HTTP ${exported.status}`);
-  }
-  writeFileSync(OUTPUT, Buffer.from(await exported.arrayBuffer()));
+  const { bytes } = await admin.read(`/api/models/${modelId}/export`);
+  writeFileSync(OUTPUT, bytes);
   console.log(`wrote ${OUTPUT.pathname}`);
-} finally {
-  const deleted = await request('DELETE', `/api/models/${modelId}`);
-  console.log(`deleted ${modelId}: HTTP ${deleted.status}`);
 }
+
+const { json: imported } = await admin.importFile(readFileSync(BASE), 'formatting.archimate');
+console.log(`imported the base as ${imported.id}`);
+await withCleanUp(
+  () => formatModel(imported.id),
+  () => admin.deleteModel(imported.id),
+);

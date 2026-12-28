@@ -32,7 +32,7 @@ import { NewModelFromTemplateDialog } from '../templates/NewModelFromTemplateDia
 import { TemplateManagerDialog } from '../templates/TemplateManagerDialog.tsx';
 import styles from './ModelLibrary.module.css';
 import screenStyles from '../Screen.module.css';
-import { takeLostAccess } from '../model/lostAccess.ts';
+import { useLeftModel } from '../model/lostAccess.ts';
 import { useNewModel } from '../model/newModel.ts';
 
 function errorMessage(error: unknown): string {
@@ -56,8 +56,7 @@ export function ModelLibrary() {
   >();
   const user = useSessionUser();
   const giveMyself = useGiveAccess();
-  /** The model whose workbench sent the user here because the access to it was lost. */
-  const [lost] = useState(() => takeLostAccess());
+  const leftModel = useLeftModel();
   const [deleting, setDeleting] = useState<{ id: string; name: string } | undefined>(undefined);
   const [deleted, setDeleted] = useState<{ id: string; name: string } | undefined>(undefined);
   /** The model whose Export menu is open, and where. */
@@ -158,13 +157,7 @@ export function ModelLibrary() {
                 })}
               </p>
             ) : null}
-            {lost === undefined ? null : (
-              <p className={styles.notice}>
-                {t(lost.deleted ? 'library.deletedElsewhere' : 'library.lostAccess', {
-                  name: lost.name,
-                })}
-              </p>
-            )}
+            {leftModel === undefined ? null : <p className={styles.notice}>{leftModel}</p>}
             {giveMyself.isError ? (
               <p className={screenStyles.error}>
                 {t('library.giveMyselfFailed', {

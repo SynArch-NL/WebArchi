@@ -38,6 +38,8 @@ export interface AppliedValue<T> {
   readonly begin: () => boolean;
   /** Whether something is typed or chosen that is not applied yet. */
   readonly underWay: () => boolean;
+  /** Whether a value typed or chosen is an edit (see the header). */
+  readonly changes: (value: T) => boolean;
   /**
    * Ends what is typed or chosen: `send` applies it, unless it is no edit (see the header). In a panel
    * that could not be read again it does nothing.
@@ -86,21 +88,23 @@ export function useAppliedValue<T>(
       latest.current.show(latest.current.stored);
     }
   }, [stored, rested, of, editUnderWay, asked, atRest]);
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const changes = (value: T) => value !== applied.current || asked() !== certainAt.current;
+    return {
       begin: () => {
         const began = !underWay.current;
         underWay.current = true;
         return began && applied.current === latest.current.stored;
       },
       underWay: () => underWay.current,
+      changes,
       apply: (value, send) => {
         if (latest.current.kept) {
           return;
         }
         underWay.current = false;
         latest.current.show(value);
-        if (value !== applied.current || asked() !== certainAt.current) {
+        if (changes(value)) {
           applied.current = value;
           send(value);
           certainAt.current = asked();
@@ -110,7 +114,6 @@ export function useAppliedValue<T>(
         underWay.current = false;
         latest.current.show(applied.current);
       },
-    }),
-    [asked],
-  );
+    };
+  }, [asked]);
 }

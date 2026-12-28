@@ -68,6 +68,7 @@ export function ColoursTab({
 
   // One picker, hidden, for the chosen item.
   const picker = useColourPicker(
+    chosen === undefined ? '' : labelOf(chosen),
     chosen === undefined ? undefined : colourOf(chosen).colour,
     (colour) => {
       if (chosen !== undefined) {

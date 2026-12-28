@@ -22,6 +22,13 @@ import { createRoles } from './roles.mjs';
  * @property {{ id: string, email: string, password: string }} user the user that the admin creates
  * @property {ImportedModel} archisurance the model imported from Archisurance
  * @property {ImportedModel} kitchenSink the model imported from the kitchen sink
+ * @property {DatasetFingerprint} fingerprint the dataset before the read smoke
+ * @property {VersionsById} folderVersions the version of every folder of the model that the read smoke
+ *   is reading, as its read model answered it
+ * @property {VersionsById} conceptVersions those of its concepts
+ * @property {VersionsById} viewVersions those of its views
+ * @property {{ before: string, version: string, inverse: unknown }} rename the rename of the
+ *   operations smoke: the versions of the concept before it and after it, and what undoes it
  * @property {{ id: string }} matrixModel the owner's model that the access matrix calls the routes on
  * @property {{ id: string }} matrixTemplate the owner's template of that model
  * @property {{ id: string }} eventsModel the owner's model whose event streams the steps read
@@ -31,6 +38,8 @@ import { createRoles } from './roles.mjs';
 
 /** @typedef {import('./model-events.mjs').EventStream} EventStream */
 /** @typedef {{ id: string, counts: { images: number } }} ImportedModel what the import answers */
+/** @typedef {ReadonlyMap<string, string>} VersionsById */
+/** @typedef {Awaited<ReturnType<typeof import('./read-smoke.mjs').datasetFingerprint>>} DatasetFingerprint */
 /** @typedef {import('../../../scripts/lib/healthydata-access.mjs').healthyDataEnforcement} HealthyDataEnforcement */
 /** @typedef {ReturnType<typeof createContext>} SmokeContext */
 
@@ -127,6 +136,11 @@ export function createContext({
     user: 'the user that the admin creates',
     archisurance: 'the model imported from Archisurance',
     kitchenSink: 'the model imported from the kitchen sink',
+    fingerprint: 'the fingerprint of the dataset before the read smoke',
+    folderVersions: 'what the read smoke read of the versions of the folders',
+    conceptVersions: 'what the read smoke read of the versions of the concepts',
+    viewVersions: 'what the read smoke read of the versions of the views',
+    rename: 'the rename of the operations smoke',
     matrixModel: 'the model of the access matrix',
     matrixTemplate: 'the template of the access matrix',
     eventsModel: 'the model of the event streams',
