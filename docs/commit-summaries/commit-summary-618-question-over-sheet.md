@@ -11,7 +11,7 @@ Now the first press answers, by a finger, a mouse, or a pen, and the sheet stays
 ## Main changes
 
 - **The one hook of the modal dialogs** (`apps/web/src/dialog/useModalDialog.ts`) gives every dialog the attribute `data-react-aria-top-layer`, with the props that each dialog spreads already. React Aria counts nothing in such an element as outside its sheets, menus, and lists. The web used the attribute already for the managers and Find/Replace in the touch shell, and for the message of a session that is not answered.
-- **A menu of what is selected in the view closes when that goes** (`apps/web/src/touch/TouchView.tsx`), as when the answer to the question over it deletes the object. It would stay as a menu of no objects, now that the answer does not close it. It closes at another user's delete too.
+- **A menu of what is selected in the view closes when that goes** (`apps/web/src/touch/TouchView.tsx`), as when the answer to the question over it deletes the object. It would stay as a menu of no objects, now that the answer does not close it. It closes at another user's delete too, and since the [review fixes](commit-summary-618-question-over-sheet-review-fixes.md) when something else is selected in its place.
 - **ADR-0014:** the known limitation is out, and the bullet says what holds.
 - **`docs/testing.md` and `docs/touch-shell-plan.md`** name the new tests.
 

@@ -720,10 +720,17 @@ export function TouchView({
       figure?.objects.some((object) => object.id === id) === true ||
       figure?.connections.some((connection) => connection.id === id) === true,
   );
-  // A menu of what is selected goes with it, as when the answer to a question over the menu deletes
-  // it (#618).
-  if (menu !== undefined && OF_SELECTION.includes(menu.of) && selectedIds.length === 0) {
-    setMenu(undefined);
+  // A menu of what is selected goes with that, as when the answer to a question over the menu deletes
+  // it, or makes something new that is selected in its place (#618).
+  const menuOf = useRef<{ readonly menu: OpenMenu; readonly ids: readonly string[] }>(undefined);
+  if (menu !== undefined && OF_SELECTION.includes(menu.of)) {
+    if (menuOf.current?.menu !== menu) {
+      menuOf.current = { menu, ids: selectedIds };
+    }
+    const { ids } = menuOf.current;
+    if (!selectedIds.some((id) => ids.includes(id))) {
+      setMenu(undefined);
+    }
   }
   const selectedObjects = figure?.objects.filter((object) => selectedIds.includes(object.id)) ?? [];
   const selectedConnections =
