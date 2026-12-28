@@ -76,15 +76,10 @@ export function useDraft<Version>(
       commit();
     }
   };
-  const giveUpTyping = () => {
-    if (underWay()) {
-      giveUp();
-    }
-  };
-  useTyping(typed, {
+  const giveUpTyping = useTyping(typed, {
     held: () => (underWay() && changes(draft) ? { field: label, text: draft } : undefined),
     leave,
-    giveUp: giveUpTyping,
+    giveUp,
     left,
     stands,
   });

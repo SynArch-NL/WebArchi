@@ -21,12 +21,16 @@
 // - Nothing applies in a panel that could not be read again (`KeptContent.tsx`, #596). It keeps its
 //   fields: one that still has the focus is typed in again after the next answer. What was left there
 //   (a blur, Enter, the choice of a picker) is done with once the panel is read again and no own edit is
-//   under way: it applies then when the stored value is still the one that it was typed or chosen over.
-//   Otherwise, as after someone else's change or a newer edit of the user's own, it is dropped with that
-//   notice, and the field shows the stored value. A field that goes before the answer drops what it holds
-//   too, also when the user went to something else.
+//   under way, or as its field goes after the answer, as the user went to something else already. It
+//   applies then when the stored value is still the one that it was typed or chosen over. Otherwise, as
+//   after someone else's change or a newer edit of the user's own, it is dropped with that notice, and the
+//   field shows the stored value. A field that goes before the answer drops what it holds too, also when
+//   the user went to something else.
+// - It is sent at the version that it was typed on, as ever. So another change of its object meanwhile is a
+//   conflict with its message.
 // - Whatever ended the typing before leaves nothing here, and no notice: Enter, a blur, and Escape or
-//   back in the touch shell. A text that a refusal gave back is not being typed either.
+//   back in the touch shell, but those two tell of a text that was left and still waits. A text that a
+//   refusal gave back is not being typed either.
 //
 // The text fields (`model/draft.ts`), the number fields (`model/numberField.ts`), the colour pickers
 // (`model/colourPicker.ts`), the cells of the classic Properties tab, and the rename in the model tree
@@ -53,12 +57,12 @@ import { useBackLayer } from '../shells/backLayers.tsx';
 
 /** A place as it is now: the user's choice, and whether the place itself still shows. */
 interface PlaceNow {
-  at: string;
+  at: unknown;
   shows: boolean;
 }
 
 /** The places around a field, each with the choice that the field was drawn for. */
-type Places = readonly { readonly now: PlaceNow; readonly at: string }[];
+type Places = readonly { readonly now: PlaceNow; readonly at: unknown }[];
 
 const PlacesContext = createContext<Places>([]);
 
@@ -67,7 +71,7 @@ const PlacesContext = createContext<Places>([]);
  * the choice before go; and it goes before the fields within it, as React ends what it takes away
  * from the outside in, so that a place that goes along with its fields tells of no choice.
  */
-function usePlace(at: string): PlaceNow {
+function usePlace(at: unknown): PlaceNow {
   const { current: now } = useRef<PlaceNow>({ at, shows: true });
   now.at = at;
   useLayoutEffect(() => {
@@ -147,12 +151,13 @@ export interface LeftField {
 }
 
 /**
- * Applies what a field holds when the field goes, or shows another object, because the user went to
- * something else, as the edit of a field that goes (`EditingActions.leaving`). When the field goes for
+ * Applies what a field holds when the field goes, or shows another object (`of`), because the user went
+ * to something else, as the edit of a field that goes (`EditingActions.leaving`). When the field goes for
  * another reason, or in a panel that could not be read again, a notice says that it is dropped. What was
- * left in such a panel ends as the panel is read again (see the header).
+ * left in such a panel ends as the panel is read again, or as its field goes after that (see the header).
+ * Answers what gives the field up, with that notice for what was left.
  */
-export function useLeaving(field: LeftField, of = ''): void {
+export function useLeaving(field: LeftField, of?: unknown): () => void {
   const { leaving, dropTyping, mayEdit, atRest } = useEditingActions();
   const outer = useContext(PlacesContext);
   const kept = useKept();
@@ -172,8 +177,10 @@ export function useLeaving(field: LeftField, of = ''): void {
       if (typing === undefined) {
         return;
       }
-      const went = places.some((place) => place.now.shows && place.now.at !== place.at);
-      if (went && !waits && (!last.left() || last.stands())) {
+      const applies = last.left()
+        ? last.stands()
+        : places.some((place) => place.now.shows && place.now.at !== place.at);
+      if (applies && !waits) {
         leaving(last.leave, typing);
       } else {
         dropTyping(typing);
@@ -184,6 +191,13 @@ export function useLeaving(field: LeftField, of = ''): void {
   useLayoutEffect(() => {
     drawn.current = { last: field, places: [...outer, { now, at: of }], kept };
   });
+  const giveUp = () => {
+    const typing = field.left() ? field.held() : undefined;
+    if (typing !== undefined) {
+      dropTyping(typing);
+    }
+    field.giveUp();
+  };
   // At rest, what is read is what is stored: an own edit still under way can be of the same value.
   useEffect(() => {
     if (kept || !field.left() || !atRest()) {
@@ -192,18 +206,19 @@ export function useLeaving(field: LeftField, of = ''): void {
     const typing = field.held();
     if (typing !== undefined && mayEdit() && field.stands()) {
       leaving(field.leave, typing);
-      return;
+    } else {
+      giveUp();
     }
-    if (typing !== undefined) {
-      dropTyping(typing);
-    }
-    field.giveUp();
   });
+  return giveUp;
 }
 
-/** A field that is only a part of a component for as long as this shows, such as a cell of its table. */
-export function Leave(field: LeftField) {
-  useLeaving(field);
+/**
+ * A field that is only a part of a component for as long as this shows, such as a cell of its table;
+ * `of` is another one for each edit in it.
+ */
+export function Leave({ of, ...field }: LeftField & { readonly of?: unknown }) {
+  useLeaving(field, of);
   return null;
 }
 
@@ -212,11 +227,11 @@ export function Leave(field: LeftField) {
  * move to another screen, such as a view that opens after the user created it, comes to the layers of
  * back in the same way, before the address is a place that changed, and leaves the field. A move of the
  * app itself does neither: the typing goes on where its sheet stays, as that of an object over a view
- * that is gone.
+ * that is gone. Answers what gives a typing up, as Escape does.
  */
-export function useTyping(typed: boolean, field: LeftField): void {
+export function useTyping(typed: boolean, field: LeftField): () => void {
   const { leaving } = useEditingActions();
-  useLeaving(field);
+  const giveUp = useLeaving(field);
   /** The address of the screen on which the typing began. */
   const screen = useRef('');
   useLayoutEffect(() => {
@@ -231,9 +246,14 @@ export function useTyping(typed: boolean, field: LeftField): void {
     }
     const typing = window.location.href === screen.current ? undefined : field.held();
     if (typing === undefined) {
-      field.giveUp();
+      giveUp();
     } else {
       leaving(field.leave, typing);
     }
   });
+  return () => {
+    if (typed) {
+      giveUp();
+    }
+  };
 }

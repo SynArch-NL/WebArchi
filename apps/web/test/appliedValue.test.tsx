@@ -43,12 +43,12 @@ interface ControlProps {
   readonly stored: string;
   /** The version of the object with the stored value. */
   readonly version: string;
-  /** Applies a value, at the version of what the control showed when it was begun, where it tells one. */
+  /** Applies a value, at the version of what the control showed when it was begun. */
   readonly onValue: (value: string, version?: string) => void;
 }
 
-function Swatch({ stored, onValue }: ControlProps) {
-  const picker = useColourPicker('Value', stored, onValue);
+function Swatch({ stored, version, onValue }: ControlProps) {
+  const picker = useColourPicker('Value', stored, onValue, { version });
   return <input ref={picker} type="color" aria-label="Value" defaultValue={stored} />;
 }
 
@@ -455,8 +455,6 @@ const TEXT = { name: 'a text field', Control: TextControl, a: A, b: B, c: C, par
 const CONTROLS = [SWATCH, NUMBER, TEXT];
 /** Those that show the stored value again after every refusal. */
 const VALUES = [SWATCH, NUMBER];
-/** Those whose edit expects the version of what they showed when the typing began. */
-const TYPED = [NUMBER, TEXT];
 
 describe.each(CONTROLS)('what $name shows around an edit (#305)', ({ Control, a, b, c, part }) => {
   const show = (options?: ShowOptions) => showControl(Control, a, options);
@@ -842,7 +840,7 @@ describe.each(VALUES)('what $name shows after no edit (#305)', ({ Control, a, b 
   });
 });
 
-describe.each(TYPED)(
+describe.each(CONTROLS)(
   'the version that an edit of $name expects (#573)',
   ({ Control, a, b, c, part }) => {
     it('is that of the value shown, so that a change of another user that was not shown conflicts', async () => {

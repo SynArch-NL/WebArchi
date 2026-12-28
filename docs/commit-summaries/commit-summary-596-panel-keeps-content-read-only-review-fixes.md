@@ -11,7 +11,7 @@ What becomes of what a user leaves in a panel that waits for its next answer, wh
 ## Main changes
 
 - **One rule for what was left while the panel waited**, in `useLeaving` of `apps/web/src/model/leaving.ts`: a field by a blur or Enter, the choice of a colour picker, a cell of the classic Properties tab, and a name in the filtered model tree. It is done with once the panel is read again:
-  - it applies then, once, when the stored value is still the one that it was typed or chosen over;
+  - it applies then, once, when the stored value is still the one that it was typed or chosen over, and at the version that it was typed on, so that another change of the same object is a conflict with its message, as in normal use;
   - otherwise it is dropped with the notice of #571, and the stored value shows: someone else changed the value, or the user did elsewhere, or the object is gone or not for the user any more.
 - While an edit of the user is under way, the rule waits for it and its reads, as it can be of the same value. What is typed on meanwhile is no longer left.
 - A field that still has the focus goes on being typed in. What is typed when the user goes to something else before the answer is dropped with the notice. Nothing is sent while the panel waits.

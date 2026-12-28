@@ -25,13 +25,15 @@ export const NO_COLOUR = '#000000';
 /**
  * The input `label` of a colour picker that shows `colour`; `onColour` applies another one chosen, in lower
  * case. The input's `defaultValue` is `colour ?? NO_COLOUR`. A picker that serves several objects
- * names the one it shows by `of`.
+ * names the one it shows by `of`. `version` is that of what it shows, where the edit needs it:
+ * `onColour` gets the one of when the choice began, as that of a text does (`model/draft.ts`), so that a
+ * change that it did not show conflicts.
  */
-export function useColourPicker(
+export function useColourPicker<Version>(
   label: string,
   colour: string | undefined,
-  onColour: (colour: string) => void,
-  of?: string,
+  onColour: (colour: string, version: Version | undefined) => void,
+  { of, version }: { readonly of?: string | undefined; readonly version?: Version } = {},
 ): RefObject<HTMLInputElement | null> {
   const picker = useRef<HTMLInputElement>(null);
   const { begin, underWay, changes, apply, giveUp, left, stands } = useAppliedValue(
@@ -44,14 +46,15 @@ export function useColourPicker(
     { of },
   );
   const kept = useKept();
-  const latest = useRef({ onColour, kept });
-  latest.current = { onColour, kept };
+  const latest = useRef({ onColour, kept, version });
+  latest.current = { onColour, kept, version };
   /** The object shown, and the one that the picker was opened for last, if it was. */
   const shownOf = useRef(of);
   shownOf.current = of;
   const openedOf = useRef<{ readonly of: string | undefined } | undefined>(undefined);
-  /** The colour that the open picker moved to last. */
+  /** The colour that the open picker moved to last, and the version on which it began to. */
   const moving = useRef(NO_COLOUR);
+  const begunAt = useRef(version);
   useLeaving(
     {
       held: () =>
@@ -59,7 +62,7 @@ export function useColourPicker(
       leave: () => {
         const chosen = moving.current;
         apply(chosen, () => {
-          onColour(chosen);
+          onColour(chosen, begunAt.current);
         });
       },
       giveUp,
@@ -82,12 +85,17 @@ export function useColourPicker(
     /** Whether the picker is still open for another object than the one shown. */
     const outlived = () =>
       openedOf.current !== undefined && openedOf.current.of !== shownOf.current;
+    const take = () => {
+      moving.current = element.value.toLowerCase();
+      if (begin()) {
+        begunAt.current = latest.current.version;
+      }
+    };
     const moved = () => {
       if (outlived() || element.value === opened) {
         giveUp();
       } else {
-        moving.current = element.value.toLowerCase();
-        begin();
+        take();
       }
     };
     const changed = () => {
@@ -99,9 +107,10 @@ export function useColourPicker(
         giveUp();
         return;
       }
-      const chosen = element.value.toLowerCase();
+      take();
+      const chosen = moving.current;
       apply(chosen, () => {
-        latest.current.onColour(chosen);
+        latest.current.onColour(chosen, begunAt.current);
       });
     };
     element.addEventListener('click', clicked);

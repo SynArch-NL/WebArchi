@@ -24,7 +24,7 @@ import type { MenuAction, MenuEntry } from '../../menu/ContextMenu.tsx';
 import { MenuButton } from '../../menu/MenuButton.tsx';
 import { NO_COLOUR, useColourPicker } from '../../model/colourPicker.ts';
 import { useNumberField } from '../../model/numberField.ts';
-import type { StyleControl } from '../../views/styleControls.ts';
+import type { ColourStyle, StyleControl } from '../../views/styleControls.ts';
 import styles from './PropertiesPanel.module.css';
 import { Field } from './sections.tsx';
 
@@ -41,6 +41,7 @@ export function ColourControl({
   text,
   defaultItem = true,
   extra = [],
+  versions,
   onColour,
   onExtra,
 }: {
@@ -54,12 +55,13 @@ export function ColourControl({
   defaultItem?: boolean;
   /** The section's own items of the menu, after "Default". */
   extra?: readonly MenuAction[];
-  onColour: (colour: string | null) => void;
+  versions: ColourStyle['versions'];
+  onColour: ColourStyle['onColour'];
   onExtra?: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const colour = value ?? shown;
-  const picker = useColourPicker(label, colour, onColour);
+  const picker = useColourPicker(label, colour, onColour, { version: versions });
   const entries: MenuEntry[] = [
     ...(defaultItem
       ? [
@@ -354,6 +356,7 @@ export function FormatControlView({ control }: { control: StyleControl }) {
           {...(control.text === undefined ? {} : { text: control.text })}
           defaultItem={control.defaultItem}
           extra={control.extra.map((item) => ({ kind: 'action', ...item }))}
+          versions={control.versions}
           onColour={control.onColour}
           onExtra={control.onExtra}
         />
