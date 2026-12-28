@@ -58,12 +58,16 @@ export class AskedOrder {
   /** The place of the Undo that undid an edit last. */
   private readonly undoneAt = new WeakMap<EditKey, number>();
 
-  /** An edit is asked for, which waits in these orders; it goes at once when there are none. */
-  edit(waitsIn: ViewOrders): AskedEdit {
+  /**
+   * An edit is asked for, which waits in these orders; it goes at once when there are none. `gone` is
+   * called once it waits no more.
+   */
+  edit(waitsIn: ViewOrders, gone?: () => void): AskedEdit {
     const at = this.ask(waitsIn);
     const edit: AskedEdit = {
       waitsNoMore: () => {
         this.waiting.delete(at);
+        gone?.();
       },
     };
     this.askedAt.set(edit, at);

@@ -7,8 +7,9 @@
 // After an edit, only what it can have changed is read again (`readsChangedBy`), and only once the
 // edits handed over are done: when the stack has nothing under way, no gesture or preparation of
 // a view holds the reads (`hold`), and, for a read that only confirms what a gesture put on the
-// screen, a quiet moment has passed (performance plan, phase C, decision 2). A refusal that asks
-// for a re-read, and an edit whose outcome is not known, read everything at once, as before.
+// screen, a quiet moment has passed (performance plan, phase C, decision 2). A gesture reads what it
+// goes by itself, in its turn (`relationshipsStored`). A refusal that asks for a re-read, and an edit
+// whose outcome is not known, read everything at once, as before.
 //
 // Another tab's change comes through the model's event stream (ADR-0019) and is read the same way:
 // what its operations can have changed is marked stale and read once the user's own edits and
@@ -57,6 +58,7 @@ import {
   READ_KINDS,
   readsChangedBy,
   readsChangedByTypes,
+  relationshipsChangedBy,
   type CommandHooks,
   type Executor,
   type HistoryEntry,
@@ -106,6 +108,7 @@ import {
   type ShownEdit,
 } from './historySteps.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
+import { RelationshipEdits, type GoesBy } from './relationshipEdits.ts';
 
 /** A message about an edit that was not made. */
 export interface Notice {
@@ -240,9 +243,9 @@ export interface EditingActions {
   /**
    * Tells that an edit of the view `owner` is asked for, which waits in the order of that view until it is
    * handed over (`run`) or dropped: an Undo or a Redo that would overtake it takes a turn there with
-   * `take` (`AskedOrder`).
+   * `take` (`AskedOrder`). `gone` is called once it is handed over or dropped.
    */
-  readonly askedIn: (owner: object, take: () => Turn) => AskedEdit;
+  readonly askedIn: (owner: object, take: () => Turn, gone: () => void) => AskedEdit;
   /**
    * A turn from now behind what waits (`queueBehind`), in each of its views; nothing when nothing
    * waits. Whoever takes one ends it, whatever comes of what it was taken for.
@@ -265,6 +268,13 @@ export interface EditingActions {
    * connections of a nesting and of a drop from the model tree go by this too (#603).
    */
   readonly childrenMayDiffer: (began: number | undefined) => boolean;
+  /**
+   * Waits for the edits in the command stack that can change a relationship that a gesture goes by
+   * (`RelationshipEdits`, #609), a refusal of them handled, and answers whether an edit changed one that is
+   * not read again yet: the reads after the edits may be held, and a gesture that cannot wait for those
+   * reads what it goes by anew itself.
+   */
+  readonly relationshipsStored: (...by: GoesBy) => Promise<boolean>;
   /**
    * A view is open, and follows every Undo and Redo asked for from now on, to show at once what it
    * leaves (#566); the answer ends that.
@@ -356,6 +366,8 @@ interface Stale {
   allViews: boolean;
   /** Whether every edit since the last flush only confirms a gesture. */
   confirmsOnly: boolean;
+  /** Whether an edit changed a relationship (#609). */
+  relationships?: boolean;
 }
 
 /** A count of zero for every kind of read. */
@@ -801,7 +813,8 @@ export function EditingProvider({
      * The read after an undo or a redo does not wait for the quiet moment (`confirmsOnly`): it confirms
      * what the web worked out itself (#566), and shows what no view showed of the step.
      */
-    const markStale = (reads: ReadsChanged, viewId: string | undefined, step: Step) => {
+    const markStale = (sent: Operation, viewId: string | undefined, step: Step) => {
+      const reads = readsChangedBy(sent);
       unread = true;
       const current = stale ?? {
         kinds: new Set<ReadKind>(),
@@ -820,6 +833,7 @@ export function EditingProvider({
         }
       }
       current.confirmsOnly &&= step === 'run' && reads.confirmsGesture;
+      current.relationships ||= relationshipsChangedBy(sent).length > 0;
       stale = current;
       lastEventAt = Date.now();
       if (ended) {
@@ -927,6 +941,11 @@ export function EditingProvider({
         own.seen({ kind: id === viewId ? 'view' : 'component', id }, version, began);
       }
     };
+    const relationshipEdits = new RelationshipEdits();
+    const relationshipsStored = async (...by: GoesBy) => {
+      await relationshipEdits.now()(...by);
+      return stale?.relationships === true;
+    };
     /**
      * Lets the reads go that only the view `owner` holds, until the answer is called: the view itself
      * shows none of them while its edit is under way (ADR-0008), and the others show them (#573).
@@ -952,6 +971,8 @@ export function EditingProvider({
       stepUnread: () => stepped,
       versionsRead,
       letReadsGo,
+      relationshipEdits,
+      relationshipsStored,
     };
     const hold = (owner?: object) => {
       const held = { owner };
@@ -992,7 +1013,7 @@ export function EditingProvider({
             objects.changed();
           }
           takeLastChange(result.lastChange);
-          markStale(readsChangedBy(sent), viewOfGroup(group), step);
+          markStale(sent, viewOfGroup(group), step);
         }
         return result;
       } catch (error: unknown) {
@@ -1205,7 +1226,8 @@ export function EditingProvider({
   /** What was asked for, for the turn of an Undo or a Redo. */
   const [askedOrder] = useState(() => new AskedOrder());
   const askedIn = useCallback(
-    (owner: object, take: () => Turn) => askedOrder.edit(new Map([[owner, take]])),
+    (owner: object, take: () => Turn, gone: () => void) =>
+      askedOrder.edit(new Map([[owner, take]]), gone),
     [askedOrder],
   );
   const stepWaitsForAnswer = useCallback(() => {
@@ -1269,11 +1291,13 @@ export function EditingProvider({
       if (shown !== undefined) {
         shownEdits.keep(edit, shown);
       }
+      let ended: (() => void) | undefined;
       try {
         // The view that made it counts its new objects itself, but not once it is closed and opened
         // again (#506).
         const start = () => {
           edit.waitsNoMore();
+          ended = life.relationshipEdits.add(relationshipsChangedBy(operation));
           const made = stack.run(label, operation, hooks, group, edit);
           return addsObjects(operation) ? objects.during(made) : made;
         };
@@ -1289,10 +1313,13 @@ export function EditingProvider({
           notify(failureText(label, error, translate.current));
         }
         return undefined;
+      } finally {
+        ended?.();
       }
     },
     [
       stack,
+      life,
       notify,
       dropTyping,
       canEdit,
@@ -1388,6 +1415,7 @@ export function EditingProvider({
       asksUnseen,
       stepWaitsForAnswer,
       childrenMayDiffer,
+      relationshipsStored: life.relationshipsStored,
       followHistory: life.follow,
       stepUnread: life.stepUnread,
       versionsRead: life.versionsRead,

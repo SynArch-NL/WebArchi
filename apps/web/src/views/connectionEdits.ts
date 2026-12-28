@@ -36,6 +36,7 @@ import {
   magicConnectorElementsFirst,
   magicConnectorRelationshipsFirst,
   magicConnectorTargetMenu,
+  type ConceptRef,
   type ConceptType,
   type ConnectionType,
   type ElementType,
@@ -58,6 +59,7 @@ import { useRef, type RefObject } from 'react';
 import { conceptQuery, readQuery, relationsQuery } from '../api/queries.ts';
 import { invalidateModel, type EditingActions } from '../editing/EditingContext.tsx';
 import { OperationFailure } from '../editing/operations.ts';
+import type { GoesBy } from '../editing/relationshipEdits.ts';
 import type { MenuEntry } from '../menu/ContextMenu.tsx';
 import {
   elementsFirstEntries,
@@ -122,6 +124,27 @@ export function relationshipLabel(relationship: {
     (relationship.specialization === undefined ? '' : ` (${relationship.specialization.name})`)
   );
 }
+
+/** An end of a new connection, with its label in Archi's question. */
+export interface NamedConcept {
+  readonly concept: ConceptRef;
+  readonly name: string;
+}
+
+/** The relationship that a new connection shows: a new one, or one that exists, by its ID. */
+export type ConnectedRelationship =
+  { readonly create: true } | { readonly create: false; readonly id: string };
+
+/**
+ * The relationships that the types of a new connection between two concepts go by, or from one alone, as
+ * `ViewEdits.readRelationships` takes them (#609): one between the two; and, at a junction, any of its own,
+ * as all the relationships of a junction have one type.
+ */
+export const typesGoBy = (source: ConceptRef, target?: ConceptRef): GoesBy => {
+  const ends = [source, ...(target === undefined ? [] : [target])];
+  const conceptIds = ends.map(({ id }) => id);
+  return ends.some(({ type }) => type === 'Junction') ? [conceptIds] : [conceptIds, []];
+};
 
 /** An end of a connection moved to a component. */
 export interface ReconnectedEnd {
@@ -190,8 +213,17 @@ export interface ConnectionEditsInput {
 
 /** The connection edits of a view, as `useConnectionEdits` offers them to its shell. */
 export interface ConnectionEdits {
-  /** Reads the relationships of concepts, those already read at once; answers their relations. */
-  readonly readRelations: (conceptIds: readonly (string | undefined)[]) => Promise<Relation[][]>;
+  /**
+   * The relationship that a connection of a type between two concepts shows, after `askExisting` when one
+   * exists already; nothing when the gesture that holds `place` was dropped, when the view closed before
+   * the answer, or when the relationships could not be read, which a notice says.
+   */
+  readonly relationshipFor: (
+    type: RelationshipType,
+    source: NamedConcept,
+    target: NamedConcept,
+    place: PlaceInOrder,
+  ) => Promise<ConnectedRelationship | undefined>;
   /** Reads the relationships of a component's concept for the rules, when they are not read yet. */
   readonly readRelationsOf: (componentId: string) => void;
   /**
@@ -334,6 +366,64 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
   };
 
   /**
+   * Which relationship a drawn connection shows (CreateDiagramArchimateConnectionWithDialogCommand), as the
+   * edits before the gesture leave the model, those that still wait in the view included (#609).
+   */
+  const relationshipFor: ConnectionEdits['relationshipFor'] = async (
+    type,
+    source,
+    target,
+    { dropped, earlier },
+  ) => {
+    const ends: GoesBy = [[source.concept.id], [target.concept.id]];
+    let relations: Relation[];
+    try {
+      await earlier(...ends);
+      // A read that a gesture made meanwhile cancelled, as a selection that another figure's
+      // drag changes, is read again (#498).
+      relations = (await edits.readRelationships(...ends)).flat();
+    } catch (error: unknown) {
+      editing.report(t('editing.labels.createConnection'), error);
+      return undefined;
+    }
+    if (wasDropped(dropped)) {
+      return undefined;
+    }
+    const existing = existingRelationshipsOfType(
+      graphOf([relations]),
+      source.concept,
+      target.concept,
+      type,
+    );
+    if (existing.length === 0) {
+      return { create: true };
+    }
+    const labels = new Map(
+      relations.map(({ relationship }) => [relationship.id, relationshipLabel(relationship)]),
+    );
+    const chosen = await edits.ask<string | undefined | null>(
+      'connection',
+      () =>
+        shell.current.askExisting(
+          {
+            type: defaultName(type),
+            relationshipType: type,
+            source: source.name,
+            target: target.name,
+            relationships: existing.map(({ id }) => ({ id, label: labels.get(id) ?? '' })),
+          },
+          dropped,
+        ),
+      null,
+    );
+    // The question closed with the gesture, whose scene held the refused edit, or with the view.
+    if (wasDropped(dropped) || chosen === null) {
+      return undefined;
+    }
+    return chosen === undefined ? { create: true } : { create: false, id: chosen };
+  };
+
+  /**
    * Writes a connection between two components (CreateDiagramConnectionCommand,
    * CreateDiagramArchimateConnectionWithDialogCommand): a plain one, or a relationship's, after
    * Archi's question when one of the type exists already between the concepts; a connection from
@@ -379,70 +469,17 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       if (source === undefined || target === undefined) {
         return;
       }
-      let existing: readonly { readonly id: string; readonly label: string }[];
-      try {
-        // A read that a gesture made meanwhile cancelled, as a selection that another figure's
-        // drag changes, is read again (#498).
-        const relations = await readQuery(queries, {
-          ...relationsQuery(modelId, source.id),
-          ...(await edits.afterSteps()),
-        });
-        const labels = new Map(
-          relations.items.map((item) => [item.relationship.id, item.relationship]),
-        );
-        existing = existingRelationshipsOfType(
-          graphOf([relations.items]),
-          source,
-          target,
-          connectionType,
-        ).map((each) => {
-          const found = labels.get(each.id);
-          return {
-            id: each.id,
-            label: relationshipLabel({
-              name: found?.name ?? '',
-              type: each.type,
-              specialization: found?.specialization,
-            }),
-          };
-        });
-      } catch (error: unknown) {
-        editing.report(label, error);
+      const named = (concept: ConceptRef): NamedConcept => ({
+        concept,
+        name: shell.current.state().concepts.get(concept.id)?.label ?? concept.id,
+      });
+      const shows = await relationshipFor(connectionType, named(source), named(target), place);
+      if (shows === undefined) {
         return;
       }
-      if (wasDropped(dropped)) {
-        return;
-      }
-      const chosen =
-        existing.length === 0
-          ? undefined
-          : await edits.ask<string | undefined | null>(
-              'connection',
-              () =>
-                shell.current.askExisting(
-                  {
-                    type: defaultName(connectionType),
-                    relationshipType: connectionType,
-                    source: shell.current.state().concepts.get(source.id)?.label ?? source.id,
-                    target: shell.current.state().concepts.get(target.id)?.label ?? target.id,
-                    relationships: existing,
-                  },
-                  dropped,
-                ),
-              null,
-            );
-      // The question closed with the gesture, whose scene held the refused edit, or with the view.
-      if (wasDropped(dropped) || chosen === null) {
-        return;
-      }
-      relationship =
-        chosen === undefined
-          ? {
-              create: true,
-              id: createArchiId(),
-              ...(profile === undefined ? {} : { profile }),
-            }
-          : { create: false, id: chosen };
+      relationship = shows.create
+        ? { ...shows, id: createArchiId(), ...(profile === undefined ? {} : { profile }) }
+        : shows;
     }
     const operation = drawnConnectionOperation(
       scene,
@@ -466,25 +503,6 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     });
   };
 
-  /**
-   * Reads the relationships of concepts, those already read at once, but after an Undo or a Redo under
-   * way (`ViewEdits.afterSteps`); a read that a gesture made meanwhile cancelled is read again (#498).
-   */
-  const readRelations = async (conceptIds: readonly (string | undefined)[]) => {
-    const fresh = await edits.afterSteps();
-    return Promise.all(
-      [...new Set(conceptIds)].flatMap((conceptId) =>
-        conceptId === undefined
-          ? []
-          : [
-              readQuery(queries, { ...relationsQuery(modelId, conceptId), ...fresh }).then(
-                (answer) => answer.items,
-              ),
-            ],
-      ),
-    );
-  };
-
   /** The concepts at the Magic Connector's ends in a scene; nothing without one at its source. */
   const magicEndsIn = (scene: Scene, drawn: Pick<ConnectionDrawn, 'sourceId' | 'targetId'>) => {
     const source = conceptIn(scene, drawn.sourceId);
@@ -501,7 +519,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
    */
   const magicMenuOf = (
     rules: RelationshipsMatrix,
-    relations: Awaited<ReturnType<typeof readRelations>>,
+    relations: Relation[][],
     ends: NonNullable<ReturnType<typeof magicEndsIn>>,
     drawn: Pick<ConnectionDrawn, 'targetId' | 'toggle'>,
   ): MenuEntry[] => {
@@ -646,9 +664,9 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       return;
     }
     const label = t('editing.labels.createDiagramObject');
-    let relations: Awaited<ReturnType<typeof readRelations>>;
+    let relations: Relation[][];
     try {
-      relations = await readRelations([ends.source.id, ends.target?.id]);
+      relations = await edits.readRelationships(...typesGoBy(ends.source, ends.target));
     } catch (error: unknown) {
       editing.report(label, error);
       return;
@@ -940,7 +958,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
   };
 
   return {
-    readRelations,
+    relationshipFor,
     readRelationsOf,
     connectRules,
     writeConnection,
