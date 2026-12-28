@@ -62,7 +62,6 @@ import { addressable, useIdChanges } from '../model/idRepair.ts';
 import { openFindReplace } from '../model/findReplace.ts';
 import { LEVEL_ICONS, type IssueLevel } from '../model/validation.ts';
 import { menuProfiles } from '../model/profiles.ts';
-import { userWentOn } from '../model/wentOn.ts';
 import { navigate } from '../routing.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import { arrangeEdits, type OrderKind } from '../views/arrangeEdits.ts';
@@ -310,7 +309,7 @@ export function TouchView({
     },
   });
 
-  const openLabelEditor = (id: string) => {
+  const startLabelEdit = (id: string) => {
     if (!canEdit || diagram.current === undefined) {
       return;
     }
@@ -319,11 +318,6 @@ export function TouchView({
       setMenu(undefined);
       setLabelEdit({ ...edit, value: edit.text });
     }
-  };
-  /** The same, begun by the user, who goes on by it (`model/wentOn.ts`); not for a new object. */
-  const startLabelEdit = (id: string) => {
-    userWentOn();
-    openLabelEditor(id);
   };
   const editLabel = useRef(startLabelEdit);
   editLabel.current = startLabelEdit;
@@ -431,7 +425,7 @@ export function TouchView({
       select.current(chosen.ids, true);
     },
     editName: (id) => {
-      openLabelEditor(id);
+      editLabel.current(id);
     },
     // The read of a view that is gone answers 404, which leaves the view below.
     leaveGone: () => undefined,

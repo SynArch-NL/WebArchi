@@ -854,6 +854,7 @@ describe('a new object in a view of the touch shell (#602)', () => {
   const WAYS = [
     {
       way: 'a note of `Add…`',
+      shows: 'Note',
       make: async (svg: SVGSVGElement) => {
         fireEvent.contextMenu(svg, { clientX: 1, clientY: 1 });
         fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
@@ -863,9 +864,13 @@ describe('a new object in a view of the touch shell (#602)', () => {
     },
     {
       way: 'an element that `⊕` brings into the view',
+      shows: '402 (Business Actor)',
       make: async (svg: SVGSVGElement) => {
         const picker = await fromClient(svg);
-        fireEvent.change(picker.getByRole('searchbox'), { target: { value: 'Board' } });
+        // What is typed to find it is no going on.
+        const search = picker.getByRole('searchbox');
+        search.focus();
+        fireEvent.input(search, { target: { value: 'Board' } });
         fireEvent.click(await picker.findByRole('button', { name: 'Board, Business Actor' }));
         await associated('Connect Client to Board');
       },
@@ -888,50 +893,54 @@ describe('a new object in a view of the touch shell (#602)', () => {
     });
   };
 
-  it.each(WAYS)('of $way is selected only when they went on to nothing', async ({ make }) => {
-    server.use(
-      http.get('*/api/models/:modelId/search', () =>
-        HttpResponse.json(fixtures.searches['types=BusinessActor']),
-      ),
-      http.get('*/api/models/:modelId/concepts/:conceptId/:list', () =>
-        HttpResponse.json({ items: [] }),
-      ),
-    );
-    const stored = storedView();
-    stored.relate('r0', '1368', '1337', 'AssociationRelationship');
-    const svg = await showLayered();
-    await goOn(svg);
+  it.each(WAYS)(
+    'of $way is selected only when they went on to nothing',
+    async ({ make, shows }) => {
+      server.use(
+        http.get('*/api/models/:modelId/search', () =>
+          HttpResponse.json(fixtures.searches['types=BusinessActor']),
+        ),
+        http.get('*/api/models/:modelId/concepts/:conceptId/:list', () =>
+          HttpResponse.json({ items: [] }),
+        ),
+      );
+      const stored = storedView();
+      stored.relate('r0', '1368', '1337', 'AssociationRelationship');
+      const svg = await showLayered();
+      await goOn(svg);
 
-    await make(svg);
-    await edited(stored, 1);
-    await waitFor(() => {
-      expect(heading()).not.toBe(INSURANT);
-    });
-    key('z');
-    await edited(stored, 2);
-    await readsSettled();
+      await make(svg);
+      stored.addConcept('402', 'element', 'BusinessActor');
+      await edited(stored, 1);
+      await waitFor(() => {
+        expect(heading()).toBe(shows);
+      });
+      key('z');
+      await edited(stored, 2);
+      await readsSettled();
 
-    // After its Redo they went on to another object, and type there.
-    const reads = stored.holdReads();
-    key('y');
-    await goOn(svg);
-    // The sheet is open already after a new note, whose text is edited there at once.
-    const details = screen.queryByRole('toolbar', { name: /^Actions of/ });
-    if (details !== null) {
-      fireEvent.click(within(details).getByRole('button', { name: 'Details' }));
-    }
-    const sheet = within(screen.getByRole('complementary', { name: 'Details' }));
-    const field = await sheet.findByLabelText<HTMLInputElement>('Name');
-    field.focus();
-    fireEvent.input(field, { target: { value: HALF } });
-    await edited(stored, 3);
-    reads.open();
-    await readsSettled();
-    expect(field.isConnected).toBe(true);
-    expect(document.activeElement).toBe(field);
-    expect(field.value).toBe(HALF);
-    expect(notices()).toEqual([]);
-  });
+      // After its Redo they went on to another object, and type there.
+      const reads = stored.holdReads();
+      key('y');
+      await goOn(svg);
+      // The sheet is open already after a new note, whose text is edited there at once.
+      const details = screen.queryByRole('toolbar', { name: /^Actions of/ });
+      if (details !== null) {
+        fireEvent.click(within(details).getByRole('button', { name: 'Details' }));
+      }
+      const sheet = within(screen.getByRole('complementary', { name: 'Details' }));
+      const field = await sheet.findByLabelText<HTMLInputElement>('Name');
+      field.focus();
+      fireEvent.input(field, { target: { value: HALF } });
+      await edited(stored, 3);
+      reads.open();
+      await readsSettled();
+      expect(field.isConnected).toBe(true);
+      expect(document.activeElement).toBe(field);
+      expect(field.value).toBe(HALF);
+      expect(notices()).toEqual([]);
+    },
+  );
 
   it('is not selected in place of a name in place that the user began to edit meanwhile', async () => {
     const stored = storedView();
@@ -949,5 +958,22 @@ describe('a new object in a view of the touch shell (#602)', () => {
     expect(screen.getByRole('textbox', { name: 'Label' })).toBe(editor);
     expect(editor.value).toBe(value);
     expect(document.activeElement).toBe(editor);
+  });
+
+  it('is not selected in place of the view that a tap beside every figure shows', async () => {
+    const stored = storedView();
+    const svg = await showLayered();
+    await goOn(svg, 'Insurant (Business Role)');
+    const reads = stored.holdReads();
+    await WAYS[0]?.make(svg);
+    await edited(stored, 1);
+    dragMouse(svg, { clientX: 1, clientY: 1 }, { clientX: 1, clientY: 1 });
+    await waitFor(() => {
+      expect(heading()).toBe('Layered View');
+    });
+    reads.open();
+    await readsSettled();
+    expect(heading()).toBe('Layered View');
+    expect(screen.queryByRole('textbox', { name: 'Label' })).toBeNull();
   });
 });

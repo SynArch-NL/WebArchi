@@ -55,7 +55,7 @@ import { useTreeFind } from './treeFind.ts';
 import type { Expected } from '../../editing/operations.ts';
 import { newPlaceOf, useCreate } from '../../model/treeCreate.ts';
 import { canMove, pasteable, useMove } from '../../model/treeMove.ts';
-import { sinceNow, userWentOn, type WentOn } from '../../model/wentOn.ts';
+import { sinceNow, type WentOn } from '../../model/wentOn.ts';
 import { nameModelOfDrag, placedOf, useTreeClipboard } from './move.tsx';
 import { useDelete, useDuplicate } from '../../model/removeAndDuplicate.tsx';
 import { useInlineRename } from '../../model/treeRename.ts';
@@ -284,23 +284,30 @@ export function useSelection(
   // Until the data of every selected item is read, the selection waits.
   const complete = selection.length === data.length;
   const key = selection.map((each) => `${each.kind}:${each.id}`).join();
-  const wentOn = useRef<WentOn>(() => false);
+  /** The selection that waited for its data, and whether the user went on since. */
+  const waited = useRef<{ readonly serial: number; readonly wentOn: WentOn } | undefined>(
+    undefined,
+  );
   useLayoutEffect(() => {
-    wentOn.current = sinceNow();
-  }, [state.serial]);
-  useLayoutEffect(() => {
-    if (state.serial === handled.current || !complete) {
+    const { serial, kept } = state;
+    if (serial === handled.current) {
       return;
     }
-    handled.current = state.serial;
-    if (state.kept === true && wentOn.current()) {
+    if (!complete) {
+      if (waited.current?.serial !== serial) {
+        waited.current = { serial, wentOn: sinceNow() };
+      }
+      return;
+    }
+    handled.current = serial;
+    if (kept === true && waited.current?.serial === serial && waited.current.wentOn()) {
       return;
     }
     if (state.pruned === true && ofWorkbench !== given.current) {
       return;
     }
     given.current = selection;
-    select(selection, state.kept);
+    select(selection, kept);
     const [first] = data;
     if (first !== undefined) {
       onSelect?.(first);
@@ -669,7 +676,6 @@ export function TreeRows({
       case 'rename': {
         const [only] = selection;
         if (selection.length === 1 && only !== undefined) {
-          userWentOn();
           rename.goOn(nameOfRenamed);
           rename.start(only.getItemData(), only.getId());
         }

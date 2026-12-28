@@ -135,35 +135,46 @@ describe('what is typed in the Properties while another tab deletes what is sele
     expect(notices()).toEqual([dropped('Name "Half a na"')]);
   });
 
-  it('stays when the linked tree selects what the user selected in the view', async () => {
-    const stored = await openView();
-    await open('Business');
-    await open('Actors');
-    await waitFor(() => {
-      expect(row('Client')).toBeTruthy();
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Link to Editor' }));
-    const path = gate();
-    server.use(
-      http.get('*/api/models/:modelId/tree-path/:id', async ({ params }) => {
-        await path.passed;
-        return HttpResponse.json(fixtures.treePaths[String(params.id)]);
-      }),
-    );
-    click('4071');
-    await screen.findByRole('heading', { name: /^Client/ });
-    const field = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name:' });
-    type(field, 'Half a na');
-    path.open();
-    await waitFor(() => {
-      expect(row('Client').getAttribute('aria-selected')).toBe('true');
-    });
-    await readsSettled();
-    expect(field.isConnected).toBe(true);
-    expect(document.activeElement).toBe(field);
-    expect(field.value).toBe('Half a na');
-    expect(stored.sent).toEqual([]);
-  });
+  it.each([
+    ['a name in the Properties', undefined],
+    ['the label in the view', 'Label'],
+  ])(
+    'stays when the linked tree selects what the user selected in the view: %s',
+    async (_what, label) => {
+      const stored = await openView();
+      await open('Business');
+      await open('Actors');
+      await waitFor(() => {
+        expect(row('Client')).toBeTruthy();
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Link to Editor' }));
+      const path = gate();
+      server.use(
+        http.get('*/api/models/:modelId/tree-path/:id', async ({ params }) => {
+          await path.passed;
+          return HttpResponse.json(fixtures.treePaths[String(params.id)]);
+        }),
+      );
+      click('4071');
+      await screen.findByRole('heading', { name: /^Client/ });
+      if (label !== undefined) {
+        fireEvent.keyDown(host(), { key: 'F2' });
+      }
+      const field = await screen.findByRole<HTMLInputElement>('textbox', {
+        name: label ?? 'Name:',
+      });
+      type(field, 'Half a na');
+      path.open();
+      await waitFor(() => {
+        expect(row('Client').getAttribute('aria-selected')).toBe('true');
+      });
+      await readsSettled();
+      expect(field.isConnected).toBe(true);
+      expect(document.activeElement).toBe(field);
+      expect(field.value).toBe('Half a na');
+      expect(stored.sent).toEqual([]);
+    },
+  );
 
   it('stays with its focus for the concepts that are left in the model tree', async () => {
     const stored = await openView();

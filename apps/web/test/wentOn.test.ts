@@ -5,34 +5,38 @@
 
 import { expect, it, onTestFinished } from 'vitest';
 
-import { followTyping, movedSinceNow, sinceNow, userWentOn } from '../src/model/wentOn.ts';
+import { movedSinceNow, sinceNow, userWentOn } from '../src/model/wentOn.ts';
 
-const input = (event: Event) => {
-  const field = document.createElement('input');
-  document.body.append(field);
-  field.dispatchEvent(event);
-  field.remove();
+const onPage = <K extends keyof HTMLElementTagNameMap>(name: K): HTMLElementTagNameMap[K] => {
+  const element = document.createElement(name);
+  document.body.append(element);
+  onTestFinished(() => {
+    element.remove();
+  });
+  return element;
 };
 
-it('is going to something else or typing, and not what was done before', () => {
-  onTestFinished(followTyping());
-  const ask = () => ({ wentOn: sinceNow(), moved: movedSinceNow() });
-  const [first, tell] = [ask(), (each: ReturnType<typeof ask>) => [each.wentOn(), each.moved()]];
-  expect(tell(first)).toEqual([false, false]);
-  input(new InputEvent('input', { bubbles: true }));
-  expect(tell(first)).toEqual([true, false]);
-  const second = ask();
+it('is going to something else since, and not before', () => {
+  const [wentOn, moved] = [sinceNow(), movedSinceNow()];
+  expect([wentOn(), moved()]).toEqual([false, false]);
   userWentOn();
-  expect([tell(first), tell(second), tell(ask())]).toEqual([
-    [true, true],
-    [true, true],
-    [false, false],
-  ]);
+  expect([wentOn(), moved(), sinceNow()(), movedSinceNow()()]).toEqual([true, true, false, false]);
 });
 
-it('is no choice, check box, or colour, whose event is no typing', () => {
-  onTestFinished(followTyping());
+it('is a field that has the focus as the object shows, and not one that was left before', () => {
+  const field = onPage('input');
+  const [wentOn, moved] = [sinceNow(), movedSinceNow()];
+  field.focus();
+  expect([wentOn(), moved()]).toEqual([true, false]);
+  field.blur();
+  expect(wentOn()).toBe(false);
+});
+
+it('is an open dialog, whatever has the focus', () => {
+  const dialog = onPage('dialog');
   const wentOn = sinceNow();
-  input(new Event('input', { bubbles: true }));
+  dialog.setAttribute('open', '');
+  expect(wentOn()).toBe(true);
+  dialog.removeAttribute('open');
   expect(wentOn()).toBe(false);
 });
