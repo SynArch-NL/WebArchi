@@ -8,7 +8,7 @@
 // - Cut: a copy, and then the selected objects leave the view with what is nested in or attached to
 //   them, as one "Cut";
 // - Paste and Paste Special: the copy held, at the point pressed or another 10 on, as one
-//   "Paste"; the pasted objects are selected.
+//   "Paste"; the pasted objects are selected, unless the user went on (`model/wentOn.ts`).
 // A cut, and a paste right after a copy, hold their place in the view's order while they wait for
 // the copy's read (`PlaceInOrder`, #498): an edit made meanwhile is sent after them. A paste counts
 // as an edit that adds objects from when it is asked for (#476).
@@ -149,14 +149,14 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
         void place
           .send(t('editing.labels.paste'), operation, {
             hooks: {
-              redone: () => {
-                selectWhenShown(pasted);
+              redone: (wentOn) => {
+                selectWhenShown(pasted, wentOn);
               },
             },
           })
           .then((result) => {
             pasted = result?.pasted ?? [];
-            selectWhenShown(pasted);
+            selectWhenShown(pasted, place.wentOn);
           });
       } finally {
         // Without a paste, the place is given up, and adds nothing; after `send`, this does nothing.

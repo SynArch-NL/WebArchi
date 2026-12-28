@@ -27,6 +27,7 @@ import {
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import type { TreeItem } from './treeItems.ts';
 import { canMove } from './treeMove.ts';
+import { sinceNow, type WentOn } from './wentOn.ts';
 
 /** Whether an item can be deleted (DeleteCommandHandler.canDelete), as it can be moved. */
 export const canDelete = canMove;
@@ -135,7 +136,7 @@ export function useDelete(input: DeleteInput) {
 
 /** What `useDuplicate` does with the copies, as the shell gives it. */
 export interface DuplicateInput {
-  /** Selects the copies. */
+  /** Selects the copies; not called when the user went on (`wentOn.ts`). */
   readonly select: (ids: readonly string[]) => void;
   /** Opens a view; a copied view opens behind the active one (`inactive`). */
   readonly openView: (view: {
@@ -161,8 +162,10 @@ export function useDuplicate(input: DuplicateInput) {
       }
       const copies = originals.map((original) => ({ original, id: createArchiId() }));
       const views = copies.filter(({ original }) => original.kind === 'view');
-      const show = () => {
-        select(copies.map(({ id }) => id));
+      const show = (wentOn: WentOn) => {
+        if (!wentOn()) {
+          select(copies.map(({ id }) => id));
+        }
         for (const { original, id } of views) {
           openView({
             id,
@@ -171,6 +174,7 @@ export function useDuplicate(input: DuplicateInput) {
           });
         }
       };
+      const wentOn = sinceNow();
       void run(
         t('editing.labels.duplicate'),
         {
@@ -188,7 +192,7 @@ export function useDuplicate(input: DuplicateInput) {
         },
       ).then((result) => {
         if (result !== undefined) {
-          show();
+          show(wentOn);
         }
       });
     },

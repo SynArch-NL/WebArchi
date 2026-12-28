@@ -34,6 +34,7 @@ import {
   relationsRead,
   reopenView,
   row,
+  select,
   storedAndRead,
   storedUnread,
   tellChange,
@@ -694,6 +695,8 @@ describe('a connection drawn with the tool of a specialization', () => {
 describe('a connection drawn that a refusal drops while it reads the relationships', () => {
   it('makes nothing, and leaves the text of a new note to be edited', async () => {
     const stored = await related(false);
+    // Selected before the note is asked for: another selection after it would leave the note alone (#602).
+    await select(SIBLING);
     const reads = await storedUnread(stored, drawNote);
     const held = stored.holdStore('setBounds');
     stored.refuse('setBounds');

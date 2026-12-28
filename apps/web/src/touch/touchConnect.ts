@@ -529,11 +529,11 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     if (operation === undefined) {
       return;
     }
-    edits.selectWhenRead([ids.object]);
+    edits.selectWhenRead([ids.object], opened.gesture.wentOn);
     void opened.gesture.send(t('editing.labels.createConnection'), operation, {
       hooks: {
-        redone: () => {
-          edits.selectWhenRead([ids.object]);
+        redone: (wentOn) => {
+          edits.selectWhenRead([ids.object], wentOn);
         },
       },
     });

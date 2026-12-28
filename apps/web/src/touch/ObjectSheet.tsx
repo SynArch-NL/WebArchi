@@ -149,7 +149,9 @@ function SheetContent({
   });
   const generate = useGenerateView({
     openView: (view) => {
-      onOpenView(view.id);
+      if (view.inactive !== true) {
+        onOpenView(view.id);
+      }
     },
   });
   const item = itemOf(object);

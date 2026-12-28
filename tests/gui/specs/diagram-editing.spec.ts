@@ -1,6 +1,6 @@
-// Editing in a view (iteration 11): moving, resizing, nesting, creating, and dropping, and a drag right
-// after an Undo (#566), on a copy of Archisurance that each test imports and deletes again, never on
-// the demo model.
+// Editing in a view (iteration 11): moving, resizing, nesting, creating, and dropping, a drag right after
+// an Undo (#566), and what the user went on to as a new object shows (#602), on a copy of Archisurance
+// that each test imports and deletes again, never on the demo model.
 
 import { expect, test, type Page } from '../test.ts';
 
@@ -42,6 +42,20 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 6 });
   await page.mouse.up();
+}
+
+/** Holds the reads of the view from now on, until what this gives is called. */
+async function holdReads(page: Page): Promise<() => void> {
+  let letRead: () => void = () => undefined;
+  const mayRead = new Promise<void>((resolve) => {
+    letRead = resolve;
+  });
+  await page.route(new RegExp(`/api/models/[^/]+/views/${LAYERED}$`), async (route) => {
+    await mayRead;
+    // The page gives a read up when a write follows it.
+    await route.continue().catch(() => undefined);
+  });
+  return letRead;
 }
 
 test('moves a figure by dragging, undoes and redoes it, and moves the selection with the arrow keys', async ({
@@ -185,6 +199,36 @@ test('creates an element and a note from the palette, and undoes them', async ({
   await expect(actor).toHaveCount(0);
 });
 
+test('leaves an element of the tree that the user went on to, and its name, as a new note shows (#602)', async ({
+  page,
+}) => {
+  await openFolders(page, ['Business', 2], ['Actors', 3]);
+  const box = await boxOf(viewCanvas(page, LAYERED));
+  const letRead = await holdReads(page);
+  const afterTheNote = readsAfterEdits(page);
+  await page
+    .getByRole('complementary', { name: 'Palette' })
+    .getByRole('button', { name: 'Note' })
+    .click();
+  await page.mouse.click(box.x + box.width - 160, box.y + box.height - 80);
+  await expect(page.getByRole('button', { name: 'Undo Create Element' })).toBeVisible();
+  await treeRow(page, 'Client', 4).click();
+  const properties = page.getByRole('tabpanel', { name: 'Properties' });
+  const heading = properties.getByRole('heading', { level: 2, name: 'Client (Business Actor)' });
+  await expect(heading).toBeVisible();
+  const name = properties.getByRole('textbox', { name: 'Name:' });
+  await name.fill('Half a na');
+  const drawn = viewCanvas(page, LAYERED).locator(':scope > g > g:first-child > g');
+  const before = await drawn.count();
+  letRead();
+  await afterTheNote();
+  // The note is there, and nothing else happened: no selection, and no editor of its text.
+  await expect(drawn).toHaveCount(before + 1);
+  await expect(heading).toBeVisible();
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('Half a na');
+});
+
 test('drops an element of the tree on the view with its connections, and undoes it', async ({
   page,
 }) => {
@@ -285,15 +329,7 @@ test('stores a drag right after an Undo where it was dropped, before the view is
   await afterTheDelete();
 
   // The reads of the view wait until the drag is made: only what the Undo shows at once is there.
-  let letRead: () => void = () => undefined;
-  const mayRead = new Promise<void>((resolve) => {
-    letRead = resolve;
-  });
-  await page.route(new RegExp(`/api/models/[^/]+/views/${LAYERED}$`), async (route) => {
-    await mayRead;
-    // The page gives a read up when a write follows it.
-    await route.continue().catch(() => undefined);
-  });
+  const letRead = await holdReads(page);
   const afterTheDrag = readsAfterEdits(page);
   await page.keyboard.press('Control+z');
   await expect(group).toBeVisible();

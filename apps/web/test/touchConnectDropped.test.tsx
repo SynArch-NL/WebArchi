@@ -8,7 +8,8 @@
 // (#510): once nobody can answer it any more, the edits behind it go on without its connection; and
 // the questions of two gestures come one after the other. And `⊕` goes by the relationships as an edit
 // just before it leaves them (#609), as the gestures of the classic shell do
-// (`relationshipsBefore.test.tsx`).
+// (`relationshipsBefore.test.tsx`). And what it makes, or a note of `Add…`, is selected as it shows only
+// when the user selected nothing since (#602), as in the classic shell (`newObjects.test.tsx`).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
@@ -21,7 +22,7 @@ import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import type * as ConnectTargetsModule from '../src/touch/connectTargets.ts';
 import { storedView, type StoredView } from './storedView.ts';
 
@@ -833,5 +834,102 @@ describe('`⊕` and the relationships of its two ends (#609)', () => {
     // The connection runs as the relationship does, or the view as stored refuses it.
     await stores(stored, 'compound');
     expect(stored.related()).toHaveLength(2);
+  });
+});
+
+describe('a new object in a view of the touch shell (#602)', () => {
+  const HALF = 'Half a na';
+  /** What the details name Insurant, whose own name the stored view does not know. */
+  const INSURANT = '1368 (Business Service)';
+  const fromClient = async (svg: SVGSVGElement) => {
+    fireEvent.click(
+      within(await menuOf(svg, 'Client')).getByRole('menuitem', { name: 'Connect…' }),
+    );
+    return within(await screen.findByRole('dialog', { name: 'Connect from Client' }));
+  };
+  const associated = async (dialog: string) => {
+    const question = within(await screen.findByRole('dialog', { name: dialog }));
+    fireEvent.click(question.getByRole('button', { name: 'Associated to' }));
+  };
+  const WAYS = [
+    {
+      way: 'a note of `Add…`',
+      make: async (svg: SVGSVGElement) => {
+        fireEvent.contextMenu(svg, { clientX: 1, clientY: 1 });
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
+        const picker = within(await screen.findByRole('dialog', { name: 'Add to View' }));
+        fireEvent.click(await picker.findByRole('button', { name: 'Note' }));
+      },
+    },
+    {
+      way: 'an element that `⊕` brings into the view',
+      make: async (svg: SVGSVGElement) => {
+        const picker = await fromClient(svg);
+        fireEvent.change(picker.getByRole('searchbox'), { target: { value: 'Board' } });
+        fireEvent.click(await picker.findByRole('button', { name: 'Board, Business Actor' }));
+        await associated('Connect Client to Board');
+      },
+    },
+  ];
+  const edited = (stored: StoredView, edits: number) =>
+    waitFor(() => {
+      expect(stored.statuses).toEqual(Array.from({ length: edits }, () => 200));
+    });
+  const key = (name: string) => {
+    fireEvent.keyDown(window, { key: name, ctrlKey: true });
+  };
+  const heading = () =>
+    screen.getByRole('complementary', { name: 'Details' }).querySelector('h2')?.textContent;
+  /** Selects Insurant. */
+  const goOn = async (svg: SVGSVGElement) => {
+    dragMouse(svg, onFigure(svg, 'Insurant'), onFigure(svg, 'Insurant'));
+    await waitFor(() => {
+      expect(heading()).toBe(INSURANT);
+    });
+  };
+
+  it.each(WAYS)('of $way is selected only when they went on to nothing', async ({ make }) => {
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+      http.get('*/api/models/:modelId/concepts/:conceptId/:list', () =>
+        HttpResponse.json({ items: [] }),
+      ),
+    );
+    const stored = storedView();
+    stored.relate('r0', '1368', '1337', 'AssociationRelationship');
+    const svg = await showLayered();
+    await goOn(svg);
+
+    await make(svg);
+    await edited(stored, 1);
+    await waitFor(() => {
+      expect(heading()).not.toBe(INSURANT);
+    });
+    key('z');
+    await edited(stored, 2);
+    await readsSettled();
+
+    // After its Redo they went on to another object, and type there.
+    const reads = stored.holdReads();
+    key('y');
+    await goOn(svg);
+    // The sheet is open already after a new note, whose text is edited there at once.
+    const details = screen.queryByRole('toolbar', { name: /^Actions of/ });
+    if (details !== null) {
+      fireEvent.click(within(details).getByRole('button', { name: 'Details' }));
+    }
+    const sheet = within(screen.getByRole('complementary', { name: 'Details' }));
+    const field = await sheet.findByLabelText<HTMLInputElement>('Name');
+    field.focus();
+    fireEvent.input(field, { target: { value: HALF } });
+    await edited(stored, 3);
+    reads.open();
+    await readsSettled();
+    expect(field.isConnected).toBe(true);
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe(HALF);
+    expect(notices()).toEqual([]);
   });
 });
