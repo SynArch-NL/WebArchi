@@ -345,9 +345,10 @@ describe('an open model whose later read fails alone (#607)', () => {
     fireEvent.input(opacity, { target: { value: '100' } });
     fireEvent.change(opacity);
   };
-  const told = () => {
+  const told = (last = lastChange) => {
     act(() => {
-      FakeEventSource.opened.at(-1)?.emit('change', { lastChange, operations: ['setBounds'] });
+      const change = { lastChange: last, operations: ['setBounds'] };
+      FakeEventSource.opened.at(-1)?.emit('change', change);
     });
   };
   it.each([
@@ -356,14 +357,18 @@ describe('an open model whose later read fails alone (#607)', () => {
       by: 'a change over the event stream',
       shell: 'the workbench',
       open: classicView,
-      change: told,
+      change: () => {
+        told();
+      },
       missed: false,
     },
     {
       by: 'a change over the event stream',
       shell: 'the touch shell',
       open: touchView,
-      change: told,
+      change: () => {
+        told();
+      },
       missed: false,
     },
   ])('is read again after $by in $shell, and says so until it is answered', async (each) => {
@@ -439,6 +444,26 @@ describe('an open model whose later read fails alone (#607)', () => {
     expect(failures()).toEqual([]);
     // The answer after the edit has everything read again: a change before the edit may have been missed.
     expect(reads).toContain(`${MODEL_PATH}/tree`);
+  });
+
+  it('still has everything read again when the stream tells of a change after an own edit', async () => {
+    await opacityShown();
+    const pass = await failed();
+    // Somebody else's change may have come before the edit, and the next one does not say.
+    edit();
+    await settled();
+    const later = { ...lastChange, at: '2026-12-26T10:00:05.000Z' };
+    told(later);
+    await settled();
+    server.use(
+      http.get('*/api/models/:modelId', () =>
+        HttpResponse.json({ ...fixtures.model, lastChange: later }),
+      ),
+    );
+    forget();
+    await pass(READ_AGAIN_MS);
+    expect(failures()).toEqual([]);
+    expect(reads).toContain(VIEW_PATH);
   });
 
   it('has nothing else read as the stream connects again with the change that it told', async () => {

@@ -1121,11 +1121,14 @@ export function EditingProvider({
           if (mayBringObjects(data.operations)) {
             objects.changed();
           }
+          const before = client.getQueryData<ModelDetails>(queryKeys.model(modelId))?.lastChange;
           takeLastChange(data.lastChange);
           remote(readsChangedByTypes(data.operations));
-          // An open stream tells of every change, so none was missed before this one. An own edit does not
-          // say so: someone else's change may have come before it while the stream was away.
-          known.current = data.lastChange;
+          // An open stream tells of every change, so this one is known when those before it were. After an
+          // own edit they need not be: someone else's may have come before it while the stream was away.
+          if (sameChange(known.current, before)) {
+            known.current = data.lastChange;
+          }
         },
         access: () => {
           remote(ACCESS_READ);
