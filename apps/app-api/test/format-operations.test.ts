@@ -8,7 +8,12 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import { DEFAULT_APPEARANCE_DEFAULTS, createObject, type ArchimateModel } from '@webarchi/core';
+import {
+  DEFAULT_APPEARANCE_DEFAULTS,
+  DEFAULT_ARM_SETTINGS,
+  createObject,
+  type ArchimateModel,
+} from '@webarchi/core';
 import { describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
@@ -527,6 +532,22 @@ describe('setAppearanceDefaults', { timeout: 30_000 }, () => {
     await applied(instance, result.inverse);
     const undone = (await instance.inject({ url: '/api/models/m1' })).json<ModelDetails>();
     expect(undone.appearance).toEqual(DEFAULT_APPEARANCE_DEFAULTS);
+  });
+
+  it('finds that the same defaults change nothing, also after a change of the ARM settings (#570)', async () => {
+    const instance = await app();
+    const send = async (operation: Json) =>
+      applied(instance, {
+        ...operation,
+        expected: await versionOf(instance, { kind: 'model' }),
+      } as Operation);
+    expect((await send({ type: 'setAppearanceDefaults', defaults })).changed).toBe(true);
+    const settings = { ...DEFAULT_ARM_SETTINGS, useNestedConnections: false };
+    expect((await send({ type: 'setArmSettings', settings })).changed).toBe(true);
+    const before = await versionOf(instance, { kind: 'model' });
+    expect((await send({ type: 'setAppearanceDefaults', defaults })).changed).toBe(false);
+    expect((await send({ type: 'setArmSettings', settings })).changed).toBe(false);
+    expect(await versionOf(instance, { kind: 'model' })).toBe(before);
   });
 
   it('refuses a class without a default colour or figure: 400 InvalidFormat', async () => {

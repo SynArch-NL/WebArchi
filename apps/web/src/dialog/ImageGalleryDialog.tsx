@@ -68,13 +68,14 @@ export function ImageGalleryDialog({
       );
     }
   };
-  const confirm = () => {
-    if (chosen !== null) {
-      choose(chosen);
-    }
-  };
   const items = images.data?.items ?? [];
   const selected = items.find((item) => item.path === chosen);
+  /** OK takes a thumbnail alone, as Archi's does: a model can lack the image that its object names. */
+  const confirm = () => {
+    if (selected !== undefined) {
+      choose(selected.path);
+    }
+  };
   // The open model first, then the library's other models by name.
   const others = (models.data?.items ?? [])
     .filter((other) => other.id !== modelId)
@@ -254,7 +255,7 @@ export function ImageGalleryDialog({
         <button
           type="button"
           className={styles.button}
-          disabled={kept || chosen === null}
+          disabled={kept || selected === undefined}
           onClick={confirm}
         >
           {c('ok')}
