@@ -13,7 +13,9 @@
 // - rows are moved by dragging them, and sorted by the Name header, for one object; a user who
 //   may only read the model, by the app-api's `access` answer, drags no row (#412);
 // - several selected objects show the keys that all have (`property-rows.ts` of
-//   `@webarchi/editing`).
+//   `@webarchi/editing`);
+// - the cell that is edited and the rows selected stay with their property when someone else changes
+//   the list (#623, `model/propertyIds.ts`).
 // The table, its tools, and its context menu are one with Archi's; Manage... opens the Properties
 // Manager (iteration 15). It edits the properties of the model, folders, concepts, views, and the
 // diagram components with properties of their own (a group, a note, an image, a plain connection).

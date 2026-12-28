@@ -8,8 +8,9 @@
 // - New adds a row at the end and edits its name at once; New Multiple... adds keys of the model
 //   with empty values; Sort by Name sorts the rows.
 // The edits are those of `property-rows.ts` of `@webarchi/editing`; a name or value applies at the
-// version that the row showed when its typing started. `Manage...` opens the Properties Manager
-// (#176).
+// version that the row showed when its typing started. A field and an open `⋯` stay with their property
+// when someone else changes the list (#623, `model/propertyIds.ts`). `Manage...` opens the Properties
+// Manager (#176).
 
 import { useQuery } from '@tanstack/react-query';
 import type { Operation } from '@webarchi/app-api-client';
