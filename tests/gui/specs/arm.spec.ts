@@ -3,7 +3,8 @@
 // a move, a new element of the palette, and a drop of several elements from the model tree; and
 // the settings in the model's properties; and a drag out of an element shows the relationship that the
 // nesting stood for (#604). And the question of a view that is behind another tab: the user learns of it,
-// and answers it once the view shows (#573). On a copy of Archisurance that each test imports and
+// and answers it once the view shows (#573); and the Magic Connector's menu, which comes before or after
+// ARM's question and not with it (#619). On a copy of Archisurance that each test imports and
 // deletes again, never on the demo model.
 
 import { expect, test } from '../test.ts';
@@ -233,6 +234,84 @@ test('tells of a question of a view behind another tab, which opens there and le
     .toEqual(['RealizationRelationship']);
   await exportPassesTheChecker(request, modelId);
 });
+
+for (const first of ['question', 'menu'] as const) {
+  test(`asks one question at a time: ${
+    first === 'question'
+      ? "the Magic Connector's menu comes once ARM's question is answered"
+      : "ARM's question comes once a choice is made in the Magic Connector's menu"
+  }`, async ({ page, request }) => {
+    const dialog = page.getByRole('dialog', { name: 'New Relationship' });
+    const menu = page.getByRole('menu', { name: 'Magic Connector' });
+
+    // Both gestures read relationships before they ask; the test lets the reads of each go on.
+    const reads = {
+      question: Promise.withResolvers<undefined>(),
+      menu: Promise.withResolvers<undefined>(),
+    };
+    const asked = new Set<string>();
+    await page.route(/\/concepts\/[^/]+\/relations/, async (route) => {
+      const [, concept = ''] = /\/concepts\/([^/]+)\//.exec(route.request().url()) ?? [];
+      const of = [HANDLE_CLAIM, '1214'].includes(concept) ? 'question' : 'menu';
+      asked.add(of);
+      await reads[of].promise;
+      await route.continue();
+    });
+    await dragTo(
+      page,
+      viewCanvas(page, LAYERED).locator('[data-id="4080"]'),
+      await insideHandleClaim(page, LAYERED),
+    );
+    const client = await middleOf(figure(page, LAYERED, 'Client'));
+    const insurer = await middleOf(figure(page, LAYERED, 'Insurer'));
+    await page
+      .getByRole('complementary', { name: 'Palette' })
+      .getByRole('button', { name: 'Magic Connector', exact: true })
+      .click();
+    await page.mouse.click(client.x, client.y);
+    await page.mouse.click(insurer.x, insurer.y);
+    await expect.poll(() => asked.size).toBe(2);
+
+    const [now, waits] = first === 'question' ? [dialog, menu] : [menu, dialog];
+    reads[first].resolve(undefined);
+    await expect(now).toBeVisible();
+    const read = page.waitForResponse(/\/concepts\/[^/]+\/relations/);
+    reads[first === 'question' ? 'menu' : 'question'].resolve(undefined);
+    await read;
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    await expect(now).toBeVisible();
+    await expect(waits).toHaveCount(0);
+
+    // Each is answered with the pointer, whose press outside a menu would close it.
+    const answerQuestion = async () => {
+      expect(await dialog.evaluate((element) => element.matches(':modal'))).toBe(true);
+      await expect(dialog.getByRole('button', { name: 'OK' })).toBeFocused();
+      await dialog.getByRole('button', { name: 'OK' }).click();
+    };
+    const chooseInMenu = async () => {
+      await expect(menu.getByRole('menuitem').first()).toBeFocused();
+      await menu.getByRole('menuitem', { name: 'Assigned to' }).click();
+    };
+    if (first === 'question') {
+      await answerQuestion();
+      await chooseInMenu();
+    } else {
+      await chooseInMenu();
+      await answerQuestion();
+    }
+    await expect(dialog).toHaveCount(0);
+    await expect(menu).toHaveCount(0);
+
+    // Both are made: the nesting with its relationship, and the connection after it.
+    await expect(page.getByRole('button', { name: 'Undo Create Connection' })).toBeVisible();
+    await expect
+      .poll(() => fromHandleClaim(request, modelId, '1214'))
+      .toEqual(['RealizationRelationship']);
+    await page.getByRole('button', { name: 'Undo Create Connection' }).click();
+    await expect(page.getByRole('button', { name: 'Undo Move/Resize' })).toBeVisible();
+    await exportPassesTheChecker(request, modelId);
+  });
+}
 
 test('shows the relationship of an element that is dragged out of another one, once, however it was nested', async ({
   page,
