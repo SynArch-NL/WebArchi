@@ -76,11 +76,7 @@ export async function prepareDelete(
  * redone, and `after` follows once it was made.
  */
 export function runDelete(
-  run: (
-    label: string,
-    operation: Operation,
-    hooks: EditHooks,
-  ) => ReturnType<EditingActions['run']>,
+  run: (label: string, operation: Operation, hooks: EditHooks) => ReturnType<EditingActions['run']>,
   label: string,
   { operation, impact }: PreparedDelete,
   closeViews: (ids: readonly string[]) => void,
