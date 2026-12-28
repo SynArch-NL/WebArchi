@@ -20,6 +20,7 @@ import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import { renameResult } from './fixtures/operations.ts';
+import { gate as hold } from './gate.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { refused } from './mocks/handlers.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
@@ -120,6 +121,12 @@ function holdClock() {
     await settled();
   };
 }
+
+/** Waits until the model was asked for so often since the last `forget`, while its reads are held. */
+const modelAskedFor = (times: number) =>
+  act(async () => {
+    await vi.waitUntil(() => reads.filter((path) => path === MODEL_PATH).length >= times);
+  });
 
 /** Reads one query again, alone. */
 const readAlone = async (client: Client, queryKey: QueryKey) => {
@@ -391,6 +398,75 @@ describe('an open model whose later read fails alone (#607)', () => {
     forget();
     await pass(READ_AGAIN_MS);
     expect(reads).toEqual([]);
+  });
+
+  /** The workbench with the model's read failed, and what the reads after it get. */
+  const failed = async () => {
+    const pass = holdClock();
+    server.use(http.get('*/api/models/:modelId', unavailable));
+    await returnToWindow();
+    expect(failures()).toEqual([FAILED]);
+    forget();
+    return pass;
+  };
+
+  it('does not take the answer of a read that began before the edit for one after it', async () => {
+    await opacityShown();
+    const pass = await failed();
+    // The app-api answers again, the next read slowly, with what it finds as the read begins.
+    let stored: typeof lastChange | null = null;
+    const slow = hold();
+    server.use(
+      http.get('*/api/models/:modelId', async () => {
+        const found = stored;
+        await slow.passed;
+        return HttpResponse.json({ ...fixtures.model, lastChange: found });
+      }),
+      http.post('*/api/models/:modelId/operations', () => {
+        stored = lastChange;
+        return HttpResponse.json({ ...renameResult, versions: [], lastChange });
+      }),
+    );
+    const next = pass(READ_AGAIN_MS);
+    await modelAskedFor(1);
+    const opacity = screen.getByLabelText('Fill Opacity');
+    fireEvent.input(opacity, { target: { value: '100' } });
+    fireEvent.change(opacity);
+    await modelAskedFor(2);
+    slow.open();
+    await next;
+    await settled();
+    expect(failures()).toEqual([]);
+    // The answer after the edit has everything read again: a change before the edit may have been missed.
+    expect(reads).toContain(`${MODEL_PATH}/tree`);
+  });
+
+  it('has nothing else read as the stream connects again with the change that it told', async () => {
+    await classicView();
+    await failed();
+    told();
+    await settled();
+    forget();
+    act(() => {
+      FakeEventSource.opened.at(-1)?.fail(0);
+      FakeEventSource.opened.at(-1)?.emit('hello', { stream: 'S2', lastChange });
+    });
+    await settled();
+    expect(reads).toContain(MODEL_PATH);
+    expect(reads).not.toContain(VIEW_PATH);
+  });
+
+  it('has the Validator say that the model has changed since', async () => {
+    await classicView();
+    // The keys that open the Validator, which validates then.
+    fireEvent.keyDown(window, { code: 'Digit8', ctrlKey: true, shiftKey: true });
+    await screen.findByText(/: validated at/);
+    const changed = () => screen.queryByText('The model has changed since.');
+    await failed();
+    expect(changed()).toBeNull();
+    told();
+    await settled();
+    expect(changed()).not.toBeNull();
   });
 });
 

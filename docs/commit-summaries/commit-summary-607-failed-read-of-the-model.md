@@ -9,9 +9,8 @@ When a later read of the open model fails, the workbench says so and reads the m
 
 ## Main changes
 
-- `apps/web/src/editing/EditingContext.tsx`: the last change goes only into a query that was read. One whose later read failed is read again instead (`putIn`, with `readAgain`). Its answer brings the last change, and only that answer takes the message away.
+- `apps/web/src/editing/EditingContext.tsx`: a query whose later read failed is read again as the last change goes into it (`putIn`, with `readAgain`). A read under way, which began before the edit, is started again. Only an answer takes the message away.
 - A change that the event stream tells counts as known (`known`), as an open stream tells of every change. So the answer after it has nothing else read again.
-- The rule of #596 that kept the failure beside new data, and its condition on what counts as known, are gone, as the data does not change any more while the read has failed.
 - ADR-0016 and ADR-0019 say so.
 
 ## Choice
@@ -26,6 +25,8 @@ When a later read of the open model fails, the workbench says so and reads the m
 - the test of #596 with an own edit after an outage: what somebody else changed meanwhile shows at the answer of the edit now, and not up to 15 seconds later.
 
 `apps/web/test/keptWaits.test.tsx`: the test of #596 in which another edit is answered while the model's own sheet waits. The sheet goes on waiting, the model is read again, and the list of the models, which no screen shows then, is read when it shows again.
+
+The [review fixes](commit-summary-607-failed-read-of-the-model-review-fixes.md) keep the last change beside the failure, as #596 had it, and have more tests.
 
 Four one-line changes, each of which fails at least two of them: the last change put into a failed read, no read at the change, everything below the model read with it, and a change of the stream that does not count as known.
 

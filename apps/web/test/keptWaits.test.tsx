@@ -798,9 +798,10 @@ describe('what has no control of its own in a panel that could not be read again
     });
     expect(notes()).toHaveLength(1);
     expect(name.readOnly).toBe(true);
-    // It is read when it shows again.
+    // It has the last change, and is read when it shows again.
     expect(client.getQueryState(queryKeys.models)).toMatchObject({
       ...failed,
+      data: { items: [{ id: MODEL, lastChange }, { id: 'another' }] },
       isInvalidated: true,
       fetchStatus: 'idle',
     });

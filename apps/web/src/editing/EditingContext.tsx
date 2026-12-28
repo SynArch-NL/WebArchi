@@ -770,19 +770,21 @@ export function EditingProvider({
     };
     /**
      * Changes what was read of a query, if anything was, and starts a read of it under way again. One
-     * whose later read failed is read again instead: `setQueryData` would take its error away, as if that
-     * read had been answered (#596), and the answer that brought the change tells that the app-api
-     * answers again (#607).
+     * whose later read failed stays failed, with its error, which `setQueryData` would take away: this is
+     * no answer to that read (#596). But it tells that the app-api answers again, so the read is made
+     * again at once (#607).
      */
     const putIn = <T,>(queryKey: readonly unknown[], change: (current: T) => T) => {
-      if (client.getQueryState(queryKey)?.status === 'error') {
+      const query = client.getQueryCache().find<T>({ queryKey });
+      if (query?.state.data === undefined || query.state.error === null) {
+        client.setQueryData<T>(queryKey, (current) =>
+          current === undefined ? current : change(current),
+        );
+        restartUnderWay(queryKey);
+      } else {
+        query.setState({ data: change(query.state.data) });
         void readAgain(client, { queryKey, exact: true });
-        return;
       }
-      client.setQueryData<T>(queryKey, (current) =>
-        current === undefined ? current : change(current),
-      );
-      restartUnderWay(queryKey);
     };
     /**
      * The model's last change, which every operation rewrites and the validator and the list of
@@ -1152,9 +1154,12 @@ export function EditingProvider({
       remote(EVERYTHING_READ);
     }
   });
+  // While the read has no answer, an own edit puts its last change there: not one that was read (#596).
   useEffect(() => {
-    known.current = lastChange;
-  }, [lastChange]);
+    if (!isRefetchError) {
+      known.current = lastChange;
+    }
+  }, [lastChange, isRefetchError]);
 
   /** The notices as they are now, also before they are drawn (`droppedTyping.ts`). */
   const showing = useRef<readonly Notice[]>([]);
