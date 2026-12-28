@@ -3,6 +3,8 @@
 // test imports and deletes again:
 // - `Style` colours an element, Copy Style and Paste Style give another its style, `Align…` lines
 //   two up, and Order brings one to the front;
+// - what is typed in the sheet applies to its object at a tap on another figure or an empty spot,
+//   which changes the selection before the field loses the focus (#571);
 // - Copy and Paste repeat an element within a view, and in another view;
 // - the grid's settings and the view's router are in the canvas's menu.
 // After every flow the export passes Archi's checker.
@@ -52,6 +54,7 @@ interface StoredObject {
   readonly id: string;
   readonly archimateElement?: string;
   readonly fillColor?: string | null;
+  readonly alpha?: number;
   readonly bounds?: { readonly x: number; readonly y: number };
 }
 
@@ -201,6 +204,53 @@ test('colours an element, copies its style to another, aligns them, and orders t
   await expect
     .poll(async () => (await objectsOf(request, VIEW)).map((object) => object.name))
     .toEqual(['Insurant', 'Client']);
+});
+
+test('applies what is typed in the sheet to its object at a tap on another figure or an empty spot (#571)', async ({
+  page,
+  request,
+}) => {
+  // An opacity typed for Client, with a tap on Insurant and no Enter.
+  await tap(page, await rightOf(page, VIEW, 'Client'));
+  await page
+    .getByRole('toolbar', { name: 'Actions of Client' })
+    .getByRole('button', { name: 'Style' })
+    .tap();
+  const sheet = page.getByRole('complementary', { name: 'Details' });
+  const opacity = sheet.getByLabel('Fill Opacity', { exact: true });
+  await opacity.tap();
+  await opacity.fill('100');
+  await tap(page, await rightOf(page, VIEW, 'Insurant'));
+  await expect(sheet.getByRole('heading', { name: /^Insurant/ })).toBeVisible();
+  await expect(opacity).toHaveValue('255');
+  await expect.poll(async () => (await objectNamed(request, VIEW, 'Client'))?.alpha).toBe(100);
+  expect((await objectNamed(request, VIEW, 'Insurant'))?.alpha ?? 255).toBe(255);
+
+  // A name typed for Insurant, with a tap on an empty spot, after which the sheet shows the view.
+  await sheet.getByRole('button', { name: 'Details', exact: true }).tap();
+  await detailsRead(sheet);
+  const name = sheet.getByRole('textbox', { name: 'Name', exact: true });
+  await expect(name).toHaveValue('Insurant');
+  await name.tap();
+  await name.fill('Policyholder');
+  await tap(page, await onCanvas(page, VIEW, 12, 12));
+  await expect(sheet.getByRole('heading', { name: 'Touch style' })).toBeVisible();
+  await expect(name).toHaveValue('Touch style');
+  await expect(figure(page, VIEW, 'Policyholder')).toBeVisible();
+  await expect
+    .poll(async () => (await objectsOf(request, VIEW)).map((object) => object.name))
+    .toEqual(['Client', 'Policyholder']);
+
+  // Each was made once: one undo takes each back.
+  await page.getByRole('button', { name: 'Undo Rename', exact: true }).tap();
+  await expect(figure(page, VIEW, 'Insurant')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo Change Opacity', exact: true }).tap();
+  await expect
+    .poll(async () => (await objectNamed(request, VIEW, 'Client'))?.alpha ?? 255)
+    .toBe(255);
+  await expect
+    .poll(async () => (await objectsOf(request, VIEW)).map((object) => object.name))
+    .toEqual(['Client', 'Insurant']);
 });
 
 test('copies and pastes an element within a view and into another view', async ({

@@ -7,7 +7,8 @@
 //   followed by someone else's. After a refusal it does so at once, before the reads that follow it,
 //   unless an edit made before is not read yet.
 // - Another stored value shows at once when no edit is under way, and another object shows its own at
-//   once, whatever is under way or being typed.
+//   once, whatever is under way; what was being typed or chosen for the one before applies to that
+//   one first (`model/leaving.ts`, #571).
 // - A value typed or chosen is an edit unless it is the one applied last, or else the one stored, and
 //   nothing was asked of the editing since. So the value from before an edit can be chosen again
 //   before that edit is read, and the same value again after Default, Undo, or a refusal; and Enter
@@ -26,6 +27,8 @@ export interface AppliedValue<T> {
   readonly begin: () => boolean;
   /** Whether something is typed or chosen that is not applied yet. */
   readonly underWay: () => boolean;
+  /** Whether a value typed or chosen is an edit (see the header). */
+  readonly changes: (value: T) => boolean;
   /** Ends what is typed or chosen: `send` applies it, unless it is no edit (see the header). */
   readonly apply: (value: T, send: (value: T) => void) => void;
   /** Ends what is typed or chosen without applying it. */
@@ -65,18 +68,20 @@ export function useAppliedValue<T>(
       latest.current.show(latest.current.stored);
     }
   }, [stored, rested, of, editUnderWay, asked, atRest]);
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const changes = (value: T) => value !== applied.current || asked() !== certainAt.current;
+    return {
       begin: () => {
         const began = !underWay.current;
         underWay.current = true;
         return began;
       },
       underWay: () => underWay.current,
+      changes,
       apply: (value, send) => {
         underWay.current = false;
         latest.current.show(value);
-        if (value !== applied.current || asked() !== certainAt.current) {
+        if (changes(value)) {
           applied.current = value;
           send(value);
           certainAt.current = asked();
@@ -86,7 +91,6 @@ export function useAppliedValue<T>(
         underWay.current = false;
         latest.current.show(applied.current);
       },
-    }),
-    [asked],
-  );
+    };
+  }, [asked]);
 }

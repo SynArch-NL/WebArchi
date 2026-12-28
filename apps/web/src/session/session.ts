@@ -36,6 +36,7 @@ import { READ_AGAIN_MS } from '../api/answeredAgain.ts';
 import { changesOver } from '../api/changesUnderWay.ts';
 import { api } from '../api/queries.ts';
 import { keepContentOf, onSessionElsewhere } from '../browserStorage.ts';
+import { leaveField } from '../focusMoves.ts';
 
 export const SESSION_KEY = ['session'] as const;
 /** Under `session`, so that the end of a session keeps it: the methods do not change with it. */
@@ -146,8 +147,18 @@ export async function readSession(signal?: AbortSignal): Promise<SessionState> {
 const userOf = (state: SessionState | undefined) =>
   state === undefined || state.kind === 'anonymous' ? undefined : state.user.id;
 
-/** Drops every query but the session's: what the screens read was the user's. */
+/** How many sessions ended on this page, here or by what another tab told. */
+let sessionsOver = 0;
+
+/** A mark of the session that the page has: an edit is sent only in the one that it was made in. */
+export const sessionNow = (): number => sessionsOver;
+
+/**
+ * The session of the page ended, or is another user's: every query but the session's goes, as what
+ * the screens read was the user's.
+ */
 function dropQueries(client: QueryClient): void {
+  sessionsOver += 1;
   client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
 }
 
@@ -243,11 +254,14 @@ export async function signInWithCode(
 /**
  * The user signs out, here or everywhere: the page asks the app-api for the end of the session from
  * here on (`Leaving.tsx`), and reads the session no more. What the web holds of the user stays until
- * the answer, and the other tabs hear nothing before it, as the session holds there too.
+ * the answer, and the other tabs hear nothing before it, as the session holds there too. The field
+ * that holds the focus is left first, as by a press elsewhere, so that its text applies: a field that
+ * goes as the session ends or changes sends nothing (`model/leaving.ts`, #571).
  */
 function leave(client: QueryClient, everywhere: boolean): void {
   const state = client.getQueryData<SessionState>(SESSION_KEY);
   if (state?.kind === 'signedIn') {
+    leaveField();
     stopReading(client);
     const leaving: SessionState = { kind: 'leaving', user: state.user, everywhere };
     client.setQueryData(SESSION_KEY, leaving);

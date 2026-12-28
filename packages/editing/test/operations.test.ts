@@ -229,12 +229,18 @@ describe('the reads before an edit of a selection', () => {
   it('fails for an object that the model no longer has, as the operation would', async () => {
     const { api } = stubApi({ missing: ['gone'] });
 
-    await expect(
-      readExpected(reads(api), [
-        { id: 'kept', kind: 'element' },
-        { id: 'gone', kind: 'view' },
-      ]),
-    ).rejects.toMatchObject({ status: 404, code: 'ObjectNotFound' });
+    const objects = [
+      { id: 'gone', kind: 'view' },
+      { id: 'kept', kind: 'element' },
+    ];
+    await expect(readExpected(reads(api), objects)).rejects.toMatchObject({
+      status: 404,
+      code: 'ObjectNotFound',
+    });
+    // Or leaves it out, for an edit that the others get all the same (#571).
+    await expect(readExpected(reads(api), objects, { leaveOutGone: true })).resolves.toEqual([
+      { target: { kind: 'concept', id: 'kept' }, expected: 'v-kept' },
+    ]);
   });
 
   it('reads the versions with their names by ID, the model by its own ID, and leaves out what is gone', async () => {

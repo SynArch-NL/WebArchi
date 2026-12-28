@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 
 import { conceptQuery, folderQuery, useModel, viewQuery } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
+import { Place } from '../model/leaving.ts';
 import { conceptTitle } from '../model/titles.ts';
 import { canDelete, canDuplicate, useDelete, useDuplicate } from '../model/removeAndDuplicate.tsx';
 import { canMove } from '../model/treeMove.ts';
@@ -69,33 +70,38 @@ interface SheetActions {
 
 export function ObjectSheet({
   object,
+  made,
   ...actions
 }: SheetActions & {
   /** The object shown; nothing while the sheet is closed. */
   readonly object: ModelObject | undefined;
+  /** The key of the object as the user chose it (`useUserSelection`). */
+  readonly made: string;
 }) {
   return (
-    <ModalOverlay
-      className={cls('overlay')}
-      isOpen={object !== undefined}
-      isDismissable
-      onOpenChange={(open) => {
-        if (!open) {
-          actions.onClose();
-        }
-      }}
-    >
-      <Modal className={cls('picker')}>
-        <BackLayer />
-        <Dialog className={cls('pickerDialog')}>
-          {object === undefined ? null : (
-            // The questions and Move To… belong to the object shown: another object, or the
-            // sheet closed, ends them, also one whose dry run is still being read.
-            <SheetContent key={`${object.kind}:${object.id}`} object={object} {...actions} />
-          )}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <Place at={made}>
+      <ModalOverlay
+        className={cls('overlay')}
+        isOpen={object !== undefined}
+        isDismissable
+        onOpenChange={(open) => {
+          if (!open) {
+            actions.onClose();
+          }
+        }}
+      >
+        <Modal className={cls('picker')}>
+          <BackLayer />
+          <Dialog className={cls('pickerDialog')}>
+            {object === undefined ? null : (
+              // The questions and Move To… belong to the object shown: another object, or the
+              // sheet closed, ends them, also one whose dry run is still being read.
+              <SheetContent key={`${object.kind}:${object.id}`} object={object} {...actions} />
+            )}
+          </Dialog>
+        </Modal>
+      </ModalOverlay>
+    </Place>
   );
 }
 

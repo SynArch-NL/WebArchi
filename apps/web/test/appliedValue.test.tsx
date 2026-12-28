@@ -41,12 +41,12 @@ interface ControlProps {
 }
 
 function Swatch({ stored, onValue }: ControlProps) {
-  const picker = useColourPicker(stored, onValue);
+  const picker = useColourPicker('Value', stored, onValue);
   return <input ref={picker} type="color" aria-label="Value" defaultValue={stored} />;
 }
 
 function NumberControl({ stored, onValue }: ControlProps) {
-  const { text, change, commit, leave } = useNumberField(Number(stored), {
+  const { text, change, commit, leave } = useNumberField('Value', Number(stored), {
     min: 0,
     max: 255,
     onStart: undefined,

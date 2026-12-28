@@ -14,9 +14,10 @@
 // share (`views/styleControls.ts`) with these; the rules of the colour picker and of the number
 // field are both shells' too (`model/colourPicker.ts`, `model/numberField.ts`, #305).
 
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isDisabled } from '../../focusMoves.ts';
 import type { MenuAction, MenuEntry } from '../../menu/ContextMenu.tsx';
 import { MenuButton } from '../../menu/MenuButton.tsx';
 import { NO_COLOUR, useColourPicker } from '../../model/colourPicker.ts';
@@ -56,7 +57,7 @@ export function ColourControl({
 }) {
   const { t } = useTranslation();
   const colour = value ?? shown;
-  const picker = useColourPicker(colour, onColour);
+  const picker = useColourPicker(label, colour, onColour);
   const entries: MenuEntry[] = [
     ...(defaultItem
       ? [
@@ -127,7 +128,7 @@ export function SpinnerControl({
   onDraft?: (() => void) | undefined;
   onValue: (value: number) => void;
 }) {
-  const { text, change, commit, leave } = useNumberField(value, {
+  const { text, change, commit, leave } = useNumberField(label, value, {
     min,
     max,
     onStart: onDraft,
@@ -137,14 +138,18 @@ export function SpinnerControl({
   const latest = useRef(commit);
   latest.current = commit;
   // A value applies on the field's change event: from the arrows, on Enter, and when it loses the
-  // focus after typing; React's onChange reports every key.
-  useEffect(() => {
+  // focus after typing; React's onChange reports every key. The browser also reports one of a focused
+  // field that is taken off the page, which is not heard: a field that goes applies its number only
+  // when the user went to something else (`model/leaving.ts`, #571).
+  useLayoutEffect(() => {
     const element = field.current;
     if (element === null) {
       return;
     }
     const changed = () => {
-      latest.current(element.value);
+      if (!isDisabled(element)) {
+        latest.current(element.value);
+      }
     };
     element.addEventListener('change', changed);
     return () => {

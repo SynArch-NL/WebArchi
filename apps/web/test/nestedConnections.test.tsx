@@ -10,17 +10,20 @@
 // read of the view of its own only when what came before it may matter to it. Each case is held to what
 // the app-api stores (`storedView.ts`).
 
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Operation, RelationsResponse } from '@webarchi/app-api-client';
 import { TREE_DRAG_FORMAT, treeDragModelFormat } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import * as fixtures from './fixtures/archisurance.ts';
+import { gate } from './gate.ts';
 import {
   answersStayFresh,
   bringToFront,
   drag,
+  drawnAt,
   host,
   openView,
   point,
@@ -42,6 +45,9 @@ const CHILD = { object: '4080', concept: '1214' };
 const SIBLING = { object: '4081', concept: '1226' };
 
 useLayeredView();
+afterEach(() => {
+  focusManager.setFocused(undefined);
+});
 
 /**
  * Nests an object in the parent, so far to the right in it, and takes one out to the background far
@@ -419,6 +425,66 @@ describe('taking an element out of another one (#604)', () => {
     await answered(stored, 1);
     expect(last(stored)).toEqual(['reparentComponents']);
   });
+});
+
+describe('gestures of a user who may only read by the time that they are answered', () => {
+  it('are taken back, the one that waited behind the nesting too', async () => {
+    const stored = await openView();
+    answersStayFresh();
+    const refused = refuseAsReader();
+    const relations = gate();
+    server.use(
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', async () => {
+        await relations.passed;
+        return HttpResponse.json({ items: [] });
+      }),
+    );
+    const places = [drawnAt(CHILD.object), drawnAt(SIBLING.object)];
+    nest(CHILD.object);
+    drag(SIBLING.object, 0, 40);
+    await waitFor(() => {
+      expect(drawnAt(CHILD.object)).not.toBe(places[0]);
+      expect(drawnAt(SIBLING.object)).not.toBe(places[1]);
+    });
+    // The user comes back to the window, where the model is read again with its access.
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => {
+      expect(refused.reads()).toBeGreaterThan(0);
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    relations.open();
+    fireEvent.click(await screen.findByRole('button', { name: 'None' }));
+    await waitFor(() => {
+      expect(refused.sent()).toBe(1);
+    });
+    await readsSettled();
+    expect([drawnAt(CHILD.object), drawnAt(SIBLING.object)]).toEqual(places);
+    expect(refused.sent()).toBe(1);
+    expect(stored.sent).toEqual([]);
+  });
+
+  /** From now on the user may only read the model, which its next read tells; counts what is asked. */
+  function refuseAsReader() {
+    let reads = 0;
+    let sent = 0;
+    server.use(
+      http.get('*/api/models/:modelId', () => {
+        reads += 1;
+        return HttpResponse.json({ ...fixtures.model, access: { role: 'reader', manage: false } });
+      }),
+      http.post('*/api/models/:modelId/operations', () => {
+        sent += 1;
+        return HttpResponse.json(
+          { statusCode: 403, code: 'Forbidden', message: 'You may read this model' },
+          { status: 403 },
+        );
+      }),
+    );
+    return { reads: () => reads, sent: () => sent };
+  }
 });
 
 // An edit that had to read the view itself would add no connection here, or would not be made.

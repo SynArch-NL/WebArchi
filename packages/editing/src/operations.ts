@@ -142,11 +142,12 @@ export interface EditingReads {
  * The targets of selected objects with their versions as they are now, for an edit that starts
  * from a selection rather than from a read that shows the object: the model's from its details,
  * the others' from the versions route. An object that the model no longer has fails the read as
- * ObjectNotFound, as the operation would.
+ * ObjectNotFound, as the operation would, or is left out where the caller asks so (`leaveOutGone`).
  */
 export async function readExpected(
   reads: EditingReads,
   objects: readonly Addressable[],
+  { leaveOutGone = false }: { readonly leaveOutGone?: boolean } = {},
 ): Promise<Expected[]> {
   const targets = objects.flatMap((object) => {
     const target = targetOf(object);
@@ -159,15 +160,18 @@ export async function readExpected(
       : readVersions(reads.api, reads.modelId, ids),
     targets.some((target) => target.kind === 'model') ? reads.model() : undefined,
   ]);
-  return targets.map((target) => {
+  return targets.flatMap((target) => {
     const expected = target.kind === 'model' ? model?.version : versions.get(target.id)?.version;
     if (expected === undefined) {
+      if (leaveOutGone) {
+        return [];
+      }
       throw new OperationFailure(404, {
         code: 'ObjectNotFound',
         message: `The model has no ${target.kind} ${target.kind === 'model' ? '' : target.id}`,
       });
     }
-    return { target, expected };
+    return [{ target, expected }];
   });
 }
 

@@ -426,7 +426,7 @@ export interface ViewEditsInput {
    * the view's edits (`edits`) among them: their callbacks, and `readOnly` for a reader.
    */
   readonly mount: (element: HTMLElement, scene: Scene, edits: ViewEngineEdits) => Diagram;
-  /** Gives the shell the engine's selection, as a selection by the user does. */
+  /** Gives the shell the engine's selection once a new object of an edit is selected by itself. */
   readonly applySelection: (selection: Selection) => void;
   /**
    * Gives the shell the selection that the engine had already, once a read brought what the shell

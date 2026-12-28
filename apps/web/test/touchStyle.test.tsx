@@ -391,7 +391,7 @@ describe("the touch shell's style, arrangement, and clipboard", () => {
     await waitFor(() => {
       expect(sent).toHaveLength(2);
     });
-    // A number that is typed stays with its object too.
+    // A number that is typed stays with its object too, which gets it as the field goes (#571).
     type(field('Line Opacity'), '12');
     expect(field('Font Colour').value).toBe('#123456');
     rightClick(svg, pointOf(svg, INSURANT));
@@ -399,6 +399,13 @@ describe("the touch shell's style, arrangement, and clipboard", () => {
     expect(field('Font Colour').value).toBe(stored);
     expect(field('Fill Opacity').value).toBe('255');
     expect(field('Line Opacity').value).toBe('255');
+    await waitFor(() => {
+      expect(sent).toHaveLength(3);
+    });
+    expect(sent[2]?.operation).toMatchObject({
+      target: { kind: 'component', id: CLIENT },
+      formats: { lineAlpha: 12 },
+    });
   });
 
   it("shows another user's style once it is read, but not over what is being typed or chosen (#305)", async () => {

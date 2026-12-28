@@ -58,7 +58,7 @@ function OpenModelProvider({ modelId, children }: { modelId: string; children: R
       lost.current = true;
       markLostAccess(lostName, modelId);
       client.removeQueries({ queryKey: queryKeys.model(modelId) });
-      navigate({ screen: 'library' });
+      navigate({ screen: 'library' }, true);
     }
   }, [model.isError, model.error, lostName, client, modelId]);
   useEffect(

@@ -39,6 +39,7 @@ import {
   type ArmTypeList,
 } from '../model/armSettings.ts';
 import { useColourPicker } from '../model/colourPicker.ts';
+import { Place } from '../model/leaving.ts';
 import type { BuildEdit } from '../model/propertyEdits.ts';
 import { figurePreview } from '../views/figurePreview.ts';
 import { cls } from './classes.ts';
@@ -125,7 +126,7 @@ function DefaultColour({
   const id = useId();
   const { colour, own } = defaultColourOf(defaults, item);
   const label = defaultColourLabel(item, t);
-  const picker = useColourPicker(colour, (chosen) => {
+  const picker = useColourPicker(label, colour, (chosen) => {
     onDefaults(withDefaultColour(defaults, item, chosen));
   });
   return (
@@ -181,22 +182,24 @@ export function AppearanceDefaultsSection({
   return (
     <>
       <Section heading={plain(t('properties.colours.title'))}>
-        {COLOUR_GROUPS.map((each) => (
-          <div key={each.title} className={cls('colourGroup')}>
-            <button
-              type="button"
-              className={cls('listButton')}
-              aria-expanded={group === each.title}
-              onClick={() => {
-                setGroup(group === each.title ? undefined : each.title);
-              }}
-            >
-              <span aria-hidden="true">{group === each.title ? '▾' : '▸'}</span>
-              {translate(`properties.colours.groups.${each.title}`)}
-            </button>
-            {group === each.title ? each.classes.map(colour) : null}
-          </div>
-        ))}
+        <Place at={group ?? ''}>
+          {COLOUR_GROUPS.map((each) => (
+            <div key={each.title} className={cls('colourGroup')}>
+              <button
+                type="button"
+                className={cls('listButton')}
+                aria-expanded={group === each.title}
+                onClick={() => {
+                  setGroup(group === each.title ? undefined : each.title);
+                }}
+              >
+                <span aria-hidden="true">{group === each.title ? '▾' : '▸'}</span>
+                {translate(`properties.colours.groups.${each.title}`)}
+              </button>
+              {group === each.title ? each.classes.map(colour) : null}
+            </div>
+          ))}
+        </Place>
         {colour(ELEMENT_LINE)}
         {colour(CONNECTION_LINE)}
         <Check

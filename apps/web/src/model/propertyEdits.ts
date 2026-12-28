@@ -35,6 +35,10 @@ export function keepsName(selected: SelectedObject): boolean {
 /** Makes the operation of one selected object, or nothing when the edit does not apply to it. */
 export type BuildEdit = (expected: Expected, selected: SelectedObject) => Operation | undefined;
 
+/** Whether two targets name one object. */
+export const sameTarget = (a: Expected['target'] | undefined, b: Expected['target']): boolean =>
+  a?.kind === b.kind && (a.kind === 'model' || (b.kind !== 'model' && a.id === b.id));
+
 /** What the edits of the properties apply to, as the shell gives it. */
 export interface EditSelectionInput {
   readonly modelId: string;
@@ -53,11 +57,16 @@ export function useEditSelection(input: EditSelectionInput) {
   const { t } = useTranslation();
   const { modelId, selection, canEdit } = input;
   const client = useQueryClient();
-  const { run, report, notice } = useEditingActions();
+  const { run, report, notice, leaving, fieldGoes, dropTyping } = useEditingActions();
   return useCallback(
     (label: string, version: string, build: BuildEdit) => {
+      const goes = fieldGoes();
       if (!canEdit) {
-        notice(t('workbench.readOnly'));
+        if (goes === undefined) {
+          notice(t('workbench.readOnly'));
+        } else {
+          dropTyping(goes);
+        }
         return;
       }
       // The objects that an operation can name, in the order of the selection.
@@ -75,20 +84,31 @@ export function useEditSelection(input: EditSelectionInput) {
       // someone else since then conflicts; the others, which the panel does not show, expect
       // their versions as they are now.
       const shown = first !== undefined && first === selection[0] ? firstTarget : undefined;
-      readExpected(modelId, client, shown === undefined ? objects : objects.slice(1)).then(
+      // A field that goes gives its edit to the objects that are left (`model/leaving.ts`, #571); any
+      // other edit is refused as a whole when one is gone.
+      const send = (operation: Operation) => {
+        if (goes === undefined) {
+          void run(label, operation);
+        } else {
+          leaving(() => void run(label, operation), goes);
+        }
+      };
+      readExpected(modelId, client, shown === undefined ? objects : objects.slice(1), {
+        leaveOutGone: goes !== undefined,
+      }).then(
         (read) => {
           const expected =
             shown === undefined ? read : [{ target: shown, expected: version }, ...read];
-          const operations = expected.flatMap((each, index) => {
-            const selected = objects[index];
+          const operations = expected.flatMap((each) => {
+            const selected = objects.find((object) => sameTarget(targetOf(object), each.target));
             const operation = selected === undefined ? undefined : build(each, selected);
             return operation === undefined ? [] : [operation];
           });
           const [only] = operations;
           if (operations.length === 1 && only !== undefined) {
-            void run(label, only);
+            send(only);
           } else if (operations.length > 1) {
-            void run(label, {
+            send({
               type: 'compound',
               operations: operations as Extract<Operation, { type: 'compound' }>['operations'],
             });
@@ -99,7 +119,7 @@ export function useEditSelection(input: EditSelectionInput) {
         },
       );
     },
-    [modelId, client, selection, run, report, canEdit, notice, t],
+    [modelId, client, selection, run, report, leaving, fieldGoes, dropTyping, canEdit, notice, t],
   );
 }
 

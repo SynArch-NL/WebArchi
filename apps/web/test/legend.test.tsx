@@ -38,7 +38,7 @@ const legend = (id: string): Selected => ({
   component: { viewId: LAYERED, id },
 });
 
-/** The Layered View with two legends: the first lists no relationships, by name, in User colours. */
+/** The Layered View with three legends: the first lists no relationships, by name, in User colours. */
 function withLegends() {
   const content = structuredClone(fixtures.views[LAYERED]);
   if (content === undefined) {
@@ -55,12 +55,18 @@ function withLegends() {
   (content.view as unknown as { children: Record<string, unknown>[] }).children.push(
     note('legend-1', 'display=13,rows=10,offset=5,color=2,sort=0', 900),
     note('legend-2', 'display=15,rows=15,offset=0,color=1,sort=1', 1200),
+    note('legend-3', 'display=15,rows=15,offset=0,color=1,sort=1', 1500),
   );
   server.use(
     http.get(`*/api/models/:modelId/views/${LAYERED}`, () =>
       HttpResponse.json({
         ...content,
-        versions: { ...content.versions, 'legend-1': 'v-1', 'legend-2': 'v-2' },
+        versions: {
+          ...content.versions,
+          'legend-1': 'v-1',
+          'legend-2': 'v-2',
+          'legend-3': 'v-3',
+        },
       }),
     ),
   );
@@ -78,7 +84,7 @@ function routes() {
   return sent;
 }
 
-function Choose({ selection }: { selection: readonly Selected[] }) {
+function Choose({ name = 'Choose', selection }: { name?: string; selection: readonly Selected[] }) {
   const { select } = useWorkbench();
   return (
     <button
@@ -87,18 +93,19 @@ function Choose({ selection }: { selection: readonly Selected[] }) {
         select(selection);
       }}
     >
-      Choose
+      {name}
     </button>
   );
 }
 
 let queries: QueryClient | undefined;
 
-async function openLegendTab(chosen: readonly Selected[]) {
+async function openLegendTab(chosen: readonly Selected[], since: readonly Selected[] = []) {
   ({ client: queries } = renderWithProviders(
     <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
       <UndoRedo />
       <Choose selection={chosen} />
+      <Choose name="Choose since" selection={since} />
       <PropertiesPanel />
     </WorkbenchProvider>,
   ));
@@ -234,6 +241,26 @@ describe('the Legend tab (LegendSection)', () => {
       operations: [
         setLegend('legend-1', { sortMethod: 1 }, 'v-1'),
         setLegend('legend-2', { sortMethod: 1 }, 'v-2'),
+      ],
+    });
+  });
+
+  it('applies rows typed for two legends to them, and not to a third one selected since (#571)', async () => {
+    const sent = routes();
+    const two = [legend('legend-1'), legend('legend-2')];
+    await openLegendTab(two, [...two, legend('legend-3')]);
+    const rows = await screen.findByRole('spinbutton', { name: 'Rows per Column' });
+    fireEvent.input(rows, { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Choose since' }));
+    expect(screen.getByRole('spinbutton', { name: 'Rows per Column' })).toHaveProperty(
+      'value',
+      '10',
+    );
+    expect(await lastSent(sent)).toEqual({
+      type: 'compound',
+      operations: [
+        setLegend('legend-1', { rowsPerColumn: 3 }, 'v-1'),
+        setLegend('legend-2', { rowsPerColumn: 3 }, 'v-2'),
       ],
     });
   });

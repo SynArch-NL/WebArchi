@@ -50,7 +50,7 @@ import type { SelectedObject } from '../model/selected.ts';
 import { openSpecializationsManager } from '../model/managers.ts';
 import { forgetCreated, wasCreated } from '../model/newModel.ts';
 import { cls } from './classes.ts';
-import { Check, Choice, Field, Section, TextArea, TextInput } from './ObjectFields.tsx';
+import { Check, Choice, Field, onFieldKey, Section, TextArea, TextInput } from './ObjectFields.tsx';
 import { AboutType } from './AboutType.tsx';
 import { AppearanceDefaultsSection, ArmSettingsSection } from './ModelSettings.tsx';
 import { PropertyList } from './PropertyList.tsx';
@@ -439,12 +439,13 @@ export function LabelExpression<Version>({
   onCommit: (expression: string, version: Version) => void;
 }) {
   const { t } = useTranslation();
-  const { draft, change, commit, leave } = useDraft(expression, version, onCommit);
+  const label = t('touch.fields.labelExpression');
+  const { draft, change, commit, leave, giveUp } = useDraft(label, expression, version, onCommit);
   const { settled, previewable, rendered } = useLabelPreview({ modelId, text: draft, preview });
   const result = rendered.data;
   return (
     <>
-      <Field label={t('touch.fields.labelExpression')} htmlFor={id}>
+      <Field label={label} htmlFor={id}>
         <textarea
           id={id}
           className={cls('input', 'textArea')}
@@ -456,10 +457,7 @@ export function LabelExpression<Version>({
             change(event.currentTarget.value);
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-              event.preventDefault();
-              commit();
-            }
+            onFieldKey(event, { apply: commit, giveUp, lines: true });
           }}
           onBlur={leave}
         />

@@ -16,6 +16,7 @@
 
 import { DEFAULT_NAMES, FIGURE_CLASSES, type AppearanceDefaults } from '@webarchi/core';
 import { useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -65,6 +66,7 @@ export function ColoursTab({
 
   // One picker, hidden, for the chosen item.
   const picker = useColourPicker(
+    chosen === undefined ? '' : labelOf(chosen),
     chosen === undefined ? undefined : colourOf(chosen).colour,
     (colour) => {
       if (chosen !== undefined) {
@@ -100,7 +102,10 @@ export function ColoursTab({
             setChosen(item);
           }}
           onDoubleClick={() => {
-            setChosen(item);
+            // The picker opens for the item that it shows, so the item is chosen first.
+            flushSync(() => {
+              setChosen(item);
+            });
             editChosen(item);
           }}
         >

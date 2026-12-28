@@ -2,13 +2,14 @@
 // (ADR-0020), after Archi's PropertySectionTextControl: a new stored value replaces the text unless
 // it is being typed; so does a reading again after an edit that was not made (the editing's
 // `revision`). The text applies at the version that the field showed when the typing started, so
-// that a change by someone else read meanwhile conflicts rather than being overwritten. In the touch
-// shell, back during a typing ends it without applying it (#220).
+// that a change by someone else read meanwhile conflicts rather than being overwritten. A field that
+// goes during a typing applies the text when the user went to something else, and drops it with a
+// notice otherwise (`model/leaving.ts`, #571). In the touch shell, back and Escape during a typing end it without applying it (#220).
 
 import { useEffect, useRef, useState } from 'react';
 
 import { useEditingRevision } from '../editing/EditingContext.tsx';
-import { useBackLayer } from '../shells/backLayers.tsx';
+import { useTyping } from './leaving.ts';
 
 /** A field's text being typed, and what applies it. */
 export interface Draft {
@@ -20,15 +21,16 @@ export interface Draft {
   readonly commit: () => void;
   /** Applies the text when the field is left during a typing, as a blur does. */
   readonly leave: () => void;
-  /** Ends the typing without applying it, and shows the stored value again. */
-  readonly reset: () => void;
+  /** Ends a typing under way without applying it, and shows the stored value again. */
+  readonly giveUp: () => void;
 }
 
 /**
- * The text of a field that shows `value` of an object read at `version`; `onCommit` applies an
- * edited text at the version that the field showed when the typing started.
+ * The text of the field `label`, which shows `value` of an object read at `version`; `onCommit`
+ * applies an edited text at the version that the field showed when the typing started.
  */
 export function useDraft<Version>(
+  label: string,
   value: string,
   version: Version,
   onCommit: ((text: string, version: Version) => void) | undefined,
@@ -44,12 +46,13 @@ export function useDraft<Version>(
       setDraft(value);
     }
   }, [value, revision]);
-  const reset = () => {
-    typing.current = false;
-    setTyped(false);
-    setDraft(value);
+  const giveUp = () => {
+    if (typing.current) {
+      typing.current = false;
+      setTyped(false);
+      setDraft(value);
+    }
   };
-  useBackLayer(typed, reset);
   const commit = () => {
     typing.current = false;
     setTyped(false);
@@ -57,6 +60,16 @@ export function useDraft<Version>(
       onCommit?.(draft, typedAt.current);
     }
   };
+  const leave = () => {
+    if (typing.current) {
+      commit();
+    }
+  };
+  useTyping(typed, {
+    held: () => (typing.current && draft !== value ? { field: label, text: draft } : undefined),
+    leave,
+    giveUp,
+  });
   return {
     draft,
     change: (text) => {
@@ -68,11 +81,7 @@ export function useDraft<Version>(
       setDraft(text);
     },
     commit,
-    leave: () => {
-      if (typing.current) {
-        commit();
-      }
-    },
-    reset,
+    leave,
+    giveUp,
   };
 }

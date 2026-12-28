@@ -1,8 +1,10 @@
 // Formatting in a view (iteration 13): the Appearance tab of the properties formats the selected
 // objects as Archi's property sections do, one command per edit, which the view draws at once and
-// Undo takes back; a selection of several objects is formatted as one; the direct editor shows a
-// label in its figure's font. On a copy of Archisurance that each test imports and deletes again,
-// never on the demo model; the export of the formatted model passes Archi's checker.
+// Undo takes back; a selection of several objects is formatted as one; what is typed in a field of the
+// panel applies to its object at a press on another figure, and not as someone else deletes the object
+// (#571); the direct editor shows a label in its figure's font. On a copy of Archisurance that each
+// test imports and deletes again, never on the demo model; the export of the formatted model passes
+// Archi's checker.
 
 import { readFileSync } from 'node:fs';
 
@@ -155,6 +157,92 @@ test('formats an object in the Appearance tab, drawn at once and undone', async 
   expect(undone.fillColor).toBe('#ff8080');
   expect(undone.font).toBeUndefined();
   expect(featureOf(undone, 'gradient')).toBeUndefined();
+});
+
+test('applies what is typed in the panel to its object at a press on another figure (#571)', async ({
+  page,
+  request,
+}) => {
+  // The press changes the selection, and with it the panel, before the field loses the focus.
+  await figure(page, LAYERED, 'Client').click();
+  const properties = await appearance(page);
+  const opacity = properties.getByRole('spinbutton', { name: 'Fill Opacity' });
+  await opacity.fill('100');
+  await figure(page, LAYERED, 'Insurant').click();
+  await expect(page.getByRole('heading', { name: 'Insurant (Business Role)' })).toBeVisible();
+  await expect(opacity).toHaveValue('255');
+  await expect(page.getByRole('button', { name: 'Undo Change Opacity' })).toBeVisible();
+  expect((await stored(request, CLIENT)).alpha).toBe(100);
+  expect((await stored(request, INSURANT)).alpha ?? 255).toBe(255);
+
+  await properties.getByRole('tab', { name: 'Main' }).click();
+  const name = properties.getByRole('textbox', { name: 'Name:' });
+  await expect(name).toHaveValue('Insurant');
+  await name.fill('Policyholder');
+  await figure(page, LAYERED, 'Client').click();
+  await expect(name).toHaveValue('Client');
+  await expect(figure(page, LAYERED, 'Policyholder')).toBeVisible();
+
+  // Each was made once: one undo takes each back.
+  await page.getByRole('button', { name: 'Undo Rename' }).click();
+  await expect(figure(page, LAYERED, 'Insurant')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo Change Opacity' }).click();
+  await expect.poll(async () => (await stored(request, CLIENT)).alpha ?? 255).toBe(255);
+});
+
+/** Someone else deletes an object of the view, which the page hears of by its event stream. */
+async function deletedElsewhere(request: APIRequestContext, id: string) {
+  const versions = await request.get(`/api/models/${modelId}/versions?ids=${id}`);
+  const { items } = (await versions.json()) as { items: { version: string }[] };
+  const operation = {
+    type: 'delete',
+    targets: [{ target: { kind: 'component', id }, expected: items[0]?.version }],
+  };
+  const response = await request.post(`/api/models/${modelId}/operations`, {
+    headers: MUTATION_HEADERS,
+    data: { operation },
+  });
+  expect(response.status(), await response.text()).toBe(200);
+}
+
+test('keeps what is typed for the objects that someone else leaves, and gives it up with the one shown (#571)', async ({
+  page,
+  request,
+}) => {
+  await figure(page, LAYERED, 'Client').click();
+  await figure(page, LAYERED, 'Insurant').click({ modifiers: ['Control'] });
+  await expect(page.getByRole('heading', { name: '(Multiple Selection)' })).toBeVisible();
+  const opacity = (await appearance(page)).getByRole('spinbutton', { name: 'Fill Opacity' });
+  await opacity.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('1');
+  await deletedElsewhere(request, INSURANT);
+  await expect(figure(page, LAYERED, 'Insurant')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Client (Business Actor)' })).toBeVisible();
+  await expect(opacity).toBeFocused();
+  await page.keyboard.type('00');
+  await expect(opacity).toHaveValue('100');
+
+  // The browser reports a change of a number field that is taken off the page, which is no edit. The
+  // edit after it tells: its answer comes after that of any edit that the page sent before.
+  const sent: unknown[] = [];
+  page.on('request', (each) => {
+    if (each.method() === 'POST' && each.url().endsWith(`/api/models/${modelId}/operations`)) {
+      sent.push(each.postDataJSON());
+    }
+  });
+  await deletedElsewhere(request, CLIENT);
+  await expect(figure(page, LAYERED, 'Client')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Layered View', exact: true })).toBeVisible();
+  const dropped = 'What you had not entered yet was dropped: Fill Opacity "100".';
+  await expect(page.getByRole('region', { name: 'Messages' })).toContainText(dropped);
+  await figure(page, LAYERED, 'Register').click({ position: { x: 8, y: 30 } });
+  await expect(page.getByRole('heading', { name: 'Register (Business Process)' })).toBeVisible();
+  await opacity.fill('50');
+  await opacity.press('Enter');
+  await expect(page.getByRole('button', { name: 'Undo Change Opacity' })).toBeVisible();
+  expect(sent).toMatchObject([{ operation: { type: 'setFormat', formats: { alpha: 50 } } }]);
+  await expect(page.getByText('was not done')).toHaveCount(0);
 });
 
 test('formats every selected object as one command', async ({ page, request }) => {
