@@ -263,6 +263,62 @@ describe('what is typed in the Properties while the selection changes by itself 
     expect(notices()).toEqual(TOLD);
   });
 
+  it.each([
+    { left: 'another figure', figures: FIRST, linked: false },
+    { left: 'its own figure', figures: '4071', linked: false },
+    { left: 'its own figure, which the linked tree followed', figures: '4071', linked: true },
+  ])('stays for the concept of the tree when $left leaves the view (#623)', async (each) => {
+    const stored = await openView();
+    await openActors();
+    if (each.linked) {
+      link();
+      click(each.figures);
+      await waitFor(() => {
+        expect(row('Client').getAttribute('aria-selected')).toBe('true');
+      });
+    } else {
+      await select(each.figures);
+      fireEvent.click(row('Client'));
+    }
+    const field = await typeName();
+    await takenOut(stored, each.figures);
+    goesOn(field);
+    expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    expect(stored.sent).toEqual([]);
+    expect(notices()).toEqual([]);
+
+    fireEvent.click(row('Customer'));
+    await waitFor(() => {
+      expect(field.isConnected).toBe(false);
+    });
+    await readsSettled();
+    expect(renames(stored)).toMatchObject([{ name: HALF, target: { id: '1337' } }]);
+    expect(notices()).not.toEqual(expect.arrayContaining(TOLD));
+  });
+
+  it('stays for the figure of the view when the concept that was selected in the tree goes (#623)', async () => {
+    const stored = await openView();
+    await openActors();
+    fireEvent.click(row('Client'));
+    await select(FIRST);
+    const field = await typeName();
+    deletedInTree('Client');
+    await waitFor(() => {
+      expect(() => row('Client')).toThrow();
+    });
+    await readsSettled();
+    goesOn(field);
+    expect(stored.sent).toEqual([]);
+    expect(notices()).toEqual([]);
+
+    act(() => {
+      click(THIRD);
+    });
+    await readsSettled();
+    expect(renames(stored)).toMatchObject([{ name: HALF, target: { id: '1226' } }]);
+    expect(notices()).not.toEqual(expect.arrayContaining(TOLD));
+  });
+
   it('stays when the view reads what an Undo brought back, after another took an object away', async () => {
     const stored = await openView();
     await storedAndRead(stored, drawNote);

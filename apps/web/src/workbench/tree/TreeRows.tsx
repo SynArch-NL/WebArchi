@@ -136,6 +136,8 @@ export interface TreeState {
   readonly serial: number;
   /** Whether the user did not make the last change of the selection, as `select` has it. */
   readonly kept?: boolean | undefined;
+  /** Whether that is what is left once items left the model. */
+  readonly pruned?: boolean;
 }
 
 /** How the focus moved last: by a key without Shift, Ctrl, or Meta, which selects, or not. */
@@ -206,11 +208,17 @@ export function useTreeState(initial: string | null, selectInitial: boolean) {
             current.focus !== null && kept.includes(current.focus)
               ? current.focus
               : (kept[0] ?? null);
-          return { focus, selected: kept, serial: current.serial + 1, kept: true };
+          return { focus, selected: kept, serial: current.serial + 1, kept: true, pruned: true };
         }
         const [first] = current.selected;
         const parent = (first === undefined ? undefined : fallback(first)) ?? MODEL_ITEM;
-        return { focus: parent, selected: [parent], serial: current.serial + 1, kept: true };
+        return {
+          focus: parent,
+          selected: [parent],
+          serial: current.serial + 1,
+          kept: true,
+          pruned: true,
+        };
       });
     },
     [],
@@ -254,15 +262,18 @@ function inTreeOrder(tree: TreeInstance<TreeItem>, ids: readonly string[]): stri
  * the rows selected, before the browser takes any input: a selection made after that, such as a
  * right click on a view's background, comes after it and is not taken back by it (#478). Nor does a
  * selection that the app made, as of a new object, take back one made elsewhere while its data was read
- * (#602).
+ * (#602). What is left once items left the model it tells only while the workbench still has the selection
+ * of the tree, as the user may have selected something in a view since, and be typing there (#623).
  */
 export function useSelection(
   tree: TreeInstance<TreeItem>,
   state: TreeState,
   onSelect?: (item: TreeItem) => void,
 ): void {
-  const { select } = useWorkbench();
+  const { select, selection: ofWorkbench } = useWorkbench();
   const handled = useRef(0);
+  /** What the tree selected in the workbench last. */
+  const given = useRef<readonly Selected[]>(undefined);
   const data = inTreeOrder(tree, state.selected).map((id) =>
     tree.getItemInstance(id).getItemData(),
   );
@@ -285,6 +296,10 @@ export function useSelection(
     if (state.kept === true && wentOn.current()) {
       return;
     }
+    if (state.pruned === true && ofWorkbench !== given.current) {
+      return;
+    }
+    given.current = selection;
     select(selection, state.kept);
     const [first] = data;
     if (first !== undefined) {

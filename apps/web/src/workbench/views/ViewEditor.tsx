@@ -334,7 +334,11 @@ function ViewEditor({
             void connect.current(drawn);
           },
           onSelectionChange: (chosen, kept) => {
-            apply.current(chosen, kept);
+            if (kept) {
+              applyKept(chosen);
+            } else {
+              apply.current(chosen);
+            }
           },
           // A move, a resize, and bendpoints; the scene shown; a gesture under way; and `readOnly`
           // for a reader, whose engine keeps the selection tool and changes nothing (#300).
@@ -374,10 +378,7 @@ function ViewEditor({
       apply.current(chosen, true);
     },
     selectionKnown: (chosen) => {
-      // The user may have selected something in another panel since, and be typing there.
-      if (selectedHere.current === keyOf(latest.current.workbench.selection)) {
-        apply.current(chosen, true);
-      }
+      applyKept(chosen);
     },
     editName: (id) => {
       openLabelEditor(id);
@@ -606,6 +607,16 @@ function ViewEditor({
   };
   const apply = useRef(applySelection);
   apply.current = applySelection;
+  /**
+   * The same for a selection that the read of the view changed: components left it, or are known by their
+   * concepts by now. Only while the workbench's is of components of this view: the user may have selected
+   * something in another panel since, the same concept in the model tree too, and be typing there (#623).
+   */
+  const applyKept = (chosen: Selection) => {
+    if (latest.current.workbench.selected?.component?.viewId === viewId) {
+      apply.current(chosen, true);
+    }
+  };
 
   // Find/Replace in this view (DiagramEditorFindReplaceProvider).
   const findOwner = `view:${useId()}`;
