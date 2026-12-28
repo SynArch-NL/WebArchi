@@ -111,6 +111,31 @@ describe('the context menu', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('takes each key where it means something, and leaves the menu as it is elsewhere', () => {
+    const { onChoose, onClose } = renderMenu();
+    const menu = screen.getByRole('menu', { name: 'A menu' });
+    const press = (key: string) => {
+      fireEvent.keyDown(menu, { key });
+      return document.activeElement;
+    };
+    // On an entry without a submenu, and in the menu itself, there is nothing to open or close.
+    expect(press('ArrowRight')).toBe(item('One'));
+    expect(press('ArrowLeft')).toBe(item('One'));
+    expect(press('End')).toBe(item('Four'));
+    expect(press('Home')).toBe(item('One'));
+    expect(press('ArrowDown')).toBe(item('More'));
+    expect(press('ArrowRight')).toBe(item('Two'));
+    expect(press('End')).toBe(item('Three'));
+    expect(press('Escape')).toBe(item('More'));
+    expect(item('More').getAttribute('aria-expanded')).toBe('false');
+    expect([onChoose.mock.calls, onClose.mock.calls]).toEqual([[], []]);
+    press('ArrowUp');
+    press('ArrowLeft');
+    press(' ');
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith('one');
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it('chooses with a click, never a disabled item, and closes on Escape or a press elsewhere', () => {
     const { onChoose, onClose } = renderMenu();
     fireEvent.click(item('Disabled'));
@@ -170,7 +195,7 @@ describe('the context menu', () => {
 });
 
 /** Two submenus beside each other, the second with a submenu of its own. */
-const TWO_SUBsizes: MenuEntry[] = [
+const TWO_SUBMENUS: MenuEntry[] = [
   {
     kind: 'submenu',
     id: 'left',
@@ -228,7 +253,7 @@ describe('the submenus of the context menu (#626)', () => {
   });
 
   it('goes on with the keys from the first entry when the pointer goes to another submenu', () => {
-    const { onChoose } = renderMenu(TWO_SUBsizes);
+    const { onChoose } = renderMenu(TWO_SUBMENUS);
     fireEvent.pointerMove(item('Left'));
     fireEvent.pointerMove(item('Right'));
     expect(document.activeElement).toBe(item('Gamma'));
@@ -316,7 +341,10 @@ describe('the submenus of the context menu (#626)', () => {
         if (menu === null || size === undefined) {
           return new DOMRect();
         }
-        const [x, y] = [Number.parseFloat(menu.style.left), Number.parseFloat(menu.style.top)];
+        const { left, right, top } = menu.style;
+        const x =
+          left === '' ? 1000 - Number.parseFloat(right) - size.width : Number.parseFloat(left);
+        const y = Number.parseFloat(top);
         return this === menu
           ? new DOMRect(x, y, size.width, size.height)
           : new DOMRect(
@@ -336,7 +364,7 @@ describe('the submenus of the context menu (#626)', () => {
       render(
         <ContextMenu
           label="A menu"
-          entries={TWO_SUBsizes}
+          entries={TWO_SUBMENUS}
           at={at}
           onChoose={vi.fn()}
           onClose={vi.fn()}
@@ -385,7 +413,9 @@ describe('the submenus of the context menu (#626)', () => {
       sizes['A menu'] = { width: 900, height: 320 };
       sizes.Right = { width: 300, height };
       openAt({ x: 100, y });
-      expect(placeOf('Right')).toEqual(['700px', top, maxHeight]);
+      expect(placeOf('Right')).toEqual(['', top, maxHeight]);
+      // By its right edge, at which a scroll bar makes it no wider than the window.
+      expect(screen.getByRole('menu', { name: 'Right' }).style.right).toBe('0px');
     });
   });
 });

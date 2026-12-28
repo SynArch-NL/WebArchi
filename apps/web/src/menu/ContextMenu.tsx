@@ -243,8 +243,10 @@ export function ContextMenu({ label, at, onChoose, onClose, icon, ...props }: Co
 
 /** Where a list lies in the window. */
 interface Place {
-  readonly x: number;
+  readonly x?: number;
   readonly y: number;
+  /** In place of `x`: how far it ends before the right edge of the window. */
+  readonly right?: number;
   /** Whether a submenu went to the left of its item; its own submenus go on to that side. */
   readonly leftward?: boolean;
   /** The room that it has where it lies, when it may need more. */
@@ -261,18 +263,19 @@ const within = (from: number, size: number, end: number) => Math.max(0, Math.min
  */
 function besideItem(item: DOMRect, { width, height }: DOMRect, leftward: boolean): Place {
   const { innerWidth, innerHeight } = window;
-  const right = item.right + width <= innerWidth;
-  const left = item.left >= width;
-  if (right || left) {
-    const goesLeft = left && (leftward || !right);
+  const fitsRight = item.right + width <= innerWidth;
+  const fitsLeft = item.left >= width;
+  if (fitsRight || fitsLeft) {
+    const goesLeft = fitsLeft && (leftward || !fitsRight);
     const x = goesLeft ? item.left - width : item.right;
     return { x, y: within(item.top, height, innerHeight), leftward: goesLeft };
   }
-  const x = within(item.right, width, innerWidth);
+  // By its right edge, as a list that is higher than its room gets a scroll bar, which makes it wider.
+  const right = innerWidth - width - within(item.right, width, innerWidth);
   const roomBelow = innerHeight - item.bottom;
   return height <= roomBelow || roomBelow >= item.top
-    ? { x, y: item.bottom, leftward, maxHeight: roomBelow }
-    : { x, y: Math.max(0, item.top - height), leftward, maxHeight: item.top };
+    ? { right, y: item.bottom, leftward, maxHeight: roomBelow }
+    : { right, y: Math.max(0, item.top - height), leftward, maxHeight: item.top };
 }
 
 interface MenuListProps extends Pick<ContextMenuProps, 'label' | 'entries' | 'at' | 'icon'> {
@@ -333,7 +336,12 @@ function MenuList(props: MenuListProps) {
         tabIndex={-1}
         aria-label={label}
         className={styles.menu}
-        style={{ left: place.x, top: place.y, maxHeight: place.maxHeight }}
+        style={{
+          left: place.x,
+          right: place.right,
+          top: place.y,
+          maxHeight: place.maxHeight,
+        }}
         onContextMenu={(event) => {
           event.preventDefault();
         }}
