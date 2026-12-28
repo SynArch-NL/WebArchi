@@ -17,9 +17,11 @@ import { useMemo, useState, useSyncExternalStore } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { conceptQuery, readQuery, useModel, viewQuery } from '../api/queries.ts';
 import { ValidatorPreferences } from '../dialog/ValidatorPreferences.tsx';
 import { ClassIcon } from '../icons.tsx';
+import { NotReadAgain } from '../KeptContent.tsx';
 import { useIdRepair, useInvalidIdTexts } from '../model/idRepair.ts';
 import {
   LEVEL_ICONS,
@@ -62,9 +64,12 @@ export function useValidationCount(
 function InvalidIds({
   modelId,
   entries,
+  fetching,
 }: {
   modelId: string;
   entries: readonly InvalidIdObject[];
+  /** Whether a validation is under way, or the last one got no answer: the entries are from before. */
+  fetching: boolean;
 }) {
   const { t } = useTranslation();
   const textsOf = useInvalidIdTexts();
@@ -98,7 +103,7 @@ function InvalidIds({
                   type="button"
                   className={cls('fieldSwitch')}
                   aria-label={t('validator.invalidIds.repairFor', { object: texts.label })}
-                  disabled={busy}
+                  disabled={busy || fetching}
                   onClick={() => {
                     void repair(entry);
                   }}
@@ -137,6 +142,7 @@ export function ValidatorSheet({
     ...validationQuery(modelId, enabledRules),
     enabled: open && rules.length > 0,
   });
+  const { failed, unanswered } = panelReads(validation);
   const [preferences, setPreferences] = useState(false);
   const [explained, setExplained] = useState<string | undefined>(undefined);
   const [missing, setMissing] = useState(false);
@@ -280,27 +286,22 @@ export function ValidatorSheet({
             ) : null}
             {rules.length === 0 ? (
               <p className={cls('muted', 'pickerNote')}>{t('validator.noRules')}</p>
-            ) : validation.isError ? (
+            ) : failed !== undefined ? (
               <p role="alert" className={cls('error', 'pickerNote')}>
-                {t('validator.failed', { message: validation.error.message })}
+                {t('validator.failed', { message: failed.message })}
               </p>
-            ) : validation.data === undefined || validation.isFetching ? (
+            ) : validation.data === undefined ? (
               <p role="status" className={cls('muted', 'pickerNote')}>
                 {t('validator.validating')}
               </p>
-            ) : categories.length === 0 ? (
-              <>
-                <InvalidIds modelId={modelId} entries={validation.data.invalidIds} />
-                <p className={cls('pickerNote')}>
-                  <ClassIcon type="ValidatorOk" className={cls('listIcon')} />
-                  {validation.data.invalidIds.length > 0
-                    ? t('validator.invalidIds.nothingElse')
-                    : t('validator.ok.description')}
-                </p>
-              </>
             ) : (
               <>
-                {model.data === undefined ? null : (
+                {validation.isFetching ? (
+                  // Over the issues of before, as in the classic panel.
+                  <p role="status" className={cls('muted', 'pickerNote')}>
+                    {t('validator.validating')}
+                  </p>
+                ) : model.data === undefined || categories.length === 0 ? null : (
                   <p className={cls('muted', 'pickerNote')}>
                     {t('validator.validated', {
                       model: model.data.name,
@@ -311,7 +312,19 @@ export function ValidatorSheet({
                     })}
                   </p>
                 )}
-                <InvalidIds modelId={modelId} entries={validation.data.invalidIds} />
+                <InvalidIds
+                  modelId={modelId}
+                  entries={validation.data.invalidIds}
+                  fetching={validation.isFetching || unanswered.length > 0}
+                />
+                {categories.length === 0 ? (
+                  <p className={cls('pickerNote')}>
+                    <ClassIcon type="ValidatorOk" className={cls('listIcon')} />
+                    {validation.data.invalidIds.length > 0
+                      ? t('validator.invalidIds.nothingElse')
+                      : t('validator.ok.description')}
+                  </p>
+                ) : null}
                 {categories.map((category) => (
                   <section key={category.level} className={cls('section')}>
                     <h3 className={cls('sectionHeading')}>{category.text}</h3>
@@ -320,6 +333,7 @@ export function ValidatorSheet({
                     </ul>
                   </section>
                 ))}
+                <NotReadAgain unanswered={unanswered} />
               </>
             )}
           </div>

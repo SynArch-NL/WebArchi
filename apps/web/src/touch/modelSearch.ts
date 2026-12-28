@@ -14,6 +14,7 @@ import type { SearchNode, SearchResponse } from '@webarchi/app-api-client';
 import { searchParams, NO_FILTER, type TreeFilter } from '@webarchi/editing';
 import { useMemo } from 'react';
 
+import { laterFailures, panelReads, type PanelReads } from '../api/panelReads.ts';
 import { searchPagesQuery } from '../api/queries.ts';
 
 /** The most matches that one answer of the search holds (the app-api's MAX_SEARCH_LIMIT). */
@@ -29,6 +30,13 @@ export const searchFor = (base: SearchBase, text: string) =>
 export interface ModelSearch {
   /** The read of the matches shown: all of them, or those the app-api found by name. */
   readonly search: UseInfiniteQueryResult<InfiniteData<SearchResponse>>;
+  /** What the picker shows of a failure of that read, but one of the next matches (`moreFailed`). */
+  readonly reads: PanelReads;
+  /**
+   * Why the list could not be read again, whatever the answer: for a creation that was asked for in the
+   * picker, and for the sheet that it opened (#596).
+   */
+  readonly later: readonly Error[];
   /** Every match of the filter read so far, without the name; empty while it is read. */
   readonly all: readonly SearchNode[];
   /** The matches whose names hold the text typed, of those read so far. */
@@ -45,15 +53,22 @@ export interface ModelSearch {
   /** Whether the next matches are being read. */
   readonly readingMore: boolean;
   /**
-   * Whether the search is being read, its next matches or its pages again after an edit, so that
-   * `more` waits: a read of the next matches would cancel the pages read again.
+   * Whether `more` waits: while the search is being read, its next matches or its pages again after an
+   * edit, as a read of the next matches would cancel the pages read again; and while the pages could
+   * not be read again (#596), as the answer of the next one would count for them too.
    */
   readonly busy: boolean;
-  /** Why the last read of the next matches failed, until it is asked again. */
+  /** Why the last read of the next matches failed, until these or all of them are read. */
   readonly moreFailed: Error | undefined;
   /** The text typed, trimmed and folded as the app-api folds it; empty without one. */
   readonly wanted: string;
 }
+
+/**
+ * The failures of a read of the next matches, which say nothing of the matches read before (#596). The
+ * query has one error for both reads, and tells of which it is only until it reads again.
+ */
+const ofNext = new WeakSet<Error>();
 
 /** The matches of the pages read, each once, as a change between two reads may move one. */
 function matchesOf(data: InfiniteData<SearchResponse> | undefined): readonly SearchNode[] {
@@ -113,22 +128,32 @@ export function useModelSearch(
   const read = pages.reduce((sum, page) => sum + page.matches.length, 0);
   const total = pages.at(-1)?.total ?? 0;
   const limited = search.hasNextPage ? { shown: read, total } : undefined;
+  if (search.isFetchNextPageError) {
+    ofNext.add(search.error);
+  }
+  const { data, error, fetchStatus } = search;
+  const moreFailed = error !== null && ofNext.has(error) ? error : undefined;
+  const last = { data, error: moreFailed === undefined ? error : null, fetchStatus };
+  const reads = panelReads(last);
+  const busy = search.isFetching || reads.unanswered.length > 0;
   return {
     search,
+    reads,
+    later: laterFailures(last),
     all: every,
     shown,
     limited,
     more: search.hasNextPage
       ? () => {
-          if (!search.isFetching) {
+          if (!busy) {
             void search.fetchNextPage({ cancelRefetch: false });
           }
         }
       : undefined,
     next: search.hasNextPage ? Math.min(MOST_MATCHES, total - read) : 0,
     readingMore: search.isFetchingNextPage,
-    busy: search.isFetching,
-    moreFailed: search.isFetchNextPageError ? search.error : undefined,
+    busy,
+    moreFailed,
     wanted,
   };
 }

@@ -15,9 +15,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { laterFailures } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
 import styles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
+import { NotReadAgain } from '../KeptContent.tsx';
 import own from './TemplateDialogs.module.css';
 import {
   addTemplateFile,
@@ -45,6 +47,8 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
   const fileInput = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const templates = useTemplates();
+  const unanswered = laterFailures(templates);
+  const kept = unanswered.length > 0;
   const [rows, setRows] = useState<Row[] | undefined>(undefined);
   const [removed, setRemoved] = useState<string[]>([]);
   /** The templates added in this dialog, which Cancel deletes again. */
@@ -225,11 +229,12 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
               </li>
             ))}
           </ul>
+          <NotReadAgain dialog unanswered={unanswered} />
           <div className={own.managerButtons}>
             <button
               type="button"
               className={styles.button}
-              disabled={saving}
+              disabled={kept || saving}
               onClick={() => fileInput.current?.click()}
             >
               {t('templates.manager.add')}
@@ -237,7 +242,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             <button
               type="button"
               className={styles.button}
-              disabled={selected === undefined || !selected.owner || saving}
+              disabled={kept || selected === undefined || !selected.owner || saving}
               onClick={() => {
                 if (selected !== undefined) {
                   setRows(list.filter((row) => row.key !== selected.key));
@@ -258,7 +263,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             onChange={(event) => {
               const [picked] = event.currentTarget.files ?? [];
               event.currentTarget.value = '';
-              if (picked !== undefined) {
+              if (picked !== undefined && !kept) {
                 void addFile(picked);
               }
             }}
@@ -270,7 +275,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             <input
               type="text"
               disabled={selected === undefined}
-              readOnly={selected !== undefined && !selected.owner}
+              readOnly={kept || (selected !== undefined && !selected.owner)}
               value={selected?.name ?? ''}
               onChange={(event) => {
                 // An emptied name is not taken (TemplateManagerDialog's modify listener).
@@ -285,7 +290,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             <textarea
               rows={5}
               disabled={selected === undefined}
-              readOnly={selected !== undefined && !selected.owner}
+              readOnly={kept || (selected !== undefined && !selected.owner)}
               value={selected?.description ?? ''}
               onChange={(event) => {
                 if (event.currentTarget.value.trim() !== '') {
@@ -333,7 +338,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
         <button
           type="button"
           className={styles.button}
-          disabled={saving}
+          disabled={kept || saving}
           onClick={() => void apply()}
         >
           {t('templates.manager.ok')}

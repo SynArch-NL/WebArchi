@@ -8,6 +8,8 @@
 // other thumbnails in turn, one per 6 pixels. A double click, Enter in the gallery, or Create
 // makes the model, which opens; Open... makes one from an .architemplate file, without keeping
 // the template.
+// While the templates, or the library that opened the dialog, could not be read again, no model is made
+// (`KeptContent.tsx`, #596).
 // Where WebArchi differs (the refinement of iteration 17): the templates are those of the dataset,
 // without Archi's categories and its installed template, so "My Templates" holds All only; the
 // model opens in its workbench, which renames it at once, as Archi edits its name in the tree.
@@ -15,8 +17,10 @@
 import { useId, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { laterFailures, panelReads } from '../api/panelReads.ts';
 import styles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
+import { NotReadAgain, useKept } from '../KeptContent.tsx';
 import own from './TemplateDialogs.module.css';
 import { thumbnailUrl, useTemplates } from './templatesApi.ts';
 
@@ -34,7 +38,7 @@ export interface NewModelFromTemplateDialogProps {
 }
 
 export function NewModelFromTemplateDialog({
-  busy,
+  busy: creating,
   onCreate,
   onOpenFile,
   onManage,
@@ -44,6 +48,9 @@ export function NewModelFromTemplateDialog({
   const file = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const templates = useTemplates();
+  const { failed, unanswered } = panelReads(templates);
+  const kept = useKept(laterFailures(templates));
+  const busy = creating || kept;
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [size, setSize] = useState(120);
   /** The thumbnail that the pointer shows of a template, and where it was last. */
@@ -120,7 +127,7 @@ export function NewModelFromTemplateDialog({
           <p className={styles.label}>{t('templates.newModel.templates')}</p>
           <ul className={styles.sources} aria-label={t('templates.newModel.templates')}>
             <li className={styles.source}>
-              <button type="button" className={own.linkButton} onClick={openFile}>
+              <button type="button" className={own.linkButton} disabled={kept} onClick={openFile}>
                 {t('templates.newModel.open')}
               </button>
             </li>
@@ -149,7 +156,7 @@ export function NewModelFromTemplateDialog({
             onChange={(event) => {
               const [picked] = event.currentTarget.files ?? [];
               event.currentTarget.value = '';
-              if (picked !== undefined) {
+              if (picked !== undefined && !kept) {
                 onOpenFile(picked);
               }
             }}
@@ -158,7 +165,7 @@ export function NewModelFromTemplateDialog({
         <div>
           {templates.isPending ? (
             <p>{t('templates.newModel.loading')}</p>
-          ) : templates.isError ? (
+          ) : failed !== undefined ? (
             <p role="alert">{t('templates.newModel.failed')}</p>
           ) : items.length === 0 ? (
             <p>{t('templates.newModel.none')}</p>
@@ -208,6 +215,7 @@ export function NewModelFromTemplateDialog({
               })}
             </div>
           )}
+          <NotReadAgain dialog unanswered={unanswered} />
           <label className={styles.row}>
             <span>{t('templates.newModel.size')}</span>
             <input

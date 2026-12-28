@@ -917,7 +917,17 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         onNew={() => {
           setNewViewOpen(true);
         }}
-      />
+      >
+        <NewView
+          modelId={modelId}
+          foldersRead={tree.data !== undefined}
+          open={newViewOpen}
+          onCreate={createView}
+          onClose={() => {
+            setNewViewOpen(false);
+          }}
+        />
+      </ViewPicker>
       {generate.dialog}
       <ValidatorSheet
         modelId={modelId}
@@ -946,15 +956,6 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           }}
         />
       )}
-      <NewView
-        modelId={modelId}
-        foldersRead={tree.data !== undefined}
-        open={newViewOpen}
-        onCreate={createView}
-        onClose={() => {
-          setNewViewOpen(false);
-        }}
-      />
     </div>
   );
 }

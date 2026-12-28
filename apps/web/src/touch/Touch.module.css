@@ -439,8 +439,8 @@
 }
 
 .row[aria-disabled='true'],
-.pickRow .barButton:disabled,
-.propertyTools .barButton:disabled {
+.barButton:disabled,
+.dragHandle:disabled {
   background: transparent;
   cursor: default;
   opacity: 0.5;
@@ -512,6 +512,11 @@
   color: var(--color-on-accent);
   font: inherit;
   cursor: pointer;
+}
+
+.primary:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 .canvasArea {

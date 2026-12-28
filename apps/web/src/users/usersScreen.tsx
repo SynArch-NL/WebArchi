@@ -17,18 +17,28 @@ import type { AttemptRecord, DirectoryEntry, UserWithPassword } from '@webarchi/
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { laterFailures, panelReads } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
+import { KeptControls } from '../KeptContent.tsx';
 import styles from '../Screen.module.css';
 import { methodsOptions } from '../session/session.ts';
 import { useSessionUser } from '../session/SessionGate.tsx';
+import { LinkAttemptDialog } from './AttemptsPanel.tsx';
 import { IdentitiesDialog } from './IdentitiesDialog.tsx';
 import { SetPasswordDialog } from './SetPasswordDialog.tsx';
 import { UserDialog } from './UserDialog.tsx';
 import adminStyles from './Users.module.css';
-import { useCleanupGrants, useDeleteUser, useEndSessions, useUser, useUsers } from './usersApi.ts';
+import {
+  useAttempts,
+  useCleanupGrants,
+  useDeleteUser,
+  useEndSessions,
+  useUser,
+  useUsers,
+} from './usersApi.ts';
 
 /** The dialog of the administration that is open. */
 export type UsersDialog =
@@ -38,7 +48,8 @@ export type UsersDialog =
   | { readonly kind: 'delete'; readonly user: DirectoryEntry }
   | { readonly kind: 'shown'; readonly name: string; readonly password: string }
   | { readonly kind: 'identities'; readonly user: DirectoryEntry }
-  | { readonly kind: 'fromAttempt'; readonly attempt: AttemptRecord };
+  | { readonly kind: 'fromAttempt'; readonly attempt: AttemptRecord }
+  | { readonly kind: 'linkAttempt'; readonly attempt: AttemptRecord };
 
 /** The confirmation of a delete: the models the user owns, read first, and the refusal if any. */
 function DeleteUserDialog({
@@ -52,6 +63,7 @@ function DeleteUserDialog({
 }) {
   const { t } = useTranslation();
   const owned = useUser(user.id);
+  const { failed, unanswered } = panelReads(owned);
   const remove = useDeleteUser();
   const models = owned.data?.ownedModels ?? [];
   return (
@@ -59,18 +71,19 @@ function DeleteUserDialog({
       title={t('admin.users.deleteTitle')}
       question={t('admin.users.deleteQuestion', { name: user.displayName })}
       confirmDisabled={owned.isPending || remove.isPending}
+      unanswered={unanswered}
       onConfirm={() => {
         remove.mutate({ userId: user.id }, { onSuccess: onDeleted });
       }}
       onCancel={onCancel}
     >
       {owned.isPending ? <p role="status">{t('admin.users.deleteReading')}</p> : null}
-      {owned.isError ? (
+      {failed === undefined ? null : (
         <p role="alert" className={styles.error}>
-          {t('admin.users.failed', { message: messageOf(owned.error) })}
+          {t('admin.users.failed', { message: messageOf(failed) })}
         </p>
-      ) : null}
-      {owned.isSuccess ? (
+      )}
+      {failed === undefined && owned.data !== undefined ? (
         models.length === 0 ? (
           <p>{t('admin.users.deleteOwnedNone')}</p>
         ) : (
@@ -155,6 +168,7 @@ export function useUsersScreen() {
   // The provider (iteration 20b): with one, the identities and the attempts are shown.
   const methods = useQuery(methodsOptions());
   const providerName = methods.data?.provider?.name;
+  const attempts = useAttempts(admin && providerName !== undefined);
   const [dialog, setDialog] = useState<UsersDialog | undefined>();
   /** The outcome of the last action without a dialog of its own. */
   const [status, setStatus] = useState<string | undefined>();
@@ -170,6 +184,8 @@ export function useUsersScreen() {
     /** The users by their address, or their name without one. */
     items,
     providerName,
+    /** The sign-in attempts that no user holds, read with a provider. */
+    attempts,
     dialog,
     setDialog,
     status,
@@ -209,8 +225,29 @@ export function useUsersScreen() {
 
 export type UsersScreen = ReturnType<typeof useUsersScreen>;
 
+/** The lists that the open dialog comes from, and waits with (#596). */
+function listsOf({ dialog, users, attempts }: UsersScreen) {
+  switch (dialog?.kind) {
+    case 'identities': // They go by a read of their own.
+      return [];
+    case 'fromAttempt':
+    case 'linkAttempt':
+      return [users, attempts];
+    default:
+      return [users];
+  }
+}
+
 /** The dialog of the administration that is open, over either shell's screen. */
 export function UsersDialogs({ screen }: { screen: UsersScreen }) {
+  return (
+    <KeptControls unanswered={laterFailures(...listsOf(screen))}>
+      <OpenDialog screen={screen} />
+    </KeptControls>
+  );
+}
+
+function OpenDialog({ screen }: { screen: UsersScreen }) {
   const { t } = useTranslation();
   const { dialog, me, providerName, setDialog, setStatus } = screen;
   const close = () => {
@@ -236,6 +273,26 @@ export function UsersDialogs({ screen }: { screen: UsersScreen }) {
           onCreated={(result) => {
             setStatus(undefined);
             shown(result);
+          }}
+        />
+      );
+    case 'linkAttempt':
+      return (
+        <LinkAttemptDialog
+          attempt={dialog.attempt}
+          // Those who may sign in.
+          users={screen.items.filter(
+            (user) => user.deletedAt === undefined && user.enabled !== false,
+          )}
+          onClose={close}
+          onLinked={(user) => {
+            setStatus(
+              t('admin.attempts.linked', {
+                subject: dialog.attempt.subject,
+                name: user.displayName,
+              }),
+            );
+            close();
           }}
         />
       );

@@ -31,12 +31,14 @@ import {
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { laterFailures, panelReads } from '../api/panelReads.ts';
 import { imageUrl, profilesQuery, useModel } from '../api/queries.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { ImageGalleryDialog } from './ImageGalleryDialog.tsx';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { imageEdit, imageSource, type AddImage } from '../editing/imageChoice.ts';
 import { ClassIcon } from '../icons.tsx';
+import { KeptControls, NotReadAgain } from '../KeptContent.tsx';
 import { MenuButton } from '../menu/MenuButton.tsx';
 import dialogStyles from './ConfirmDialog.module.css';
 import styles from './Managers.module.css';
@@ -162,6 +164,10 @@ export function SpecializationsManager({
   const model = useModel(modelId);
   // The working copy starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...profilesQuery(modelId), refetchOnMount: 'always' });
+  const { failed, unanswered } = panelReads(read);
+  // Also after a 403 or a 404, which shows in place of the table that OK would send.
+  const later = laterFailures(read);
+  const kept = later.length > 0;
   const modal = useModalDialog(onClose);
   const titleId = useId();
   const [rows, setRows] = useState<Row[] | undefined>(undefined);
@@ -183,7 +189,7 @@ export function SpecializationsManager({
 
   // The working copy, made once from the model's specializations, sorted by name.
   useEffect(() => {
-    if (rows === undefined && read.data !== undefined && read.isFetchedAfterMount) {
+    if (rows === undefined && read.isSuccess && read.isFetchedAfterMount) {
       setStored(read.data.items.map(({ id, version }) => ({ id, version })));
       setRows(
         [...read.data.items]
@@ -203,13 +209,13 @@ export function SpecializationsManager({
           })),
       );
     }
-  }, [rows, read.data, read.isFetchedAfterMount]);
+  }, [rows, read.data, read.isSuccess, read.isFetchedAfterMount]);
 
   const all = rows ?? [];
   const chosen = all.filter((row) => selected.includes(row.id));
   const canChoose =
-    chosen.length > 0 && chosen.every((row) => canHaveProfileImage(row.conceptType));
-  const canRemove = chosen.some((row) => row.imagePath !== undefined);
+    !kept && chosen.length > 0 && chosen.every((row) => canHaveProfileImage(row.conceptType));
+  const canRemove = !kept && chosen.some((row) => row.imagePath !== undefined);
   const [first] = chosen;
   const update = (id: string, change: (row: Row) => Row) => {
     setRows((current) => current?.map((row) => (row.id === id ? change(row) : row)));
@@ -267,7 +273,8 @@ export function SpecializationsManager({
         {c('title')}
       </h2>
       <p className={dialogStyles.question}>{c('message', { model: model.data?.name ?? '' })}</p>
-      {read.isError ? (
+      {/* Without the read of its opening, what was read before that is no start for the rows. */}
+      {read.isError && (rows === undefined || failed !== undefined) ? (
         <p role="alert">{c('failed')}</p>
       ) : rows === undefined ? (
         <p>{c('loading')}</p>
@@ -312,6 +319,7 @@ export function SpecializationsManager({
                         className={styles.cell}
                         aria-label={c('nameOf', { name: row.name })}
                         defaultValue={row.name}
+                        readOnly={kept}
                         autoFocus={focusName === row.id}
                         onFocus={(event) => {
                           if (focusName === row.id) {
@@ -346,7 +354,7 @@ export function SpecializationsManager({
                         aria-label={c('typeOf', { name: row.name })}
                         value={row.conceptType}
                         // The type of a specialization in use stays (TypeCellEditingSupport).
-                        disabled={row.usage > 0}
+                        disabled={kept || row.usage > 0}
                         onChange={(event) => {
                           const type = event.currentTarget.value;
                           if (canChangeProfileType(all, row, type, row.usage > 0)) {
@@ -374,13 +382,13 @@ export function SpecializationsManager({
             </table>
           </div>
           <div className={styles.side}>
-            <button type="button" className={dialogStyles.button} onClick={addNew}>
+            <button type="button" className={dialogStyles.button} disabled={kept} onClick={addNew}>
               {c('new')}
             </button>
             <button
               type="button"
               className={dialogStyles.button}
-              disabled={chosen.length === 0}
+              disabled={kept || chosen.length === 0}
               onClick={() => {
                 setAsking(true);
               }}
@@ -421,11 +429,12 @@ export function SpecializationsManager({
           </div>
         </div>
       )}
+      {rows === undefined ? null : <NotReadAgain dialog unanswered={unanswered} />}
       <div className={dialogStyles.buttons}>
         <button
           type="button"
           className={dialogStyles.button}
-          disabled={rows === undefined || choosing > 0}
+          disabled={kept || rows === undefined || choosing > 0}
           onClick={apply}
         >
           {c('ok')}
@@ -434,56 +443,59 @@ export function SpecializationsManager({
           {c('cancel')}
         </button>
       </div>
-      {asking ? (
-        <ConfirmDialog
-          title={c('deleteTitle')}
-          question={c('deleteQuestion')}
-          confirmLabel={c('yes')}
-          cancelLabel={c('no')}
-          onConfirm={() => {
-            setAsking(false);
-            setRows((current) => current?.filter((row) => !selected.includes(row.id)));
-            setSelected([]);
-          }}
-          onCancel={() => {
-            setAsking(false);
-          }}
-        />
-      ) : null}
-      {gallery ? (
-        <ImageGalleryDialog
-          modelId={modelId}
-          current={first?.imagePath ?? null}
-          deletable={false}
-          onCancel={() => {
-            setGallery(false);
-          }}
-          onChoose={(choice) => {
-            setGallery(false);
-            setChoosing((count) => count + 1);
-            void imageEdit(dryRun, choice)
-              .then(
-                ({ path, add }) => {
-                  // The same bytes chosen again keep the path of the new image that has them.
-                  const same =
-                    add === undefined
-                      ? undefined
-                      : [...newImages].find(([, each]) => each.data === add.data)?.[0];
-                  if (add !== undefined && same === undefined) {
-                    setNewImages((current) => new Map([...current, [path, add]]));
-                  }
-                  setImage(same ?? path);
-                },
-                (error: unknown) => {
-                  report(c('chooseImage'), error);
-                },
-              )
-              .finally(() => {
-                setChoosing((count) => count - 1);
-              });
-          }}
-        />
-      ) : null}
+      {/* The question and the gallery change the table, so they wait with it (#596). */}
+      <KeptControls unanswered={later}>
+        {asking ? (
+          <ConfirmDialog
+            title={c('deleteTitle')}
+            question={c('deleteQuestion')}
+            confirmLabel={c('yes')}
+            cancelLabel={c('no')}
+            onConfirm={() => {
+              setAsking(false);
+              setRows((current) => current?.filter((row) => !selected.includes(row.id)));
+              setSelected([]);
+            }}
+            onCancel={() => {
+              setAsking(false);
+            }}
+          />
+        ) : null}
+        {gallery ? (
+          <ImageGalleryDialog
+            modelId={modelId}
+            current={first?.imagePath ?? null}
+            deletable={false}
+            onCancel={() => {
+              setGallery(false);
+            }}
+            onChoose={(choice) => {
+              setGallery(false);
+              setChoosing((count) => count + 1);
+              void imageEdit(dryRun, choice)
+                .then(
+                  ({ path, add }) => {
+                    // The same bytes chosen again keep the path of the new image that has them.
+                    const same =
+                      add === undefined
+                        ? undefined
+                        : [...newImages].find(([, each]) => each.data === add.data)?.[0];
+                    if (add !== undefined && same === undefined) {
+                      setNewImages((current) => new Map([...current, [path, add]]));
+                    }
+                    setImage(same ?? path);
+                  },
+                  (error: unknown) => {
+                    report(c('chooseImage'), error);
+                  },
+                )
+                .finally(() => {
+                  setChoosing((count) => count - 1);
+                });
+            }}
+          />
+        ) : null}
+      </KeptControls>
     </dialog>
   );
 }

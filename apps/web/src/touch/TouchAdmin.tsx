@@ -15,7 +15,9 @@ import type { DirectoryEntry } from '@webarchi/app-api-client';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
+import { NotReadAgain } from '../KeptContent.tsx';
 import { hrefOf } from '../routing.ts';
 import { AttemptsPanel } from '../users/AttemptsPanel.tsx';
 import { UsersDialogs, useUsersScreen } from '../users/usersScreen.tsx';
@@ -27,6 +29,8 @@ export function TouchAdmin() {
   const { t, i18n } = useTranslation();
   const screen = useUsersScreen();
   const { me, admin, showDeleted, setShowDeleted, users, items, providerName, setDialog } = screen;
+  const { failed, unanswered } = panelReads(users);
+  const kept = unanswered.length > 0;
   /** The user whose `⋯` menu is open, and where. */
   const [menu, setMenu] = useState<
     { readonly at: { x: number; y: number }; readonly user: DirectoryEntry } | undefined
@@ -34,15 +38,21 @@ export function TouchAdmin() {
   const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
 
   const userEntries = (user: DirectoryEntry): MenuEntry[] => [
-    { id: 'edit', label: t('touch.admin.edit') },
-    ...(user.id === me?.id ? [] : [{ id: 'password', label: t('touch.admin.setPassword') }]),
+    { id: 'edit', label: t('touch.admin.edit'), disabled: kept },
+    ...(user.id === me?.id
+      ? []
+      : [{ id: 'password', label: t('touch.admin.setPassword'), disabled: kept }]),
     ...(providerName === undefined
       ? []
       : [{ id: 'identities', label: t('touch.admin.identities') }]),
-    { id: 'endSessions', label: t('touch.admin.endSessions'), disabled: screen.endingSessions },
+    {
+      id: 'endSessions',
+      label: t('touch.admin.endSessions'),
+      disabled: kept || screen.endingSessions,
+    },
     ...(user.id === me?.id
       ? []
-      : [{ id: 'delete', label: t('touch.admin.delete'), separated: true }]),
+      : [{ id: 'delete', label: t('touch.admin.delete'), separated: true, disabled: kept }]),
   ];
   /** What a user's row says below the address: the name, the level, and the state. */
   const details = (user: DirectoryEntry) =>
@@ -79,6 +89,7 @@ export function TouchAdmin() {
             <button
               type="button"
               className={cls('barButton')}
+              disabled={kept}
               aria-label={t('touch.admin.newUser')}
               onClick={() => {
                 setDialog({ kind: 'new' });
@@ -95,7 +106,11 @@ export function TouchAdmin() {
                   id: 'showDeleted',
                   label: showDeleted ? t('touch.admin.hideDeleted') : t('touch.admin.showDeleted'),
                 },
-                { id: 'cleanup', label: t('touch.admin.cleanup'), disabled: screen.cleaningUp },
+                {
+                  id: 'cleanup',
+                  label: t('touch.admin.cleanup'),
+                  disabled: kept || screen.cleaningUp,
+                },
               ]
             : []
         }
@@ -121,9 +136,9 @@ export function TouchAdmin() {
               <p role="status" className={cls('muted')}>
                 {t('admin.users.loading')}
               </p>
-            ) : users.isError ? (
+            ) : failed !== undefined ? (
               <p role="alert" className={cls('error')}>
-                {t('admin.users.failed', { message: messageOf(users.error) })}
+                {t('admin.users.failed', { message: messageOf(failed) })}
               </p>
             ) : items.length === 0 ? (
               <p className={cls('muted')}>{t('admin.users.empty')}</p>
@@ -167,16 +182,17 @@ export function TouchAdmin() {
                 })}
               </ul>
             )}
+            <NotReadAgain unanswered={unanswered} />
             {providerName === undefined ? null : (
               <AttemptsPanel
                 providerName={providerName}
-                users={items.filter(
-                  (user) => user.deletedAt === undefined && user.enabled !== false,
-                )}
+                attempts={screen.attempts}
+                onLink={(attempt) => {
+                  setDialog({ kind: 'linkAttempt', attempt });
+                }}
                 onNewUser={(attempt) => {
                   setDialog({ kind: 'fromAttempt', attempt });
                 }}
-                onStatus={screen.setStatus}
               />
             )}
           </>

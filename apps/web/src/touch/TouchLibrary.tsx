@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 
 import { AccessDialog } from '../access/AccessDialog.tsx';
 import { useGiveAccess } from '../access/accessApi.ts';
+import { laterFailures, panelReads } from '../api/panelReads.ts';
 import { useDeleteModel, useModels } from '../api/queries.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
@@ -27,6 +28,7 @@ import {
   MODEL_EXPORTS,
   type ModelExport,
 } from '../exchange/modelExports.ts';
+import { KeptControls, NotReadAgain } from '../KeptContent.tsx';
 import { useLeftModel } from '../model/lostAccess.ts';
 import { useNewModel } from '../model/newModel.ts';
 import { hrefOf } from '../routing.ts';
@@ -61,6 +63,8 @@ function errorMessage(error: unknown): string {
 export function TouchLibrary() {
   const { t } = useTranslation();
   const models = useModels();
+  const { failed, unanswered } = panelReads(models);
+  const kept = unanswered.length > 0;
   const imports = useFileImport();
   const create = useNewModel();
   const deleteModel = useDeleteModel();
@@ -83,9 +87,13 @@ export function TouchLibrary() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   const newEntries: MenuEntry[] = [
-    { id: 'empty', label: t('touch.library.newEmpty'), disabled: create.emptyPending },
-    { id: 'template', label: t('touch.library.newFromTemplate'), disabled: create.templatePending },
-    { id: 'import', label: t('touch.library.importFile'), disabled: imports.pending },
+    { id: 'empty', label: t('touch.library.newEmpty'), disabled: kept || create.emptyPending },
+    {
+      id: 'template',
+      label: t('touch.library.newFromTemplate'),
+      disabled: kept || create.templatePending,
+    },
+    { id: 'import', label: t('touch.library.importFile'), disabled: kept || imports.pending },
   ];
   const modelEntries = (model: ListedModel): MenuEntry[] => [
     // What the menu offers follows `access` alone: the web decides nothing (ADR-0016).
@@ -100,7 +108,7 @@ export function TouchLibrary() {
           {
             id: 'giveMyself',
             label: t('touch.library.giveMyself'),
-            disabled: giveMyself.isPending,
+            disabled: kept || giveMyself.isPending,
           },
         ]
       : []),
@@ -110,7 +118,7 @@ export function TouchLibrary() {
             id: 'delete',
             label: t('touch.library.delete'),
             separated: true,
-            disabled: deleteModel.isPending,
+            disabled: kept || deleteModel.isPending,
           },
         ]
       : []),
@@ -144,7 +152,7 @@ export function TouchLibrary() {
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = '';
-          if (file !== undefined) {
+          if (file !== undefined && !kept) {
             imports.importFile(file);
           }
         }}
@@ -209,13 +217,13 @@ export function TouchLibrary() {
             </div>
           )}
         </div>
-        {models.isPending ? (
+        {failed !== undefined ? (
+          <p role="alert" className={cls('error')}>
+            {t('touch.library.failed', { message: failed.message })}
+          </p>
+        ) : models.data === undefined ? (
           <p role="status" className={cls('muted')}>
             {t('touch.library.loading')}
-          </p>
-        ) : models.isError ? (
-          <p role="alert" className={cls('error')}>
-            {t('touch.library.failed', { message: models.error.message })}
           </p>
         ) : models.data.items.length === 0 ? (
           <p className={cls('muted')}>{t('touch.library.empty')}</p>
@@ -269,6 +277,7 @@ export function TouchLibrary() {
             })}
           </ul>
         )}
+        <NotReadAgain unanswered={unanswered} />
         <StatusPanel />
       </main>
       <PointMenu
@@ -325,26 +334,43 @@ export function TouchLibrary() {
           }}
         />
       )}
-      {templates === 'none' ? null : (
-        <NewModelFromTemplateDialog
-          busy={create.templatePending}
-          onCreate={(templateId) => {
-            create.fromTemplate(templateId, () => {
+      {/* What makes or deletes a model waits with the list of the models (#596). */}
+      <KeptControls unanswered={laterFailures(models)}>
+        {templates === 'none' ? null : (
+          <NewModelFromTemplateDialog
+            busy={create.templatePending}
+            onCreate={(templateId) => {
+              create.fromTemplate(templateId, () => {
+                setTemplates('none');
+              });
+            }}
+            onOpenFile={(file) => {
               setTemplates('none');
-            });
-          }}
-          onOpenFile={(file) => {
-            setTemplates('none');
-            imports.importFile(file);
-          }}
-          onManage={() => {
-            setTemplates('manager');
-          }}
-          onCancel={() => {
-            setTemplates('none');
-          }}
-        />
-      )}
+              imports.importFile(file);
+            }}
+            onManage={() => {
+              setTemplates('manager');
+            }}
+            onCancel={() => {
+              setTemplates('none');
+            }}
+          />
+        )}
+        {deleting === undefined ? null : (
+          <ConfirmDialog
+            title={t('library.deleteTitle')}
+            question={t('library.deleteQuestion', { name: deleting.name })}
+            onConfirm={() => {
+              setDeleting(undefined);
+              setDeleted(deleting);
+              deleteModel.mutate(deleting.id);
+            }}
+            onCancel={() => {
+              setDeleting(undefined);
+            }}
+          />
+        )}
+      </KeptControls>
       {templates === 'manager' ? (
         <TemplateManagerDialog
           onClose={() => {
@@ -352,20 +378,6 @@ export function TouchLibrary() {
           }}
         />
       ) : null}
-      {deleting === undefined ? null : (
-        <ConfirmDialog
-          title={t('library.deleteTitle')}
-          question={t('library.deleteQuestion', { name: deleting.name })}
-          onConfirm={() => {
-            setDeleting(undefined);
-            setDeleted(deleting);
-            deleteModel.mutate(deleting.id);
-          }}
-          onCancel={() => {
-            setDeleting(undefined);
-          }}
-        />
-      )}
       <ImportReports state={imports} />
     </div>
   );

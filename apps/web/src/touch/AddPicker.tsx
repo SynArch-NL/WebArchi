@@ -20,7 +20,8 @@
 // - A new element chosen while the folders of the model are still being read is created once they
 //   are, and the picker stays open until then (`createWhenRead.ts`, #598). Meanwhile it takes no
 //   other choice and no other name: closing it gives the creation up. What it says about the wait
-//   has a place above the list from the opening on, so that no row moves under a second tap.
+//   has a place above the list from the opening on, so that no row moves under a second tap. When the
+//   list could not be read again meanwhile, the creation waits for that too (`KeptContent.tsx`, #596).
 // With an empty field, "New" comes first; with a text, the matches in the model do, with a few
 // types to create below them and the rest a tap away. Beyond the matches of one answer of the
 // search, a row at their end reads the next ones (#183). The lists are virtual, so that a model of
@@ -52,6 +53,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon, IMAGE_ICON, MenuIcon } from '../icons.tsx';
+import { NotReadAgain } from '../KeptContent.tsx';
 import { focusIsFree, focusNow } from '../focusMoves.ts';
 import { useRowKeys } from '../model/rowKeys.ts';
 import { BackLayer } from './BackLayer.tsx';
@@ -268,14 +270,14 @@ function PickerContent({
     ? RELATIONSHIP_TYPES
     : (LAYERS.find((each) => each.id === layer)?.types ?? ELEMENT_TYPES);
   const base = useMemo(() => (views ? VIEW_BASE : { types: [...types] }), [types, views]);
-  const { search, shown, limited, more, next, readingMore, busy, moreFailed, wanted } =
-    useModelSearch(
-      modelId,
-      base,
-      views ? VIEW_KINDS : relations ? RELATIONSHIP_KINDS : ELEMENT_KINDS,
-      text,
-      open,
-    );
+  const list = useModelSearch(
+    modelId,
+    base,
+    views ? VIEW_KINDS : relations ? RELATIONSHIP_KINDS : ELEMENT_KINDS,
+    text,
+    open,
+  );
+  const { search, reads, shown, limited, more, next, readingMore, busy, moreFailed, wanted } = list;
   const typed = text.trim();
   // The recent types are read once per opening.
   const [recent] = useState(recentTypes);
@@ -309,13 +311,13 @@ function PickerContent({
     if (search.isPending) {
       return [heading, { kind: 'note', key: 'n:loading', text: t('touch.add.loading') }];
     }
-    if (search.isError && moreFailed === undefined) {
+    if (reads.failed !== undefined) {
       return [
         heading,
         {
           kind: 'note',
           key: 'n:failed',
-          text: t('touch.add.failed', { message: search.error.message }),
+          text: t('touch.add.failed', { message: reads.failed.message }),
         },
       ];
     }
@@ -450,16 +452,18 @@ function PickerContent({
     }
     return undefined;
   };
+  const kept = list.later.length > 0;
   const { ask, waiting, refused } = useCreateWhenRead({
     modelId,
-    foldersRead,
+    ready: foldersRead && !kept,
     open,
     // `⊕` may take over a picker that is open, and gives it back when its gesture is dropped.
     use: connect,
     create,
     notRead: (message) => t('touch.add.notCreated', { message }),
   });
-  const waits = waiting !== undefined;
+  // Nothing is added while the list could not be read again (#596), nor while something waits.
+  const waits = waiting !== undefined || kept;
   const add = (match: SearchNode, withConnections: boolean) => {
     if (waits) {
       return;
@@ -551,10 +555,14 @@ function PickerContent({
                       add(match, key !== 'withoutConnections');
                     }}
                   >
-                    <MenuItem id="add" className={cls('menuItem')}>
+                    <MenuItem id="add" className={cls('menuItem')} isDisabled={waits}>
                       {t('touch.add.add')}
                     </MenuItem>
-                    <MenuItem id="withoutConnections" className={cls('menuItem')}>
+                    <MenuItem
+                      id="withoutConnections"
+                      className={cls('menuItem')}
+                      isDisabled={waits}
+                    >
                       {t('touch.add.withoutConnections')}
                     </MenuItem>
                   </Menu>
@@ -612,7 +620,7 @@ function PickerContent({
           aria-label={connect === undefined ? t('touch.add.search') : t('touch.connect.search')}
           value={text}
           // The name that was asked for is the one that is made.
-          isReadOnly={waits}
+          isReadOnly={waiting !== undefined}
           onChange={(value) => {
             setText(value);
             setAllMatches(false);
@@ -700,6 +708,7 @@ function PickerContent({
             );
           })}
         </div>
+        <NotReadAgain unanswered={reads.unanswered} />
       </div>
     </>
   );

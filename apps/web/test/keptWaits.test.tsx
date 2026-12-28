@@ -4,7 +4,7 @@
 // `KeptContent.tsx`). Every tab of the classic Properties and every sheet of the touch shell is held
 // here to a list of the controls that go on meanwhile: those that look, open, or search. So a new
 // control that edits and does not wait fails, as does one that comes or goes with the note. And whatever
-// is pressed, nothing is sent. The dialogs that a panel opens are held in `keptPlaces.test.tsx`.
+// is pressed, nothing is sent. The lists, the pickers, and the dialogs are held in `keptPlaces.test.tsx`.
 // What becomes of what is typed as the read fails is held here for a cell of the classic table and for a
 // rename in the filtered model tree, and in `leaving.test.tsx` for the fields.
 
@@ -13,7 +13,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Operation, OperationRequest, ViewContent } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import type { ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { panelReads } from '../src/api/panelReads.ts';
 import { queryKeys, viewQuery } from '../src/api/queries.ts';
@@ -21,6 +21,7 @@ import { EditingProvider, useEditingActions } from '../src/editing/EditingContex
 import { Notices } from '../src/editing/EditingControls.tsx';
 import { KeptContent } from '../src/KeptContent.tsx';
 import { Place } from '../src/model/leaving.ts';
+import { Browse } from '../src/touch/Browse.tsx';
 import { ConceptDetails, FolderDetails, ModelDetails } from '../src/touch/ObjectDetails.tsx';
 import { StyleDetails } from '../src/touch/StyleFields.tsx';
 import { ComponentDetails, ViewDetails } from '../src/touch/ViewDetails.tsx';
@@ -1204,5 +1205,30 @@ describe('a model tree that is filtered and could not be read again (#596)', () 
     expect(yes.disabled).toBe(false);
     fireEvent.click(yes);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('the folder view of the touch shell that could not be read again (#596)', () => {
+  it('ends a drag that is under way without a move, and moves nothing by a menu', async () => {
+    const sent = writes();
+    const moved = vi.fn();
+    const { client } = renderWithProviders(
+      touch(<Browse modelId={MODEL} canEdit onChoose={nothing} onNew={nothing} onMoveTo={moved} />),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Business' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Actors' }));
+    const drag = await screen.findByRole('button', { name: 'Drag Client' });
+    fireEvent.pointerDown(drag, { pointerId: 1, clientX: 5, clientY: 5 });
+    const label = () => document.querySelector('[class*="dragGhost"]');
+    expect(label()).not.toBeNull();
+    failReads(/\/tree/);
+    await readAgain(client);
+    expect(label()).toBeNull();
+    fireEvent.pointerDown(drag, { pointerId: 2 });
+    expect(label()).toBeNull();
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Client' }));
+    expect(shownMenu().waits).toEqual(['Move To…']);
+    expect(sent).toEqual([]);
+    expect(moved).not.toHaveBeenCalled();
   });
 });

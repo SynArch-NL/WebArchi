@@ -4,21 +4,25 @@
 // with the address and the name prefilled and the address verified as the claim gave it; the
 // attempt then leaves the list. Nothing links by itself, and no subject is typed (the plan's
 // section 10.3); a link to the admin's own account is confirmed with the current password (ADR-0017).
+// The dialogs of an attempt open with the others of the administration (`usersScreen.tsx`).
 // Archi has no counterpart; the texts are the web's own.
 
-import type { AttemptRecord, DirectoryEntry } from '@webarchi/app-api-client';
+import type { AttemptList, AttemptRecord, DirectoryEntry } from '@webarchi/app-api-client';
+import type { UseQueryResult } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../api/panelReads.ts';
 import { messageOf } from '../api/queries.ts';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
+import { NotReadAgain, useKept } from '../KeptContent.tsx';
 import styles from '../Screen.module.css';
 import { currentPasswordMessage } from '../session/CurrentPassword.tsx';
 import sessionStyles from '../session/Session.module.css';
 import { useSessionUser } from '../session/SessionGate.tsx';
 import { OwnAccountConfirmation } from './OwnAccountConfirmation.tsx';
-import { useAttempts, useLinkIdentity } from './usersApi.ts';
+import { useLinkIdentity } from './usersApi.ts';
 
 /** The address of an attempt as the list shows it, with its verification. */
 function addressOf(
@@ -52,6 +56,7 @@ export function LinkAttemptDialog({
   const [currentPassword, setCurrentPassword] = useState('');
   const own = useSessionUser()?.id === userId;
   const link = useLinkIdentity();
+  const kept = useKept();
   const modal = useModalDialog(onClose, { first: select });
 
   return (
@@ -118,11 +123,12 @@ export function LinkAttemptDialog({
               t('admin.attempts.linkFailed', { message: messageOf(link.error) })}
           </p>
         )}
+        <NotReadAgain dialog />
         <div className={dialogStyles.buttons}>
           <button
             type="submit"
             className={dialogStyles.button}
-            disabled={link.isPending || userId === ''}
+            disabled={kept || link.isPending || userId === ''}
           >
             {link.isPending ? t('admin.attempts.linking') : t('admin.attempts.linkSubmit')}
           </button>
@@ -137,20 +143,21 @@ export function LinkAttemptDialog({
 
 export function AttemptsPanel({
   providerName,
-  users,
+  attempts,
+  onLink,
   onNewUser,
-  onStatus,
 }: {
   readonly providerName: string;
-  /** The users an attempt can be linked to: those who may sign in. */
-  readonly users: readonly DirectoryEntry[];
+  readonly attempts: UseQueryResult<AttemptList>;
+  /** "Link to User...": the screen opens the dialog with the attempt. */
+  readonly onLink: (attempt: AttemptRecord) => void;
   /** "New User from Attempt...": the screen opens its user dialog with the attempt. */
   readonly onNewUser: (attempt: AttemptRecord) => void;
-  readonly onStatus: (message: string) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const attempts = useAttempts();
-  const [linking, setLinking] = useState<AttemptRecord | undefined>();
+  const { failed, unanswered } = panelReads(attempts);
+  const read = failed === undefined && attempts.data !== undefined;
+  const kept = unanswered.length > 0;
   const dateFormat = new Intl.DateTimeFormat(i18n.language, {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -164,15 +171,15 @@ export function AttemptsPanel({
       </div>
       <p className={styles.intro}>{t('admin.attempts.intro', { name: providerName })}</p>
       {attempts.isPending ? <p role="status">{t('admin.attempts.loading')}</p> : null}
-      {attempts.isError ? (
+      {failed === undefined ? null : (
         <p role="alert" className={styles.error}>
-          {t('admin.attempts.failed', { message: messageOf(attempts.error) })}
+          {t('admin.attempts.failed', { message: messageOf(failed) })}
         </p>
-      ) : null}
-      {attempts.isSuccess && items.length === 0 ? (
+      )}
+      {read && items.length === 0 ? (
         <p className={styles.state}>{t('admin.attempts.empty')}</p>
       ) : null}
-      {attempts.isSuccess && items.length > 0 ? (
+      {read && items.length > 0 ? (
         <table className={styles.table}>
           <thead>
             <tr>
@@ -196,9 +203,10 @@ export function AttemptsPanel({
                   <button
                     type="button"
                     className={styles.link}
+                    disabled={kept}
                     aria-label={t('admin.attempts.linkOf', { subject: attempt.subject })}
                     onClick={() => {
-                      setLinking(attempt);
+                      onLink(attempt);
                     }}
                   >
                     {t('admin.attempts.link')}
@@ -206,6 +214,7 @@ export function AttemptsPanel({
                   <button
                     type="button"
                     className={styles.link}
+                    disabled={kept}
                     aria-label={t('admin.attempts.newUserOf', { subject: attempt.subject })}
                     onClick={() => {
                       onNewUser(attempt);
@@ -219,21 +228,7 @@ export function AttemptsPanel({
           </tbody>
         </table>
       ) : null}
-      {linking === undefined ? null : (
-        <LinkAttemptDialog
-          attempt={linking}
-          users={users}
-          onClose={() => {
-            setLinking(undefined);
-          }}
-          onLinked={(user) => {
-            onStatus(
-              t('admin.attempts.linked', { subject: linking.subject, name: user.displayName }),
-            );
-            setLinking(undefined);
-          }}
-        />
-      )}
+      <NotReadAgain unanswered={unanswered} />
     </section>
   );
 }
