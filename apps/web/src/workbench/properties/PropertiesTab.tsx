@@ -5,7 +5,8 @@
 // - a cell is edited by a double click, or a click on a row that is selected already, or Enter on
 //   a row (its name); Enter applies, Tab goes on to the next cell, Escape cancels, and leaving
 //   the cell applies; the name offers the keys of the model, the value the values used with the
-//   key;
+//   key. A cell that the user did not change is no edit, also when it shows empty for a value that
+//   differs between several objects, where Archi empties the value of them all (#632);
 // - New inserts after the selected row, or at the end, and edits its name at once; a double click
 //   below the rows does the same; New Multiple... adds keys of the model with empty values;
 //   Remove removes the selected rows;
@@ -188,8 +189,9 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     if (current === undefined || current === ended.current) {
       return;
     }
+    const held = heldInCell();
     if (kept) {
-      if (heldInCell() === undefined) {
+      if (held === undefined) {
         cancelCell();
       } else {
         setEditing({ ...current, left: true });
@@ -197,11 +199,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       return;
     }
     cancelCell();
-    const row = current.shown;
-    const change = current.column === 'key' ? { key: current.text } : { value: current.text };
-    const unchanged =
-      current.column === 'key' ? row.key === current.text : row.value === current.text;
-    if (!unchanged) {
+    if (held !== undefined) {
       apply(
         current.column === 'key'
           ? t('editing.labels.setPropertyName')
@@ -213,8 +211,8 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
               ? owner
               : { ...owner, properties: [] },
           ),
-          row,
-          change,
+          current.shown,
+          current.column === 'key' ? { key: current.text } : { value: current.text },
         ),
       );
     }
