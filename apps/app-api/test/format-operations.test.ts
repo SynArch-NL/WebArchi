@@ -550,6 +550,28 @@ describe('setAppearanceDefaults', { timeout: 30_000 }, () => {
     expect(await versionOf(instance, { kind: 'model' })).toBe(before);
   });
 
+  it('takes back a default that left and the edits before it, one Undo after the other (#570)', async () => {
+    const instance = await app();
+    const figures = [{ BusinessActor: 1 }, { BusinessActor: 1, Goal: 1 }, { Goal: 1 }];
+    const undos: Operation[] = [];
+    const versions = [await versionOf(instance, { kind: 'model' })];
+    for (const each of figures) {
+      const { inverse } = await applied(instance, {
+        type: 'setAppearanceDefaults',
+        defaults: { ...DEFAULT_APPEARANCE_DEFAULTS, figures: each },
+        expected: versions.at(-1),
+      } as Operation);
+      undos.push(inverse);
+      versions.push(await versionOf(instance, { kind: 'model' }));
+    }
+    versions.pop();
+    // Each expects the version that the edit after it left, which the Undo of that one gives back.
+    for (const undo of undos.reverse()) {
+      await applied(instance, undo);
+      expect(await versionOf(instance, { kind: 'model' })).toBe(versions.pop());
+    }
+  });
+
   it('refuses a class without a default colour or figure: 400 InvalidFormat', async () => {
     const instance = await app();
     for (const wrong of [
