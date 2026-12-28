@@ -13,80 +13,70 @@
 
 import '../../scripts/lib/require-stack-lock.mjs';
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 
-import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
+import { loadArchimateFile } from '../../packages/archimate-io/src/index.ts';
 import { isSubtypeOf } from '../../packages/core/src/index.ts';
-import { buildLargeModel } from '../../packages/core/testing/index.ts';
 import { DEMO_MODEL_ID } from '../../packages/semantic-install/src/index.ts';
-import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
-import { reportedCalls } from './smoke/read-smoke.mjs';
-import { installSession } from '../../scripts/lib/app-api-session.mjs';
+import {
+  admin,
+  foundBy,
+  largeModel,
+  list,
+  log,
+  runningTrilibre,
+  summaryOf,
+  writeResults,
+} from './measuring.mjs';
+import { MODEL_FILES } from './smoke/models.mjs';
 
-const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
-// Every call to the app-api carries the smoke stack's admin session (ADR-0016; the helper).
-installSession({ appApiUrl: APP_API_URL });
-const IMPORT_TIMEOUT_MS = 330_000;
-const READ_TIMEOUT_MS = 30_000;
-/** The largest generated model within the capacity budget, as the storage measurements build it. */
-const LARGE_SIZE = {
-  elements: 3_300,
-  relationships: 6_600,
-  views: 132,
-  objectsPerView: 40,
-  foldersPerLayer: 20,
-};
+/** @typedef {import('./measuring.mjs').ArchimateModel} ArchimateModel */
+/** @typedef {import('./measuring.mjs').Folder} Folder */
+
 const SAMPLE = 60;
 
-const log = (message) => {
-  console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
-};
-
+/**
+ * One read: how long it took, and with how many calls to Trilibre.
+ * @param {string} path
+ */
 async function read(path) {
-  const started = performance.now();
-  const response = await fetch(`${APP_API_URL}${path}`, {
-    headers: { accept: 'application/json' },
-    signal: AbortSignal.timeout(READ_TIMEOUT_MS),
-  });
-  const json = await response.json();
-  const ms = Math.round((performance.now() - started) * 10) / 10;
-  if (!response.ok) {
-    throw new Error(`GET ${path} answered HTTP ${response.status}: ${json.code ?? ''}`);
-  }
-  return { json, ms, calls: reportedCalls(response) };
+  const { json, ms, trilibre } = await admin.read(path);
+  return { json, ms, calls: trilibre?.calls ?? Number.NaN };
 }
 
-/** The minimum, median, 95th percentile, and maximum of a list of measurements. */
-function summary(measurements) {
-  const ms = measurements.map((item) => item.ms).sort((a, b) => a - b);
-  const calls = measurements.map((item) => item.calls).sort((a, b) => a - b);
-  const at = (list, fraction) =>
-    list[Math.min(list.length - 1, Math.floor(list.length * fraction))];
-  return {
-    count: measurements.length,
-    ms: { min: ms[0], median: at(ms, 0.5), p95: at(ms, 0.95), max: ms.at(-1) },
-    calls: { min: calls[0], median: at(calls, 0.5), max: calls.at(-1) },
-  };
+/**
+ * The durations of the reads of one route, and their calls.
+ * @param {readonly { ms: number, calls: number }[]} reads
+ */
+function summary(reads) {
+  const { count, ...ms } = summaryOf(reads.map((read) => read.ms));
+  const { min, median, max } = summaryOf(reads.map(({ calls }) => calls));
+  return { count, ms, calls: { min, median, max } };
 }
 
-const list = (object, name) => (Array.isArray(object?.[name]) ? object[name] : []);
-
-/** The folders, concepts, and views of a model, with what makes a read of each heavy. */
-function inventory(model) {
+/**
+ * The folders, concepts, and views of a model, with what makes a read of each heavy. They are in the
+ * order of the model tree, a folder's subfolders before its own content, and the sample depends on
+ * it: the `inventory` of the edits (measuring.mjs) has another order, and views of one kind only.
+ * @param {ArchimateModel} model
+ */
+function contentToRead(model) {
+  /** @type {{ id: string, items: number }[]} */
   const folders = [];
+  /** @type {{ id: string, ends: string[] }[]} */
   const concepts = [];
+  /** @type {{ id: string, components: number }[]} */
   const views = [];
-  const visit = (folder) => {
+  const visit = (/** @type {Folder} */ folder) => {
     folders.push({
       id: folder.id,
-      items: list(folder, 'folders').length + list(folder, 'elements').length,
+      items: folder.folders.length + folder.elements.length,
     });
-    list(folder, 'folders').forEach(visit);
-    for (const element of list(folder, 'elements')) {
+    folder.folders.forEach(visit);
+    for (const element of folder.elements) {
       if (isSubtypeOf(element.eClass, 'DiagramModel')) {
         let components = 0;
-        const count = (object) => {
+        const count = (/** @type {any} */ object) => {
           for (const child of list(object, 'children')) {
             components += 1 + list(child, 'sourceConnections').length;
             count(child);
@@ -95,18 +85,19 @@ function inventory(model) {
         count(element);
         views.push({ id: element.id, components });
       } else {
-        concepts.push(element);
+        const { source, target } = /** @type {{ source?: string, target?: string }} */ (element);
+        concepts.push({
+          id: element.id,
+          ends: [source, target].filter((end) => end !== undefined),
+        });
       }
     }
   };
   model.folders.forEach(visit);
+  /** @type {Map<string, number>} */
   const relations = new Map();
-  for (const concept of concepts) {
-    for (const end of [concept.source, concept.target]) {
-      if (typeof end === 'string') {
-        relations.set(end, (relations.get(end) ?? 0) + 1);
-      }
-    }
+  for (const end of concepts.flatMap(({ ends }) => ends)) {
+    relations.set(end, (relations.get(end) ?? 0) + 1);
   }
   // The sample: the concepts with the most relations, then every k-th of the rest.
   const byRelations = [...concepts].sort(
@@ -120,21 +111,16 @@ function inventory(model) {
   return { folders, concepts, views, sample, relations };
 }
 
+/**
+ * @param {string} label
+ * @param {string} id
+ * @param {ArchimateModel} model
+ */
 async function measureModel(label, id, model) {
-  const { folders, concepts, views, sample, relations } = inventory(model);
+  const { folders, concepts, views, sample, relations } = contentToRead(model);
   log(`${label}: ${folders.length} folders, ${concepts.length} concepts, ${views.length} views`);
-  const result = {
-    label,
-    id,
-    folders: folders.length,
-    concepts: concepts.length,
-    views: views.length,
-  };
-
-  result.model = await read(`/api/models/${id}`);
-  delete result.model.json;
+  const details = await read(`/api/models/${id}`);
   const tree = await read(`/api/models/${id}/tree`);
-  result.tree = { ms: tree.ms, calls: tree.calls };
 
   const folderReads = [];
   for (const folder of folders) {
@@ -146,106 +132,84 @@ async function measureModel(label, id, model) {
       calls: measured.calls,
     });
   }
-  const largestFolder = [...folderReads].sort((a, b) => b.items - a.items)[0];
-  result.folder = { ...summary(folderReads), largest: largestFolder };
-  log(`${label}: folders ${JSON.stringify(result.folder)}`);
+  const folder = {
+    ...summary(folderReads),
+    largest: [...folderReads].sort((a, b) => b.items - a.items)[0],
+  };
+  log(`${label}: folders ${JSON.stringify(folder)}`);
 
+  /** @type {Record<string, object>} */
+  const concept = {};
   for (const route of ['', '/relations', '/views']) {
     const reads = [];
-    for (const concept of sample) {
+    for (const sampled of sample) {
       const measured = await read(
-        `/api/models/${id}/concepts/${encodeURIComponent(concept.id)}${route}`,
+        `/api/models/${id}/concepts/${encodeURIComponent(sampled.id)}${route}`,
       );
       reads.push({
-        id: concept.id,
-        relations: relations.get(concept.id) ?? 0,
+        id: sampled.id,
+        relations: relations.get(sampled.id) ?? 0,
         ms: measured.ms,
         calls: measured.calls,
       });
     }
     const name = route === '' ? 'concept' : route.slice(1);
-    result[name] = { ...summary(reads), mostRelations: reads[0] };
-    log(`${label}: ${name} ${JSON.stringify(result[name])}`);
+    concept[name] = { ...summary(reads), mostRelations: reads[0] };
+    log(`${label}: ${name} ${JSON.stringify(concept[name])}`);
   }
 
   const viewReads = [];
-  for (const view of views) {
-    const measured = await read(`/api/models/${id}/views/${encodeURIComponent(view.id)}`);
+  for (const { id: viewId, components } of views) {
+    const measured = await read(`/api/models/${id}/views/${encodeURIComponent(viewId)}`);
     viewReads.push({
-      id: view.id,
-      components: view.components,
+      id: viewId,
+      components,
       ms: measured.ms,
       calls: measured.calls,
     });
   }
-  result.view = {
+  const view = {
     ...summary(viewReads),
     largest: [...viewReads].sort((a, b) => b.components - a.components)[0],
   };
-  log(`${label}: views ${JSON.stringify(result.view)}`);
+  log(`${label}: views ${JSON.stringify(view)}`);
 
-  result.search = {};
-  for (const [name, query] of [
+  /** @type {Record<string, object>} */
+  const search = {};
+  for (const [name, query] of /** @type {const} */ ([
     ['names', 'text=a'],
     ['documentation and properties', 'text=a&in=documentation,properties'],
     ['one concept type', 'types=BusinessActor'],
-  ]) {
-    const measured = await read(`/api/models/${id}/search?${query}`);
-    result.search[name] = {
-      ms: measured.ms,
-      calls: measured.calls,
-      matches: measured.json.matches.length,
-    };
+  ])) {
+    const { json, ms, calls } = await read(`/api/models/${id}/search?${query}`);
+    search[name] = { ms, calls, ...foundBy(json) };
   }
-  log(`${label}: search ${JSON.stringify(result.search)}`);
-  return result;
+  log(`${label}: search ${JSON.stringify(search)}`);
+  return {
+    label,
+    id,
+    folders: folders.length,
+    concepts: concepts.length,
+    model: { ms: details.ms, calls: details.calls },
+    tree: { ms: tree.ms, calls: tree.calls },
+    folder,
+    ...concept,
+    view,
+    search,
+  };
 }
 
-const check = checkStack('test');
-if (!check.ok) {
-  throw new Error(check.message);
-}
-log(check.message);
+const healthyData = runningTrilibre();
+log(healthyData);
 
-const archisurance = loadArchimateFile(
-  readFileSync(
-    join(
-      REPO_ROOT,
-      'archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
-    ),
-  ),
-).model;
+const { model: archisurance } = loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path));
+/** @type {object[]} */
 const results = [await measureModel('Archisurance (the demo model)', DEMO_MODEL_ID, archisurance)];
 
-const large = buildLargeModel(LARGE_SIZE, 2);
-const bytes = writeArchimateFile(large);
-log(`import of the large model (${bytes.length} bytes)`);
-const started = performance.now();
-const response = await fetch(`${APP_API_URL}/api/models/import?fileName=large.archimate`, {
-  method: 'POST',
-  headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
-  body: bytes,
-  signal: AbortSignal.timeout(IMPORT_TIMEOUT_MS),
-});
-const imported = await response.json();
-if (response.status !== 201) {
-  throw new Error(`the import answered HTTP ${response.status}: ${imported.code ?? ''}`);
-}
-log(`imported ${imported.counts.triples} triples in ${Math.round(performance.now() - started)} ms`);
-results.push({
-  ...(await measureModel(
-    `the large model (${imported.counts.triples} triples)`,
-    imported.id,
-    large,
-  )),
-  triples: imported.counts.triples,
-});
+const large = largeModel();
+const { json: imported } = await admin.importModel(large, 'large.archimate');
+const { triples } = imported.counts;
+const measured = await measureModel(`the large model (${triples} triples)`, imported.id, large);
+results.push({ ...measured, triples });
 
-const outputDir = join(REPO_ROOT, 'test-results', 'measurements');
-mkdirSync(outputDir, { recursive: true });
-const output = join(outputDir, 'reads.json');
-writeFileSync(
-  output,
-  `${JSON.stringify({ finishedAt: new Date().toISOString(), healthyData: check.message, results }, null, 2)}\n`,
-);
-log(`results written to ${output}`);
+writeResults('reads', { healthyData, results });
