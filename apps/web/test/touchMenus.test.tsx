@@ -6,8 +6,8 @@
 // Find/Replace from the canvas's menu, Shift+Delete, Alt+Enter, Shift+F10 and the menu key, and a
 // reader's edit keys, and a reader's folder view without handles to drag by (#357); Order ▸ right
 // after a paste or `⊕`'s new element, and what is asked for after it (#476, #510), and right after an
-// Undo that brings an object back (#506) or takes one away (#585); and a drag right after an Undo and a
-// Redo (#566).
+// Undo that brings an object back (#506) or takes one away (#585); a drag right after an Undo and a
+// Redo (#566); and a menu under the question that deletes what it is of (#618).
 
 import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -25,6 +25,7 @@ import { setPainterSource } from '../src/views/formatPainter.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
+import { gate } from './gate.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { holdStaleReads, SERVICES, storedAndRead, storedUnread, storedView } from './storedView.ts';
@@ -85,6 +86,15 @@ function recordOperations(extra: Partial<OperationResult> = {}): OperationReques
   );
   return sent;
 }
+
+/** Answers the versions of concepts, which a delete expects. */
+const versionsRead = http.get('*/api/models/:modelId/versions', ({ request }) => {
+  const ids = new URL(request.url).searchParams.getAll('ids');
+  return HttpResponse.json({
+    items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+    missing: [],
+  });
+});
 
 /** The query client of the app that `showLayered` rendered last. */
 let client: QueryClient;
@@ -748,13 +758,7 @@ describe("the rest of the touch shell's menus", () => {
         sent.push(body);
         return HttpResponse.json(recorded.deleteDryRun);
       }),
-      http.get('*/api/models/:modelId/versions', ({ request }) => {
-        const ids = new URL(request.url).searchParams.getAll('ids');
-        return HttpResponse.json({
-          items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
-          missing: [],
-        });
-      }),
+      versionsRead,
     );
     const svg = await showLayered();
     rightClick(svg, pointOf(svg, CLIENT));
@@ -774,6 +778,46 @@ describe("the rest of the touch shell's menus", () => {
         dryRun: true,
       },
     ]);
+  });
+
+  it('closes a menu as the answer to the question over it deletes what it is of (#618)', async () => {
+    withRole('editor');
+    const checked = gate();
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { dryRun = false } = (await request.json()) as OperationRequest;
+        if (dryRun) {
+          await checked.passed;
+        } else {
+          // The view without its objects, Client among them.
+          server.use(
+            http.get(`*/api/models/:modelId/views/${LAYERED}`, () =>
+              HttpResponse.json({
+                ...fixtures.views[LAYERED],
+                view: { ...fixtures.views[LAYERED]?.view, children: [] },
+              }),
+            ),
+          );
+        }
+        return HttpResponse.json({ ...recorded.deleteDryRun, dryRun });
+      }),
+      versionsRead,
+    );
+    const svg = await showLayered();
+    const openMenu = async () => {
+      rightClick(svg, pointOf(svg, CLIENT));
+      return await screen.findByRole('menu', { name: 'Client' });
+    };
+    fireEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Delete from Model' }));
+    // The user asks for the menu again before the question comes.
+    const menu = await openMenu();
+    checked.open();
+    const question = await screen.findByRole('dialog', { name: 'Delete' });
+    expect(menu.isConnected).toBe(true);
+    fireEvent.click(within(question).getByRole('button', { name: 'Yes' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
   });
 
   it("says that a reader's edit keys change nothing", async () => {

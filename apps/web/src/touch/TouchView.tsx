@@ -138,6 +138,8 @@ interface PickAt {
 const SUBMENUS = ['order', 'align', 'grid', 'router', 'zoom'] as const;
 type Submenu = (typeof SUBMENUS)[number];
 const isSubmenu = (id: string): id is Submenu => (SUBMENUS as readonly string[]).includes(id);
+/** The menus of what is selected; the others are of the view. */
+const OF_SELECTION: readonly OpenMenu['of'][] = ['selection', 'order', 'align'];
 
 const ORDER: readonly OrderKind[] = ['bringToFront', 'bringForward', 'sendToBack', 'sendBackward'];
 const ALIGNMENTS = [
@@ -718,6 +720,11 @@ export function TouchView({
       figure?.objects.some((object) => object.id === id) === true ||
       figure?.connections.some((connection) => connection.id === id) === true,
   );
+  // A menu of what is selected goes with it, as when the answer to a question over the menu deletes
+  // it (#618).
+  if (menu !== undefined && OF_SELECTION.includes(menu.of) && selectedIds.length === 0) {
+    setMenu(undefined);
+  }
   const selectedObjects = figure?.objects.filter((object) => selectedIds.includes(object.id)) ?? [];
   const selectedConnections =
     figure?.connections.filter((connection) => selectedIds.includes(connection.id)) ?? [];

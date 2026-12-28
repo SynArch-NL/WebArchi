@@ -30,6 +30,13 @@
 // its panel is out of sight a dialog answers nothing: no Escape, and nothing that the browser sends.
 // The attribute is taken away and the dialog is not closed: that is no answer to it, and tells nobody
 // of one by a `close`.
+//
+// A question follows a read, so it can come over an open sheet or menu of the touch shell. React Aria
+// closes those at a press outside them, and such a press does nothing else; a menu it also closes when
+// the focus leaves it. An element with the attribute `data-react-aria-top-layer` does not count as
+// outside, nor does what lies in it. Every dialog has the attribute, so one press answers the question,
+// and what lies under it stays as it was (#618). It means nothing to the classic shell, which has
+// nothing of React Aria.
 
 import {
   useEffect,
@@ -47,6 +54,8 @@ export interface ModalDialogProps {
   readonly ref: RefObject<HTMLDialogElement | null>;
   /** Keeps the keys in the dialog, and answers Escape. */
   readonly onKeyDown: KeyboardEventHandler<HTMLDialogElement>;
+  /** Tells React Aria that the dialog lies over its sheets and menus, and is not outside them. */
+  readonly 'data-react-aria-top-layer': 'true';
 }
 
 /** What a component can say of its modal dialog besides its Cancel. */
@@ -223,6 +232,7 @@ export function useModalDialog(
   }, [first, inSight]);
   return {
     ref: dialog,
+    'data-react-aria-top-layer': 'true',
     onKeyDown(event) {
       // The keys of a modal dialog stay in it: React passes them on to the components that render it,
       // such as the model tree, whose Enter would cancel the activation of a button here, and to the
