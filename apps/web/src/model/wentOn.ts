@@ -4,55 +4,48 @@
 // there and nothing else happens: the user's own selection stays, with what is typed there, and no name is
 // edited in place. A new view then opens behind the active one, or not at all where one view shows.
 //
-// - The user goes on by every selection of something that they make, also of the same item of the model tree
-//   (`useUserSelection`); by going to another address, such as another view of the touch shell (`useRoute`);
-//   and by starting to edit a name in place, in a view or in the tree.
-// - They go on by typing too, also in a field of what was selected already, so that the text stays with its
-//   field and its focus. It counts from the first character, in any field of the page (`followTyping`).
-// - Selecting nothing is no going on: a press beside every figure, or a sheet of the touch shell that closes.
-// - What the app selects and where it goes by itself is none either: what is left when an object goes, a new
+// - The user went to something else: each selection that they made since, also of the same item of the model
+//   tree, or beside every figure, which shows the view itself (`useUserSelection`); and another address, such
+//   as another view of the touch shell (`useRoute`). A sheet of the touch shell that they closed is none: it
+//   only takes away what was in front.
+// - Or they are in the middle of something as the object shows: a field has the focus, also that of a name in
+//   place, or a dialog is open. So what is typed or chosen there stays, whatever it belongs to. It goes by
+//   that moment alone, as the moves of the focus that wait do (`focusMoves.ts`): what they typed and left
+//   before counts for nothing, such as a search for the object itself.
+// - What the app selects and where it goes by itself is no going on: what is left when an object goes, a new
 //   ID, a view that is gone, a generated view, and the new object or the new view itself.
 //
 // Whoever asks for an object takes the question at that moment (`sinceNow`), and whatever shows the object
 // asks it right before that. The question of a Redo is from when the Redo was asked for, and comes with its
 // hook (`EditingContext.tsx`).
 
+import { isField } from '../focusMoves.ts';
+
 /** Whether the user went on since the moment that it was taken at, whenever it is asked. */
 export type WentOn = () => boolean;
 
-/** How often the user went to something else in this page, and how often they typed. */
-let moves = 0;
-let typed = 0;
+/** How often the user went to something else in this page. */
+let times = 0;
 
-/** The user goes on to something else now. */
+/** The user goes to something else now. */
 export function userWentOn(): void {
-  moves += 1;
+  times += 1;
 }
 
-/**
- * Follows what the user types in any field of the page, until the function that it gives is called. A
- * choice, a check box, or a colour is no typing: it applies by itself, and its event is no `InputEvent`.
- */
-export function followTyping(): () => void {
-  const onInput = (event: Event) => {
-    if (event instanceof InputEvent) {
-      typed += 1;
-    }
-  };
-  document.addEventListener('input', onInput, true);
-  return () => {
-    document.removeEventListener('input', onInput, true);
-  };
+/** Whether the user went to something else from now on, for what takes no field and no dialog away. */
+export function movedSinceNow(): WentOn {
+  const before = times;
+  return () => times !== before;
+}
+
+/** Whether the user is in a field or a dialog now, which a new selection would take away. */
+function isBusy(): boolean {
+  const at = document.activeElement;
+  return (at !== null && isField(at)) || document.querySelector('dialog[open]') !== null;
 }
 
 /** The question from now on. */
 export function sinceNow(): WentOn {
-  const [moved, wrote] = [moves, typed];
-  return () => moves !== moved || typed !== wrote;
-}
-
-/** The same without the typing, for what follows the user's own selection and takes no field away. */
-export function movedSinceNow(): WentOn {
-  const before = moves;
-  return () => moves !== before;
+  const moved = movedSinceNow();
+  return () => moved() || isBusy();
 }

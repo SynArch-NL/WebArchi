@@ -99,9 +99,13 @@ export function Place({ at, children }: { readonly at: string; readonly children
  * what is typed in them. The user's next selection has another key, also when it is of the same
  * objects. `fields` is `made`, but another key when nothing is left of the selection before, as when a
  * new object is selected: for fields that no key of the object shown tells apart. `keyOf` names an
- * object, and is the same function at every render.
+ * object, and is the same function at every render. `closes` when nothing selected is a sheet that closed,
+ * by which the user went to nothing else (`wentOn.ts`).
  */
-export function useUserSelection<T>(keyOf: (object: T) => string): {
+export function useUserSelection<T>(
+  keyOf: (object: T) => string,
+  closes = false,
+): {
   readonly selection: readonly T[];
   readonly made: string;
   readonly fields: string;
@@ -116,7 +120,7 @@ export function useUserSelection<T>(keyOf: (object: T) => string): {
   }>({ selection: [], made: '', fields: '', times: 0 });
   const select = useCallback(
     (next: readonly T[], kept = false) => {
-      if (!kept && next.length > 0) {
+      if (!kept && (next.length > 0 || !closes)) {
         userWentOn();
       }
       setState((before) => {
@@ -135,7 +139,7 @@ export function useUserSelection<T>(keyOf: (object: T) => string): {
         };
       });
     },
-    [keyOf],
+    [keyOf, closes],
   );
   return { selection, made, fields, select };
 }

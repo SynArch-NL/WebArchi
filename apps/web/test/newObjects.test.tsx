@@ -284,6 +284,46 @@ describe('a new object in a view (#602)', () => {
     expect(notices()).toEqual([]);
   });
 
+  it('is not selected in place of the view that a press beside every figure shows', async () => {
+    const stored = await opened();
+    const onScreen = await storedUnread(stored, drawNote);
+    for (const type of ['pointerdown', 'pointerup']) {
+      point(type, OUTSIDE);
+    }
+    await headed('Layered View');
+    onScreen.open();
+    await readsSettled();
+    expect(heading()).toBe('Layered View');
+    expect(labelEditor()).toBeNull();
+  });
+
+  it('leaves the colour that an open picker moved to, and an open dialog', async () => {
+    const stored = await opened();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Appearance' }));
+    const onScreen = await storedUnread(stored, drawNote);
+    const before = heading();
+    const picker = await screen.findByLabelText<HTMLInputElement>('Choose Fill Colour');
+    picker.focus();
+    fireEvent.click(picker);
+    picker.value = '#123456';
+    fireEvent(picker, new Event('input', { bubbles: true }));
+    onScreen.open();
+    await readsSettled();
+    expect(heading()).toBe(before);
+    expect(picker.isConnected).toBe(true);
+    fireEvent(picker, new Event('change', { bubbles: true }));
+
+    const next = await storedUnread(stored, drawNote);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose the font' }));
+    const dialog = await screen.findByRole('dialog', { name: /Font/ });
+    fireEvent.click(within(dialog).getAllByRole('checkbox')[0] ?? dialog);
+    next.open();
+    await readsSettled();
+    expect(heading()).toBe(before);
+    expect(dialog.isConnected).toBe(true);
+    expect(notices()).toEqual([]);
+  });
+
   it('is not selected in place of a name in the model tree that the user began to edit meanwhile', async () => {
     const stored = await opened();
     await open('Actors');

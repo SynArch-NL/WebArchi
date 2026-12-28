@@ -117,7 +117,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     selection: [object],
     made: objectMade,
     select: selectObject,
-  } = useUserSelection(objectKey);
+  } = useUserSelection(objectKey, true);
   /** Shows the sheet of an object, or none; `kept` when the user did not ask for it. */
   const setObject = useCallback(
     (next: ModelObject | undefined, kept?: boolean) => {
