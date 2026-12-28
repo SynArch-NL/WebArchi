@@ -103,9 +103,6 @@ export interface StoredView {
   readonly holdRelations: () => Gate;
   /** What someone else stores in the view, which no operation of the test's own tells. */
   readonly byAnother: {
-    /** Deletes a relationship, or turns it round, with the connections that show it. */
-    readonly unrelate: (id: string) => void;
-    readonly turnRound: (id: string) => void;
     /** A note at the end of a container. */
     readonly addNote: (id: string, container: string) => void;
     /** A connection of a relationship from one object to another. */
@@ -339,9 +336,9 @@ export function storedView(): StoredView {
         }
         return {
           type: 'delete',
-          targets: restored.map(({ object }) => ({
-            target: component(object.id as string),
-            expected: versionOf(object.id as string),
+          targets: operation.targets.map((target) => ({
+            target,
+            expected: target.kind === 'component' ? versionOf(target.id) : '',
           })),
         };
       }
@@ -720,13 +717,6 @@ export function storedView(): StoredView {
       heldRelations = gate();
       return heldRelations;
     },
-    byAnother: {
-      unrelate: (id) => {
-        showing([id]).forEach(forget);
-        related.set(id, undefined);
-      },
-      turnRound,
-      ...{ addNote, connect, place, change, remove: forget },
-    },
+    byAnother: { addNote, connect, place, change, remove: forget },
   };
 }

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   changesOneOf,
   relationshipsChangedBy,
-  type RelatedConcepts,
+  type ChangedRelationships,
 } from '../src/changes-relationships.ts';
 import { READS_OF } from '../src/reads-of.ts';
 
@@ -36,8 +36,8 @@ const ALWAYS = [
 const TOLD = ['createRelationship', 'setConnectionEnds', 'delete', 'restore'];
 
 describe('the relationships that an operation can change', () => {
-  it.each<readonly [string, Operation, RelatedConcepts]>([
-    ['a new relationship: those of its ends', create('e1', 'e2'), ['e1', 'e2']],
+  it.each<readonly [string, Operation, ChangedRelationships]>([
+    ['a new relationship: that between its ends', create('e1', 'e2'), [['e1', 'e2']]],
     ['a delete of a concept', deleteOf('concept'), 'any'],
     ['a delete of a folder', deleteOf('folder'), 'any'],
     ['a delete of a component', deleteOf('component'), []],
@@ -49,7 +49,10 @@ describe('the relationships that an operation can change', () => {
     [
       'a nesting with new ones',
       compound(create('e1', 'e2'), create('e1', 'e3')),
-      ['e1', 'e2', 'e3'],
+      [
+        ['e1', 'e2'],
+        ['e1', 'e3'],
+      ],
     ],
     ['a new one and a delete', compound(create('e1', 'e2'), deleteOf('concept')), 'any'],
   ])('%s', (_name, operation, changed) => {
@@ -63,9 +66,16 @@ describe('the relationships that an operation can change', () => {
     },
   );
 
-  it('concerns a concept when that is one of those named, or when none is named', () => {
-    expect(changesOneOf(['e1', 'e2'], ['e3', 'e2'])).toBe(true);
-    expect(changesOneOf(['e1', 'e2'], ['e3', undefined])).toBe(false);
-    expect(changesOneOf('any', ['e1'])).toBe(true);
+  it.each<readonly [string, ...Parameters<typeof changesOneOf>, boolean]>([
+    ['one between two of the concepts', [['e1', 'e2']], ['e2', 'e1'], [], true],
+    ['one between a concept and another at hand', [['e1', 'r1']], ['e1', 'e2'], ['r1'], true],
+    ['one that has a single end at hand', [['e1', 'e2']], ['e1', 'e3'], [], false],
+    ['one between two others at hand', [['r1', 'r2']], ['e1'], ['r1', 'r2'], false],
+    ['one with any other end, when all count', [['e1', 'e2']], ['e2'], undefined, true],
+    ['one between two others, when all count', [['e1', 'e2']], ['e3'], undefined, false],
+    ['one that is not told', 'any', ['e1'], [], true],
+    ['none', [], ['e1'], undefined, false],
+  ])('%s', (_name, changed, conceptIds, others, counts) => {
+    expect(changesOneOf(changed, conceptIds, others)).toBe(counts);
   });
 });

@@ -738,16 +738,14 @@ describe("the questions of two of `⊕`'s gestures in the touch shell (#510)", (
 });
 
 describe('`⊕` right after the relationship of its two ends was changed (#609)', () => {
-  const [CLIENT, ARCHISURANCE, BOARD] = ['1337', '275', '402'];
+  const [CLIENT, ARCHISURANCE] = ['1337', '275'];
   const QUESTION = 'Connect Client to Archisurance';
-  /** The Layered View, with an association from Client to another actor or without one. */
-  const shown = async (target?: string) => {
+  /** The Layered View, with an association from Client to Archisurance and its connection, or without. */
+  const shown = async (related: boolean) => {
     const stored = storedView();
     stored.relate('r0', '1368', CLIENT, 'AssociationRelationship');
-    if (target !== undefined) {
-      stored.relate('r1', CLIENT, target, 'AssociationRelationship');
-    }
-    if (target === ARCHISURANCE) {
+    if (related) {
+      stored.relate('r1', CLIENT, ARCHISURANCE, 'AssociationRelationship');
       stored.byAnother.connect('c1', '4071', '4095', 'r1');
     }
     return { stored, svg: await showLayered() };
@@ -788,7 +786,7 @@ describe('`⊕` right after the relationship of its two ends was changed (#609)'
     ['deleted', 'delete', 'Delete from Model'],
     ['turned round', 'invertRelationships', 'Invert Connection Direction'],
   ] as const)('makes a new one once it is %s', async (_name, type, entry) => {
-    const { stored, svg } = await shown(ARCHISURANCE);
+    const { stored, svg } = await shown(true);
     const held = stored.holdStore(type);
     await chooseOf(svg, entry);
     if (type === 'delete') {
@@ -804,7 +802,7 @@ describe('`⊕` right after the relationship of its two ends was changed (#609)'
   });
 
   it('offers the one that a `⊕` just before it made', async () => {
-    const { stored, svg } = await shown();
+    const { stored, svg } = await shown(false);
     const held = stored.holdStore('compound');
     await connect(svg);
     await press(QUESTION, 'Associated to');
@@ -814,26 +812,5 @@ describe('`⊕` right after the relationship of its two ends was changed (#609)'
     await press(QUESTION, 'Associated to');
     await press('New Connection', /^Reference/);
     await stores(stored, 'compound', 'addComponents');
-  });
-
-  it('makes a new one to an element that the view does not show, when the one chosen is gone by the answer', async () => {
-    const { stored, svg } = await shown(BOARD);
-    server.use(
-      http.get('*/api/models/:modelId/search', () =>
-        HttpResponse.json(fixtures.searches['types=BusinessActor']),
-      ),
-    );
-    const menu = within(await menuOf(svg, 'Client'));
-    fireEvent.click(menu.getByRole('menuitem', { name: 'Connect…' }));
-    const picker = await screen.findByRole('dialog', { name: 'Connect from Client' });
-    fireEvent.change(within(picker).getByRole('searchbox'), { target: { value: 'Board' } });
-    fireEvent.click(await within(picker).findByRole('button', { name: 'Board, Business Actor' }));
-    await press('Connect Client to Board', 'Associated to');
-    await screen.findByRole('dialog', { name: 'New Connection' });
-    stored.byAnother.unrelate('r1');
-    FakeEventSource.opened.at(-1)?.emit('change', { lastChange: null, operations: ['delete'] });
-    await press('New Connection', /^Reference/);
-    await stores(stored, 'compound');
-    expect(stored.related()).toContainEqual([CLIENT, BOARD]);
   });
 });

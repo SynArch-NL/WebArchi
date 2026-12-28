@@ -48,7 +48,7 @@ import type { TFunction } from 'i18next';
 import { useRef, useState, type RefObject } from 'react';
 
 import type { EditingActions } from '../editing/EditingContext.tsx';
-import type { ConnectionEdits } from '../views/connectionEdits.ts';
+import { typesGoBy, type ConnectionEdits } from '../views/connectionEdits.ts';
 import { magicContainerAt } from '../views/magicConnector.ts';
 import { wasDropped, whenDropped, type PlaceInOrder, type ViewEdits } from '../views/viewEdits.ts';
 import type { ConnectMode } from './AddPicker.tsx';
@@ -263,7 +263,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     }
     let relations: Relation[][];
     try {
-      relations = await edits.readRelationships([source.id, target.id]);
+      relations = await edits.readRelationships(...typesGoBy(source, target));
     } catch (error: unknown) {
       editing.report(t('editing.labels.createConnection'), error);
       return undefined;
@@ -343,7 +343,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     const gesture = edits.placeInOrder();
     let relations: Relation[][];
     try {
-      relations = await edits.readRelationships([source.id]);
+      relations = await edits.readRelationships(...typesGoBy(source));
     } catch (error: unknown) {
       gesture.end();
       editing.report(t('editing.labels.createConnection'), error);

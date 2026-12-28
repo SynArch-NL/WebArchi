@@ -391,10 +391,8 @@ describe('taking an element out of another one (#604)', () => {
     relate(stored, ['r1', HOLDER.concept, NESTED.concept]);
     takeOut('4093');
     await answered(stored, 1);
-    // Deleted since by another tab, while what was read of the parent is still fresh; an own delete is
-    // in `relationshipsBefore.test.tsx`.
+    // Deleted since, as in the model tree, while what was read of the parent is still fresh.
     relationsOf(() => []);
-    tellChange('delete');
     takeOut(NESTED.object);
     await answered(stored, 2);
     expect(last(stored)).toEqual(['reparentComponents']);

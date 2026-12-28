@@ -10,18 +10,21 @@ import { isRelationshipType } from '@webarchi/core';
 type SingleOperation = Exclude<Operation, { type: 'compound' }>;
 type SingleType = SingleOperation['type'];
 
-/** The concepts whose relationships an edit can change, none for an empty list; `any` when not known. */
-export type RelatedConcepts = 'any' | readonly string[];
+/**
+ * The relationships that an edit can change, each by the concepts at its two ends, none for an empty list;
+ * `any` when it does not tell which.
+ */
+export type ChangedRelationships = 'any' | readonly (readonly [source: string, target: string])[];
 
-const NONE: RelatedConcepts = [];
+const NONE: ChangedRelationships = [];
 
-/** The operation types that can change one, and of which concepts, as far as they tell. */
+/** The operation types that can change one, and which, as far as they tell. */
 const CAN_CHANGE: {
   readonly [T in SingleType]?: (
     operation: Extract<SingleOperation, { type: T }>,
-  ) => RelatedConcepts;
+  ) => ChangedRelationships;
 } = {
-  createRelationship: ({ source, target }) => [source, target],
+  createRelationship: ({ source, target }) => [[source, target]],
   // Whether the connection shows a relationship is not told.
   reconnect: () => 'any',
   invertRelationships: () => 'any',
@@ -44,19 +47,29 @@ const CAN_CHANGE: {
   replaceModel: () => 'any',
 };
 
-/** The concepts whose relationships an operation can change: which there are, or their ends. */
-export function relationshipsChangedBy(operation: Operation): RelatedConcepts {
+/** The relationships that an operation can change: which there are, or their ends. */
+export function relationshipsChangedBy(operation: Operation): ChangedRelationships {
   if (operation.type === 'compound') {
     const parts = operation.operations.map((each) => relationshipsChangedBy(each));
-    return parts.includes('any') ? 'any' : [...new Set(parts.flat())];
+    return parts.includes('any') ? 'any' : parts.flatMap((part) => (part === 'any' ? [] : part));
   }
   const changes = CAN_CHANGE[operation.type] as
-    ((operation: SingleOperation) => RelatedConcepts) | undefined;
+    ((operation: SingleOperation) => ChangedRelationships) | undefined;
   return changes?.(operation) ?? NONE;
 }
 
-/** Whether what is changed so can be a relationship of one of the concepts. */
+/**
+ * Whether one of them can be a relationship of these concepts: to one another or to `others`, or to any
+ * concept without `others`.
+ */
 export const changesOneOf = (
-  changed: RelatedConcepts,
-  conceptIds: readonly (string | undefined)[],
-): boolean => changed === 'any' || changed.some((id) => conceptIds.includes(id));
+  changed: ChangedRelationships,
+  conceptIds: readonly string[],
+  others?: readonly string[],
+): boolean =>
+  changed === 'any' ||
+  changed.some(
+    (ends) =>
+      ends.some((id) => conceptIds.includes(id)) &&
+      (others === undefined || ends.every((id) => conceptIds.includes(id) || others.includes(id))),
+  );

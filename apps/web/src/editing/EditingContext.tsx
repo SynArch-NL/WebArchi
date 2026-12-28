@@ -106,7 +106,7 @@ import {
   type ShownEdit,
 } from './historySteps.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
-import { RelationshipEdits } from './relationshipEdits.ts';
+import { RelationshipEdits, type GoesBy } from './relationshipEdits.ts';
 
 /** A message about an edit that was not made. */
 export interface Notice {
@@ -255,20 +255,17 @@ export interface EditingActions {
    * at `began`, in the order of events that the reads of views share: since an Undo or a Redo, from when
    * it is asked for, whatever it does (#585), an edit that adds objects, from when the stack gets it, or
    * another tab's change that brings an object into a container (#506). The view itself counts the new
-   * objects of its own edits from when they are asked for (#476), and shows its own nestings at once.
+   * objects of its own edits from when they are asked for (#476), and shows its own nestings at once. The
+   * connections of a nesting and of a drop from the model tree go by this too (#603).
    */
   readonly childrenMayDiffer: (began: number | undefined) => boolean;
   /**
-   * Whether the connections of a view may be others than those of such a read: as above, or since a
-   * relationship was deleted or got other ends, in every view (`RelationshipEdits`, #609).
+   * Waits for the edits in the command stack that can change a relationship that a gesture goes by
+   * (`RelationshipEdits`, #609), a refusal of them handled, and marks what was read of the relationships
+   * stale when an edit changed one: the reads after the edits may be held, and a gesture cannot wait for
+   * those.
    */
-  readonly connectionsMayDiffer: (began: number | undefined) => boolean;
-  /**
-   * Waits for what the command stack has when that can change a relationship of these concepts, and marks
-   * what was read of the relationships stale when one was changed, by an edit or by another tab: the
-   * reads after the edits may be held, and a gesture cannot wait for those (#609).
-   */
-  readonly relationshipsStored: (conceptIds: readonly (string | undefined)[]) => Promise<void>;
+  readonly relationshipsStored: (...by: GoesBy) => Promise<void>;
   /**
    * A view is open, and follows every Undo and Redo asked for from now on, to show at once what it
    * leaves (#566); the answer ends that.
@@ -360,7 +357,7 @@ interface Stale {
   allViews: boolean;
   /** Whether every edit since the last flush only confirms a gesture. */
   confirmsOnly: boolean;
-  /** Whether a relationship may have changed, and the reads that tell it are not marked yet (#609). */
+  /** Whether an edit changed a relationship, and the reads that tell it are not marked yet (#609). */
   relationships?: boolean;
 }
 
@@ -827,7 +824,6 @@ export function EditingProvider({
         void stack.settled().then(tryFlush);
       }
     };
-    const relationshipEdits = new RelationshipEdits();
     /**
      * Another tab's change (ADR-0019): its reads are marked stale as an edit's, for every view, and
      * read once the user's own edits and gestures leave the reads free.
@@ -846,10 +842,6 @@ export function EditingProvider({
         current.allViews = true;
       }
       current.confirmsOnly = false;
-      if (reads.kinds.has('relations')) {
-        current.relationships = true;
-        relationshipEdits.changed();
-      }
       stale = current;
       lastEventAt = Date.now();
       tryFlush();
@@ -932,10 +924,9 @@ export function EditingProvider({
         own.seen({ kind: id === viewId ? 'view' : 'component', id }, version, began);
       }
     };
-    const relationshipsStored: EditingActions['relationshipsStored'] = async (conceptIds) => {
-      if (relationshipEdits.underWay(conceptIds)) {
-        await stack.settled();
-      }
+    const relationshipEdits = new RelationshipEdits();
+    const relationshipsStored = async (...by: GoesBy) => {
+      await relationshipEdits.now()(...by);
       if (stale?.relationships === true) {
         stale.relationships = false;
         // What tells which relationships there are, and their ends.
@@ -1009,7 +1000,6 @@ export function EditingProvider({
           if (others) {
             objects.changed();
           }
-          relationshipEdits.stored(sent);
           takeLastChange(result.lastChange);
           markStale(sent, viewOfGroup(group), step);
         }
@@ -1033,9 +1023,6 @@ export function EditingProvider({
         }
         if (others && outcomeUnknown(error)) {
           objects.changed();
-        }
-        if (outcomeUnknown(error)) {
-          relationshipEdits.stored(sent);
         }
         if (rereadsAfter(error)) {
           reread();
@@ -1273,13 +1260,14 @@ export function EditingProvider({
       if (shown !== undefined) {
         shownEdits.keep(edit, shown);
       }
+      let ended: (() => void) | undefined;
       try {
         // The view that made it counts its new objects itself, but not once it is closed and opened
         // again (#506).
         const start = () => {
           edit.waitsNoMore();
+          ended = life.relationshipEdits.add(relationshipsChangedBy(operation));
           const made = stack.run(label, operation, hooks, group, edit);
-          life.relationshipEdits.run(edit, operation, made);
           return addsObjects(operation) ? objects.during(made) : made;
         };
         return await inTurn(start, behind);
@@ -1290,6 +1278,8 @@ export function EditingProvider({
           notify(failureText(label, error, translate.current));
         }
         return undefined;
+      } finally {
+        ended?.();
       }
     },
     [stack, life, notify, canEdit, fieldGoes, inTurn, waitsNow, askedOrder, objects, shownEdits],
@@ -1319,9 +1309,7 @@ export function EditingProvider({
           const next = stack.next(which);
           onViews.expect(next === undefined ? undefined : stepOf(next));
           const turn = (entry: HistoryEntry<Operation>) => onViews.begin(stepOf(entry));
-          const made = which === 'undo' ? stack.undo(turn) : stack.redo(turn);
-          life.relationshipEdits.step(next?.edit, made);
-          return made;
+          return which === 'undo' ? stack.undo(turn) : stack.redo(turn);
         };
         await objects.during(start());
       } catch (error: unknown) {
@@ -1346,11 +1334,6 @@ export function EditingProvider({
   const childrenMayDiffer = useCallback(
     (began: number | undefined) => objects.changedSince(began),
     [objects],
-  );
-  const connectionsMayDiffer = useCallback(
-    (began: number | undefined) =>
-      objects.changedSince(began) || life.relationshipEdits.changedSince(began),
-    [objects, life],
   );
   const settled = useCallback(() => stack.settled(), [stack]);
   const takeDropped = useCallback((group: string) => {
@@ -1383,10 +1366,9 @@ export function EditingProvider({
       asksUnseen,
       stepWaitsForAnswer,
       childrenMayDiffer,
-      connectionsMayDiffer,
+      relationshipsStored: life.relationshipsStored,
       followHistory: life.follow,
       stepUnread: life.stepUnread,
-      relationshipsStored: life.relationshipsStored,
       versionsRead: life.versionsRead,
       settled,
       hold,
@@ -1411,7 +1393,6 @@ export function EditingProvider({
       asksUnseen,
       stepWaitsForAnswer,
       childrenMayDiffer,
-      connectionsMayDiffer,
       settled,
       hold,
       notify,
