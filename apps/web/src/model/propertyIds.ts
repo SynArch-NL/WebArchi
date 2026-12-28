@@ -60,9 +60,9 @@ export function usePropertyIds(
     const id = place === undefined ? undefined : before.ids[place];
     return id ?? (given.current += 1);
   });
-  const place = holds === undefined || ids.includes(holds) ? -1 : before.ids.indexOf(holds);
-  if (place >= 0 && place < ids.length) {
-    return ids.map((id, at) => (at === place ? (holds ?? id) : id));
+  const place = before.ids.indexOf(holds ?? -1);
+  if (holds !== undefined && !ids.includes(holds) && place >= 0 && place < ids.length) {
+    return [...ids.slice(0, place), holds, ...ids.slice(place + 1)];
   }
   last.current = { rows, several, ids };
   return ids;
