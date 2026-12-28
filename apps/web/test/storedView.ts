@@ -46,11 +46,12 @@ interface StoredObject {
   readonly position: number;
 }
 
-/** A relationship as stored: its ends, by their concepts, and its type. */
+/** A relationship as stored: its ends, by their concepts, its type, and the name of its specialization. */
 interface Related {
   readonly source: string;
   readonly target: string;
   readonly type: string;
+  readonly specialization?: string | undefined;
 }
 
 /** An answer that the app-api refuses an edit with. */
@@ -96,7 +97,13 @@ export interface StoredView {
    * Gives the model a relationship, which the folder Relations of the model tree shows by its ID. From the
    * first one on, the concepts and their relationships are answered as the edits leave them.
    */
-  readonly relate: (id: string, source: string, target: string, type: string) => void;
+  readonly relate: (
+    id: string,
+    source: string,
+    target: string,
+    type: string,
+    specialization?: string,
+  ) => void;
   /** The ends of the relationships that the model has now. */
   readonly related: () => readonly (readonly [source: string, target: string])[];
   /** Holds the answers to the reads of relationships that begin from now on, each of its moment. */
@@ -222,8 +229,8 @@ export function storedView(): StoredView {
   };
   /** Swaps the ends of a relationship, and of the connections that show it. */
   const turnRound = (relationship: string) => {
-    const { source, target, type } = relatedNow(relationship);
-    related.set(relationship, { source: target, target: source, type });
+    const { source, target, ...rest } = relatedNow(relationship);
+    related.set(relationship, { ...rest, source: target, target: source });
     for (const id of showing([relationship])) {
       const { own } = objects.get(id) ?? {};
       const container = String(own?.target);
@@ -481,9 +488,9 @@ export function storedView(): StoredView {
       placeAtEnd(source),
     );
   };
-  const relate: StoredView['relate'] = (id, source, target, type) => {
+  const relate: StoredView['relate'] = (id, source, target, type, specialization) => {
     addConcept(id, 'relationship', type);
-    related.set(id, { source, target, type });
+    related.set(id, { source, target, type, specialization });
     const conceptOf = (each: string) => {
       const { type: found } = related.get(each) ?? {};
       const kind = found === undefined ? 'element' : 'relationship';
@@ -503,7 +510,13 @@ export function storedView(): StoredView {
         const items = now()
           .filter(({ ends }) => [ends.source, ends.target].includes(String(params.conceptId)))
           .map(({ each, ends }) => ({
-            relationship: { ...conceptOf(each), usedInViews: true },
+            relationship: {
+              ...conceptOf(each),
+              usedInViews: true,
+              ...(ends.specialization && {
+                specialization: { id: ends.specialization, name: ends.specialization },
+              }),
+            },
             source: conceptOf(ends.source),
             target: conceptOf(ends.target),
             direction: 'outgoing',
@@ -514,6 +527,12 @@ export function storedView(): StoredView {
       http.get('*/api/models/:modelId/concepts/:conceptId', ({ params }) => {
         const each = String(params.conceptId);
         const ends = related.get(each);
+        if (related.has(each) && ends === undefined) {
+          return HttpResponse.json(
+            { code: 'ConceptNotFound', message: `${each} is not in the model` },
+            { status: 404 },
+          );
+        }
         return HttpResponse.json({
           ...conceptOf(each),
           ...{ version: '', documentation: '', properties: [], specializations: [] },

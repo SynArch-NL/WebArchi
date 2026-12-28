@@ -737,7 +737,7 @@ describe("the questions of two of `⊕`'s gestures in the touch shell (#510)", (
   });
 });
 
-describe('`⊕` right after the relationship of its two ends was changed (#609)', () => {
+describe('`⊕` and the relationships of its two ends (#609)', () => {
   const [CLIENT, ARCHISURANCE] = ['1337', '275'];
   const QUESTION = 'Connect Client to Archisurance';
   /** The Layered View, with an association from Client to Archisurance and its connection, or without. */
@@ -812,5 +812,26 @@ describe('`⊕` right after the relationship of its two ends was changed (#609)'
     await press(QUESTION, 'Associated to');
     await press('New Connection', /^Reference/);
     await stores(stored, 'compound', 'addComponents');
+  });
+
+  it('offers one in reverse, from an element that the view does not show', async () => {
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+    );
+    const { stored, svg } = await shown(false);
+    stored.relate('r2', '402', CLIENT, 'AssociationRelationship');
+    fireEvent.click(
+      within(await menuOf(svg, 'Client')).getByRole('menuitem', { name: 'Connect…' }),
+    );
+    const picker = within(await screen.findByRole('dialog', { name: 'Connect from Client' }));
+    fireEvent.change(picker.getByRole('searchbox'), { target: { value: 'Board' } });
+    fireEvent.click(await picker.findByRole('button', { name: 'Board, Business Actor' }));
+    await press('Connect Client to Board', 'Associated from');
+    await press('New Connection', /^Reference/);
+    // The connection runs as the relationship does, or the view as stored refuses it.
+    await stores(stored, 'compound');
+    expect(stored.related()).toHaveLength(2);
   });
 });

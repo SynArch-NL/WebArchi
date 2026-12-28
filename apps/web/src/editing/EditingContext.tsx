@@ -7,8 +7,9 @@
 // After an edit, only what it can have changed is read again (`readsChangedBy`), and only once the
 // edits handed over are done: when the stack has nothing under way, no gesture or preparation of
 // a view holds the reads (`hold`), and, for a read that only confirms what a gesture put on the
-// screen, a quiet moment has passed (performance plan, phase C, decision 2). A refusal that asks
-// for a re-read, and an edit whose outcome is not known, read everything at once, as before.
+// screen, a quiet moment has passed (performance plan, phase C, decision 2). A gesture reads what it
+// goes by itself, in its turn (`relationshipsStored`). A refusal that asks for a re-read, and an edit
+// whose outcome is not known, read everything at once, as before.
 //
 // Another tab's change comes through the model's event stream (ADR-0019) and is read the same way:
 // what its operations can have changed is marked stale and read once the user's own edits and
@@ -261,11 +262,11 @@ export interface EditingActions {
   readonly childrenMayDiffer: (began: number | undefined) => boolean;
   /**
    * Waits for the edits in the command stack that can change a relationship that a gesture goes by
-   * (`RelationshipEdits`, #609), a refusal of them handled, and marks what was read of the relationships
-   * stale when an edit changed one: the reads after the edits may be held, and a gesture cannot wait for
-   * those.
+   * (`RelationshipEdits`, #609), a refusal of them handled, and answers whether an edit changed one that is
+   * not read again yet: the reads after the edits may be held, and a gesture that cannot wait for those
+   * reads what it goes by anew itself.
    */
-  readonly relationshipsStored: (...by: GoesBy) => Promise<void>;
+  readonly relationshipsStored: (...by: GoesBy) => Promise<boolean>;
   /**
    * A view is open, and follows every Undo and Redo asked for from now on, to show at once what it
    * leaves (#566); the answer ends that.
@@ -357,7 +358,7 @@ interface Stale {
   allViews: boolean;
   /** Whether every edit since the last flush only confirms a gesture. */
   confirmsOnly: boolean;
-  /** Whether an edit changed a relationship, and the reads that tell it are not marked yet (#609). */
+  /** Whether an edit changed a relationship (#609). */
   relationships?: boolean;
 }
 
@@ -927,12 +928,7 @@ export function EditingProvider({
     const relationshipEdits = new RelationshipEdits();
     const relationshipsStored = async (...by: GoesBy) => {
       await relationshipEdits.now()(...by);
-      if (stale?.relationships === true) {
-        stale.relationships = false;
-        // What tells which relationships there are, and their ends.
-        const kinds = new Set<ReadKind>(['relations', 'concept']);
-        invalidateReads(client, modelId, { ...stale, kinds });
-      }
+      return stale?.relationships === true;
     };
     /**
      * Lets the reads go that only the view `owner` holds, until the answer is called: the view itself

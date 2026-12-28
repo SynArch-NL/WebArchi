@@ -41,6 +41,7 @@ import {
   undo,
   useLayeredView,
 } from './layeredView.tsx';
+import { model } from './fixtures/archisurance.ts';
 import { readsSettled, server } from './render.tsx';
 import type { StoredView } from './storedView.ts';
 
@@ -445,6 +446,42 @@ describe('a drop from the model tree right after a relationship of its element w
       expect(connected(stored)).toEqual(connections[how]);
     },
   );
+
+  // The relationship is selected as it is changed, so that it is read before.
+  it.each([
+    ['is gone', 'deleted'],
+    ['has its connection already', 'turned round'],
+  ] as const)(
+    'connects nothing for the relationship itself, which %s once it is %s',
+    async (_name, how) => {
+      const { stored, held, edit } = await BEFORE[how]();
+      await readsSettled();
+      drop('r1', OUTSIDE);
+      // It waits behind the drop, so once it is stored the drop has sent what it adds.
+      drawNote();
+      held.open();
+      await stores(stored, edit, 'addComponents');
+      expect(connected(stored)).toEqual([]);
+    },
+  );
+
+  it('reads it in its turn, once a deletion that waits in the view is stored', async () => {
+    const stored = await related();
+    await shown(stored, 'c1', PARENT, CHILD, 'r1');
+    await relationsRead(CHILD_SERVICE);
+    // ARM's question about two others waits for these, and the deletion for its answer.
+    const relations = stored.holdRelations();
+    nest(0, OTHER, OTHER_PARENT);
+    await chooseOf('c1', /^Delete from Model/);
+    await press('dialog', 'Delete', 'Yes');
+    drop(CHILD_SERVICE, OUTSIDE);
+    await pause();
+    expect(types(stored)).toEqual([]);
+    relations.open();
+    await press('dialog', ARM, 'None');
+    await stores(stored, 'reparentComponents', 'delete', 'addComponents');
+    expect(connected(stored)).toEqual([]);
+  });
 });
 
 describe('a question behind an edit that changes no relationship of the two', () => {
@@ -524,6 +561,41 @@ describe('a question behind an edit that changes no relationship of the two', ()
   });
 });
 
+describe('the panels, when a gesture reads the relationships while the reads after the edits are held', () => {
+  it('read the element that they show once, after the edits', async () => {
+    const { stored, held } = await BEFORE.made();
+    // It selects the child, whose element the Properties show.
+    nest();
+    await readsSettled();
+    const relations = stored.holdRelations();
+    const read: string[] = [];
+    const listen = ({ request }: { request: Request }) => {
+      const [, concept] = new URL(request.url).pathname.split('/concepts/');
+      if (concept !== undefined) {
+        read.push(concept);
+      }
+    };
+    server.events.on('request:start', listen);
+    try {
+      held.open();
+      await waitFor(() => {
+        expect(read).toHaveLength(2);
+      });
+      await pause();
+      expect(read.sort()).toEqual([`${PARENT_SERVICE}/relations`, `${CHILD_SERVICE}/relations`]);
+      relations.open();
+      await stores(stored, 'compound', 'reparentComponents');
+      await waitFor(() => {
+        expect(read).toContain(CHILD_SERVICE);
+      });
+      await readsSettled();
+      expect(read.filter((each) => each === CHILD_SERVICE)).toHaveLength(1);
+    } finally {
+      server.events.removeListener('request:start', listen);
+    }
+  });
+});
+
 describe('the relationships that were read before', () => {
   it('are read again when a read from before the edit is still under way', async () => {
     const stored = await related();
@@ -595,6 +667,27 @@ describe('a question that is open while something else happens', () => {
     expect(types(stored)).toEqual(['setBounds', 'addComponents']);
     relations.open();
     await readsSettled();
+  });
+});
+
+describe('a connection drawn with the tool of a specialization', () => {
+  it('tells the relationships there by theirs, and makes a new one with that of the tool', async () => {
+    const profile = { id: 'p1', name: 'Leased', conceptType: 'CompositionRelationship' };
+    server.use(
+      http.get('*/api/models/:modelId', () => HttpResponse.json({ ...model, profiles: [profile] })),
+    );
+    const stored = await openView();
+    const ends = [PARENT_SERVICE, CHILD_SERVICE, 'CompositionRelationship'] as const;
+    stored.relate('r1', ...ends, 'Owned');
+    stored.relate('r2', ...ends);
+    await draw(profile.name);
+    const question = within(await opens(EXISTING));
+    const names = question.getAllByRole('option').map(({ textContent }) => textContent);
+    expect(names).toEqual(['r1 (Owned)', 'r2']);
+    fireEvent.click(question.getByRole('button', { name: 'New' }));
+    await stores(stored, 'compound');
+    const [made] = stored.sent.flatMap((each) => (each.type === 'compound' ? each.operations : []));
+    expect(made).toMatchObject({ type: 'createRelationship', profile: profile.id });
   });
 });
 

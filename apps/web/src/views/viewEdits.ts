@@ -127,6 +127,7 @@ import {
   conceptQuery,
   queryKeys,
   readAgain,
+  readAnew,
   readQuery,
   relationsQuery,
   nextEventSequence,
@@ -2408,25 +2409,23 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
 
   /**
    * Waits until the edits before a gesture that can change a relationship that it goes by are answered
-   * (#609), and answers how fresh the read of the relationships has to be. An Undo or a Redo counts for
-   * every gesture (`afterSteps`), as which edit it is of is known only in its turn; with `anew`, every edit
-   * does.
+   * (#609), and answers with what the gesture then reads the relationships: anew after an edit that changed
+   * one, and otherwise what was read before too. An Undo or a Redo counts for every gesture (`afterSteps`),
+   * as which edit it is of is known only in its turn; with `anew`, every edit does.
    */
   const relationshipsStored = async (anew: boolean, ...by: GoesBy) => {
     if (anew) {
       await answered();
     }
-    const fresh = anew ? { staleTime: 0 as const } : await afterSteps();
-    await editing.relationshipsStored(...by);
-    return fresh;
+    const stepped = anew || (await afterSteps()).staleTime === 0;
+    const changed = await editing.relationshipsStored(...by);
+    return stepped || changed ? readAnew : readQuery;
   };
   /** The relations of each of these concepts after that (see `ViewEdits.readRelationships`). */
   const readStoredRelationships = async (anew: boolean, ...by: GoesBy): Promise<Relation[][]> => {
-    const fresh = await relationshipsStored(anew, ...by);
+    const read = await relationshipsStored(anew, ...by);
     const answers = await Promise.all(
-      [...new Set(by[0])].map((id) =>
-        readQuery(queries, { ...relationsQuery(modelId, id), ...fresh }),
-      ),
+      [...new Set(by[0])].map((id) => read(queries, relationsQuery(modelId, id))),
     );
     return answers.map(({ items }) => items);
   };
@@ -2439,14 +2438,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const relationshipsOf = async (items: DraggedObjects['items'], anew: boolean) => {
     const relationships = new Map<string, readonly KnownRelationship[]>();
     const conceptIds = items.map(({ id }) => id);
-    const fresh = await relationshipsStored(anew, conceptIds);
+    const read = await relationshipsStored(anew, conceptIds);
     await Promise.all(
       items.map(async (item) => {
         if (item.kind === 'element') {
-          const response = await readQuery(queries, {
-            ...relationsQuery(modelId, item.id),
-            ...fresh,
-          });
+          const response = await read(queries, relationsQuery(modelId, item.id));
           relationships.set(
             item.id,
             response.items.map((each) => ({
@@ -2457,10 +2453,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
             })),
           );
         } else if (item.kind === 'relationship') {
-          relationships.set(
-            item.id,
-            knownOf(await readQuery(queries, { ...conceptQuery(modelId, item.id), ...fresh })),
-          );
+          relationships.set(item.id, knownOf(await read(queries, conceptQuery(modelId, item.id))));
         }
       }),
     );
