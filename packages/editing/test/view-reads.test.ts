@@ -129,6 +129,60 @@ describe('ViewReads', () => {
     expect(reads.readFailed(503)).toBe('none');
   });
 
+  it('knows whether a read shows all that the edits left, for a view that opens (#587, #599)', () => {
+    const time = clock();
+    const reads = new ViewReads(time.now);
+    const read = time.now();
+    expect(reads.shows(read)).toBe(true);
+    reads.editStarted();
+    time.tick();
+    expect(reads.shows(undefined)).toBe(false);
+    reads.editEnded('stored');
+    expect(reads.shows(read)).toBe(false);
+    expect(reads.shows(time.now())).toBe(true);
+    // Asking is no arrival: nothing was dropped that is to be read again.
+    expect(reads.needsRead()).toBe(false);
+  });
+
+  it('counts what every view shares, and leaves the edits of another view out (#599)', () => {
+    const time = clock();
+    const every = new ViewReads(time.now);
+    const [one, other] = [new ViewReads(time.now, every), new ViewReads(time.now, every)];
+    const read = time.now();
+    time.tick();
+    one.editStarted();
+    one.editEnded('stored');
+    expect(one.shows(read)).toBe(false);
+    expect(other.shows(read)).toBe(true);
+    every.editStarted(); // an Undo
+    expect(other.edits()).toBe(1);
+    expect(other.readArrived(time.now())).toBe('drop');
+    expect(other.needsRead()).toBe(false);
+    time.tick();
+    every.editEnded('stored');
+    expect(other.needsRead()).toBe(true);
+    expect(other.readArrived(read)).toBe('drop');
+    expect(other.readArrived(time.now())).toBe('show');
+  });
+
+  it('is blocked by itself alone, until a read from after what every view shares (#599)', () => {
+    const time = clock();
+    const every = new ViewReads(time.now);
+    const [one, other] = [new ViewReads(time.now, every), new ViewReads(time.now, every)];
+    const read = time.now();
+    time.tick();
+    every.editStarted();
+    every.editEnded('stored'); // an Undo whose outcome is not known
+    one.block();
+    expect(one.isBlocked()).toBe(true);
+    expect(other.isBlocked()).toBe(false);
+    expect(one.readArrived(read)).toBe('drop');
+    expect(one.isBlocked()).toBe(true);
+    time.tick();
+    expect(one.readArrived(time.now())).toBe('show');
+    expect(one.isBlocked()).toBe(false);
+  });
+
   it('a view that the edit itself deleted ends the recovery', () => {
     const time = clock();
     const reads = new ViewReads(time.now);

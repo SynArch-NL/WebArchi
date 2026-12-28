@@ -5,11 +5,14 @@
 
 import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { Operation } from '@webarchi/app-api-client';
 import { TREE_DRAG_FORMAT, treeDragModelFormat } from '@webarchi/editing';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 
 import { FRESH_FOR_MS, queryKeys, relationsQuery } from '../src/api/queries.ts';
+import { useEditingActions, type EditingActions } from '../src/editing/EditingContext.tsx';
 import { closeExchangeDialog } from '../src/exchange/exchangeDialogs.ts';
+import { OpenModel } from '../src/model/OpenModel.tsx';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
@@ -160,12 +163,26 @@ export const redo = () => {
   fireEvent.keyDown(window, { key: 'y', ctrlKey: true });
 };
 
-/** The query client of the workbench that `openView` rendered last. */
+/** The query client of the workbench that `openView` rendered last, and the editing of its model. */
 let client: QueryClient;
+let editing: EditingActions;
+const Editing = () => {
+  editing = useEditingActions();
+  return null;
+};
+/** Makes an edit from another place than the Layered View, such as another view (`group`). */
+export const editElsewhere = (operation: Operation, group?: string) => {
+  void editing.run('An edit', operation, undefined, undefined, group);
+};
 /** The workbench with the Layered View open, over the view as stored. */
 export async function openView(): Promise<StoredView> {
   const stored = storedView();
-  ({ client } = renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />));
+  ({ client } = renderWithProviders(
+    <OpenModel modelId={fixtures.MODEL_ID}>
+      <Editing />
+      <Workbench modelId={fixtures.MODEL_ID} />
+    </OpenModel>,
+  ));
   await open('Layered View');
   await waitFor(() => {
     expect(figure(FIRST)).not.toBeNull();
@@ -184,9 +201,22 @@ export const closeView = async () => {
     expect(document.querySelector(`[data-view="${LAYERED}"]`)).toBeNull();
   });
 };
-/** Opens the view again, once its tab was closed. */
-export const openAgain = async () => {
+/** Opens the view again, once its tab was closed, and waits until its tab is there. */
+export const startOpening = async () => {
   await open('Layered View');
+  await waitFor(() => {
+    expect(document.querySelector(`[data-view="${LAYERED}"]`)).not.toBeNull();
+  });
+};
+/** Whether the open view is still being read, and shows nothing that a gesture can be made on. */
+export const loads = () =>
+  canvas() === null &&
+  within(
+    host().closest<HTMLElement>('[role="tabpanel"], .dv-content-container') ?? document.body,
+  ).queryAllByText('Reading the view…', { selector: '[role="status"]' }).length > 0;
+/** Opens the view again, and waits until it shows. */
+export const openAgain = async () => {
+  await startOpening();
   await waitFor(() => {
     expect(figure(FIRST)).not.toBeNull();
   });

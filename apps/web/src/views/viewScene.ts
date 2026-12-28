@@ -3,10 +3,16 @@
 // rendered, and the model's ARM settings and colours, built by the notation's `buildScene` with
 // the browser's measure of text. The scene waits for the images and the ARM settings, so that
 // nothing shows for a moment that the next render takes back: a hidden connection, or a figure
-// without its image. Building it is timed (`webarchi:scene`), for the measurement of opening a
-// view (pnpm measure:view).
+// without its image. For the same reason the scene of a view that opens waits for what the edits
+// before it left (`useStarted`). Building it is timed (`webarchi:scene`), for the measurement of
+// opening a view (pnpm measure:view).
 
-import { useQuery } from '@tanstack/react-query';
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import type { ViewContent } from '@webarchi/app-api-client';
 import { DEFAULT_ARM_SETTINGS, type ArmSettings } from '@webarchi/core';
 import {
@@ -19,9 +25,18 @@ import {
   type SceneView,
   type ViewInput,
 } from '@webarchi/notation';
-import { useMemo, useState } from 'react';
+import type { ViewReads } from '@webarchi/editing';
+import { useEffect, useMemo, useState } from 'react';
 
-import { modelQuery, viewImagesQuery, viewQuery } from '../api/queries.ts';
+import {
+  modelQuery,
+  queryKeys,
+  readAgain,
+  viewImagesQuery,
+  viewQuery,
+  viewReadStartOf,
+} from '../api/queries.ts';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import { sceneKeeper } from './keepScene.ts';
 import { textMeasure } from './textMeasure.ts';
 import { measuredSince } from './timeline.ts';
@@ -78,13 +93,54 @@ export const storedScene = (content: ViewContent, arm?: ArmSettings): Scene =>
     ...(arm === undefined ? {} : { arm }),
   });
 
+/** Reads a view again when a read of it was dropped for what was under way, and none follows by itself. */
+export function readIfMissed(
+  client: QueryClient,
+  modelId: string,
+  viewId: string,
+  reads: ViewReads,
+): void {
+  if (reads.needsRead()) {
+    void readAgain(client, { queryKey: queryKeys.view(modelId, viewId) });
+  }
+}
+
+/**
+ * Whether a view that opens has a read to start from (ADR-0014, #587, #599): one that shows all that the
+ * edits of the view and the Undos and Redos left, whoever made them before the view opened (`ViewReads`).
+ * Until then the view is still loading: nothing is made on a scene that an edit has left behind, and none
+ * of these edits has to be known to it. Once it started, `useViewEdits` weighs each read.
+ */
+function useStarted(modelId: string, viewId: string, content: UseQueryResult<ViewContent>) {
+  const queries = useQueryClient();
+  const reads = useEditingActions().viewReads(viewId);
+  const [started, setStarted] = useState(false);
+  const { data, dataUpdatedAt } = content;
+  const began = viewReadStartOf(modelId, viewId, dataUpdatedAt);
+  if (!started && data !== undefined && reads.shows(began)) {
+    setStarted(true);
+  }
+  useEffect(() => {
+    if (started || data === undefined) {
+      return;
+    }
+    if (reads.readArrived(began) === 'show') {
+      setStarted(true);
+    } else {
+      readIfMissed(queries, modelId, viewId, reads);
+    }
+  }, [started, data, began, reads, queries, modelId, viewId]);
+  return started;
+}
+
 /**
  * A view of a model, read, with what its drawing needs: the read of the view and of the model,
- * its concepts and the views that it refers to by ID, and the scene, once everything it waits for
- * is there.
+ * its concepts and the views that it refers to by ID, whether it has a read to start from
+ * (`started`), and the scene, once everything it waits for is there.
  */
 export function useViewScene(modelId: string, viewId: string) {
   const content = useQuery(viewQuery(modelId, viewId));
+  const started = useStarted(modelId, viewId, content);
   const model = useQuery(modelQuery(modelId));
   const concepts = useMemo(() => conceptsOf(content.data), [content.data]);
   const views = useMemo(() => viewsOf(content.data), [content.data]);
@@ -111,7 +167,7 @@ export function useViewScene(modelId: string, viewId: string) {
   const [keepScene] = useState(sceneKeeper);
   const scene = useMemo(
     () =>
-      content.data === undefined || images === undefined || arm === undefined
+      content.data === undefined || images === undefined || arm === undefined || !started
         ? undefined
         : timed('webarchi:scene', () =>
             keepScene(
@@ -124,9 +180,9 @@ export function useViewScene(modelId: string, viewId: string) {
               }),
             ),
           ),
-    [content.data, concepts, images, views, arm, fillColours, keepScene],
+    [content.data, concepts, images, views, arm, fillColours, started, keepScene],
   );
-  return { content, model, concepts, views, scene };
+  return { content, started, model, concepts, views, scene };
 }
 
 /** A view of a model as `useViewScene` reads it. */

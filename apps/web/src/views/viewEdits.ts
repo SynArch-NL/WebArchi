@@ -100,7 +100,6 @@ import {
   missingOperations,
   outcomeOf,
   relationshipsChangedBy,
-  ViewReads,
   type Addressable,
   type ArmInput,
   type ArmObject,
@@ -154,7 +153,7 @@ import {
   sceneChange,
   type ShownChange,
 } from './sceneChange.ts';
-import { storedScene, type ViewScene } from './viewScene.ts';
+import { readIfMissed, storedScene, type ViewScene } from './viewScene.ts';
 
 /** The bounds of a diagram object relative to its container, as the model stores them. */
 function relativeTo(
@@ -789,9 +788,14 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   /**
    * The reads of this view against its own edits (ADR-0008, performance plan phase B): every edit
    * of the view is guarded from the end of its gesture, or the action that asked for it, until
-   * its answer; a read that arrives meanwhile, or that began before the last answer, is not shown.
+   * its answer; a read that arrives meanwhile, or that began before the last answer, is not shown. The
+   * editing of the model keeps them, so that the edits made before the view was closed and opened
+   * again, or before the other shell showed it, count too (#587, #599).
    */
-  const reads = useRef(new ViewReads());
+  const reads = editing.viewReads(viewId);
+  const readMissed = () => {
+    readIfMissed(queries, modelId, viewId, reads);
+  };
   /** The group of this view's edits in the command stack, for dropping the ones that wait. */
   const editGroup = `view:${viewId}`;
   /**
@@ -989,14 +993,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     handOver(guard);
     // The answer came before the reads it set off began; a dropped edit has no answer.
     const answeredAt = outcome === 'dropped' ? undefined : editing.lastAnswerAt(editGroup);
-    reads.current.editEnded(outcome, answeredAt);
+    reads.editEnded(outcome, answeredAt);
     if (guard.adding !== undefined) {
       endAdding(guard.adding, outcome, answeredAt);
     }
-    // A read was dropped while the edits were under way, and none follows by itself.
-    if (reads.current.needsRead()) {
-      void readAgain(queries, { queryKey: queryKeys.view(modelId, viewId) });
-    }
+    readMissed();
   };
   /** Says that the edits of the view behind a refused one were not made, in one message. */
   const noticeDropped = (count: number) => {
@@ -1089,7 +1090,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     leaveWaiting(onScene);
     // A preparation that outlived a refusal, or that ends while the view takes no change, hands
     // nothing over: its edit was made on a scene that the model never got.
-    if (guard.generation !== generation.current || reads.current.isBlocked()) {
+    if (guard.generation !== generation.current || reads.isBlocked()) {
       endGuard(guard, 'dropped');
       return Promise.resolve(undefined);
     }
@@ -1149,7 +1150,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       held();
     };
     guardHolds.current.add(release);
-    reads.current.editStarted();
+    reads.editStarted();
     preparing.current += 1;
     return {
       generation: of,
@@ -1217,7 +1218,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       readonly changed?: ChangedRelationships;
     } = {},
   ): void => {
-    if (reads.current.isBlocked()) {
+    if (reads.isBlocked()) {
       editing.notice(t('editing.viewFrozen'));
       if (adding !== undefined) {
         endAdding(adding, 'dropped');
@@ -1282,7 +1283,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const gestureUnderWay = useRef(false);
   /** Whether the engine may show an own edit at once: the view takes changes, and the user may. */
   const mayShow = () =>
-    diagram.current !== undefined && !latest.current.readOnly && !reads.current.isBlocked();
+    diagram.current !== undefined && !latest.current.readOnly && !reads.isBlocked();
   /**
    * Shows the scene that an own edit leaves at once (#448) when it is asked for, as the last edit
    * of the view's order, unless the view takes no change or the user may not change the model;
@@ -1410,9 +1411,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     }
   };
   /**
-   * Follows an Undo or a Redo from when it is asked for until it ended (`HistoryView.follow`). The view
-   * shows no read meanwhile, as while an edit of its own is under way. Moves by the keys that have not
-   * come to rest are reported first: they were asked for before it, so it applies to them.
+   * Follows an Undo or a Redo from when it is asked for until it ended (`HistoryView.follow`). From when
+   * it is handed over, the view shows no read, as while an edit of its own is under way (`ViewReads`).
+   * Moves by the keys that have not come to rest are reported first: they were asked for before it, so it
+   * applies to them.
    */
   const follow = (dropQueued: () => void): StepOnView => {
     diagram.current?.flush();
@@ -1424,7 +1426,6 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       earlier: Promise.resolve(),
     };
     steps.current.add(here);
-    reads.current.editStarted();
     return {
       expect: (step) => {
         here.earlier = lastAnswer.current;
@@ -1457,26 +1458,23 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         }
       },
       shown: () => (diagram.current === undefined ? [] : here.components),
-      end: (outcome, answeredAt, error) => {
+      end: (outcome, _answeredAt, error) => {
         steps.current.delete(here);
-        const failed = outcome === 'refused' || outcome === 'unknown';
-        if (failed && here.changes) {
+        // A view that shows nothing of the step waits for the read, but is not frozen for it.
+        if ((outcome === 'refused' || outcome === 'unknown') && here.changes) {
           // Moves by the keys were made on what the step left: they are dropped and counted too.
           diagram.current?.flush();
-          reads.current.editEnded(outcome, answeredAt);
+          if (outcome === 'unknown') {
+            reads.block();
+          }
           dropQueued();
           noticeDropped(afterFailure(error, outcome, here.onScene));
           if (outcome === 'unknown') {
             // The notice of the Undo or the Redo says only that it was not possible.
             editing.notice(t('editing.viewFrozen'));
           }
-        } else {
-          // The view shows nothing of the step, so it waits for the read, but is not frozen for it.
-          reads.current.editEnded(outcome === 'unknown' ? 'stored' : outcome, answeredAt);
         }
-        if (reads.current.needsRead()) {
-          void readAgain(queries, { queryKey: queryKeys.view(modelId, viewId) });
-        }
+        readMissed();
       },
     };
   };
@@ -1731,7 +1729,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         if (!leave()) {
           return Promise.resolve(undefined);
         }
-        if (reads.current.isBlocked()) {
+        if (reads.isBlocked()) {
           editing.notice(t('editing.viewFrozen'));
           makesNothing();
           give(undefined);
@@ -2265,7 +2263,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       return 'unready';
     }
     // As `guardedInOrder` would start nothing, the caller hears so now.
-    if (reads.current.isBlocked()) {
+    if (reads.isBlocked()) {
       editing.notice(t('editing.viewFrozen'));
       return 'frozen';
     }
@@ -2636,7 +2634,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     if (current === undefined) {
       return undefined;
     }
-    if (reads.current.isBlocked()) {
+    if (reads.isBlocked()) {
       editing.notice(t('editing.viewFrozen'));
       return undefined;
     }
@@ -2909,8 +2907,17 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       for (const release of [...guardHolds.current]) {
         release();
       }
+      // A view that opens now counts what still waits here (#587): an edit under its guard does so by
+      // itself, and a gesture that reads before its edit is known, such as a paste, until its turn went by.
+      if (places.current.size > 0) {
+        reads.editStarted();
+        void order.current.then(() => {
+          reads.editEnded('dropped');
+          readIfMissed(queries, modelId, viewId, reads);
+        });
+      }
     },
-    [],
+    [queries, modelId, viewId, reads],
   );
   const createdShown = useRef(selectCreated);
   createdShown.current = selectCreated;
@@ -2940,14 +2947,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     // newer one follows, and is no read to go back to either. The first read has no start to
     // compare. A read whose answer equals the one before gives the same scene, which is shown
     // again all the same: the engine may hold an edit's scene that the model never got.
-    const wasBlocked = reads.current.isBlocked();
-    if (
-      reads.current.readArrived(viewReadStartOf(modelId, viewId, content.dataUpdatedAt)) === 'drop'
-    ) {
+    const wasBlocked = reads.isBlocked();
+    if (reads.readArrived(viewReadStartOf(modelId, viewId, content.dataUpdatedAt)) === 'drop') {
       // Dropped with no edit under way: no read follows by itself, so one is asked for.
-      if (reads.current.needsRead()) {
-        void readAgain(queries, { queryKey: queryKeys.view(modelId, viewId) });
-      }
+      readMissed();
       return;
     }
     readScene.current = scene;
@@ -3004,7 +3007,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       return undefined;
     }
     const status = contentError instanceof AppApiError ? contentError.status : undefined;
-    const decision = reads.current.readFailed(status);
+    const decision = reads.readFailed(status);
     if (decision === 'gone') {
       latest.current.leaveGone();
       return undefined;
@@ -3021,7 +3024,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     return () => {
       clearTimeout(timer);
     };
-  }, [contentError, refetchContent, viewId]);
+  }, [contentError, refetchContent, viewId, reads]);
 
   const answered = async () => {
     await editing.settled();

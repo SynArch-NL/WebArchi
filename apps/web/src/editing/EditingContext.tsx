@@ -54,6 +54,7 @@ import {
   HistoryStepFailed,
   mayBringObjects,
   OwnVersions,
+  ViewReads,
   outcomeOf,
   READ_KINDS,
   readsChangedBy,
@@ -236,6 +237,12 @@ export interface EditingActions {
    */
   readonly lastAnswerAt: (group: string) => number | undefined;
   /**
+   * The reads of a view against its edits, and against the Undos and Redos of the model: the same for
+   * every editor of the view while the model is open, in either shell, so that one that opens starts
+   * from what the edits of the one before leave (#587, #599).
+   */
+  readonly viewReads: (viewId: string) => ViewReads;
+  /**
    * Undoes the edit asked for last that is not undone yet: at once when the command stack has it, and
    * in its turn behind it while it still waits in a view (`AskedOrder`). `redo` redoes the last undone
    * edit in the same way.
@@ -286,7 +293,7 @@ export interface EditingActions {
   readonly relationshipsStored: (...by: GoesBy) => Promise<boolean>;
   /**
    * A view is open, and follows every Undo and Redo asked for from now on, to show at once what it
-   * leaves (#566); the answer ends that.
+   * leaves (#566), and those that have not ended; the answer ends that.
    */
   readonly followHistory: (view: HistoryView) => () => void;
   /**
@@ -934,8 +941,16 @@ export function EditingProvider({
         dropped.current.set(group, (dropped.current.get(group) ?? 0) + count);
       }
     };
+    /** What counts for the reads of every view: the Undos and Redos. */
+    const everyView = new ViewReads(nextEventSequence);
+    const readsOfViews = new Map<string, ViewReads>();
+    const viewReads = (viewId: string): ViewReads => {
+      const reads = readsOfViews.get(viewId) ?? new ViewReads(nextEventSequence, everyView);
+      readsOfViews.set(viewId, reads);
+      return reads;
+    };
     /** The Undos and Redos, as the open views follow them (#566). */
-    const steps = new HistorySteps(dropWaiting);
+    const steps = new HistorySteps(dropWaiting, everyView);
     /** An Undo or a Redo is asked for: every open view follows it. */
     const askStep = () => {
       const asked = steps.asked();
@@ -976,6 +991,7 @@ export function EditingProvider({
       rest,
       queue,
       askStep,
+      viewReads,
       follow: (view: HistoryView) => steps.open(view),
       stepUnread: () => stepped,
       versionsRead,
@@ -1304,8 +1320,8 @@ export function EditingProvider({
       }
       let ended: (() => void) | undefined;
       try {
-        // The view that made it counts its new objects itself, but not once it is closed and opened
-        // again (#506).
+        // One that adds objects counts for every view: an import (#506), and a view's own for a drop
+        // after it, which connects to them (#603).
         const start = () => {
           edit.waitsNoMore();
           ended = life.relationshipEdits.add(relationshipsChangedBy(operation));
@@ -1428,6 +1444,7 @@ export function EditingProvider({
       dryRun: check,
       takeDropped,
       lastAnswerAt,
+      viewReads: life.viewReads,
       undo,
       redo,
       queueBehind,

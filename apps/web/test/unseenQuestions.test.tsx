@@ -60,7 +60,11 @@ const element = (id: string, concept: string, x: number) => ({
   bounds: { eClass: 'Bounds', x, y: 240, width: 120, height: 55 },
 });
 /** Answers the second view, and the relationships of every concept once the gate is opened. */
-const secondView = (relations: Gate, ofClient: readonly unknown[] = []) => {
+const secondView = (
+  relations: Gate,
+  ofClient: readonly unknown[] = [],
+  groupName = 'Other group',
+) => {
   const layered = fixtures.views['4056'];
   server.use(
     http.get(`*/api/models/:modelId/views/${OTHER}`, () =>
@@ -74,7 +78,7 @@ const secondView = (relations: Gate, ofClient: readonly unknown[] = []) => {
             {
               eClass: 'DiagramModelGroup',
               id: 'other-group',
-              name: 'Other group',
+              name: groupName,
               bounds: { eClass: 'Bounds', x: 40, y: 40, width: 400, height: 140 },
             },
             element('other-client', '1337', 40),
@@ -411,6 +415,43 @@ describe('a question of a view behind another tab (#573)', () => {
     expect(stored.sent).toEqual([]);
     // The nesting, and the Undo of it that waited.
     await answerNone(stored, 2);
+  });
+
+  it('holds an Undo that a view opened meanwhile follows, which shows itself at once (#599)', async () => {
+    const { stored } = await askBehindTab(ARM);
+    closeTab(OTHER_NAME);
+    await waitFor(() => {
+      expect(tabs()).not.toContain(OTHER_NAME);
+    });
+    undo();
+    // The Undo waits for the answer in the Layered View, and nothing of it is stored yet.
+    await open(OTHER_NAME);
+    await waitFor(() => {
+      expect(otherCanvas()).not.toBeNull();
+    });
+    dragOther();
+    await waitFor(() => {
+      expect(messages()).toContainEqual(
+        expect.stringContaining('an Undo or a Redo before it waits for your answer to a question'),
+      );
+    });
+    expect(stored.sent).toEqual([]);
+    // It reads what someone else changes meanwhile.
+    const relations = gate();
+    relations.open();
+    secondView(relations, [], 'Renamed');
+    tellChange('setAttributes');
+    await waitFor(() => {
+      expect(otherCanvas()?.textContent).toContain('Renamed');
+    });
+    // The nesting, and the Undo of it that waited.
+    await answerNone(stored, 2);
+    // It follows the Undo to its end, and takes changes again.
+    await showOther();
+    dragOther();
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['reparentComponents', 'reparentComponents', 'setBounds']);
+    });
   });
 
   it('is not named as what an Undo waits for that waits for something else', async () => {
