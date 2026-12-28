@@ -75,6 +75,15 @@ export async function tap(page: Page, at: ScreenPoint): Promise<void> {
   await cdp.detach();
 }
 
+/** A press of a pen, whose pointer events and click Chromium makes of a mouse's of the type `pen`. */
+export async function penPress(page: Page, at: ScreenPoint): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const pen = { x: at.x, y: at.y, button: 'left', clickCount: 1, pointerType: 'pen' } as const;
+  await cdp.send('Input.dispatchMouseEvent', { ...pen, type: 'mousePressed', buttons: 1 });
+  await cdp.send('Input.dispatchMouseEvent', { ...pen, type: 'mouseReleased', buttons: 0 });
+  await cdp.detach();
+}
+
 /** Two taps of one finger, soon enough and near enough for a double tap. */
 export async function doubleTap(page: Page, at: ScreenPoint): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
