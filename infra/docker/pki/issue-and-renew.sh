@@ -163,6 +163,14 @@ run() {
   bootstrap
   issue
   reload_process
+
+  # From here a stop signal ends the sidecar with its children. One that comes while a child starts
+  # is only noted, and acted on once the child's process ID is known (`started`).
+  daemon=""
+  sleeper=""
+  starting=1
+  stopping=""
+  trap 'stopping=1; [ -n "$starting" ] || stop 0' TERM INT
   touch "$READY_MARKER"
 
   # `step ca renew --daemon` renews at two thirds of the lifetime and retries every minute while
@@ -171,13 +179,15 @@ run() {
   # issues a new certificate as soon as the CA answers again.
   step ca renew --daemon --exec "/bin/sh $SELF after-renew" "$CRT" "$KEY" &
   daemon=$!
-  sleeper=""
-  trap 'stop 0' TERM INT
+  started
 
   while kill -0 "$daemon" 2>/dev/null; do
+    starting=1
     sleep 60 &
     sleeper=$!
+    started
     wait "$sleeper" || true
+    sleeper=""
     if ! valid; then
       log "the certificate has expired or no longer chains to the root; exiting to issue a new one"
       stop 1
@@ -187,12 +197,28 @@ run() {
   wait "$daemon" || fail "the renewal daemon stopped"
 }
 
+# The process ID of the child that was starting is known: acts on a stop signal that came meanwhile.
+started() {
+  starting=""
+  [ -z "$stopping" ] || stop 0
+}
+
 # Ends the children and waits for them before exiting. In a shared PID namespace a process
 # left behind would be adopted by the namespace's init and killed with SIGKILL when this
 # container stops; without an init that reaps it, PostgreSQL as PID 1 would take its death for
 # a crashed backend and restart all connections.
+#
+# A child that has only just been forked still has this shell's handler for TERM, and loses the
+# signal. The sleeper has nothing to finish, so it gets KILL, which no process can lose. The daemon
+# may be writing the certificate, so it gets TERM, again until it has ended.
 stop() {
-  kill "$daemon" ${sleeper:+"$sleeper"} 2>/dev/null || true
+  trap '' TERM INT
+  if [ -n "$sleeper" ]; then
+    kill -KILL "$sleeper" 2>/dev/null || true
+  fi
+  while kill "$daemon" 2>/dev/null; do
+    sleep 0.1
+  done
   wait
   exit "$1"
 }
