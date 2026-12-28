@@ -498,6 +498,56 @@ describe('the Properties tab', () => {
     });
   });
 
+  it.each([
+    { by: 'Enter', leave: (field: HTMLElement) => fireEvent.keyDown(field, { key: 'Enter' }) },
+    { by: 'Tab', leave: (field: HTMLElement) => fireEvent.keyDown(field, { key: 'Tab' }) },
+    {
+      by: 'Shift+Tab',
+      leave: (field: HTMLElement) => fireEvent.keyDown(field, { key: 'Tab', shiftKey: true }),
+    },
+    { by: 'a press elsewhere', leave: (field: HTMLElement) => fireEvent.blur(field) },
+  ])(
+    'stores a value that differs between several objects only when the user changed it, left by $by (#632)',
+    async ({ leave }) => {
+      withProperties(
+        { ...client, properties },
+        { ...customer, properties: [{ key: 'status', value: 'final' }] },
+      );
+      const sent = editingRoutes();
+      renderTab([asSelected(client), asSelected(customer)]);
+      await screen.findByRole('table', { name: 'User properties' });
+      const open = () => {
+        fireEvent.doubleClick(screen.getByRole('cell', { name: '(multiple values)' }));
+        return screen.getByRole('combobox', { name: 'Property value' });
+      };
+      const untouched = open();
+      leave(untouched);
+      expect(untouched.isConnected).toBe(false);
+      // The cell that Tab went on to is left untouched too.
+      const next = screen.queryByRole('combobox');
+      if (next !== null) {
+        fireEvent.keyDown(next, { key: 'Enter' });
+      }
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(sent).toEqual([]);
+
+      const emptied = open();
+      fireEvent.change(emptied, { target: { value: 'review' } });
+      fireEvent.change(emptied, { target: { value: '' } });
+      leave(emptied);
+      await waitFor(() => {
+        expect(sent).toHaveLength(1);
+      });
+      expect(sent[0]?.operation).toMatchObject({
+        type: 'compound',
+        operations: [
+          { type: 'setProperty', target: { id: client.id }, index: 2, value: '' },
+          { type: 'setProperty', target: { id: customer.id }, index: 0, value: '' },
+        ],
+      });
+    },
+  );
+
   it('edits no row after a New that was refused, also when the table grows', async () => {
     const current = withProperties({ ...client, properties });
     const sent: OperationRequest[] = [];
