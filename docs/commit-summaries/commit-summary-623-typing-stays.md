@@ -20,8 +20,6 @@ Now the field stays, with its text and its focus.
 
 What the edit sends is as it was: the place of the property and the version of its object, both of when the typing began (ADR-0014). The app-api compares the version before it looks at the place, so it takes no place of an older list. After someone else's change of the object, the edit is therefore a conflict that a message tells, and nothing is stored.
 
-`deletes.ts` has the format of one line put right, which the merge that this branch began from had left.
-
 No Archi source was ported. Deviation from Archi: none; Archi has one user per model.
 
 ## Tests
@@ -39,7 +37,10 @@ The Properties Manager goes by the key, the Specializations Manager by the ID, t
 
 ## Validation
 
-@@VALIDATION@@
+- `pnpm check` passes: 8,667 unit and component tests (2 skipped) and the 32 of the performance suite, with the changes of #602 and #570 as they were in their pull requests then.
+- The smoke suite passes with Trilibre `main` at `c20816e`: 174 of 174 steps. So do the GUI flows of what the change touches, `formatting`, `editing`, `tree`, `selection`, `live-updates`, `quick-edits`, and `properties`, and the touch shell's `style` and `model`: 75 passed, 1 skipped.
+- Both of these runs on the stack were made before the last changes of #602 and #570 were merged into the branch, which met this change in `useSelection` of the model tree. The full check and the tests of the model tree were run after it.
+- Not run: the rest of the GUI suite, which the pull request's CI runs. No GUI flow makes the two cases themselves; the component tests hold them.
 
 ## Known limitations and follow-up
 
