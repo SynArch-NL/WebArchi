@@ -523,11 +523,6 @@ describe('the Properties tab', () => {
       const untouched = open();
       leave(untouched);
       expect(untouched.isConnected).toBe(false);
-      // The cell that Tab went on to is left untouched too.
-      const next = screen.queryByRole('combobox');
-      if (next !== null) {
-        fireEvent.keyDown(next, { key: 'Enter' });
-      }
       await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
       expect(sent).toEqual([]);
 
@@ -547,6 +542,33 @@ describe('the Properties tab', () => {
       });
     },
   );
+
+  it('stores nothing as Tab goes through the cells of several objects (#632)', async () => {
+    const both = (owner: string, status: string) => [
+      { key: 'owner', value: owner },
+      { key: 'status', value: status },
+    ];
+    withProperties(
+      { ...client, properties: both('Ann', 'draft') },
+      { ...customer, properties: both('Bob', 'final') },
+    );
+    const sent = editingRoutes();
+    renderTab([asSelected(client), asSelected(customer)]);
+    await screen.findByRole('table', { name: 'User properties' });
+    fireEvent.doubleClick(cell(0, 1));
+    const shown: string[] = [];
+    for (;;) {
+      const field = screen.queryByRole<HTMLInputElement>('combobox');
+      if (field === null) {
+        break;
+      }
+      shown.push(field.value);
+      fireEvent.keyDown(field, { key: 'Tab' });
+    }
+    expect(shown).toEqual(['owner', '', 'status', '']);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(sent).toEqual([]);
+  });
 
   it('edits no row after a New that was refused, also when the table grows', async () => {
     const current = withProperties({ ...client, properties });

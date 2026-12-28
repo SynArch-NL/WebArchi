@@ -14,11 +14,11 @@ The touch shell edits the properties of one object at a time, so it has no such 
 
 ## Archi
 
-A deliberate deviation from `UserPropertiesSection` (`ValueColumnEditingSupport.getValue` and `setValue`): Archi's cell of several values starts empty as well, and stores what it holds when it is left, so there the values are lost in the same way. Nothing in it tells the user, and nobody wants it. No code was ported.
+A deliberate deviation from `UserPropertiesSection` (`ValueEditingSupport.getValue` and `setValue`): Archi's cell of several values starts empty as well, and stores what it holds when it is left, so there the values are lost in the same way. Nothing in it tells the user, and nobody wants it. No code was ported.
 
 ## Tests
 
-`apps/web/test/propertiesTab.test.tsx`: a cell of several values that is left untouched by Enter, Tab, Shift+Tab, and a press elsewhere stores nothing, the cell that Tab goes on to included; and one in which something was typed and taken out again stores the empty value for both objects, once. All four fail on the code before, and when the question whether the user changed the cell is taken out.
+`apps/web/test/propertiesTab.test.tsx`: a cell of several values that is left untouched by Enter, Tab, Shift+Tab, and a press elsewhere stores nothing, and one in which something was typed and taken out again stores the empty value for both objects, once. A walk by Tab through the cells of two such properties stores nothing. All five fail on the code before; the walk and the four fail too when the question whether the user changed the cell is taken out.
 
 ## Validation
 
