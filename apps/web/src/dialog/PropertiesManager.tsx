@@ -49,8 +49,7 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
   const model = useModel(modelId);
   // The table starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...propertyKeyUsageQuery(modelId), refetchOnMount: 'always' });
-  const dialog = useRef<HTMLDialogElement>(null);
-  useModalDialog(dialog);
+  const modal = useModalDialog(onClose);
   const titleId = useId();
   const [rows, setRows] = useState<KeyRow[] | undefined>(undefined);
   const [deleted, setDeleted] = useState<readonly string[]>([]);
@@ -95,20 +94,9 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
 
   return (
     <dialog
-      ref={dialog}
+      {...modal}
       className={`${dialogStyles.dialog ?? ''} ${dialogStyles.wide ?? ''}`}
       aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          onClose();
-        }
-      }}
     >
       <h2 id={titleId} className={dialogStyles.title}>
         {c('title')}

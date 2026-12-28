@@ -10,6 +10,7 @@ import {
   importArchisurance,
   openFolders,
   openModel,
+  openSubmenu,
   openWorkbench,
   propertiesTab,
   selectClient,
@@ -48,8 +49,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
         // The context menu of a folder with its New submenu open.
         await treeRow(page, 'Actors', 3).click({ button: 'right' });
-        await page.getByRole('menuitem', { name: /^New/ }).click();
-        await expect(page.getByRole('menu', { name: 'New' })).toBeVisible();
+        await openSubmenu(page, 'New');
         await attach(page, `tree-menu-${colorScheme}`);
         await page.getByRole('heading', { level: 1, name: 'Archisurance' }).click();
         await expect(page.getByRole('menu')).toHaveCount(0);

@@ -3,7 +3,7 @@
 
 import { expect, test } from '../test.ts';
 
-import { DEMO_MODEL, openFolders, openWorkbench, treeRow } from '../support.ts';
+import { DEMO_MODEL, openFolders, openSubmenu, openWorkbench, treeRow } from '../support.ts';
 
 test.beforeEach(async ({ page }) => {
   await openWorkbench(page);
@@ -91,8 +91,7 @@ test('keeps the entries of its menu while the tree reads, so nothing moves under
     // Without the folders, the open model offers Collapse and no Expand yet.
     expect(opened).toContain('Collapse');
     expect(opened).not.toContain('Expand');
-    await menu.getByRole('menuitem', { name: /^Export/ }).click();
-    await expect(page.getByRole('menu', { name: 'Export' })).toBeVisible();
+    await openSubmenu(page, 'Export');
 
     release();
     await expect(treeRow(page, 'Strategy', 2)).toBeVisible();

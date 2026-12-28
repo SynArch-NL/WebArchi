@@ -2,7 +2,9 @@
 
 // Archi's template dialogs (iteration 17): the gallery of New Model From Template with its
 // thumbnails, scrubbing, and description; the template manager, whose changes apply on OK; Save As
-// Template with its name, description, and key thumbnail; and the numbering of the thumbnails.
+// Template with its name, description, and key thumbnail; and the numbering of the thumbnails. And
+// both dialogs that save while Escape is pressed, and what the template manager does not take as its
+// Cancel (#595).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { TemplateList } from '@webarchi/app-api-client';
@@ -29,6 +31,7 @@ import { TemplateManagerDialog } from '../src/templates/TemplateManagerDialog.ts
 import { thumbnailNumbers, thumbnailScale } from '../src/templates/thumbnails.ts';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
+import { gate } from './gate.ts';
 import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
@@ -499,6 +502,109 @@ describe('Manage Templates', () => {
     expect(asked).toEqual(['POST team.architemplate', 'DELETE t3']);
   });
 
+  it('keeps what was typed and added when a file chooser is left, or a composition dropped (#595)', async () => {
+    withTemplates();
+    const asked: string[] = [];
+    server.use(
+      http.post('*/api/templates/import', () =>
+        HttpResponse.json(
+          {
+            id: 't3',
+            iri: 'https://synarch.nl/id/model/t3',
+            name: 'Enterprise Starter',
+            description: 'From the manifest',
+            modelName: 'M',
+            thumbnails: [],
+            source: 'team.architemplate',
+            access: { owner: true, manage: true },
+          },
+          { status: 201 },
+        ),
+      ),
+      http.delete('*/api/templates/:templateId', ({ params }) => {
+        asked.push(`DELETE ${String(params.templateId)}`);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const onClose = vi.fn();
+    renderWithProviders(<TemplateManagerDialog onClose={onClose} />);
+    const list = await screen.findByRole('listbox', { name: 'Templates' });
+    await within(list).findByText('Alpha');
+    const chooser = screen.getByLabelText('Add Template...', { selector: 'input' });
+    fireEvent.change(chooser, { target: { files: [new File(['PK'], 'team.architemplate')] } });
+    await within(list).findByText('Enterprise Starter');
+    const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name:' });
+    fireEvent.change(name, { target: { value: 'Typed' } });
+
+    // Add Template... again, and Cancel in the file chooser: the browser's `cancel` bubbles.
+    fireEvent(chooser, new Event('cancel', { bubbles: true }));
+    // Escape that only drops what an input method composes.
+    expect(fireEvent.keyDown(name, { key: 'Escape', isComposing: true })).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'OK' }).disabled).toBe(false);
+    expect(within(list).getByText('Typed')).toBeTruthy();
+    expect(name.value).toBe('Typed');
+
+    // Cancel of the manager itself deletes the template added.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+    expect(asked).toEqual(['DELETE t3']);
+  });
+
+  it('cancels once however often Escape comes, and does not wait for the new read (#595)', async () => {
+    withTemplates();
+    const [deleted, read] = [gate(), gate()];
+    const asked: string[] = [];
+    server.use(
+      http.post('*/api/templates/import', () =>
+        HttpResponse.json({ ...TEMPLATES.items[1], id: 't3', name: 'Added' }, { status: 201 }),
+      ),
+      http.delete('*/api/templates/:templateId', async ({ params }) => {
+        asked.push(`DELETE ${String(params.templateId)}`);
+        await deleted.passed;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const onClose = vi.fn();
+    const { client } = renderWithProviders(<TemplateManagerDialog onClose={onClose} />);
+    const list = await screen.findByRole('listbox', { name: 'Templates' });
+    await within(list).findByText('Alpha');
+    fireEvent.change(screen.getByLabelText('Add Template...', { selector: 'input' }), {
+      target: { files: [new File(['PK'], 'team.architemplate')] },
+    });
+    await within(list).findByText('Added');
+    server.use(
+      http.get('*/api/templates', async () => {
+        asked.push('GET');
+        await read.passed;
+        return HttpResponse.json(TEMPLATES);
+      }),
+    );
+    const name = screen.getByRole('textbox', { name: 'Name:' });
+    const holdEscape = () => {
+      for (let repeat = 0; repeat < 5; repeat += 1) {
+        expect(fireEvent.keyDown(name, { key: 'Escape' })).toBe(false);
+      }
+    };
+    holdEscape();
+    deleted.open();
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(asked).toEqual(['DELETE t3', 'GET']);
+    });
+    // The read is still held. A key that comes before the manager has gone starts no other Cancel.
+    holdEscape();
+    read.open();
+    await waitFor(() => {
+      expect(client.isFetching()).toBe(0);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(asked).toEqual(['DELETE t3', 'GET']);
+  });
+
   it('applies the rest when OK is pressed again after a failure', async () => {
     withTemplates();
     const asked: string[] = [];
@@ -540,6 +646,31 @@ describe('Manage Templates', () => {
     });
     // The delete is not sent twice.
     expect(asked).toEqual(['DELETE t2', 'PATCH t1', 'PATCH t1']);
+  });
+
+  it('waits on Escape while it saves, keeps the key from the browser, and then cancels on it (#595)', async () => {
+    withTemplates();
+    const answered = gate();
+    server.use(
+      http.patch('*/api/templates/:templateId', async () => {
+        await answered.passed;
+        return HttpResponse.json({ message: 'Trilibre is not reachable' }, { status: 503 });
+      }),
+    );
+    const onClose = vi.fn();
+    renderWithProviders(<TemplateManagerDialog onClose={onClose} />);
+    fireEvent.click(await screen.findByRole('option', { name: 'Alpha' }));
+    const name = screen.getByRole('textbox', { name: 'Name:' });
+    fireEvent.change(name, { target: { value: 'Gamma' } });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    expect(fireEvent.keyDown(name, { key: 'Escape' })).toBe(false);
+    answered.open();
+    await screen.findByRole('alert');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(name, { key: 'Escape' })).toBe(false);
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('changes nothing on Cancel', async () => {
@@ -670,6 +801,29 @@ describe('Save As Template', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Error in model! Please check the error log.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Save As Template' })).toBeTruthy();
+  });
+
+  it('shows a refusal that came while the browser had closed the dialog (#595)', async () => {
+    const answered = gate();
+    server.use(
+      http.post('*/api/templates', async () => {
+        await answered.passed;
+        return HttpResponse.json({ message: 'Refused' }, { status: 400 });
+      }),
+    );
+    renderSave();
+    await screen.findAllByRole('option');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include thumbnails' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const dialog = screen.getByRole<HTMLDialogElement>('dialog');
+    // A `cancel` that cannot be prevented, and then the browser's own closing.
+    fireEvent(dialog, new Event('cancel', { cancelable: false }));
+    dialog.removeAttribute('open');
+    answered.open();
+    const refusal = await screen.findByText('Refused');
+    fireEvent(dialog, new Event('close'));
+    expect(dialog.open).toBe(true);
+    expect(dialog.contains(refusal)).toBe(true);
   });
 });
 

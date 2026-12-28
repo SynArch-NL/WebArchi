@@ -2,7 +2,7 @@
 // app-api and shown once, with "must change at the first login"; the user's sessions end.
 
 import { AppApiError, type DirectoryEntry, type UserWithPassword } from '@webarchi/app-api-client';
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
@@ -20,13 +20,12 @@ export interface SetPasswordDialogProps {
 
 export function SetPasswordDialog({ user, onClose, onSet }: SetPasswordDialogProps) {
   const { t } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [mode, setMode] = useState<PasswordMode>('generate');
   const [password, setPassword] = useState('');
   const [mustChange, setMustChange] = useState(true);
   const set = useSetPassword();
-  useModalDialog(dialog);
+  const modal = useModalDialog(onClose);
 
   const failure =
     set.error === null
@@ -36,22 +35,7 @@ export function SetPasswordDialog({ user, onClose, onSet }: SetPasswordDialogPro
         : t('admin.passwordDialog.failed', { message: set.error.message });
 
   return (
-    <dialog
-      ref={dialog}
-      className={dialogStyles.dialog}
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          onClose();
-        }
-      }}
-    >
+    <dialog {...modal} className={dialogStyles.dialog} aria-labelledby={titleId}>
       <form
         className={sessionStyles.dialogForm}
         onSubmit={(event) => {

@@ -15,6 +15,7 @@ import {
   figure,
   importArchisurance,
   openModel,
+  openSubmenu,
   rulesRead,
   treeRow,
   viewCanvas,
@@ -172,11 +173,10 @@ test('the Magic Connector draws to a figure with a menu of the valid types, and 
   await tool(page, 'Magic Connector').click();
   await page.mouse.click(client.x, client.y);
   await page.mouse.click(empty.x, empty.y);
-  // A click opens a submenu, as the keys and the pointer do.
-  await menu.getByRole('menuitem', { name: 'Associated to' }).click();
-  // A submenu's name ends in its mark.
-  await page.getByRole('menuitem', { name: /^Business\W*$/ }).click();
-  await page.getByRole('menuitem', { name: 'Business Object' }).click();
+  await openSubmenu(page, 'Associated to');
+  // At the edge of the window: this one lies over its own item (#610).
+  const businessMenu = await openSubmenu(page, 'Business');
+  await businessMenu.getByRole('menuitem', { name: 'Business Object' }).click();
   // The new element's name is edited at once, as Archi does.
   const editor = page.getByRole('textbox', { name: 'Label' });
   await expect(editor).toBeFocused();
@@ -340,11 +340,7 @@ test('switches the router of the view in its menu and its properties, each with 
   const handle = (kind: 'create' | 'move') => canvas.locator(`[data-bendpoint="${kind}"]`);
   const openRouter = async () => {
     await page.mouse.click(empty.x, empty.y, { button: 'right' });
-    await page
-      .getByRole('menu', { name: 'View menu' })
-      .getByRole('menuitem', { name: /^Connection Router/ })
-      .click();
-    return page.getByRole('menu', { name: 'Connection Router' });
+    return openSubmenu(page, 'Connection Router');
   };
   // Accept triggers Valuate, straight; selected, it has one creation handle.
   const triggering = canvas.locator('[data-id="4142"]');

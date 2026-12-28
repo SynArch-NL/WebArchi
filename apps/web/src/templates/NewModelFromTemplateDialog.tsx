@@ -41,8 +41,6 @@ export function NewModelFromTemplateDialog({
   onCancel,
 }: NewModelFromTemplateDialogProps) {
   const { t } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null);
-  useModalDialog(dialog);
   const file = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const templates = useTemplates();
@@ -90,33 +88,28 @@ export function NewModelFromTemplateDialog({
     }
   };
 
-  return (
-    <dialog
-      ref={dialog}
-      className={`${styles.dialog ?? ''} ${styles.wide ?? ''}`}
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onCancel();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') {
+  const modal = useModalDialog(onCancel, {
+    onKeyDown(event) {
+      if (event.key === 'Enter') {
+        const target = event.target instanceof HTMLElement ? event.target : undefined;
+        // Enter on a template creates from that template, which it chooses first.
+        const focused = target?.closest<HTMLElement>('[data-template]')?.dataset.template;
+        if (focused !== undefined) {
           event.preventDefault();
-          onCancel();
-        } else if (event.key === 'Enter') {
-          const target = event.target instanceof HTMLElement ? event.target : undefined;
-          // Enter on a template creates from that template, which it chooses first.
-          const focused = target?.closest<HTMLElement>('[data-template]')?.dataset.template;
-          if (focused !== undefined) {
-            event.preventDefault();
-            setChosen(focused);
-            if (!busy) {
-              onCreate(focused);
-            }
+          setChosen(focused);
+          if (!busy) {
+            onCreate(focused);
           }
         }
-      }}
+      }
+    },
+  });
+
+  return (
+    <dialog
+      {...modal}
+      className={`${styles.dialog ?? ''} ${styles.wide ?? ''}`}
+      aria-labelledby={titleId}
     >
       <h2 id={titleId} className={styles.title}>
         {t('templates.newModel.title')}

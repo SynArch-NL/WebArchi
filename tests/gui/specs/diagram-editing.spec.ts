@@ -12,6 +12,7 @@ import {
   importArchisurance,
   openFolders,
   openModel,
+  openSubmenu,
   readsAfterEdits,
   treeRow,
   viewCanvas,
@@ -327,14 +328,8 @@ test('sends a figure to the back, aligns two figures, and restores a default siz
   const before = await order();
   expect(before.indexOf('Insurant')).toBeLessThan(before.indexOf('Client'));
   await client.click({ button: 'right', position: { x: 8, y: 30 } });
-  await page
-    .getByRole('menu', { name: 'View menu' })
-    .getByRole('menuitem', { name: /^Order/ })
-    .click();
-  await page
-    .getByRole('menu', { name: 'Order' })
-    .getByRole('menuitem', { name: 'Send to Back' })
-    .click();
+  const orderMenu = await openSubmenu(page, 'Order');
+  await orderMenu.getByRole('menuitem', { name: 'Send to Back' }).click();
   await expect(page.getByRole('button', { name: 'Undo Send to Back' })).toBeVisible();
   await expect
     .poll(async () => {
@@ -356,14 +351,8 @@ test('sends a figure to the back, aligns two figures, and restores a default siz
   await client.click({ position: { x: 8, y: 30 }, modifiers: ['Control'] });
   await expect(page.getByRole('heading', { level: 2, name: '(Multiple Selection)' })).toBeVisible();
   await client.click({ button: 'right', position: { x: 8, y: 30 } });
-  await page
-    .getByRole('menu', { name: 'View menu' })
-    .getByRole('menuitem', { name: /^Position/ })
-    .click();
-  await page
-    .getByRole('menu', { name: 'Position' })
-    .getByRole('menuitem', { name: 'Align Left' })
-    .click();
+  const positionMenu = await openSubmenu(page, 'Position');
+  await positionMenu.getByRole('menuitem', { name: 'Align Left' }).click();
   await expect(page.getByRole('button', { name: 'Undo Align Left' })).toBeVisible();
   await expect.poll(() => xOf('Insurant')).toBe(await xOf('Client'));
   await page.getByRole('button', { name: 'Undo Align Left' }).click();

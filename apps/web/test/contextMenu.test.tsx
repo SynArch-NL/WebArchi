@@ -129,6 +129,16 @@ describe('the context menu', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a submenu open at a press on its item after the pointer opened it (#610)', () => {
+    const { onChoose, onClose } = renderMenu();
+    fireEvent.pointerEnter(item('More'));
+    expect(screen.queryByRole('menu', { name: 'More' })).not.toBeNull();
+    fireEvent.click(item('More'));
+    expect(screen.queryByRole('menu', { name: 'More' })).not.toBeNull();
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('keeps the entries it opened with, with its open submenu and the item in focus', () => {
     // The model tree computes its entries again once it has read the model's folders, and then
     // offers Expand above the rest: an open menu shows none of that, so nothing moves under the

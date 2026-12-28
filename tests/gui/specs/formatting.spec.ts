@@ -19,6 +19,7 @@ import {
   keepsTheStoredStyle,
   MUTATION_HEADERS,
   openModel,
+  openSubmenu,
   rulesRead,
   treeRow,
   viewCanvas,
@@ -423,14 +424,8 @@ test('chooses an image from the gallery, fills an object with it, and resets its
       height: number;
     };
     await marker.click({ button: 'right', position: { x: 60, y: 45 } });
-    await page
-      .getByRole('menu', { name: 'View menu' })
-      .getByRole('menuitem', { name: /^Position/ })
-      .click();
-    await page
-      .getByRole('menu', { name: 'Position' })
-      .getByRole('menuitem', { name: 'Reset Image Aspect Ratio' })
-      .click();
+    const positionMenu = await openSubmenu(page, 'Position');
+    await positionMenu.getByRole('menuitem', { name: 'Reset Image Aspect Ratio' }).click();
     await expect(page.getByRole('button', { name: 'Undo Reset Image Aspect Ratio' })).toBeVisible();
     // The marker is square: the object keeps its width and takes it as its height.
     const after = (await component('id-av-custom-image')).bounds as {

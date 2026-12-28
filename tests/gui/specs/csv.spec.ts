@@ -14,6 +14,7 @@ import {
   exportPassesTheChecker,
   importArchisurance,
   openModel,
+  openSubmenu,
   treeRow,
 } from '../support.ts';
 
@@ -59,9 +60,8 @@ test("imports Archi's CSV test files into a model, and undoes it", async ({ page
   try {
     await openModel(page, modelId);
     await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /^Import/ }).click();
-    await page
-      .getByRole('menu', { name: 'Import' })
+    const importMenu = await openSubmenu(page, 'Import');
+    await importMenu
       .getByRole('menuitem', { name: 'CSV Data Into Selected Model...' })
       // A click without moving the pointer, which would open the other submenu on its way.
       .dispatchEvent('click');
