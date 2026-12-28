@@ -1,12 +1,16 @@
-// The details sheet's swipe (#226), in the projects of a phone, a tablet, and a PC with touch, on a
-// copy of Archisurance in its Layered View with Client selected:
+// The details sheet, its swipe (#226) and what is typed in it, in the projects of a phone, a tablet,
+// and a PC with touch, on a copy of Archisurance in its Layered View with Client selected:
 // - below 1024 pixels, a swipe up on the sheet's head expands it and a swipe down folds it, a short
 //   swipe returns to the height it began at, folded or expanded, and a flick goes its way; the view
 //   under the head neither pans nor loses Client's selection; the head's button still toggles,
 //   and back folds a sheet that a swipe expanded; a swipe up from expanded fills the screen under
 //   the bar, which the action bar gives way to, a swipe down returns to expanded, and back folds
 //   it from full (#229);
-// - from 1024 pixels, the panel beside the view does not follow a swipe.
+// - from 1024 pixels, the panel beside the view does not follow a swipe;
+// - a text that is typed in it stays, at its place on the screen, while the relations of its concept
+//   cannot be read again, and applies as the user goes to the other tab after that; while the concept
+//   cannot be read after an edit, nothing can be changed in the sheet, and the note about that covers no
+//   control with the focus; and a text whose field is left meanwhile applies with the next answer (#596).
 // The export passes Archi's checker after every flow.
 
 import { expect, test, type Locator, type Page } from '../test.ts';
@@ -18,6 +22,9 @@ import {
   exportPassesTheChecker,
   figure,
   importArchisurance,
+  notReadAgain,
+  returnAfterAMinute,
+  stopAnswering,
 } from '../support.ts';
 import { drag, flick, tap, type ScreenPoint } from '../touch.ts';
 
@@ -153,4 +160,113 @@ test('follows a swipe on its head below 1024 pixels, and not beside the view', a
   // The view under the head neither panned nor lost the selection.
   expect(await viewport(page)).toBe(before);
   await expect(details.getByRole('heading', { name: /Client/ })).toBeVisible();
+});
+
+test('keeps a text that is typed while the relations cannot be read again, and applies it after (#596)', async ({
+  page,
+}) => {
+  const details = page.getByRole('complementary', { name: 'Details' });
+  await details.getByRole('button', { name: 'Show the details' }).tap();
+  await detailsRead(details);
+  const field = details.getByRole('textbox', { name: 'Documentation' });
+  await field.fill('Half a text');
+  const place = await boxOf(field);
+  const goesOn = async () => {
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('Half a text');
+    expect(await boxOf(field)).toEqual(place);
+  };
+
+  const answerAgain = await stopAnswering(page, '**/api/models/*/concepts/*/relations');
+  await returnAfterAMinute(page);
+  await expect(notReadAgain(details)).toBeVisible();
+  await goesOn();
+  await expect(field).not.toBeEditable();
+
+  await answerAgain();
+  await returnAfterAMinute(page);
+  await expect(notReadAgain(details)).toHaveCount(0);
+  await goesOn();
+  await expect(field).toBeEditable();
+
+  const sent = page.waitForRequest(
+    (request) => request.method() === 'POST' && request.url().endsWith('/operations'),
+  );
+  await details.getByRole('button', { name: 'Style', exact: true }).tap();
+  expect((await sent).postDataJSON()).toMatchObject({
+    operation: { type: 'setDocumentation', documentation: 'Half a text' },
+  });
+  // Stored, before the copy is exported.
+  await expect(page.getByRole('button', { name: 'Undo Change Documentation' })).toBeEnabled();
+});
+
+test('changes nothing while the concept cannot be read after an edit, hides no focus, and applies what was left with the answer (#596)', async ({
+  page,
+}) => {
+  const details = page.getByRole('complementary', { name: 'Details' });
+  await details.getByRole('button', { name: 'Show the details' }).tap();
+  await detailsRead(details);
+  const field = details.getByRole('textbox', { name: 'Documentation' });
+  const stored = await field.inputValue();
+
+  const answerAgain = await stopAnswering(page, '**/api/models/*/concepts/**');
+  const answered = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && response.url().endsWith('/operations'),
+  );
+  await field.press('ControlOrMeta+End');
+  await field.pressSequentially(' One.');
+  await field.press('ControlOrMeta+Enter');
+  expect((await answered).status()).toBe(200);
+  const note = notReadAgain(details);
+  await expect(note).toBeVisible();
+  // What was read before the edit, as the note says; the edit is stored, and can be undone.
+  await expect(field).toHaveValue(stored);
+  await expect(field).not.toBeEditable();
+  await expect(details.getByRole('combobox', { name: 'Specialization' })).toBeDisabled();
+  await expect(details.getByRole('button', { name: 'New', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Undo Change Documentation' })).toBeEnabled();
+
+  // Through the whole sheet by the keyboard: the note lies over the lower edge of what scrolls.
+  await details.getByRole('textbox', { name: 'Name' }).focus();
+  const focused = details.locator(':focus');
+  let controls = 0;
+  while (controls < 100 && (await focused.count()) > 0) {
+    controls += 1;
+    const control = await boxOf(focused);
+    // A field that is taller than its room shows its upper part.
+    expect(control.y + Math.min(control.height, 24)).toBeLessThanOrEqual((await boxOf(note)).y);
+    await page.keyboard.press('Tab');
+  }
+  expect(controls).toBeGreaterThan(5);
+
+  await answerAgain();
+  await returnAfterAMinute(page);
+  await expect(note).toHaveCount(0);
+  await expect(field).toHaveValue(`${stored} One.`);
+  await expect(field).toBeEditable();
+
+  // A text whose field is left while the sheet waits applies with the answer, by itself.
+  await field.press('ControlOrMeta+End');
+  await field.pressSequentially(' Two.');
+  const answerOnceMore = await stopAnswering(page, '**/api/models/*/concepts/**');
+  await returnAfterAMinute(page);
+  await expect(note).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(field).not.toBeFocused();
+  await expect(field).toHaveValue(`${stored} One. Two.`);
+  const applied = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && response.url().endsWith('/operations'),
+  );
+  await answerOnceMore();
+  await returnAfterAMinute(page);
+  const { status, request } = await applied.then((response) => ({
+    status: response.status(),
+    request: response.request().postDataJSON() as unknown,
+  }));
+  expect(status).toBe(200);
+  expect(request).toMatchObject({
+    operation: { type: 'setDocumentation', documentation: `${stored} One. Two.` },
+  });
+  await expect(note).toHaveCount(0);
+  await expect(field).toHaveValue(`${stored} One. Two.`);
 });

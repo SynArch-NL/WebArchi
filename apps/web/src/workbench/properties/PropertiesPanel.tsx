@@ -26,6 +26,7 @@ import { getAllViewpoints, getViewpoint } from '@webarchi/core';
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { panelReads } from '../../api/panelReads.ts';
 import {
   conceptQuery,
   conceptViewsQuery,
@@ -36,6 +37,7 @@ import {
 } from '../../api/queries.ts';
 import { conceptTitle } from '../../model/titles.ts';
 import { ClassIcon } from '../../icons.tsx';
+import { KeptContent } from '../../KeptContent.tsx';
 import { Place } from '../../model/leaving.ts';
 import { openSpecializationsManager } from '../../model/managers.ts';
 import {
@@ -168,15 +170,9 @@ function sheetKind(selected: Selected): string {
     : selected.kind;
 }
 
-function SheetView({
-  selected,
-  tab,
-  setTab,
-  multiple,
-  result: single,
-}: SheetProps & { result: SheetResult }) {
+function SheetView({ result: single, ...props }: SheetProps & { result: SheetResult }) {
   const { t } = useTranslation();
-  const { canEdit } = useWorkbench();
+  const { multiple } = props;
   if (single.status === 'pending') {
     return <p className={styles.empty}>{t('workbench.tree.loading')}</p>;
   }
@@ -187,13 +183,31 @@ function SheetView({
       </p>
     );
   }
-  const result =
+  const { sheet, unanswered } =
     multiple === undefined ? single : ofSeveral(single, multiple, t('workbench.multipleSelection'));
-  const { sheet } = result;
+  return (
+    <div className={styles.panel}>
+      <KeptContent unanswered={unanswered}>
+        <SheetTabs {...props} sheet={sheet} />
+      </KeptContent>
+    </div>
+  );
+}
+
+/** The title of a sheet and its tabs, of which one shows. */
+function SheetTabs({
+  selected,
+  tab,
+  setTab,
+  multiple,
+  sheet,
+}: SheetProps & { readonly sheet: Sheet }) {
+  const { t } = useTranslation();
+  const { canEdit } = useWorkbench();
   const tabs = TABS.filter((each) => sheet.tabs[each] !== undefined);
   const shown = tabs.includes(tab) ? tab : (tabs[0] ?? 'main');
   return (
-    <div className={styles.panel}>
+    <>
       <div className={styles.title}>
         {multiple === undefined || multiple.sameType ? <ClassIcon type={selected.type} /> : null}
         <h2>{sheet.title}</h2>
@@ -241,7 +255,7 @@ function SheetView({
           </fieldset>
         </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -256,7 +270,7 @@ function ofSeveral(
 ): SheetResult & { readonly status: 'success' } {
   const { tabs } = result.sheet;
   return {
-    status: 'success',
+    ...result,
     sheet: {
       title,
       tabs: multiple.sameKind
@@ -280,22 +294,25 @@ function ofSeveral(
 type SheetResult =
   | { readonly status: 'pending' }
   | { readonly status: 'error'; readonly message: string }
-  | { readonly status: 'success'; readonly sheet: Sheet };
+  | {
+      readonly status: 'success';
+      readonly sheet: Sheet;
+      /** The later reads of it that got no answer (`panelReads`). */
+      readonly unanswered: readonly Error[];
+    };
 
 type DataOf<Queries> = {
   [K in keyof Queries]: Queries[K] extends UseQueryResult<infer Data> ? Data : never;
 };
 
-/** The sheet once every query has its data; or the first failure; or pending. */
-function settled<const Queries extends readonly UseQueryResult[]>(
+/** The sheet once every query has its data; or the failure in its place; or pending. */
+function settled<const Queries extends readonly UseQueryResult<object>[]>(
   queries: Queries,
   sheet: (...data: DataOf<Queries>) => Sheet,
-  /** Whether the workbench tells of a later read that fails, so that the sheet stays (#580). */
-  toldAbove = false,
 ): SheetResult {
-  const failed = queries.find((query) => (toldAbove ? query.isLoadingError : query.isError));
-  if (failed?.error != null) {
-    return { status: 'error', message: failed.error.message };
+  const { failed, unanswered } = panelReads(...queries);
+  if (failed !== undefined) {
+    return { status: 'error', message: failed.message };
   }
   if (queries.some((query) => query.data === undefined)) {
     return { status: 'pending' };
@@ -303,6 +320,7 @@ function settled<const Queries extends readonly UseQueryResult[]>(
   return {
     status: 'success',
     sheet: sheet(...(queries.map((query) => query.data) as unknown as DataOf<Queries>)),
+    unanswered,
   };
 }
 
@@ -336,6 +354,7 @@ function ConceptProperties(props: SheetProps) {
                 image: component.sheet.tabs.image,
               },
             },
+            unanswered: [...concept.unanswered, ...component.unanswered],
           };
   return <SheetView {...props} result={result} />;
 }
@@ -389,28 +408,24 @@ function useModelSheet(): SheetResult {
   const { t } = useTranslation();
   const { modelId } = useWorkbench();
   const model = useModel(modelId);
-  return settled(
-    [model],
-    (data) => {
-      return {
-        title: data.name,
-        tabs: {
-          main: (
-            <>
-              <NameField value={data.name} version={data.version} />
-              <TextValue label={t('properties.file')} value={data.source ?? ''} />
-              <PurposeField text={data.purpose} version={data.version} />
-            </>
-          ),
-          properties: <PropertiesTab />,
-          arm: <ArmSettingsTab settings={data.arm} version={data.version} />,
-          colours: <ColoursTab defaults={data.appearance} version={data.version} />,
-          figures: <FiguresTab defaults={data.appearance} version={data.version} />,
-        },
-      };
-    },
-    true,
-  );
+  return settled([model], (data) => {
+    return {
+      title: data.name,
+      tabs: {
+        main: (
+          <>
+            <NameField value={data.name} version={data.version} />
+            <TextValue label={t('properties.file')} value={data.source ?? ''} />
+            <PurposeField text={data.purpose} version={data.version} />
+          </>
+        ),
+        properties: <PropertiesTab />,
+        arm: <ArmSettingsTab settings={data.arm} version={data.version} />,
+        colours: <ColoursTab defaults={data.appearance} version={data.version} />,
+        figures: <FiguresTab defaults={data.appearance} version={data.version} />,
+      },
+    };
+  });
 }
 
 function useFolderSheet(folderId: string): SheetResult {
@@ -451,22 +466,22 @@ function ConceptAnalysis({ conceptId }: { conceptId: string }) {
   const { modelId } = useWorkbench();
   const relations = useQuery(relationsQuery(modelId, conceptId));
   const views = useQuery(conceptViewsQuery(modelId, conceptId));
-  const failed = [relations, views].find((query) => query.isError);
-  if (failed?.error != null) {
+  const { failed, unanswered } = panelReads(relations, views);
+  if (failed !== undefined) {
     return (
       <p role="alert" className={styles.error}>
-        {t('properties.failed', { message: failed.error.message })}
+        {t('properties.failed', { message: failed.message })}
       </p>
     );
   }
-  if (!relations.isSuccess || !views.isSuccess) {
+  if (relations.data === undefined || views.data === undefined) {
     return <p className={styles.empty}>{t('workbench.tree.loading')}</p>;
   }
   return (
-    <>
+    <KeptContent unanswered={unanswered}>
       <ModelRelations relations={relations.data} />
       <UsedInViews views={views.data} conceptId={conceptId} />
-    </>
+    </KeptContent>
   );
 }
 

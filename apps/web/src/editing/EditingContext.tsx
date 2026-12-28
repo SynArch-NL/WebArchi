@@ -191,15 +191,18 @@ export interface EditingActions {
     asked?: AskedEdit,
   ) => Promise<OperationResult | undefined>;
   /**
-   * Calls `apply`, in which a field that goes applies what it held, `typing` (`model/leaving.ts`,
-   * #571). When the user may only read by now, or the app-api finds that the object is gone, the notice
-   * is that of a text that is dropped, and not of a refused edit: the user entered nothing.
+   * Calls `apply`, in which a field that goes, or that was left while its panel could not be read
+   * again, applies what it held, `typing` (`model/leaving.ts`, #571, #596). When the user may only
+   * read by now, or the app-api finds that the object is gone, the notice is that of a text that is
+   * dropped, and not of a refused edit: the user entered nothing.
    */
   readonly leaving: (apply: () => void, typing: Typing) => void;
   /** What the field held that goes, when the edit being made now is that of one (`leaving`). */
   readonly fieldGoes: () => Typing | undefined;
   /** Tells of what was typed in a field that went without an edit (`editing/droppedTyping.ts`). */
   readonly dropTyping: (typing: Typing) => void;
+  /** Whether the user may edit the model now, and not only as the last render found. */
+  readonly mayEdit: () => boolean;
   /**
    * Checks an edit with the app-api's dry run before it runs, as a question that asks first needs
    * (the views that a reconnect changes, what a delete takes along): once the edits handed over so
@@ -766,6 +769,22 @@ export function EditingProvider({
       }
     };
     /**
+     * Changes what was read of a query, if anything was. One whose later read failed stays failed, with
+     * its error, which `setQueryData` would take away: this is no answer to that read (#596).
+     */
+    const putIn = <T,>(queryKey: readonly unknown[], change: (current: T) => T) => {
+      const query = client.getQueryCache().find<T>({ queryKey });
+      if (query?.state.data === undefined) {
+        return;
+      }
+      const data = change(query.state.data);
+      if (query.state.error === null) {
+        client.setQueryData(queryKey, data);
+      } else {
+        query.setState({ data });
+      }
+    };
+    /**
      * The model's last change, which every operation rewrites and the validator and the list of
      * models show, comes with the answer: it goes into what is read, without a read, and a read
      * of the model or the list under way is started again, so that it cannot bring the state
@@ -777,19 +796,11 @@ export function EditingProvider({
       if (lastChange === undefined) {
         return;
       }
-      client.setQueryData<ModelDetails>(queryKeys.model(modelId), (current) =>
-        current === undefined ? current : { ...current, lastChange },
-      );
-      client.setQueryData<ModelList>(queryKeys.models, (current) =>
-        current === undefined
-          ? current
-          : {
-              ...current,
-              items: current.items.map((item) =>
-                item.id === modelId ? { ...item, lastChange } : item,
-              ),
-            },
-      );
+      putIn<ModelDetails>(queryKeys.model(modelId), (model) => ({ ...model, lastChange }));
+      putIn<ModelList>(queryKeys.models, (models) => ({
+        ...models,
+        items: models.items.map((item) => (item.id === modelId ? { ...item, lastChange } : item)),
+      }));
       restartUnderWay(queryKeys.model(modelId));
       restartUnderWay(queryKeys.models);
     };
@@ -1140,9 +1151,12 @@ export function EditingProvider({
       remote(EVERYTHING_READ);
     }
   });
+  // While the read has no answer, an own edit puts its last change there: not one that was read (#596).
   useEffect(() => {
-    known.current = lastChange;
-  }, [lastChange]);
+    if (!isRefetchError) {
+      known.current = lastChange;
+    }
+  }, [lastChange, isRefetchError]);
 
   /** The notices as they are now, also before they are drawn (`droppedTyping.ts`). */
   const showing = useRef<readonly Notice[]>([]);
@@ -1250,6 +1264,7 @@ export function EditingProvider({
     }
   }, []);
   const fieldGoes = useCallback(() => going.current, []);
+  const mayEditNow = useCallback(() => mayEdit.current, []);
   const run = useCallback(
     async (
       label: string,
@@ -1388,6 +1403,7 @@ export function EditingProvider({
       leaving,
       fieldGoes,
       dropTyping,
+      mayEdit: mayEditNow,
       dryRun: check,
       takeDropped,
       lastAnswerAt,
@@ -1416,6 +1432,7 @@ export function EditingProvider({
       leaving,
       fieldGoes,
       dropTyping,
+      mayEditNow,
       check,
       takeDropped,
       lastAnswerAt,

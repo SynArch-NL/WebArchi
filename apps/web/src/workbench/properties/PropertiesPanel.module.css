@@ -59,10 +59,12 @@
 }
 
 .page {
+  --scroll-end: 8px;
+
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: 8px 12px;
+  padding: 8px 12px var(--scroll-end);
 }
 
 /* The fields of a tab, disabled as one for a reader; no box of its own. */
@@ -100,6 +102,12 @@
   background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
+}
+
+/* A control that waits by itself, and not with the fields of a reader, which stay easy to read. */
+.page :is(button, select)[disabled] {
+  color: var(--color-muted);
+  cursor: default;
 }
 
 .documentation {

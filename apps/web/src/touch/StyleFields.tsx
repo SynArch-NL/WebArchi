@@ -20,6 +20,7 @@ import { imageUrl } from '../api/queries.ts';
 import { FontDialog } from '../dialog/FontDialog.tsx';
 import { ImageGalleryDialog } from '../dialog/ImageGalleryDialog.tsx';
 import { useEditingActions } from '../editing/EditingContext.tsx';
+import { useKept } from '../KeptContent.tsx';
 import { NO_COLOUR, useColourPicker } from '../model/colourPicker.ts';
 import { expressionOf } from '../model/labelPreview.ts';
 import { formatSelection } from '../views/componentEdits.ts';
@@ -52,7 +53,9 @@ function ColourField({ control, readOnly }: { control: ColourStyle; readOnly: bo
   const id = useId();
   const colour = control.value ?? control.shown;
   const label = plain(control.label);
-  const picker = useColourPicker(label, colour, control.onColour);
+  const picker = useColourPicker(label, colour, control.onColour, {
+    version: control.versions,
+  });
   return (
     <Field label={label} htmlFor={id}>
       <div className={cls('colourRow')}>
@@ -189,16 +192,20 @@ function ImageField({
   );
 }
 
-/** A control of the style, as the touch shell draws it; a reader's is read-only. */
+/**
+ * A control of the style, as the touch shell draws it; a reader's is read-only, and so is that of a view
+ * that could not be read again (`KeptContent.tsx`, #596).
+ */
 export function StyleField({
   modelId,
   control,
-  readOnly = false,
+  readOnly: reads = false,
 }: {
   modelId: string;
   control: StyleControl;
   readOnly?: boolean;
 }) {
+  const readOnly = useKept() || reads;
   switch (control.kind) {
     case 'colour':
       return <ColourField control={control} readOnly={readOnly} />;

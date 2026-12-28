@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { imageUrl } from '../../api/queries.ts';
 import { ImageGalleryDialog } from '../../dialog/ImageGalleryDialog.tsx';
 import type { ImageChoice } from '../../editing/imageChoice.ts';
+import { useKept } from '../../KeptContent.tsx';
 import type { FormatSelection } from '../../views/componentEdits.ts';
 import { figurePreview } from '../../views/figurePreview.ts';
 import { useFigureStyle, useImageStyle } from '../../views/styleControls.ts';
@@ -31,6 +32,7 @@ import { Field } from './sections.tsx';
 /** The Figure tab: the two figures of the selected objects' element class. */
 export function FigureTab({ selection }: { selection: FormatSelection }) {
   const figure = useFigureStyle(selection);
+  const kept = useKept();
   if (figure === undefined) {
     return null;
   }
@@ -49,6 +51,7 @@ export function FigureTab({ selection }: { selection: FormatSelection }) {
             aria-checked={option.value === figure.value}
             aria-label={option.label}
             className={styles.figure}
+            disabled={kept}
             onClick={() => {
               figure.onValue(option.value);
             }}
@@ -69,7 +72,7 @@ export function FigureTab({ selection }: { selection: FormatSelection }) {
 export function ImageChooser({
   label,
   path,
-  disabled = false,
+  disabled: off = false,
   preview,
   onImage,
 }: {
@@ -82,6 +85,7 @@ export function ImageChooser({
 }) {
   const { t } = useTranslation();
   const { modelId } = useWorkbench();
+  const disabled = useKept() || off;
   const [open, setOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
   const c = (key: string) => (t as unknown as (key: string) => string)(`properties.image.${key}`);

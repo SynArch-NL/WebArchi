@@ -36,6 +36,7 @@ import { useTranslation } from 'react-i18next';
 import { useModel } from '../../api/queries.ts';
 import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon, MenuIcon } from '../../icons.tsx';
+import { GoesOn, useKept } from '../../KeptContent.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import { openFindReplace } from '../../model/findReplace.ts';
@@ -46,6 +47,7 @@ import {
   openModelImport,
   openSaveAsTemplate,
 } from '../../exchange/exchangeDialogs.ts';
+import { Leave } from '../../model/leaving.ts';
 import { openPropertiesManager, openSpecializationsManager } from '../../model/managers.ts';
 import { useGenerateView } from '../../views/generateView.tsx';
 import { requestValidation } from '../../model/validation.ts';
@@ -60,12 +62,18 @@ import {
   isOutsideViewpoint,
   isUnused,
   MODEL_ITEM,
+  nameOf,
   ROOT_ITEM,
   type TreeItem,
 } from '../../model/treeItems.ts';
 import { selectionOf } from './items.ts';
 import styles from './ModelTree.module.css';
-import { refusedTreeAction, type NewId, type TreeActionId } from '../../model/treeActions.ts';
+import {
+  editsShown,
+  refusedTreeAction,
+  type NewId,
+  type TreeActionId,
+} from '../../model/treeActions.ts';
 import { menuProfiles, treeMenu, type MenuItemState, type MenuProfile } from './treeMenu.ts';
 import { useEditingActions } from '../../editing/EditingContext.tsx';
 
@@ -315,17 +323,19 @@ export function useOpenItems(): {
   );
   const question =
     asking === undefined ? null : (
-      <ConfirmDialog
-        title={t('workbench.tree.confirmOpenTitle')}
-        question={t('workbench.tree.confirmOpen', { count: asking.length })}
-        onConfirm={() => {
-          setAsking(undefined);
-          openViews(asking);
-        }}
-        onCancel={() => {
-          setAsking(undefined);
-        }}
-      />
+      <GoesOn>
+        <ConfirmDialog
+          title={t('workbench.tree.confirmOpenTitle')}
+          question={t('workbench.tree.confirmOpen', { count: asking.length })}
+          onConfirm={() => {
+            setAsking(undefined);
+            openViews(asking);
+          }}
+          onCancel={() => {
+            setAsking(undefined);
+          }}
+        />
+      </GoesOn>
     );
   return { open, question };
 }
@@ -444,6 +454,8 @@ export function TreeRows({
   const { modelId, activeView, showPanel, canEdit, isOwner, reveal, openView, closeViews } =
     useWorkbench();
   const { notice } = useEditingActions();
+  /** Whether the tree could not be read again, so that what edits its content waits (#596). */
+  const waits = useKept();
   const client = useQueryClient();
   const model = useModel(modelId);
   const profiles: readonly MenuProfile[] = menuProfiles(modelId, model.data?.profiles);
@@ -475,6 +487,10 @@ export function TreeRows({
   const scrollElement = useRef<HTMLDivElement>(null);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | undefined>(undefined);
   const rename = useInlineRename({ modelId });
+  const renamed = rename.renaming;
+  /** The name that the object being renamed has now. */
+  const nameOfRenamed = () =>
+    renamed === undefined ? '' : nameOf(tree.getItemInstance(renamed.id).getItemData());
   const items = tree.getItems();
   // The key of each row is its item's ID, made unique for an item that shows twice for a moment
   // (one folder's answer in before another's), because rows that share a key would stay behind.
@@ -549,6 +565,9 @@ export function TreeRows({
       notice(t('workbench.readOnly'));
       return;
     }
+    if (waits && editsShown(action)) {
+      return;
+    }
     if (action.startsWith('new:')) {
       const target = newPlace();
       if (target !== undefined) {
@@ -612,6 +631,7 @@ export function TreeRows({
       case 'rename': {
         const [only] = selection;
         if (selection.length === 1 && only !== undefined) {
+          rename.goOn(nameOfRenamed);
           rename.start(only.getItemData(), only.getId());
         }
         break;
@@ -811,6 +831,7 @@ export function TreeRows({
                   value={rename.renaming.value}
                   // The field takes the focus when the rename starts, as Archi's cell editor does.
                   autoFocus
+                  readOnly={waits}
                   onFocus={(event) => {
                     event.currentTarget.select();
                   }}
@@ -852,6 +873,7 @@ export function TreeRows({
           );
         })}
       </div>
+      {renamed === undefined ? null : <Leave {...rename.field(nameOfRenamed)} />}
       {remove.dialog}
       {generate.dialog}
       {menuAt === undefined ? null : (
@@ -861,6 +883,7 @@ export function TreeRows({
             canPaste: pasteTarget() !== undefined,
             canEdit,
             isOwner,
+            waits,
           })}
           at={menuAt}
           icon={(type) => <MenuIcon icon={type} />}

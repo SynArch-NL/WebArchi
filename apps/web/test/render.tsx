@@ -1,12 +1,13 @@
 // Rendering a component of the web app in a test: with i18n, a fresh query client, and the MSW
 // server of the recorded fixtures.
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { act, render } from '@testing-library/react';
 import { setupServer } from 'msw/node';
 import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 
+import { createQueryClient } from '../src/api/queryClient.ts';
 import { takeDropped } from '../src/editing/droppedTyping.ts';
 import { startI18n } from '../src/i18n/index.ts';
 import type { ModelAccess } from '../src/workbench/WorkbenchContext.tsx';
@@ -66,7 +67,7 @@ export function useFixtureServer(): void {
 }
 
 export function renderWithProviders(element: ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createQueryClient({ retry: false });
   clients.add(client);
   // The client is handed back, for a test that reads the model again as an edit does.
   return Object.assign(

@@ -46,10 +46,13 @@ export function useNumberField(
   const [text, setText] = useState(String(value));
   /** Whether a typing is under way, which back ends. */
   const [typed, setTyped] = useState(false);
-  const { begin, underWay, changes, apply, giveUp } = useAppliedValue(value, (shown) => {
-    setTyped(false);
-    setText(String(shown));
-  });
+  const { begin, underWay, changes, apply, giveUp, left, stands } = useAppliedValue(
+    value,
+    (shown) => {
+      setTyped(false);
+      setText(String(shown));
+    },
+  );
   const commit = (entered: string) => {
     const number = wholeNumberWithin(entered, min, max);
     if (number === undefined) {
@@ -63,12 +66,7 @@ export function useNumberField(
       commit(entered);
     }
   };
-  const giveUpTyping = () => {
-    if (underWay()) {
-      giveUp();
-    }
-  };
-  useTyping(typed, {
+  const giveUpTyping = useTyping(typed, {
     held: () => {
       const number = underWay() ? wholeNumberWithin(text, min, max) : undefined;
       return number !== undefined && changes(number) ? { field: label, text } : undefined;
@@ -76,7 +74,9 @@ export function useNumberField(
     leave: () => {
       leave(text);
     },
-    giveUp: giveUpTyping,
+    giveUp,
+    left,
+    stands,
   });
   return {
     text,

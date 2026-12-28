@@ -2,11 +2,13 @@
 // archimatetool/editor/ui/components/FontChooser.java), which opens SWT's FontDialog with the font
 // and its colour and applies both: a font, a size, bold and italic, and a colour, with a sample.
 // SWT's dialog is a platform widget; this one offers the fonts that a browser has on most systems,
-// and any other name can be typed. OK applies, Cancel or Escape closes without a change.
+// and any other name can be typed. OK applies, Cancel or Escape closes without a change. While the panel
+// that opened it could not be read again, OK waits (`KeptContent.tsx`, #596).
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { NotReadAgain, useKept } from '../KeptContent.tsx';
 import styles from './ConfirmDialog.module.css';
 import { useModalDialog } from './useModalDialog.ts';
 
@@ -56,12 +58,13 @@ export function FontDialog({ font, onChoose, onCancel }: FontDialogProps) {
   const [colour, setColour] = useState(font.colour);
   const size = Number(height);
   const valid = name.trim() !== '' && !name.includes('|') && Number.isFinite(size) && size > 0;
+  const kept = useKept();
 
   // The keys of the dialog's texts are built from their names.
   const translate = t as unknown as (key: string) => string;
   const c = (key: string) => translate(`properties.component.fontDialog.${key}`);
   const choose = () => {
-    if (valid) {
+    if (valid && !kept) {
       onChoose({ name: name.trim(), height: size, bold, italic, colour: colour.toLowerCase() });
     }
   };
@@ -165,8 +168,9 @@ export function FontDialog({ font, onChoose, onCancel }: FontDialogProps) {
           </span>
         </div>
       </div>
+      <NotReadAgain dialog />
       <div className={styles.buttons}>
-        <button type="button" className={styles.button} disabled={!valid} onClick={choose}>
+        <button type="button" className={styles.button} disabled={kept || !valid} onClick={choose}>
           {c('ok')}
         </button>
         <button type="button" className={styles.button} onClick={onCancel}>

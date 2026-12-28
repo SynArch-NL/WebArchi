@@ -14,15 +14,18 @@
 //   before that edit is read, and the same value again after Default, Undo, or a refusal; and Enter
 //   followed by the browser's change event is one edit. Where the control cannot know what is stored,
 //   as before a read, a value that turns out to change nothing is not kept for Undo.
-// - A typing goes on from what the control shows, and so does the version that its edit expects: that of
-//   the stored value as read, or that of the typing before when the value applied then still shows and
-//   another is stored (`begin`). So a change by someone else that the control did not show conflicts, and
-//   is not overwritten.
+// - A typing or a choice goes on from what the control shows, and so does the version that its edit
+//   expects: that of the stored value as read, or that of the one before when the value applied then
+//   still shows and another is stored (`begin`). So a change by someone else that the control did not show
+//   conflicts, and is not overwritten.
+// - In a panel that could not be read again (`useKept`, #596) nothing applies. What is typed or chosen
+//   there and left stays as it is, until `model/leaving.ts` ends it.
 // The text fields add what a text needs (`model/draft.ts`): one that was refused stays (`stays`).
 
 import { useEffect, useMemo, useRef } from 'react';
 
 import { useEditingActions, useEditingRest } from '../editing/EditingContext.tsx';
+import { useKept } from '../KeptContent.tsx';
 
 /** What a control tells of the value typed or chosen in it. */
 export interface AppliedValue<T> {
@@ -36,10 +39,17 @@ export interface AppliedValue<T> {
   readonly underWay: () => boolean;
   /** Whether a value typed or chosen is an edit (see the header). */
   readonly changes: (value: T) => boolean;
-  /** Ends what is typed or chosen: `send` applies it, unless it is no edit (see the header). */
+  /**
+   * Ends what is typed or chosen: `send` applies it, unless it is no edit (see the header). In a panel
+   * that could not be read again an edit is only `left`.
+   */
   readonly apply: (value: T, send: (value: T) => void) => void;
   /** Ends what is typed or chosen without applying it. */
   readonly giveUp: () => void;
+  /** Whether it was left, and did not apply, as the panel could not be read again. */
+  readonly left: () => boolean;
+  /** Whether the value that it was typed or chosen over is still `stored`, as this render had it. */
+  readonly stands: () => boolean;
 }
 
 /** What a control says of its value besides. */
@@ -58,13 +68,17 @@ export function useAppliedValue<T>(
 ): AppliedValue<T> {
   const rested = useEditingRest();
   const { underWay: editUnderWay, asked, atRest } = useEditingActions();
-  const latest = useRef({ stored, show, stays });
-  latest.current = { stored, show, stays };
+  const kept = useKept();
+  const latest = useRef({ stored, show, stays, kept });
+  latest.current = { stored, show, stays, kept };
   /** The value applied last, or the stored one that came after it. */
   const applied = useRef(stored);
   /** What was asked of the editing when `applied` was the value for certain; nothing when it was not. */
   const certainAt = useRef<number | undefined>(undefined);
   const underWay = useRef(false);
+  /** The value that what is typed or chosen came over, and whether that was left (`left`). */
+  const over = useRef(stored);
+  const left = useRef(false);
   const shownOf = useRef(of);
   useEffect(() => {
     if (shownOf.current !== of) {
@@ -80,17 +94,32 @@ export function useAppliedValue<T>(
       latest.current.show(latest.current.stored);
     }
   }, [stored, rested, of, editUnderWay, asked, atRest]);
-  return useMemo(() => {
+  const actions = useMemo((): Omit<AppliedValue<T>, 'stands'> => {
     const changes = (value: T) => value !== applied.current || asked() !== certainAt.current;
+    const giveUp = () => {
+      underWay.current = false;
+      latest.current.show(applied.current);
+    };
     return {
       begin: () => {
         const began = !underWay.current;
         underWay.current = true;
+        left.current = false;
+        if (began) {
+          over.current = applied.current;
+        }
         return began && applied.current === latest.current.stored;
       },
       underWay: () => underWay.current,
       changes,
       apply: (value, send) => {
+        if (latest.current.kept) {
+          left.current = underWay.current;
+          if (!changes(value)) {
+            giveUp();
+          }
+          return;
+        }
         underWay.current = false;
         latest.current.show(value);
         if (changes(value)) {
@@ -99,10 +128,9 @@ export function useAppliedValue<T>(
           certainAt.current = asked();
         }
       },
-      giveUp: () => {
-        underWay.current = false;
-        latest.current.show(applied.current);
-      },
+      giveUp,
+      left: () => underWay.current && left.current,
     };
   }, [asked]);
+  return { ...actions, stands: () => over.current === stored };
 }

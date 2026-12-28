@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 
 import { conceptQuery } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
+import { KeptContent } from '../KeptContent.tsx';
 import { Place } from '../model/leaving.ts';
 import { conceptTitle } from '../model/titles.ts';
 import { navigate } from '../routing.ts';
@@ -41,6 +42,7 @@ export type SheetTab = 'details' | 'style';
 export function DetailsSheet({
   modelId,
   content,
+  unanswered,
   tab,
   onTabChange,
   scene,
@@ -57,6 +59,8 @@ export function DetailsSheet({
   modelId: string;
   /** The view's read, for its name, viewpoint, and documentation, and the style of its components. */
   content: ViewContent;
+  /** Why the view could not be read again (`panelReads`), for the style of its components. */
+  unanswered: readonly Error[];
   /** The tab shown when components are selected. */
   tab: SheetTab;
   /** Changes the tab; without it, as for a reader, the sheet shows the details alone. */
@@ -228,12 +232,14 @@ export function DetailsSheet({
         ) : null}
         <Place at={`${tab} ${selectionMade}`}>
           {shown === 'style' ? (
-            <StyleDetails
-              key={selectionFields}
-              modelId={modelId}
-              content={content}
-              ids={components}
-            />
+            <KeptContent unanswered={unanswered}>
+              <StyleDetails
+                key={selectionFields}
+                modelId={modelId}
+                content={content}
+                ids={components}
+              />
+            </KeptContent>
           ) : (
             body
           )}

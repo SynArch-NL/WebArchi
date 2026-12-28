@@ -9,3 +9,8 @@
   font: inherit;
   cursor: pointer;
 }
+
+.menuButton[disabled] {
+  color: var(--color-muted);
+  cursor: default;
+}

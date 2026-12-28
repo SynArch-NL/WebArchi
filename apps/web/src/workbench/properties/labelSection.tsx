@@ -13,6 +13,7 @@
 import { useTranslation } from 'react-i18next';
 
 import { useEditingActions } from '../../editing/EditingContext.tsx';
+import { useKept } from '../../KeptContent.tsx';
 import { useDraft } from '../../model/draft.ts';
 import {
   expressionOf,
@@ -67,6 +68,7 @@ function LabelExpressionField<Version>({
           aria-label={t('properties.component.labelExpression').replace(/:$/, '')}
           placeholder={t('properties.label.placeholder')}
           value={text}
+          readOnly={useKept()}
           rows={4}
           onChange={(event) => {
             change(event.currentTarget.value);

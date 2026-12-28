@@ -7,6 +7,7 @@
 // - "Move To…" (`MoveTo.tsx`), "Duplicate" for an element or a view, and "Delete from Model" with
 //   the question and the impact that the classic shell shows (`model/removeAndDuplicate.tsx`);
 // - a name, a relation, or a copy shows its own sheet.
+// Those that edit the object wait while its details could not be read again (`KeptContent.tsx`, #596).
 // On a phone it covers the screen; on a wider screen it is a panel.
 
 import { useQuery } from '@tanstack/react-query';
@@ -16,8 +17,17 @@ import { useEffect, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
-import { conceptQuery, folderQuery, useModel, viewQuery } from '../api/queries.ts';
+import { panelReads } from '../api/panelReads.ts';
+import {
+  conceptQuery,
+  conceptViewsQuery,
+  folderQuery,
+  relationsQuery,
+  useModel,
+  viewQuery,
+} from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
+import { KeptControls } from '../KeptContent.tsx';
 import { Place } from '../model/leaving.ts';
 import { conceptTitle } from '../model/titles.ts';
 import { canDelete, canDuplicate, useDelete, useDuplicate } from '../model/removeAndDuplicate.tsx';
@@ -144,6 +154,7 @@ function SheetContent({
   });
   const item = itemOf(object);
   const read = useObjectRead(modelId, object);
+  const kept = read.unanswered.length > 0;
   // An object that left the model closes its sheet.
   useEffect(() => {
     if (read.gone) {
@@ -185,6 +196,7 @@ function SheetContent({
           <button
             type="button"
             className={cls('action')}
+            disabled={kept}
             onClick={() => {
               onAddToView(object);
             }}
@@ -196,6 +208,7 @@ function SheetContent({
           <button
             type="button"
             className={cls('action')}
+            disabled={kept}
             onClick={() => {
               generate.start([object]);
             }}
@@ -207,6 +220,7 @@ function SheetContent({
           <button
             type="button"
             className={cls('action')}
+            disabled={kept}
             onClick={() => {
               setMoving(item);
             }}
@@ -218,6 +232,7 @@ function SheetContent({
           <button
             type="button"
             className={cls('action')}
+            disabled={kept}
             onClick={() => {
               duplicate([item]);
             }}
@@ -229,6 +244,7 @@ function SheetContent({
           <button
             type="button"
             className={cls('action')}
+            disabled={kept}
             onClick={() => {
               remove.start([item], () => {
                 onGone(object);
@@ -250,8 +266,10 @@ function SheetContent({
       </div>
       {/* The questions of a delete and of Generate View are native dialogs: inside the sheet,
           which leaves the rest of the page inert while it is open. */}
-      {remove.dialog}
-      {generate.dialog}
+      <KeptControls unanswered={read.unanswered}>
+        {remove.dialog}
+        {generate.dialog}
+      </KeptControls>
       <MoveTo
         modelId={modelId}
         item={moving}
@@ -266,17 +284,17 @@ function SheetContent({
 /**
  * The object as its details read it: its title, so that a rename shows in it, or the one it was
  * chosen with until it is read; and whether it left the model, as an undo of its creation or a
- * delete by someone else makes it go. The reads are those of the details, which ask for nothing
- * more.
+ * delete by someone else makes it go; and why its details could not be read again. The reads are those
+ * of the details, which ask for nothing more.
  */
 function useObjectRead(
   modelId: string,
   object: ModelObject,
-): { readonly title: string; readonly gone: boolean } {
-  const concept = useQuery({
-    ...conceptQuery(modelId, object.id),
-    enabled: object.kind === 'element' || object.kind === 'relationship',
-  });
+): { readonly title: string; readonly gone: boolean; readonly unanswered: readonly Error[] } {
+  const enabled = object.kind === 'element' || object.kind === 'relationship';
+  const concept = useQuery({ ...conceptQuery(modelId, object.id), enabled });
+  const relations = useQuery({ ...relationsQuery(modelId, object.id), enabled });
+  const views = useQuery({ ...conceptViewsQuery(modelId, object.id), enabled });
   const folder = useQuery({
     ...folderQuery(modelId, object.id),
     enabled: object.kind === 'folder',
@@ -286,23 +304,26 @@ function useObjectRead(
   const missing = (error: Error | null) => error instanceof AppApiError && error.status === 404;
   switch (object.kind) {
     case 'model':
-      return { title: model.data?.name ?? object.label, gone: false };
+      return { title: model.data?.name ?? object.label, gone: false, ...panelReads(model) };
     case 'folder':
       return {
         title: folder.data?.folder.label ?? object.label,
         gone: missing(folder.error),
+        ...panelReads(folder),
       };
     case 'view': {
       const name = view.data?.view.name;
       return {
         title: typeof name === 'string' && name !== '' ? name : object.label,
         gone: missing(view.error),
+        ...panelReads(view),
       };
     }
     default:
       return {
         title: concept.data === undefined ? object.label : conceptTitle(concept.data),
         gone: missing(concept.error),
+        ...panelReads(concept, relations, views),
       };
   }
 }

@@ -30,8 +30,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
+import { laterFailures } from '../api/panelReads.ts';
 import { propertyKeysQuery, propertyValuesQuery } from '../api/queries.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
+import { KeptContent, NotReadAgain, useKept } from '../KeptContent.tsx';
 import { useDraft } from '../model/draft.ts';
 import { useOwners } from '../model/owners.ts';
 import type { SelectedObject } from '../model/selected.ts';
@@ -69,7 +71,11 @@ export function PropertyList({
     );
   }
   const [owner] = result.owners;
-  return owner === undefined ? null : <Rows modelId={modelId} owner={owner} canEdit={canEdit} />;
+  return owner === undefined ? null : (
+    <KeptContent unanswered={result.unanswered}>
+      <Rows modelId={modelId} owner={owner} canEdit={canEdit} />
+    </KeptContent>
+  );
 }
 
 /** What a field of a row applies to: the row and its owner, as they were when typing started. */
@@ -82,6 +88,7 @@ interface RowAt {
 function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canEdit: boolean }) {
   const { t } = useTranslation();
   const { run } = useEditingActions();
+  const kept = useKept();
   const owners = [owner];
   const rows = propertyRows(owners);
   const keysList = useId();
@@ -198,6 +205,7 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
                     <button
                       type="button"
                       className={cls('barButton')}
+                      disabled={kept}
                       aria-haspopup="menu"
                       aria-label={t('touch.properties.actions', { name })}
                       onClick={(event) => {
@@ -230,12 +238,13 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
           role="toolbar"
           aria-label={t('properties.table.tools')}
         >
-          <button type="button" className={cls('action')} onClick={newRow}>
+          <button type="button" className={cls('action')} disabled={kept} onClick={newRow}>
             {t('properties.table.new')}
           </button>
           <button
             type="button"
             className={cls('action')}
+            disabled={kept}
             onClick={() => {
               setAdding(true);
             }}
@@ -246,6 +255,7 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
             <button
               type="button"
               className={cls('action')}
+              disabled={kept}
               onClick={() => {
                 apply(t('editing.labels.sortProperties'), sortRows(owner));
               }}
@@ -276,13 +286,22 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
           menu === undefined
             ? []
             : [
-                { id: 'up', label: t('touch.properties.moveUp'), disabled: menu.index === 0 },
+                {
+                  id: 'up',
+                  label: t('touch.properties.moveUp'),
+                  disabled: kept || menu.index === 0,
+                },
                 {
                   id: 'down',
                   label: t('touch.properties.moveDown'),
-                  disabled: menu.index === rows.length - 1,
+                  disabled: kept || menu.index === rows.length - 1,
                 },
-                { id: 'remove', label: t('properties.table.remove'), separated: true },
+                {
+                  id: 'remove',
+                  label: t('properties.table.remove'),
+                  separated: true,
+                  disabled: kept,
+                },
               ]
         }
         onAction={(id) => {
@@ -305,6 +324,7 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
       <AddKeys
         open={adding}
         keys={keys.data?.keys ?? []}
+        unanswered={laterFailures(keys)}
         onAdd={(chosen, unique) => {
           setAdding(false);
           apply(t('editing.labels.addProperties'), addKeys(owners, chosen, unique));
@@ -337,6 +357,7 @@ function Cell({
   onFocus?: () => void;
   onCommit: (text: string, at: RowAt) => void;
 }) {
+  const kept = useKept();
   const { draft, change, commit, leave, giveUp } = useDraft(label, value, at, onCommit);
   return (
     <input
@@ -345,7 +366,7 @@ function Cell({
       aria-label={label}
       value={draft}
       list={list}
-      readOnly={readOnly}
+      readOnly={readOnly || kept}
       enterKeyHint="done"
       onFocus={onFocus}
       onChange={(event) => {
@@ -367,15 +388,19 @@ function Cell({
 function AddKeys({
   open,
   keys,
+  unanswered,
   onAdd,
   onCancel,
 }: {
   open: boolean;
   keys: readonly string[];
+  /** Why the keys could not be read again. */
+  unanswered: readonly Error[];
   onAdd: (keys: readonly string[], unique: boolean) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
+  const kept = useKept(unanswered);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     if (open) {
@@ -412,6 +437,7 @@ function AddKeys({
                   key={key}
                   label={key}
                   checked={checked.has(key)}
+                  disabled={kept}
                   onChange={(on) => {
                     const next = new Set(checked);
                     if (on) {
@@ -424,11 +450,13 @@ function AddKeys({
                 />
               ))
             )}
+            <NotReadAgain dialog unanswered={unanswered} />
           </div>
           <div className={cls('objectActions', 'dialogActions')}>
             <button
               type="button"
               className={cls('action')}
+              disabled={kept}
               onClick={() => {
                 setChecked(new Set(keys));
               }}
@@ -438,6 +466,7 @@ function AddKeys({
             <button
               type="button"
               className={cls('action')}
+              disabled={kept}
               onClick={() => {
                 setChecked(new Set());
               }}
@@ -447,7 +476,7 @@ function AddKeys({
             <button
               type="button"
               className={cls('action')}
-              disabled={chosen.length === 0}
+              disabled={kept || chosen.length === 0}
               onClick={() => {
                 onAdd(chosen, false);
               }}
@@ -457,7 +486,7 @@ function AddKeys({
             <button
               type="button"
               className={cls('action')}
-              disabled={chosen.length === 0}
+              disabled={kept || chosen.length === 0}
               onClick={() => {
                 onAdd(chosen, true);
               }}

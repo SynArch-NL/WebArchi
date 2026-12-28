@@ -351,6 +351,12 @@
   cursor: pointer;
 }
 
+.segment:disabled,
+.fieldSwitch:disabled {
+  color: var(--color-muted);
+  cursor: default;
+}
+
 .segment[aria-pressed='true'] {
   border-color: var(--color-accent);
   background: var(--color-selection);
@@ -433,7 +439,8 @@
 }
 
 .row[aria-disabled='true'],
-.pickRow .barButton:disabled {
+.pickRow .barButton:disabled,
+.propertyTools .barButton:disabled {
   background: transparent;
   cursor: default;
   opacity: 0.5;
@@ -710,8 +717,11 @@
 }
 
 .sheetBody {
+  --scroll-end: 12px;
+
   overflow: auto;
-  padding: 0 max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
+  padding: 0 max(12px, env(safe-area-inset-right)) var(--scroll-end)
+    max(12px, env(safe-area-inset-left));
 }
 
 .section {

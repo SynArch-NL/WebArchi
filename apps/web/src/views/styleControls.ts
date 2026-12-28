@@ -108,8 +108,10 @@ export interface ColourStyle extends StyleBase {
     readonly label: string;
     readonly checked: boolean;
   }[];
-  /** A colour chosen, or `null` for "Default". */
-  readonly onColour: (colour: string | null) => void;
+  /** The versions of what it shows, and so of the choice that begins on it. */
+  readonly versions: FormatSelection['versions'];
+  /** A colour chosen, at the versions of when its choice began; or `null` for "Default". */
+  readonly onColour: (colour: string | null, versions?: FormatSelection['versions']) => void;
   readonly onExtra: (id: string) => void;
 }
 
@@ -358,12 +360,15 @@ export function useAppearanceStyle(selection: FormatSelection): {
     label: c(`arrows.${arrow}`),
   }));
   const colour = (
-    id: FormatName,
-    options: Omit<
-      ColourStyle,
-      'kind' | 'id' | 'disabled' | 'text' | 'defaultItem' | 'extra' | 'onExtra'
-    > &
-      Partial<Pick<ColourStyle, 'disabled' | 'text' | 'defaultItem' | 'extra' | 'onExtra'>>,
+    id: 'fillColor' | 'borderColor' | 'lineColor' | 'iconColor' | 'fontColor',
+    {
+      command,
+      ...options
+    }: Pick<ColourStyle, 'label' | 'value' | 'shown'> &
+      Partial<Pick<ColourStyle, 'disabled' | 'text' | 'defaultItem' | 'extra' | 'onExtra'>> & {
+        /** Archi's label of the edit. */
+        readonly command: string;
+      },
   ): ColourStyle => ({
     kind: 'colour',
     id,
@@ -371,6 +376,10 @@ export function useAppearanceStyle(selection: FormatSelection): {
     text: undefined,
     defaultItem: true,
     extra: [],
+    versions: selection.versions,
+    onColour: (chosen, versions) => {
+      edit(label(command), { [id]: chosen }, versions);
+    },
     onExtra: () => undefined,
     ...options,
   });
@@ -404,9 +413,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
         label: c('fillColour'),
         value: value('fillColor'),
         shown: defaultFillColour(colourClassOf(first.kind)),
-        onColour: (chosen) => {
-          edit(label('fillColour'), { fillColor: chosen });
-        },
+        command: 'fillColour',
       }),
     ],
     gradient: [
@@ -427,9 +434,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
         shown: undefined,
         defaultItem: false,
         extra: [{ id: 'none', label: c('noBorder'), checked: value('borderColor') === null }],
-        onColour: (chosen) => {
-          edit(label('borderColour'), { borderColor: chosen });
-        },
+        command: 'borderColour',
         onExtra: () => {
           // "None" unchecked gives the border its default, black (BorderColorSection).
           edit(label('borderColour'), {
@@ -449,9 +454,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
         extra: has('deriveElementLineColor')
           ? [{ id: 'derive', label: c('deriveFromFill'), checked: derives }]
           : [],
-        onColour: (chosen) => {
-          edit(label('lineColour'), { lineColor: chosen });
-        },
+        command: 'lineColour',
         onExtra: () => {
           edit(label('deriveLineColour'), { deriveElementLineColor: !derives });
         },
@@ -498,9 +501,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
         label: c('iconColour'),
         value: value('iconColor'),
         shown: '#000000',
-        onColour: (chosen) => {
-          edit(label('iconColour'), { iconColor: chosen });
-        },
+        command: 'iconColour',
       }),
     ],
     textAlignment: [
@@ -555,9 +556,7 @@ export function useAppearanceStyle(selection: FormatSelection): {
         label: c('fontColour'),
         value: fontColour,
         shown: '#000000',
-        onColour: (chosen) => {
-          edit(label('font'), { fontColor: chosen });
-        },
+        command: 'font',
       }),
     ],
     nameVisible: [
