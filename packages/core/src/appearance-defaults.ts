@@ -142,8 +142,9 @@ export function appearanceDefaultsProblem(defaults: AppearanceDefaults): string 
 
 /**
  * The features of a model with its appearance defaults: those at Archi's defaults leave the model,
- * the others are added after the model's other features, in a fixed order; the model's other
- * features stay as they are. Colours are written in lower case.
+ * the others replace their feature or are added at the end, in a fixed order, once each; the model's
+ * other features stay as they are. So the same defaults again change nothing (#570). Colours are
+ * written in lower case.
  */
 export function withAppearanceDefaults<
   Feature extends { readonly name: string; readonly value: string },
@@ -176,10 +177,16 @@ export function withAppearanceDefaults<
       values.push([APPEARANCE_FEATURES.figure(className), '1']);
     }
   }
-  return [
-    ...features.filter((feature) => !feature.name.startsWith(PREFIX)),
-    ...values.map(([name, value]) => create(name, value)),
-  ];
+  const left = new Map(values);
+  const inPlace = features.flatMap((feature) => {
+    if (!feature.name.startsWith(PREFIX)) {
+      return [feature];
+    }
+    const value = left.get(feature.name);
+    left.delete(feature.name);
+    return value === undefined ? [] : [create(feature.name, value)];
+  });
+  return [...inPlace, ...[...left].map(([name, value]) => create(name, value))];
 }
 
 /**

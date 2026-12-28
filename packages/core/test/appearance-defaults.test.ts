@@ -66,7 +66,7 @@ describe('the features of the defaults', () => {
 
   it('a round trip through the features, after the model’s other features', () => {
     const other = create('modelFeature', 'value');
-    const stale = create(APPEARANCE_FEATURES.figure('Goal'), '1');
+    const stale = create(APPEARANCE_FEATURES.figure('Unknown'), '1');
     const features = withAppearanceDefaults([stale, other], custom, create);
     expect(features[0]).toEqual(other);
     expect(features.map((feature) => feature.name)).toEqual([
@@ -81,6 +81,27 @@ describe('the features of the defaults', () => {
       'appearance.figure.Goal',
     ]);
     expect(appearanceDefaultsOf(features)).toEqual(custom);
+  });
+
+  it('each keeps its place, so that the same defaults again change nothing (#570)', () => {
+    const [before, after] = [create('before', '1'), create('after', '1')];
+    const goal = create(APPEARANCE_FEATURES.figure('Goal'), '1');
+    const line = create(APPEARANCE_FEATURES.elementLineColour, '#111111');
+    const defaults = {
+      ...DEFAULT_APPEARANCE_DEFAULTS,
+      elementLineColour: '#111111',
+      figures: { Goal: 1 },
+    };
+    const stored = [before, goal, after, line];
+    expect(withAppearanceDefaults(stored, defaults, create)).toEqual(stored);
+    // A second feature of the same default leaves, and one at Archi's default does.
+    expect(
+      withAppearanceDefaults(
+        [...stored, goal],
+        { ...defaults, elementLineColour: null, connectionLineColour: '#222222' },
+        create,
+      ),
+    ).toEqual([before, goal, after, create(APPEARANCE_FEATURES.connectionLineColour, '#222222')]);
   });
 
   it('values that are not defaults read as Archi’s', () => {

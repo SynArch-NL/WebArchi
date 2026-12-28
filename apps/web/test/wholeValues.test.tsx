@@ -880,6 +880,23 @@ describe.each(places)(
       },
     );
 
+    it('are both kept when the first is taken back by an Undo that got no answer', async () => {
+      const api = appApi();
+      await open(api);
+      first();
+      await holds(api, onlyFirst);
+      await answered(api, 1);
+      await readsSettled();
+      api.loseNext = 'stored';
+      step('Undo');
+      await holds(api, neither);
+      await answered(api, 2);
+      await readsSettled();
+      second();
+      await holds(api, onlySecond);
+      expect(api.refusals).toEqual([]);
+    });
+
     it('meet a change of the same object by someone else between them as a conflict', async () => {
       const api = appApi();
       await open(api);
@@ -1179,3 +1196,31 @@ describe.each<Choice>([
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
+
+it.each([
+  ['classic', () => classic('Main', component('image-1', 'DiagramModelImage')), 'Choose an image'],
+  ['touch', () => touch(<Style id="image-1" />), 'Choose…'],
+] as const)(
+  'the gallery takes an image that the model holds alone, not the missing one of its object: %s',
+  async (_shell, open, button) => {
+    const api = appApi();
+    server.use(
+      http.get(`*/api/models/${MODEL}/images`, () =>
+        HttpResponse.json({ items: [{ path: 'images/large.svg', bytes: 2, used: true }] }),
+      ),
+    );
+    await open();
+    press(button);
+    const gallery = within(await screen.findByRole('dialog', { name: 'My Images' }));
+    const other = await gallery.findByRole('option', { name: 'images/large.svg' });
+    const ok = gallery.getByRole('button', { name: 'OK' });
+    expect(ok).toHaveProperty('disabled', true);
+    fireEvent.keyDown(gallery.getByRole('slider'), { key: 'Enter' });
+    expect(api.sent).toEqual([]);
+    fireEvent.click(other);
+    fireEvent.click(ok);
+    await waitFor(() => {
+      expect(api.format('image-1', 'imagePath')).toBe('images/large.svg');
+    });
+  },
+);
