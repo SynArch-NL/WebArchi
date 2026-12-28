@@ -36,5 +36,4 @@ No Archi source was ported.
 
 ## Known limitations and follow-up
 
-- **An element that Add… was asked for** while the folders of the model were still being read is created when they come, also when the picker's own list could not be read again meanwhile.
 - A read of one place that fails alone, while the session and the open model are answered, is made again at the return to the window, after an edit or a change that concerns it, or when the place is shown again. Nothing can be changed there till then, and no button tries again.

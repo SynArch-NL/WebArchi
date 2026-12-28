@@ -2,7 +2,8 @@
 // go into a top-level folder of the model, whose ID the web knows once the folders are read. The
 // sheet or the picker that asks for one stays open until then, with what the user typed in it:
 // - when the folders come, it creates what was asked for, once, and closes. A request meanwhile is
-//   ignored: a second tap is no choice, also where the list moved under it;
+//   ignored: a second tap is no choice, also where the list moved under it. While its own list could not
+//   be read again, nothing is created: what was asked for waits for that too (#596);
 // - when they cannot be read, it says so and keeps what was typed; the next request reads them again;
 // - when it closes first, or another use takes the picker over, as `⊕` does with that of `Add…`,
 //   nothing is made. Nor when its screen goes: the pickers of a view (`Add…`, `⊕`) go with the view,
@@ -20,8 +21,11 @@ import { messageOf, readQuery, treeQuery } from '../api/queries.ts';
 
 export interface CreateWhenReadInput<T> {
   readonly modelId: string;
-  /** Whether the folders are read, in the render whose `create` finds them. */
-  readonly foldersRead: boolean;
+  /**
+   * Whether the folders are read, in the render whose `create` finds them, and nothing that the sheet or
+   * the picker goes by waits to be read again (#596).
+   */
+  readonly ready: boolean;
   /** Whether the sheet or the picker is open. */
   readonly open: boolean;
   /** What a picker of several uses is open for, by identity: a request ends with its use. */
@@ -46,7 +50,7 @@ type Request<T> = { readonly use: unknown } & ({ readonly what: T } | { readonly
 
 export function useCreateWhenRead<T>({
   modelId,
-  foldersRead,
+  ready,
   open,
   use,
   create,
@@ -66,7 +70,7 @@ export function useCreateWhenRead<T>({
     if (asked !== undefined) {
       return;
     }
-    if (foldersRead) {
+    if (ready) {
       make(what);
       return;
     }
@@ -83,10 +87,10 @@ export function useCreateWhenRead<T>({
   useEffect(() => {
     if (!open || request !== last) {
       setLast(undefined);
-    } else if (foldersRead && asked !== undefined) {
+    } else if (ready && asked !== undefined) {
       latest.current(asked.what);
     }
-  }, [asked, foldersRead, last, open, request]);
+  }, [asked, ready, last, open, request]);
   return {
     ask,
     waiting: asked?.what,

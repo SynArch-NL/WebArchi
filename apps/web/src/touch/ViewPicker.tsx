@@ -15,7 +15,7 @@ import { Dialog, Heading, Input, Modal, ModalOverlay, SearchField } from 'react-
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../icons.tsx';
-import { NotReadAgain } from '../KeptContent.tsx';
+import { KeptControls, NotReadAgain } from '../KeptContent.tsx';
 import { useRowKeys } from '../model/rowKeys.ts';
 import { BackLayer } from './BackLayer.tsx';
 import { useModelSearch } from './modelSearch.ts';
@@ -152,6 +152,7 @@ export function ViewPicker({
   onDetails,
   onNew,
   overView,
+  children,
 }: {
   modelId: string;
   open: boolean;
@@ -167,11 +168,14 @@ export function ViewPicker({
   onDetails: (view: { readonly id: string; readonly label: string; readonly type: string }) => void;
   /** Asks for a new view. */
   onNew: () => void;
+  /** The sheet that `onNew` opens over the picker, which waits with the picker's list (#596). */
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
-  const { search, reads, all, shown, limited, more, next, readingMore, busy, moreFailed, wanted } =
-    useModelSearch(modelId, VIEWS, VIEW_KINDS, text, open);
+  const list = useModelSearch(modelId, VIEWS, VIEW_KINDS, text, open);
+  const { search, reads, later, all, shown, limited, more, next, readingMore, busy } = list;
+  const { moreFailed, wanted } = list;
   const views = useMemo<readonly ViewItem[]>(
     () => all.map((match) => ({ id: match.id, label: match.label, type: match.type })),
     [all],
@@ -220,7 +224,7 @@ export function ViewPicker({
     </>
   );
 
-  return (
+  const picker = (
     <ModalOverlay
       className={cls('overlay')}
       isOpen={open}
@@ -263,7 +267,7 @@ export function ViewPicker({
                   <button
                     type="button"
                     className={cls('action', 'segmentAside')}
-                    disabled={reads.unanswered.length > 0}
+                    disabled={later.length > 0}
                     onClick={onNew}
                   >
                     {t('touch.views.new')}
@@ -347,5 +351,11 @@ export function ViewPicker({
         </Dialog>
       </Modal>
     </ModalOverlay>
+  );
+  return (
+    <>
+      {picker}
+      <KeptControls unanswered={open ? later : []}>{children}</KeptControls>
+    </>
   );
 }

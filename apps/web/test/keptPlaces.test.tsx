@@ -17,13 +17,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessDialog } from '../src/access/AccessDialog.tsx';
 import { AdminUsers } from '../src/admin/AdminUsers.tsx';
 import { profilesQuery, propertyKeyUsageQuery, readQuery } from '../src/api/queries.ts';
+import { App } from '../src/App.tsx';
 import { ImageGalleryDialog } from '../src/dialog/ImageGalleryDialog.tsx';
 import { PropertiesManager } from '../src/dialog/PropertiesManager.tsx';
 import { SpecializationsManager } from '../src/dialog/SpecializationsManager.tsx';
 import { EditingProvider } from '../src/editing/EditingContext.tsx';
 import { ModelLibrary } from '../src/library/ModelLibrary.tsx';
 import { SessionGate } from '../src/session/SessionGate.tsx';
-import { resetShell } from '../src/shells/shell.ts';
+import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { NewModelFromTemplateDialog } from '../src/templates/NewModelFromTemplateDialog.tsx';
 import { TemplateManagerDialog } from '../src/templates/TemplateManagerDialog.tsx';
 import { AddPicker } from '../src/touch/AddPicker.tsx';
@@ -185,6 +186,23 @@ const picker = (props: PickerProps = {}) =>
       {...props}
     />,
   );
+/** The same before the folders of the model are read, which come at a press. */
+function PickerBeforeFolders(props: PickerProps) {
+  const [foldersRead, setFoldersRead] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setFoldersRead(true);
+        }}
+      >
+        The folders come
+      </button>
+      {picker({ ...props, foldersRead })()}
+    </>
+  );
+}
 const viewPicker = () => (
   <ViewPicker
     modelId={MODEL}
@@ -907,6 +925,18 @@ describe('a dialog that a place opened before it could not be read again (#596)'
       ok: 'OK',
     },
     {
+      // Over the picker of the views, on the screen of the touch shell.
+      show: () => {
+        window.location.hash = `#/models/${MODEL}`;
+        switchShell('touch');
+        return <App />;
+      },
+      open: () => press('New View'),
+      reads: /\/search\?/,
+      dialog: 'New View',
+      ok: 'Create',
+    },
+    {
       ...specializations,
       open: async () => {
         await partner();
@@ -1097,6 +1127,22 @@ describe('a menu that is open as its list could not be read again (#596)', () =>
     rows();
     await settled();
     expect(add).toHaveBeenCalledOnce();
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it('creates what was asked for in that picker once its list and the folders are both read', async () => {
+    const create = vi.fn(() => true);
+    const { client } = renderWithProviders(<PickerBeforeFolders onCreate={create} />);
+    await search('Find or name an element', 'client', 'Client, Business Actor');
+    fireEvent.click(screen.getByRole('button', { name: '"client" as Grouping' }));
+    const answer = failReads(/\/search\?/);
+    await readAgain(client);
+    expect(notes()).toHaveLength(1);
+    fireEvent.click(screen.getByText('The folders come'));
+    await settled();
+    expect(create).not.toHaveBeenCalled();
+    answer();
+    await readAgain(client);
     expect(create).toHaveBeenCalledOnce();
   });
 

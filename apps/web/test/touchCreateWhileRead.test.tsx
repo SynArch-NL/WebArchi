@@ -7,6 +7,7 @@
 // or left with its screen, it makes nothing.
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { Query } from '@tanstack/react-query';
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { recentTypes } from '../src/touch/newEntries.ts';
+import { failReads } from './failingReads.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import { gate } from './gate.ts';
@@ -162,6 +164,9 @@ async function settled() {
   await longEnoughToSend();
 }
 
+/** The reads of the list of the picker, and not those of the folders that a test holds. */
+const VIEWS_READ = { predicate: ({ queryKey }: Query) => queryKey.includes('search') };
+
 describe('a new view while the folders are read (#598)', () => {
   /** The sheet of New View, from the picker of the views. */
   async function openSheet() {
@@ -169,22 +174,26 @@ describe('a new view while the folders are read (#598)', () => {
     fireEvent.click(await within(picker).findByRole('button', { name: 'New View' }));
     return screen.findByRole('dialog', { name: 'New View' });
   }
-  /** New View asked for with a name and a viewpoint, while the folders are read. */
-  async function askForView() {
+  /** The sheet with a name typed. */
+  async function sheetWithName() {
     window.location.hash = `#/models/${MODEL}`;
     switchShell('touch');
-    renderWithProviders(<App />);
+    const { client } = renderWithProviders(<App />);
     const sheet = await openSheet();
-    fireEvent.change(within(sheet).getByRole('textbox', { name: 'Name' }), {
-      target: { value: 'Landscape' },
-    });
+    const name = within(sheet).getByRole('textbox', { name: 'Name' });
+    fireEvent.change(name, { target: { value: 'Landscape' } });
+    return { client, sheet, name };
+  }
+  /** New View asked for with a name and a viewpoint, while the folders are read. */
+  async function askForView() {
+    const { client, sheet } = await sheetWithName();
     fireEvent.change(within(sheet).getByRole('combobox', { name: 'Viewpoint' }), {
       target: { value: 'layered' },
     });
     const create = within(sheet).getByRole('button', { name: 'Create' });
     fireEvent.click(create);
     expect(within(sheet).getByRole('status').textContent).toBe(VIEW_WAITS);
-    return { sheet, create };
+    return { client, sheet, create };
   }
   const created = {
     type: 'createView',
@@ -247,12 +256,7 @@ describe('a new view while the folders are read (#598)', () => {
   it('is asked for by Enter in the name, once, also by a second Enter while it waits', async () => {
     const sent = recordOperations();
     const folders = holdFolders();
-    window.location.hash = `#/models/${MODEL}`;
-    switchShell('touch');
-    renderWithProviders(<App />);
-    const sheet = await openSheet();
-    const name = within(sheet).getByRole('textbox', { name: 'Name' });
-    fireEvent.change(name, { target: { value: 'Landscape' } });
+    const { sheet, name } = await sheetWithName();
     fireEvent.keyDown(name, { key: 'Enter' });
     expect(within(sheet).getByRole('status').textContent).toBe(VIEW_WAITS);
     fireEvent.keyDown(name, { key: 'Enter' });
@@ -263,6 +267,43 @@ describe('a new view while the folders are read (#598)', () => {
     expect(sent[0]).toMatchObject(created);
     await settled();
     expect(sent).toHaveLength(1);
+  });
+
+  it('waits for the views too, when the picker could not read them again (#596)', async () => {
+    const sent = recordOperations();
+    const folders = holdFolders();
+    const { client, sheet } = await askForView();
+    const answer = failReads(/\/search\?/);
+    await act(() => client.refetchQueries(VIEWS_READ));
+    folders.answer();
+    await settled();
+    expect(within(sheet).getByRole('alert').textContent).toContain('The app-api is starting');
+    expect(sent).toEqual([]);
+    answer();
+    await act(() => client.refetchQueries(VIEWS_READ));
+    await waitFor(() => {
+      expect(sent[0]).toMatchObject(created);
+    });
+  });
+
+  it('is not asked for by Enter while the views could not be read again (#596)', async () => {
+    const sent = recordOperations();
+    const { client, sheet, name } = await sheetWithName();
+    const answer = failReads(/\/search\?/);
+    await act(() => client.refetchQueries(VIEWS_READ));
+    expect((await within(sheet).findByRole('alert')).textContent).toContain('The app-api is');
+    fireEvent.keyDown(name, { key: 'Enter' });
+    expect(within(sheet).queryByRole('status')).toBeNull();
+    // Without the picker, which another view closes, the sheet goes by nothing of it.
+    await showOtherView();
+    expect(within(sheet).queryByRole('alert')).toBeNull();
+    answer();
+    await settled();
+    expect(sent).toEqual([]);
+    fireEvent.keyDown(name, { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent[0]).toMatchObject(created);
+    });
   });
 
   it('waits on over another view, as it is the model that gets the new one', async () => {

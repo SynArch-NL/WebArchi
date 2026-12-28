@@ -3,7 +3,8 @@
 // in the model's folder of views, with the name typed or Archi's default name. The viewpoint is set
 // at once on the new view (`setViewpoint`), as the classic shell sets it in the view's properties
 // afterwards: Archi's New ArchiMate View has none. While the folders of the model are still being
-// read, the sheet waits for them with what was asked for (`createWhenRead.ts`, #598).
+// read, the sheet waits for them with what was asked for (`createWhenRead.ts`, #598). While the views of
+// the picker that opened it could not be read again, no view is created (`KeptContent.tsx`, #596).
 
 import { defaultName, getAllViewpoints } from '@webarchi/core';
 import { nameText } from '@webarchi/editing';
@@ -11,6 +12,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
+import { NotReadAgain, useKept } from '../KeptContent.tsx';
 import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
 import { useCreateWhenRead } from './createWhenRead.ts';
@@ -53,14 +55,18 @@ export function NewView({
       setChoice(NOTHING_CHOSEN);
     }
   }, [open]);
+  const kept = useKept();
   const { ask, waiting, refused } = useCreateWhenRead({
     modelId,
-    foldersRead,
+    ready: foldersRead && !kept,
     open,
     create: onCreate,
     notRead: (message) => t('touch.views.notCreated', { message }),
   });
   const create = () => {
+    if (kept) {
+      return;
+    }
     ask({
       viewType: choice.viewType,
       // One line, without what XML cannot hold, as every name of the touch shell.
@@ -111,11 +117,12 @@ export function NewView({
               {refused}
             </p>
           )}
+          <NotReadAgain dialog />
           <div className={cls('objectActions', 'dialogActions')}>
             <button type="button" className={cls('action')} onClick={onClose}>
               {t('touch.views.cancel')}
             </button>
-            <button type="button" className={cls('primary')} onClick={create}>
+            <button type="button" className={cls('primary')} disabled={kept} onClick={create}>
               {t('touch.views.create')}
             </button>
           </div>

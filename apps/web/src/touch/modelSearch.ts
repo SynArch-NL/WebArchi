@@ -14,7 +14,7 @@ import type { SearchNode, SearchResponse } from '@webarchi/app-api-client';
 import { searchParams, NO_FILTER, type TreeFilter } from '@webarchi/editing';
 import { useMemo } from 'react';
 
-import { panelReads, type PanelReads } from '../api/panelReads.ts';
+import { laterFailures, panelReads, type PanelReads } from '../api/panelReads.ts';
 import { searchPagesQuery } from '../api/queries.ts';
 
 /** The most matches that one answer of the search holds (the app-api's MAX_SEARCH_LIMIT). */
@@ -32,6 +32,11 @@ export interface ModelSearch {
   readonly search: UseInfiniteQueryResult<InfiniteData<SearchResponse>>;
   /** What the picker shows of a failure of that read, but one of the next matches (`moreFailed`). */
   readonly reads: PanelReads;
+  /**
+   * Why the list could not be read again, whatever the answer: for a creation that was asked for in the
+   * picker, and for the sheet that it opened (#596).
+   */
+  readonly later: readonly Error[];
   /** Every match of the filter read so far, without the name; empty while it is read. */
   readonly all: readonly SearchNode[];
   /** The matches whose names hold the text typed, of those read so far. */
@@ -128,11 +133,13 @@ export function useModelSearch(
   }
   const { data, error, fetchStatus } = search;
   const moreFailed = error !== null && ofNext.has(error) ? error : undefined;
-  const reads = panelReads({ data, error: moreFailed === undefined ? error : null, fetchStatus });
+  const last = { data, error: moreFailed === undefined ? error : null, fetchStatus };
+  const reads = panelReads(last);
   const busy = search.isFetching || reads.unanswered.length > 0;
   return {
     search,
     reads,
+    later: laterFailures(last),
     all: every,
     shown,
     limited,
