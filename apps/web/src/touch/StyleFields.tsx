@@ -53,7 +53,9 @@ function ColourField({ control, readOnly }: { control: ColourStyle; readOnly: bo
   const id = useId();
   const colour = control.value ?? control.shown;
   const label = plain(control.label);
-  const picker = useColourPicker(label, colour, control.onColour);
+  const picker = useColourPicker(label, colour, control.onColour, {
+    version: control.versions,
+  });
   return (
     <Field label={label} htmlFor={id}>
       <div className={cls('colourRow')}>

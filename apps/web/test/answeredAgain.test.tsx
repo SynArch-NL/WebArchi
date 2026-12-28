@@ -19,6 +19,7 @@ import { SessionGate } from '../src/session/SessionGate.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
+import { renameResult } from './fixtures/operations.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { refused } from './mocks/handlers.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
@@ -533,6 +534,52 @@ describe('the model tree while the app-api does not answer (#580)', () => {
     await pass(READ_AGAIN_MS);
     expect(titles()).toContain('Views');
     expect(titles()).not.toContain('Layered View');
+  });
+
+  it('shows what changed meanwhile also when an own edit is answered before the model (#596)', async () => {
+    const lastChange = (at: string) => ({
+      by: 'https://synarch.nl/id/user/any',
+      at,
+      operation: 'any',
+    });
+    let last = lastChange('2026-12-26T10:00:00.000Z');
+    await classicView();
+    const figure = document.querySelector(`[data-view="${LAYERED}"] svg [data-id="4071"]`);
+    const [, x, y] =
+      /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '') ?? [];
+    const at = { bubbles: true, button: 0, clientX: Number(x) + 12, clientY: Number(y) + 12 };
+    for (const type of ['pointerdown', 'pointerup']) {
+      act(() => {
+        figure?.dispatchEvent(new PointerEvent(type, at));
+      });
+    }
+    fireEvent.click(await screen.findByRole('tab', { name: 'Appearance' }));
+    const opacity = await screen.findByLabelText('Fill Opacity');
+    const pass = holdClock();
+    stopAnswering();
+    await refuseStream();
+    answerAgain();
+    server.use(
+      http.get('*/api/models/:modelId', () =>
+        HttpResponse.json({ ...fixtures.model, lastChange: last }),
+      ),
+      http.get('*/api/models/:modelId/concepts/1337', () =>
+        HttpResponse.json({ ...fixtures.concepts['1337'], name: 'Theirs', version: 'v-theirs' }),
+      ),
+      http.post('*/api/models/:modelId/operations', () => {
+        last = lastChange('2026-12-26T10:00:05.000Z');
+        return HttpResponse.json({ ...renameResult, versions: [], lastChange: last });
+      }),
+    );
+    // An edit after which only its view is read again.
+    fireEvent.input(opacity, { target: { value: '100' } });
+    fireEvent.change(opacity);
+    await settled();
+    fireEvent.click(screen.getByRole('tab', { name: 'Main' }));
+    const name = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name:' });
+    expect(name.value).toBe('Client');
+    await pass(READ_AGAIN_MS);
+    expect(name.value).toBe('Theirs');
   });
 
   it('takes the rows of a folder away that is gone, and selects the folder in their place', async () => {

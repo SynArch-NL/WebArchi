@@ -24,14 +24,18 @@ function Swatch({
 }: {
   colour: string | undefined;
   of: string;
-  onColour: (colour: string) => void;
+  onColour: (colour: string, version: string | undefined) => void;
 }) {
-  const picker = useColourPicker('Colour', colour, onColour, of);
+  const picker = useColourPicker('Colour', colour, onColour, {
+    of,
+    version: `v of ${colour ?? ''}`,
+  });
   return <input ref={picker} type="color" aria-label="Colour" defaultValue={NO_COLOUR} />;
 }
 
 function showSwatch(colour: string | undefined) {
   const chosen: string[] = [];
+  const versions: (string | undefined)[] = [];
   const client = new QueryClient();
   const swatch = (of: string) => (
     <QueryClientProvider client={client}>
@@ -39,8 +43,9 @@ function showSwatch(colour: string | undefined) {
         <Swatch
           colour={colour}
           of={of}
-          onColour={(each) => {
+          onColour={(each, version) => {
             chosen.push(`${of} ${each}`);
+            versions.push(version);
           }}
         />
       </EditingProvider>
@@ -50,6 +55,7 @@ function showSwatch(colour: string | undefined) {
   const picker = screen.getByLabelText<HTMLInputElement>('Colour');
   return {
     chosen,
+    versions,
     picker,
     /** The click that opens the picker, by the mouse, the keyboard, or a program. */
     open: () => {
@@ -129,6 +135,17 @@ describe('the colour picker behind a swatch (#305)', () => {
     expect(picker.value).toBe('#222222');
     close();
     expect(chosen).toEqual(['first #222222']);
+  });
+
+  it('gives a choice the version of the colour on which it began, also one that is reported alone (#596)', () => {
+    const { versions, picker, move, close, store } = showSwatch('#111111');
+    move('#222222');
+    store('#333333');
+    close();
+    store('#444444');
+    picker.value = '#555555';
+    close();
+    expect(versions).toEqual(['v of #111111', 'v of #444444']);
   });
 
   it('shows another object its own colour, and leaves the one before what was chosen for it (#571)', () => {

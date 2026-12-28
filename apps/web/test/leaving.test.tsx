@@ -66,6 +66,7 @@ const REGISTRATION = '4079';
 
 const CONCEPT_GONE = { statusCode: 404, message: 'No concept 1337', code: 'ConceptNotFound' };
 const OBJECT_GONE = { statusCode: 404, message: 'No object 1337', code: 'ObjectNotFound' };
+const CONFLICT = { statusCode: 409, message: 'Changed since', code: 'ConflictingChange' };
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -564,8 +565,8 @@ describe.each(FIELDS)('$name that is typed when its field goes (#571)', (each) =
   });
 });
 
-/** Someone else changed the value of each of the fields for Client. */
-function changedByAnother() {
+/** Someone else changed the value of each of the fields for Client, or of those of another figure. */
+function changedByAnother(figure = CLIENT) {
   const theirs = {
     alpha: 10,
     fillColor: '#00ff00',
@@ -585,9 +586,9 @@ function changedByAnother() {
       const read = JSON.parse(
         JSON.stringify(fixtures.views[LAYERED]),
         (_key, value: { readonly id?: unknown } | null) =>
-          value?.id === CLIENT ? { ...value, ...theirs } : value,
+          value?.id === figure ? { ...value, ...theirs } : value,
       ) as ViewContent;
-      return HttpResponse.json({ ...read, versions: { ...versions, [CLIENT]: 'v-theirs' } });
+      return HttpResponse.json({ ...read, versions: { ...versions, [figure]: 'v-theirs' } });
     }),
   );
 }
@@ -926,6 +927,57 @@ describe('what was left in a panel that could not be read again (#596)', () => {
     expect(field.value).toBe(name);
   });
 
+  it('is sent at the version that it was typed on, also when something else of its object changed', async () => {
+    const { answer } = await leftName();
+    const sent = operations(CONFLICT);
+    server.use(
+      http.get(`*/api/models/${MODEL}/concepts/${client.id}`, () =>
+        HttpResponse.json({ ...client, documentation: 'Theirs', version: 'v-theirs' }),
+      ),
+    );
+    answer();
+    await returnToWindow();
+    await expectSent(sent, { type: 'rename', name: 'Customer', ...onClient });
+    expect(notices()).toEqual([expect.stringContaining('was changed since it was read')]);
+  });
+
+  it.each(['back', 'Escape'])(
+    'is dropped with the notice by %s in the touch shell',
+    async (key) => {
+      const sent = operations();
+      const { press, openSheet } = await showTouch();
+      press(CLIENT);
+      const sheet = within(await openSheet('Details'));
+      for (const [name, text] of [
+        ['Name', 'Customer'],
+        ['Value of Owner', 'Marketing'],
+      ] as const) {
+        const field = await sheet.findByLabelText<HTMLInputElement>(name);
+        const before = field.value;
+        type(field, text);
+        const answer = failReads(/\/(concepts|views)\/\d+$/);
+        await returnToWindow();
+        fireEvent.keyDown(field, { key: 'Enter' });
+        if (key === 'Escape') {
+          fireEvent.keyDown(field, { key });
+        } else {
+          await act(async () => {
+            window.history.back();
+            await new Promise((moved) => {
+              setTimeout(moved, 20);
+            });
+          });
+        }
+        expect(field.value).toBe(before);
+        expect(notices()).toContain(dropped(`${name} "${text}"`));
+        answer();
+        await returnToWindow();
+      }
+      expect(notices()).toHaveLength(2);
+      await expectSent(sent);
+    },
+  );
+
   it('applies over the name that was applied just before the read failed', async () => {
     const sent = operations();
     await showClassic('Main');
@@ -1165,6 +1217,30 @@ describe('what is typed for several objects (#571)', () => {
         expected: versions[stays],
       });
       expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
+
+  it.each(['touch', 'classic'])(
+    'sends a colour that was left at the versions of when it was chosen, in the %s shell (#596)',
+    async (shell) => {
+      const sent = operations(CONFLICT);
+      let field: HTMLElement;
+      if (shell === 'touch') {
+        ({ field } = await typedForBoth('Fill Colour', '#123456'));
+      } else {
+        await showClassic('Appearance', [clientFigure, insurantFigure]);
+        field = await screen.findByLabelText('Choose Fill Colour');
+        type(field, '#123456');
+      }
+      const answer = failReads(/\/(concepts|views)\/\d+$/);
+      await returnToWindow();
+      fireEvent.change(field);
+      // The one that the control does not show.
+      changedByAnother(INSURANT);
+      answer();
+      await returnToWindow();
+      await expectSent(sent, both({ type: 'setFormat', formats: { fillColor: '#123456' } }));
+      expect(notices()).toEqual([expect.stringContaining('was changed since it was read')]);
     },
   );
 

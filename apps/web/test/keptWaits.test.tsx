@@ -434,6 +434,13 @@ function operations() {
   );
   return sent;
 }
+const colourPicker = () => {
+  const found = document.querySelector<HTMLInputElement>('input[type="color"]');
+  if (found === null) {
+    throw new Error('No colour picker');
+  }
+  return found;
+};
 /** Makes an edit elsewhere, which is answered once the test says so. */
 function editElsewhere() {
   const { passed, open } = gate();
@@ -647,6 +654,123 @@ describe('what has no control of its own in a panel that could not be read again
       cleanup();
     }
   });
+
+  it.each([
+    {
+      goes: 'another cell',
+      go: () => fireEvent.doubleClick(screen.getByRole('cell', { name: 'site' })),
+      opens: 'Property name',
+    },
+    {
+      goes: 'the name of its row',
+      go: () => fireEvent.keyDown(screen.getByRole('row', { name: /owner/ }), { key: 'Enter' }),
+      opens: 'Property name',
+    },
+    {
+      goes: 'the same cell, beside its field',
+      go: () => {
+        const field = screen.getByRole('combobox', { name: 'Property value' });
+        fireEvent.doubleClick(field.parentElement ?? field);
+        expect(field).toHaveProperty('value', 'noor');
+      },
+      opens: 'Property value',
+    },
+    {
+      goes: 'New',
+      go: () => fireEvent.click(screen.getByRole('button', { name: 'New' })),
+      then: { type: 'addProperty', expected: 'v1' },
+    },
+    {
+      goes: 'New Multiple...',
+      go: () => {
+        fireEvent.click(screen.getByRole('button', { name: 'New Multiple...' }));
+        expect(screen.queryByRole('combobox')).toBeNull();
+      },
+    },
+    {
+      goes: 'Sort',
+      go: () => fireEvent.click(screen.getByRole('button', { name: 'Name' })),
+      then: { type: 'sortProperties', expected: 'v1' },
+    },
+    {
+      goes: 'Remove',
+      go: () => {
+        fireEvent.click(screen.getByRole('row', { name: /site/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      },
+      then: { type: 'removeProperty', index: 0, expected: 'v1' },
+    },
+  ])(
+    'applies a cell that was left as the user goes to $goes while an edit elsewhere is under way',
+    async ({ go, opens, then }) => {
+      const { sent, answer } = await leftCell();
+      const open = editElsewhere();
+      await answer();
+      go();
+      if (opens !== undefined) {
+        expect(screen.getByRole('combobox', { name: opens }).isConnected).toBe(true);
+      }
+      open();
+      await settled();
+      expect(sent).toMatchObject([
+        { type: 'rename' },
+        applied,
+        ...(then === undefined ? [] : [then]),
+      ]);
+      expect(sent).toHaveLength(then === undefined ? 2 : 3);
+      expect(notices()).toEqual([]);
+    },
+  );
+
+  it('goes on with a cell in which a word is chosen by a double click', async () => {
+    const { cell, answer } = await leftCell();
+    await answer();
+    fireEvent.doubleClick(screen.getByRole('cell', { name: 'noor' }));
+    const again = screen.getByRole<HTMLInputElement>('combobox', { name: 'Property value' });
+    fireEvent.input(again, { target: { value: 'noor and mila' } });
+    fireEvent.doubleClick(again);
+    expect(again.value).toBe('noor and mila');
+    expect(cell.isConnected).toBe(false);
+  });
+
+  it.each([
+    { by: 'its own colour, which is as it was', next: 'Value Stream', theirs: undefined },
+    { by: 'its own colour, which is another', next: 'Value Stream', theirs: '#00ff00' },
+    { by: 'its own colour, and not that of the next', next: 'Resource *', theirs: undefined },
+  ])(
+    'judges a default colour that was left by $by, as the user chooses $next',
+    async ({ next, theirs }) => {
+      const { answer } = await kept({
+        ...sheetOf('the Colours tab of the model'),
+        show: () => classic(MODEL, 'model', 'ArchimateModel', false, <Elsewhere />),
+        use: () => {
+          fireEvent.click(screen.getByRole('option', { name: 'Capability' }));
+          fireEvent.input(colourPicker(), { target: { value: '#ff0000' } });
+        },
+      });
+      const sent = operations();
+      fireEvent.change(colourPicker());
+      const open = editElsewhere();
+      if (theirs !== undefined) {
+        const appearance = { ...fixtures.model.appearance, fillColours: { Capability: theirs } };
+        server.use(
+          http.get(`*/api/models/${MODEL}`, () =>
+            HttpResponse.json({ ...fixtures.model, version: 'v-theirs', appearance }),
+          ),
+        );
+      }
+      await answer();
+      fireEvent.click(screen.getByRole('option', { name: next }));
+      open();
+      await settled();
+      const colour = {
+        type: 'setAppearanceDefaults',
+        defaults: { fillColours: { Capability: '#ff0000' } },
+      };
+      expect(sent).toMatchObject([{ type: 'rename' }, ...(theirs === undefined ? [colour] : [])]);
+      expect(notices()).toEqual(theirs === undefined ? [] : [dropped('Capability "#ff0000"')]);
+    },
+  );
 
   it('keeps the sheet of the model waiting while another edit puts its last change in the model', async () => {
     const lastChange = { by: 'a-user', at: '2026-12-28T10:00:00.000Z', operation: 'rename' };
@@ -932,20 +1056,43 @@ describe('a model tree that is filtered and could not be read again (#596)', () 
     expect(sent).toMatchObject([NAMED]);
   });
 
-  it('tells of a name whose row is not in the answer, as another row is renamed', async () => {
+  const renameAnother = (name: string) => {
+    fireEvent.click(row(name));
+    fireEvent.keyDown(row(name), { key: 'F2' });
+    expect(screen.getByRole('textbox', { name: 'New name' })).toHaveProperty('value', name);
+  };
+
+  it.each([
+    { and: 'is applied', gone: false },
+    { and: 'is told of when the app-api finds it gone', gone: true },
+  ])('a name whose row is not in the answer $and, as another row is renamed', async ({ gone }) => {
     const { sent, field, answer } = await leftRename(nothing);
     customerNow();
     await answer();
     expect(field.isConnected).toBe(false);
+    if (gone) {
+      server.use(
+        http.post('*/api/models/:modelId/operations', () =>
+          refused(404, 'ObjectNotFound', 'No concept 521'),
+        ),
+      );
+    }
+    renameAnother('Customer File');
+    await settled();
+    expect(sent).toMatchObject(gone ? [] : [NAMED]);
+    expect(notices()).toEqual(gone ? told : []);
+  });
+
+  it('applies a name that was left as another row is renamed, while an edit elsewhere is under way', async () => {
+    const { sent, answer } = await leftRename();
+    const open = editElsewhere();
+    await answer();
+    renameAnother('Customer File');
+    open();
+    await settled();
+    expect(sent).toMatchObject([{ name: 'Bank' }, NAMED]);
+    expect(sent).toHaveLength(2);
     expect(notices()).toEqual([]);
-    fireEvent.click(row('Customer File'));
-    fireEvent.keyDown(row('Customer File'), { key: 'F2' });
-    expect(screen.getByRole('textbox', { name: 'New name' })).toHaveProperty(
-      'value',
-      'Customer File',
-    );
-    expect(notices()).toEqual(told);
-    expect(sent).toEqual([]);
   });
 
   it('goes on with a name that was left and is typed on, while an edit elsewhere is under way', async () => {
@@ -993,8 +1140,9 @@ describe('a model tree that is filtered and could not be read again (#596)', () 
     expect(sent).toEqual([]);
   });
 
-  it('opens a hundred views that were asked for, as that edits nothing', async () => {
-    const matches = Array.from({ length: 100 }, (_each, at) => {
+  /** The tree filtered to as many views, `View 0` and on. */
+  async function views(count: number) {
+    const matches = Array.from({ length: count }, (_each, at) => {
       const name = `View ${String(at)}`;
       return {
         id: name,
@@ -1006,19 +1154,48 @@ describe('a model tree that is filtered and could not be read again (#596)', () 
         path: [],
       };
     });
+    const versions = [{ target: { kind: 'view', id: 'View 0' }, version: 'v0' }];
     server.use(
       http.get(`*/api/models/${MODEL}/search`, () =>
-        HttpResponse.json({ total: 100, matches, folders: [] }),
+        HttpResponse.json({ total: count, matches, folders: [] }),
+      ),
+      http.get(`*/api/models/${MODEL}/versions`, () =>
+        HttpResponse.json({ items: versions, missing: [] }),
       ),
     );
     const { client } = renderWithProviders(
       <WorkbenchProvider access={OWNER} modelId={MODEL}>
         <TreePanel />
+        <Notices />
       </WorkbenchProvider>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     filterBy('view');
     await waitFor(() => row('View 99'));
+    return client;
+  }
+
+  it('applies a name whose row was scrolled out of sight, as another row is renamed', async () => {
+    const sent = operations();
+    await views(400);
+    fireEvent.click(row('View 0'));
+    fireEvent.keyDown(row('View 0'), { key: 'F2' });
+    const field = screen.getByRole('textbox', { name: 'New name' });
+    fireEvent.input(field, { target: { value: 'Buyer' } });
+    const box = field.closest('[role="tree"]')?.parentElement ?? document.body;
+    box.scrollTop = 4000;
+    fireEvent.scroll(box);
+    await waitFor(() => {
+      expect(field.isConnected).toBe(false);
+    });
+    renameAnother('View 300');
+    await settled();
+    expect(sent).toMatchObject([{ type: 'rename', name: 'Buyer', expected: 'v0' }]);
+    expect(notices()).toEqual([]);
+  });
+
+  it('opens a hundred views that were asked for, as that edits nothing', async () => {
+    const client = await views(100);
     fireEvent.click(row('View 0'));
     fireEvent.click(row('View 99'), { shiftKey: true });
     fireEvent.keyDown(row('View 99'), { key: 'Enter' });

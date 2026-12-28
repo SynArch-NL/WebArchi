@@ -41,6 +41,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import { laterFailures } from '../../api/panelReads.ts';
@@ -140,6 +141,15 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       void run(label, operation);
     }
   };
+  /**
+   * Ends the cell before an edit of the rows is asked for (`Leave`), as the press on a button does by its
+   * blur; one that was left while the panel could not be read again may still be open.
+   */
+  const leaveCell = () => {
+    flushSync(() => {
+      setEditing(undefined);
+    });
+  };
 
   // After New, the name of the new row is edited once the row is there, which the write's answer
   // may hold for seconds; its editor takes the focus, unless the user moved it on meanwhile
@@ -186,8 +196,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       }
       return;
     }
-    ended.current = current;
-    setEditing(undefined);
+    cancelCell();
     const row = current.shown;
     const change = current.column === 'key' ? { key: current.text } : { value: current.text };
     const unchanged =
@@ -231,7 +240,8 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   /** Ends the cell without applying it. */
   const cancelCell = () => {
     ended.current = editing;
-    setEditing(undefined);
+    // Another one that is opened meanwhile stays, as when this one goes with that (`Leave`).
+    setEditing((now) => (now === editing ? undefined : now));
   };
   const leftCell: LeftField = {
     held: heldInCell,
@@ -256,6 +266,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     if (operation === undefined) {
       return;
     }
+    leaveCell();
     setPendingNew({ at, count: rows.length, from: focusNow() });
     void run(t('editing.labels.addProperty'), operation).then((result) => {
       // A refused New has no row to edit; a later growth of the table is not its row.
@@ -265,16 +276,23 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     });
   };
 
+  const addMultiple = () => {
+    leaveCell();
+    setAdding(true);
+  };
+
   const removeChosen = () => {
     if (kept) {
       return;
     }
+    leaveCell();
     setSelected(new Set());
     apply(t('editing.labels.removeProperty'), removeRows(owners, chosen));
   };
 
   const sort = () => {
     if (single !== undefined) {
+      leaveCell();
       apply(t('editing.labels.sortProperties'), sortRows(single));
     }
   };
@@ -402,6 +420,10 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
           commitCell();
         }}
         onClick={(event) => {
+          event.stopPropagation();
+        }}
+        onDoubleClick={(event) => {
+          // It chooses a word, and does not open the cell again.
           event.stopPropagation();
         }}
       />
@@ -539,7 +561,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
                             startEdit(index, column);
                           }}
                         >
-                          {editingHere ? <Leave {...leftCell} /> : null}
+                          {editingHere ? <Leave of={editing.shown} {...leftCell} /> : null}
                           {editingHere ? cellEditor(column) : text}
                         </td>
                       );
@@ -565,14 +587,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
         <button type="button" className={styles.tool} disabled={kept} onClick={newRow}>
           {t('properties.table.new')}
         </button>
-        <button
-          type="button"
-          className={styles.tool}
-          disabled={kept}
-          onClick={() => {
-            setAdding(true);
-          }}
-        >
+        <button type="button" className={styles.tool} disabled={kept} onClick={addMultiple}>
           {t('properties.table.newMultiple')}
         </button>
         <button
@@ -612,7 +627,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
             if (id === 'new') {
               newRow();
             } else if (id === 'newMultiple') {
-              setAdding(true);
+              addMultiple();
             } else if (id === 'manage') {
               openPropertiesManager();
             } else {

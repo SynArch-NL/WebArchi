@@ -1130,9 +1130,12 @@ export function EditingProvider({
       remote(EVERYTHING_READ);
     }
   });
+  // While the read has no answer, an own edit puts its last change there: not one that was read (#596).
   useEffect(() => {
-    known.current = lastChange;
-  }, [lastChange]);
+    if (!isRefetchError) {
+      known.current = lastChange;
+    }
+  }, [lastChange, isRefetchError]);
 
   /** The notices as they are now, also before they are drawn (`droppedTyping.ts`). */
   const showing = useRef<readonly Notice[]>([]);

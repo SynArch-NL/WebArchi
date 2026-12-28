@@ -75,7 +75,7 @@ export function ColoursTab({
         set(withColour(chosen, colour));
       }
     },
-    chosen,
+    { of: chosen },
   );
   const editChosen = (item: string) => {
     const element = picker.current;

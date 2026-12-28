@@ -66,12 +66,7 @@ export function useNumberField(
       commit(entered);
     }
   };
-  const giveUpTyping = () => {
-    if (underWay()) {
-      giveUp();
-    }
-  };
-  useTyping(typed, {
+  const giveUpTyping = useTyping(typed, {
     held: () => {
       const number = underWay() ? wholeNumberWithin(text, min, max) : undefined;
       return number !== undefined && changes(number) ? { field: label, text } : undefined;
@@ -79,7 +74,7 @@ export function useNumberField(
     leave: () => {
       leave(text);
     },
-    giveUp: giveUpTyping,
+    giveUp,
     left,
     stands,
   });

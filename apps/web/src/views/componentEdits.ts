@@ -90,8 +90,9 @@ type SingleOperation = Extract<Operation, { type: 'compound' }>['operations'][nu
 /**
  * Applies formats to every selected component that has them, under the command's label: one
  * `setFormat`, or a compound of them for several components. An edit of a draft (a typed number, a
- * font dialog) passes the versions that its controls showed when it began, so that a change by
- * someone else read meanwhile conflicts rather than being overwritten (`useFormatDraft`).
+ * colour, a font dialog) passes the versions that its controls showed when it began, so that a change by
+ * someone else read meanwhile conflicts rather than being overwritten (`useFormatDraft`; a colour's are
+ * kept by its picker, `model/colourPicker.ts`).
  */
 export function useFormatEdit(selection: FormatSelection): (
   label: string,

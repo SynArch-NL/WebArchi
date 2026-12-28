@@ -3,9 +3,9 @@
 // it edits the stored name of one object; Enter or leaving the field applies it, Escape cancels
 // it; line breaks and characters that XML cannot hold are left out; an unchanged name makes no
 // edit. The version that the rename expects is read when the rename starts. A name that is typed as the
-// tree goes, or as it could not be read again, follows the rule of the fields (`model/leaving.ts`). The
-// classic shell's model tree renames with it; the touch shell renames an object in its details
-// (`useRenameSelection` of `propertyEdits.ts`).
+// tree goes, as it could not be read again, or as another row is renamed, follows the rule of the fields
+// (`model/leaving.ts`). The classic shell's model tree renames with it; the touch shell renames an object
+// in its details (`useRenameSelection` of `propertyEdits.ts`).
 
 import { useQueryClient } from '@tanstack/react-query';
 import { nameText } from '@webarchi/editing';
@@ -39,7 +39,7 @@ export function useInlineRename(input: InlineRenameInput) {
   const { t } = useTranslation();
   const { modelId } = input;
   const client = useQueryClient();
-  const { run, report, dropTyping } = useEditingActions();
+  const { run, report, leaving, fieldGoes } = useEditingActions();
   const kept = useKept();
   const [renaming, setRenaming] = useState<Renaming | undefined>(undefined);
   // The rename under way, also for a blur that comes after Enter has ended it.
@@ -57,27 +57,6 @@ export function useInlineRename(input: InlineRenameInput) {
       ? undefined
       : { field: t('workbench.tree.renameField'), text: current.value };
   }, [t]);
-
-  const start = useCallback(
-    /** `known`: the version as an edit just answered it, such as the create of a new object. */
-    (item: TreeItem, rowId: string, known?: Expected) => {
-      if (!canRename(item)) {
-        return;
-      }
-      const expected =
-        known === undefined ? readExpected(modelId, client, [item]) : Promise.resolve([known]);
-      // A failed read shows when the rename is applied.
-      expected.catch(() => undefined);
-      const name = nameOf(item);
-      // One whose row went as it was typed takes no part any more.
-      const before = held();
-      if (before !== undefined) {
-        dropTyping(before);
-      }
-      update({ id: rowId, original: name, value: name, expected });
-    },
-    [modelId, client, held, dropTyping],
-  );
 
   const change = useCallback((value: string) => {
     const current = session.current;
@@ -98,22 +77,47 @@ export function useInlineRename(input: InlineRenameInput) {
       return;
     }
     const label = t('editing.labels.rename');
+    const goes = fieldGoes();
     current.expected.then(
       ([first]) => {
-        if (first !== undefined) {
-          void run(label, {
-            type: 'rename',
-            target: first.target,
-            name: current.value,
-            expected: first.expected,
-          });
+        if (first === undefined) {
+          return;
+        }
+        const { target, expected } = first;
+        const send = () =>
+          void run(label, { type: 'rename', target, name: current.value, expected });
+        if (goes === undefined) {
+          send();
+        } else {
+          leaving(send, goes);
         }
       },
       (error: unknown) => {
         report(label, error);
       },
     );
-  }, [run, report, t, kept]);
+  }, [run, report, leaving, fieldGoes, t, kept]);
+
+  const start = useCallback(
+    /** `known`: the version as an edit just answered it, such as the create of a new object. */
+    (item: TreeItem, rowId: string, known?: Expected) => {
+      if (!canRename(item)) {
+        return;
+      }
+      const expected =
+        known === undefined ? readExpected(modelId, client, [item]) : Promise.resolve([known]);
+      // A failed read shows when the rename is applied.
+      expected.catch(() => undefined);
+      const name = nameOf(item);
+      // The name before is left as the user goes on to another one, also when its row is out of sight.
+      const before = held();
+      if (before !== undefined) {
+        leaving(commit, before);
+      }
+      update({ id: rowId, original: name, value: name, expected });
+    },
+    [modelId, client, held, leaving, commit],
+  );
 
   /** The rename as a field that can go; `nameNow` answers the name that its row has now. */
   const field = (nameNow: () => string): LeftField => ({
