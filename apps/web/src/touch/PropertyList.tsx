@@ -337,7 +337,7 @@ function Cell({
   onFocus?: () => void;
   onCommit: (text: string, at: RowAt) => void;
 }) {
-  const { draft, change, commit, leave, giveUp } = useDraft(value, at, onCommit);
+  const { draft, change, commit, leave, giveUp } = useDraft(label, value, at, onCommit);
   return (
     <input
       ref={inputRef}

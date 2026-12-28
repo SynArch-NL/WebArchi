@@ -97,6 +97,7 @@ import { markDeleted } from '../model/lostAccess.ts';
 import { sessionNow } from '../session/session.ts';
 import { AddedObjects } from './addedObjects.ts';
 import { AskedOrder, turnIn, type AskedEdit, type Turn, type ViewOrders } from './askedOrder.ts';
+import { forgetDropped, useDroppedTyping, type Typing } from './droppedTyping.ts';
 import {
   HistorySteps,
   ShownEdits,
@@ -173,13 +174,15 @@ export interface EditingActions {
     asked?: AskedEdit,
   ) => Promise<OperationResult | undefined>;
   /**
-   * Calls `apply`, in which a field that goes applies what it held (`model/leaving.ts`, #571). The
-   * edits that it makes ask for the user's access as it is now, and show no message when the app-api
-   * finds that their object is gone: the user entered nothing, and the object went by itself.
+   * Calls `apply`, in which a field that goes applies what it held, `typing` (`model/leaving.ts`,
+   * #571). When the user may only read by now, or the app-api finds that the object is gone, the notice
+   * is that of a text that is dropped, and not of a refused edit: the user entered nothing.
    */
-  readonly leaving: (apply: () => void) => void;
-  /** Whether the edit being made now is that of a field that goes (`leaving`). */
-  readonly fieldGoes: () => boolean;
+  readonly leaving: (apply: () => void, typing: Typing) => void;
+  /** What the field held that goes, when the edit being made now is that of one (`leaving`). */
+  readonly fieldGoes: () => Typing | undefined;
+  /** Tells of what was typed in a field that went without an edit (`editing/droppedTyping.ts`). */
+  readonly dropTyping: (typing: Typing) => void;
   /**
    * Checks an edit with the app-api's dry run before it runs, as a question that asks first needs
    * (the views that a reconnect changes, what a delete takes along): once the edits handed over so
@@ -1099,7 +1102,9 @@ export function EditingProvider({
     },
     [life],
   );
+  const dropTyping = useDroppedTyping(notify);
   const dismiss = useCallback((id: number) => {
+    forgetDropped();
     setNotices((current) => current.filter((notice) => notice.id !== id));
   }, []);
 
@@ -1147,13 +1152,13 @@ export function EditingProvider({
   /** The access as it is now: a field that goes makes its edit by a render from before. */
   const mayEdit = useRef(canEdit);
   mayEdit.current = canEdit;
-  const going = useRef(false);
-  const leaving = useCallback((apply: () => void) => {
-    going.current = true;
+  const going = useRef<Typing | undefined>(undefined);
+  const leaving = useCallback((apply: () => void, typing: Typing) => {
+    going.current = typing;
     try {
       apply();
     } finally {
-      going.current = false;
+      going.current = undefined;
     }
   }, []);
   const fieldGoes = useCallback(() => going.current, []);
@@ -1168,7 +1173,11 @@ export function EditingProvider({
       asked?: AskedEdit,
     ) => {
       const goes = fieldGoes();
-      if (!(goes ? mayEdit.current : canEdit)) {
+      if (goes !== undefined && !mayEdit.current) {
+        dropTyping(goes);
+        return undefined;
+      }
+      if (goes === undefined && !canEdit) {
         notify(translate.current('workbench.readOnly'));
         return undefined;
       }
@@ -1189,15 +1198,30 @@ export function EditingProvider({
         };
         return await inTurn(start, behind);
       } catch (error: unknown) {
+        if (refused?.(error) === true) {
+          return undefined;
+        }
         // Of several objects, the others did not get the edit either, which the message then says.
-        const objectGone = goes && operation.type !== 'compound' && isMissing(error);
-        if (refused?.(error) !== true && !objectGone) {
+        if (goes !== undefined && operation.type !== 'compound' && isMissing(error)) {
+          dropTyping(goes);
+        } else {
           notify(failureText(label, error, translate.current));
         }
         return undefined;
       }
     },
-    [stack, notify, canEdit, fieldGoes, inTurn, waitsNow, askedOrder, objects, shownEdits],
+    [
+      stack,
+      notify,
+      dropTyping,
+      canEdit,
+      fieldGoes,
+      inTurn,
+      waitsNow,
+      askedOrder,
+      objects,
+      shownEdits,
+    ],
   );
   const step = useCallback(
     async (which: 'undo' | 'redo') => {
@@ -1270,6 +1294,7 @@ export function EditingProvider({
       run,
       leaving,
       fieldGoes,
+      dropTyping,
       dryRun: check,
       takeDropped,
       lastAnswerAt,
@@ -1294,6 +1319,7 @@ export function EditingProvider({
       run,
       leaving,
       fieldGoes,
+      dropTyping,
       check,
       takeDropped,
       lastAnswerAt,

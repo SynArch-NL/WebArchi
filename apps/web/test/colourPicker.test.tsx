@@ -26,7 +26,7 @@ function Swatch({
   of: string;
   onColour: (colour: string) => void;
 }) {
-  const picker = useColourPicker(colour, onColour, of);
+  const picker = useColourPicker('Colour', colour, onColour, of);
   return <input ref={picker} type="color" aria-label="Colour" defaultValue={NO_COLOUR} />;
 }
 

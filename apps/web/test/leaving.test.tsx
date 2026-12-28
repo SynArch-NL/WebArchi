@@ -2,7 +2,7 @@
 
 // What was typed or chosen in a field and is not applied yet when the field goes (#571), in both
 // shells: it applies once, to what it was typed for, when the user went to something else, and not
-// when the field goes for another reason (`model/leaving.ts`). A press on another object changes the
+// when the field goes for another reason, which a notice tells (`model/leaving.ts`). A press on another object changes the
 // selection before the field loses the focus, so no test here lets the field be left first, as
 // `fireEvent.blur` would: the touch shell gets the press on the figure itself, and the classic panel
 // the selection that such a press makes. The order of a real browser is held by the GUI flows of
@@ -16,15 +16,17 @@ import { StrictMode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
+import { lastDropped } from '../src/editing/droppedTyping.ts';
 import {
   EditingProvider,
   useEditingActions,
   useEditingStatus,
 } from '../src/editing/EditingContext.tsx';
 import { ErrorBoundary } from '../src/ErrorBoundary.tsx';
-import { Place, useLeaving } from '../src/model/leaving.ts';
+import { useDraft } from '../src/model/draft.ts';
+import { Place } from '../src/model/leaving.ts';
 import { navigate } from '../src/routing.ts';
-import { signOut, signOutEverywhere } from '../src/session/session.ts';
+import { endSession, signOut, signOutEverywhere } from '../src/session/session.ts';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
@@ -39,6 +41,7 @@ import * as recorded from './fixtures/operations.ts';
 import { session } from './fixtures/session.ts';
 import { gate } from './gate.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
+import { dropped, notices } from './notices.ts';
 import { OWNER, readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { answerNewId, giveNewId, Repair } from './repairId.tsx';
 
@@ -268,10 +271,6 @@ function Notices() {
     </ul>
   );
 }
-const notices = () =>
-  within(screen.getByRole('list', { name: 'Messages' }))
-    .queryAllByRole('listitem')
-    .map((each) => each.textContent);
 
 /** The classic panel at a tab of the first selection, with a button that makes the other one. */
 async function showClassic(
@@ -374,6 +373,7 @@ describe.each(FIELDS)('$name that is typed when its field goes (#571)', (each) =
     press(INSURANT);
     expect(field.isConnected).toBe(false);
     await expectSent(sent, each.operation);
+    expect(notices()).toEqual([]);
     // The other figure shows its own value, and nothing is left for it when it goes too.
     expect((await within(sheet()).findByLabelText(each.touch.field)).isConnected).toBe(true);
     expect(within(sheet()).getByLabelText(each.touch.field)).not.toHaveProperty('value', each.text);
@@ -434,6 +434,7 @@ describe.each(FIELDS)('$name that is typed when its field goes (#571)', (each) =
       await settled();
       press(other);
       await expectSent(sent, each.operation);
+      expect(notices()).toEqual([]);
     },
   );
 
@@ -475,6 +476,15 @@ function mayOnlyRead() {
   });
 }
 
+/** The user may not read the model any more, which the event stream tells. */
+function losesAccess() {
+  const refused = { statusCode: 403, message: 'No access', code: 'Forbidden' };
+  server.use(http.get(`*/api/models/${MODEL}`, () => HttpResponse.json(refused, { status: 403 })));
+  act(() => {
+    FakeEventSource.opened.at(-1)?.emit('access', {});
+  });
+}
+
 describe('what leaves nothing behind when a field goes (#571)', () => {
   /** A field of Client's sheet in the touch shell. */
   async function fieldOfClient(tab: 'Details' | 'Style', name: string) {
@@ -497,6 +507,19 @@ describe('what leaves nothing behind when a field goes (#571)', () => {
     });
     press(INSURANT);
     await expectSent(sent);
+    cleanup();
+
+    // Nor is anything lost with it, so no notice tells of it.
+    const again = await fieldOfClient(tab, name);
+    texts.forEach((text) => {
+      type(again.field, text);
+    });
+    deleted({ figures: [CLIENT] });
+    await waitFor(() => {
+      expect(again.field.isConnected).toBe(false);
+    });
+    await expectSent(sent);
+    expect(notices()).toEqual([]);
   });
 
   it('a number beyond the bounds applies as the nearest one', async () => {
@@ -525,6 +548,7 @@ describe('what leaves nothing behind when a field goes (#571)', () => {
       expect(field.value).toBe(stored);
       press(INSURANT);
       await expectSent(sent);
+      expect(notices()).toEqual([]);
     },
   );
 
@@ -537,6 +561,18 @@ describe('what leaves nothing behind when a field goes (#571)', () => {
     await expectSent(sent, { type: 'rename', name: 'Customer', ...onClient });
   });
 
+  it('tells nothing of a text that was entered, when its field goes by itself before the answer', async () => {
+    const sent = operations();
+    const press = await showClassic('Main', [clientFigure], [], [insurantFigure]);
+    const field = await screen.findByLabelText('Name:');
+    type(field, 'Customer');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    press('Keep what is left');
+    expect(field.isConnected).toBe(false);
+    await expectSent(sent, { type: 'rename', name: 'Customer', ...onClient });
+    expect(notices()).toEqual([]);
+  });
+
   it('Enter is a new line in a text of several lines, and applies it with Ctrl', async () => {
     const sent = operations();
     const { field } = await fieldOfClient('Details', 'Documentation');
@@ -547,7 +583,10 @@ describe('what leaves nothing behind when a field goes (#571)', () => {
     await expectSent(sent, { type: 'setDocumentation', documentation: 'Who buys.', ...onClient });
   });
 
-  it('a text that a refusal gave back stays in its field, and is not sent again', async () => {
+  it.each([
+    { how: 'the user goes', goes: undefined },
+    { how: 'its object is deleted', goes: { figures: [CLIENT] } },
+  ])('a text that a refusal gave back is not sent or told of again when $how', async ({ goes }) => {
     const sent = operations(recorded.fixedFolderError);
     const { press, field } = await fieldOfClient('Details', 'Name');
     type(field, 'Customer');
@@ -557,8 +596,16 @@ describe('what leaves nothing behind when a field goes (#571)', () => {
     // Escape gives up a typing only.
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(field.value).toBe('Customer');
-    press(INSURANT);
+    if (goes === undefined) {
+      press(INSURANT);
+    } else {
+      deleted(goes);
+    }
+    await waitFor(() => {
+      expect(field.isConnected).toBe(false);
+    });
     await expectSent(sent, { type: 'rename', name: 'Customer' });
+    expect(notices()).toEqual([expect.stringContaining('Rename was not done')]);
   });
 
   it.each([
@@ -596,9 +643,8 @@ describe('what leaves nothing behind when a field goes (#571)', () => {
       expect(field.readOnly).toBe(true);
     });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      'You may read this model, not change it.',
-    );
+    await screen.findByRole('alert');
+    expect(notices()).toEqual([dropped('Name "Another model"')]);
     await expectSent(sent);
   });
 
@@ -607,27 +653,46 @@ describe('what leaves nothing behind when a field goes (#571)', () => {
     const rename = { type: 'rename', ...onClient, name: 'Customer' } as Operation;
     function Field() {
       const { run } = useEditingActions();
-      useLeaving(() => void run('Rename', rename));
-      return <p>A field</p>;
+      const { draft, change } = useDraft('Name:', 'Client', '', () => void run('Rename', rename));
+      return (
+        <input
+          value={draft}
+          onChange={(event) => {
+            change(event.currentTarget.value);
+          }}
+        />
+      );
     }
     const queries = new QueryClient();
-    const at = (place: string, canEdit: boolean) => (
+    const at = (place: string, canEdit: boolean, shows = place === 'here') => (
       // As the app runs while it is developed: every effect ends once and begins again.
       <StrictMode>
         <QueryClientProvider client={queries}>
           <EditingProvider modelId={MODEL} canEdit={canEdit}>
             <Notices />
-            <Place at={place}>{place === 'here' ? <Field /> : null}</Place>
+            <Place at={place}>{shows ? <Field /> : null}</Place>
           </EditingProvider>
         </QueryClientProvider>
       </StrictMode>
     );
     const { rerender } = render(at('here', true));
+    type(screen.getByRole('textbox'), 'Customer');
     rerender(at('there', false));
-    expect(notices()).toEqual(['You may read this model, not change it.']);
+    expect(notices()).toEqual([dropped('Name "Customer"')]);
     await expectSent(sent);
     rerender(at('here', true));
+    type(screen.getByRole('textbox'), 'Customer');
     rerender(at('there', true));
+    await expectSent(sent, rename);
+    expect(notices()).toHaveLength(1);
+    // And one that goes where the user stays is told of once.
+    rerender(at('here', true));
+    rerender(at('here', true, false));
+    rerender(at('here', true));
+    expect(notices()).toHaveLength(1);
+    type(screen.getByRole('textbox'), 'Customer');
+    rerender(at('here', true, false));
+    expect(notices().slice(1)).toEqual([dropped('Name "Customer"')]);
     await expectSent(sent, rename);
   });
 });
@@ -750,6 +815,7 @@ describe('what is typed for several objects (#571)', () => {
       type(first, text);
       choose('Keep what is left');
       expect(first.isConnected).toBe(false);
+      expect(notices()).toEqual([dropped(`${name.replace(':', '')} "${text}"`)]);
       await screen.findByLabelText(name);
       choose('Choose another');
       await expectSent(again);
@@ -808,6 +874,16 @@ describe('what is typed for several objects (#571)', () => {
       expect(notices()).toEqual([]);
     },
   );
+
+  it('leaves a property value alone that shows empty for several and that nobody typed', async () => {
+    const sent = operations();
+    const pair = [clientFigure, insurantFigure];
+    const press = await showClassic('Properties', pair, []);
+    fireEvent.doubleClick(await screen.findByRole('cell', { name: '(multiple values)' }));
+    press('Choose another');
+    await expectSent(sent);
+    expect(notices()).toEqual([]);
+  });
 
   it('applies a label expression to the figure of a concept, and not to another figure of it', async () => {
     const sent = operations();
@@ -947,7 +1023,7 @@ describe('what is typed for an object that is deleted meanwhile (#571)', () => {
     { read: 'its own read', gone: { concept: true } },
     { read: 'its own read and that of its view', gone: { concept: true, figures: [CLIENT] } },
     { read: 'the read of its view', gone: { figures: [CLIENT] } },
-  ])('sends nothing and says nothing once $read did not find it', async ({ gone }) => {
+  ])('sends nothing, and tells so once, when $read did not find it', async ({ gone }) => {
     const sent = operations(OBJECT_GONE);
     const { press, openSheet } = await showTouch();
     press(CLIENT);
@@ -958,10 +1034,24 @@ describe('what is typed for an object that is deleted meanwhile (#571)', () => {
       expect(field.isConnected).toBe(false);
     });
     await expectSent(sent);
-    expect(screen.queryByRole('alert')?.textContent ?? '').not.toContain('Rename');
     // Nor when the user goes on after that.
     press(INSURANT);
     await expectSent(sent);
+    expect(notices()).toEqual([dropped('Name "Customer"')]);
+  });
+
+  it('tells of all that goes at once in one notice, on one line and cut when it is long', async () => {
+    const { press, openSheet } = await showTouch();
+    press(CLIENT);
+    const sheet = within(await openSheet('Details'));
+    type(await sheet.findByLabelText('Name'), 'Customer');
+    type(await sheet.findByLabelText('Documentation'), `Who\n${'x'.repeat(75)}\u{1F600}yz`);
+    deleted({ figures: [CLIENT] });
+    await waitFor(() => {
+      expect(notices()).toEqual([
+        dropped(`Name "Customer", Documentation "Who ${'x'.repeat(75)}\u{1F600}…"`),
+      ]);
+    });
   });
 
   it.each([
@@ -985,6 +1075,7 @@ describe('what is typed for an object that is deleted meanwhile (#571)', () => {
     });
     press('Choose another');
     await expectSent(sent);
+    expect(notices()).toEqual([dropped('Documentation "What it holds."')]);
   });
 
   it('sends nothing for a figure that left the view', async () => {
@@ -996,6 +1087,7 @@ describe('what is typed for an object that is deleted meanwhile (#571)', () => {
     await within(sheet()).findByRole('heading', { name: 'Layered View' });
     press(INSURANT);
     await expectSent(sent);
+    expect(notices()).toEqual([dropped('Fill Opacity "100"')]);
   });
 
   it('applies to an object that was brought back, whatever an older read of it answered', async () => {
@@ -1023,7 +1115,7 @@ describe('what is typed for an object that is deleted meanwhile (#571)', () => {
     await expectSent(sent, { type: 'rename', name: 'Customer', ...onClient });
   });
 
-  it('says nothing either when another view opens, or when it is the last one left of several', async () => {
+  it('tells so too when another view opens, or when it is the last one left of several', async () => {
     const sent = operations(OBJECT_GONE);
     const { press, openSheet } = await showTouch();
     press(CLIENT);
@@ -1031,7 +1123,7 @@ describe('what is typed for an object that is deleted meanwhile (#571)', () => {
     await act(() => Promise.resolve());
     openOtherView();
     await expectSent(sent, { type: 'rename', name: 'Customer' });
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices()).toEqual([dropped('Name "Customer"')]);
     cleanup();
 
     server.use(
@@ -1044,7 +1136,7 @@ describe('what is typed for an object that is deleted meanwhile (#571)', () => {
     type(await screen.findByLabelText('Name:'), 'Customer');
     choose('Choose another');
     await expectSent(again, { type: 'rename', name: 'Customer', ...onClient });
-    expect(notices()).toEqual([]);
+    expect(notices()).toEqual([dropped('Name "Customer"')]);
   });
 
   it('tells of it for several, which get no edit when the app-api finds that one is gone', async () => {
@@ -1060,14 +1152,15 @@ describe('what is typed for an object that is deleted meanwhile (#571)', () => {
     expect(screen.getByRole('alert').textContent).toContain('no longer exists');
   });
 
-  it('says nothing when only the app-api finds that it is gone, and tells of any other refusal', async () => {
+  it('tells of the text when only the app-api finds that it is gone, and of any other refusal as ever', async () => {
     const sent = operations(OBJECT_GONE);
     const { press, openSheet, sheet } = await showTouch();
     press(CLIENT);
     type(await within(await openSheet('Details')).findByLabelText('Name'), 'Customer');
     press(INSURANT);
     await expectSent(sent, { type: 'rename', name: 'Customer', ...onClient });
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices()).toEqual([dropped('Name "Customer"')]);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 
     // An edit that is entered is one that the user waits for.
     const field = await within(sheet()).findByLabelText('Name');
@@ -1114,11 +1207,12 @@ describe('a field that goes while the user stays (#571)', () => {
     expect(within(sheet()).getByRole('alert').textContent).toContain('Not now');
     press(INSURANT);
     await expectSent(sent);
+    expect(notices()).toEqual([dropped('Name "Cus"')]);
   });
 
   it.each(FIELDS.filter(({ classic }) => classic.tab === 'Appearance'))(
     'does not hear $name that the browser reports as it takes the field off the page',
-    async ({ classic, text, operation }) => {
+    async ({ classic, touch, text, operation }) => {
       // As Chromium does for the field that holds the focus.
       const remove = Object.getOwnPropertyDescriptor(Node.prototype, 'removeChild')?.value as (
         this: Node,
@@ -1159,16 +1253,17 @@ describe('a field that goes while the user stays (#571)', () => {
       await gone(field);
       expect(reports).toHaveBeenCalled();
       await expectSent(sent, operation);
+      expect(notices()).toEqual([dropped(`${touch.field} "${text}"`)]);
     },
   );
 
-  it('sends nothing, and says nothing, when the user may only read from then on', async () => {
+  it('sends nothing, and tells so, when the user may only read from then on', async () => {
     const { sent, field, press } = await typedName();
     mayOnlyRead();
     await gone(field);
     press(INSURANT);
     await expectSent(sent);
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices()).toEqual([dropped('Name "Cus"')]);
   });
 
   it('sends nothing when the view that it lies over leaves the model', async () => {
@@ -1187,26 +1282,55 @@ describe('a field that goes while the user stays (#571)', () => {
       expect(window.location.hash).toBe(`#/models/${MODEL}`);
     });
     await expectSent(sent);
+    expect(notices().sort()).toEqual(['The view no longer exists.', dropped('Name "Cus"')]);
   });
 
-  it('sends nothing when the user loses the access to the model', async () => {
-    const { sent, field } = await typedName();
-    server.use(
-      http.get(`*/api/models/${MODEL}`, () =>
-        HttpResponse.json(
-          { statusCode: 403, message: 'No access', code: 'Forbidden' },
-          { status: 403 },
-        ),
-      ),
-    );
-    act(() => {
-      FakeEventSource.opened.at(-1)?.emit('access', {});
-    });
-    await waitFor(() => {
-      expect(window.location.hash).toBe('#/');
-    });
-    await gone(field);
-    await expectSent(sent);
+  const LOST = 'You no longer have access to Archisurance.';
+  it.each([
+    { shell: 'touch', text: 'Cus' },
+    { shell: 'classic', text: 'Archi' },
+  ])(
+    'sends nothing when the user loses the access to the model, whose library tells so ($shell)',
+    async (each) => {
+      const sent = operations();
+      if (each.shell === 'touch') {
+        await typedName();
+      } else {
+        window.location.hash = `#/models/${MODEL}`;
+        switchShell('classic');
+        renderWithProviders(<App />);
+        type(await screen.findByLabelText('Name:'), each.text);
+      }
+      losesAccess();
+      expect(await screen.findByText(`${LOST} ${dropped(`Name "${each.text}"`)}`)).toBeTruthy();
+      await expectSent(sent);
+    },
+  );
+
+  it.each([
+    { notice: 'still shows', says: `${LOST} ${dropped('Name "Cus"')}` },
+    { notice: 'was put away', says: LOST },
+    { notice: 'was of an earlier visit to a model', says: LOST },
+  ])('the library tells of a text whose notice $notice: $says', async ({ notice, says }) => {
+    await typedName();
+    deleted({ figures: [CLIENT] });
+    const away = await screen.findByRole('button', { name: 'Dismiss' });
+    const goTo = (hash: string) => {
+      act(() => {
+        window.location.hash = hash;
+        window.dispatchEvent(new Event('hashchange'));
+      });
+    };
+    if (notice.endsWith('away')) {
+      fireEvent.click(away);
+    } else if (notice.endsWith('model')) {
+      goTo('#/');
+      await screen.findByRole('heading', { name: 'Models' });
+      goTo(`#/models/${MODEL}`);
+      await screen.findByRole('button', { name: 'More' });
+    }
+    losesAccess();
+    expect(await screen.findByText(says)).toBeTruthy();
   });
 
   describe('as a screen fails (#328)', () => {
@@ -1256,6 +1380,7 @@ describe('a field that goes while the user stays (#571)', () => {
       expect(screen.getByRole('alert').textContent).toContain(
         'A text that you were still typing is lost',
       );
+      expect(document.body.textContent).not.toContain(dropped('Name "Cus"'));
       await expectSent(sent);
     });
   });
@@ -1269,9 +1394,15 @@ describe('a field that goes while the user stays (#571)', () => {
       ),
     );
     const press = await showClassic('Properties');
-    fireEvent.doubleClick(await screen.findByRole('cell', { name: 'Sales' }));
-    const field = await screen.findByLabelText('Property value');
-    type(field, 'Marketing');
+    const edited = async () => {
+      fireEvent.doubleClick(await screen.findByRole('cell', { name: 'Sales' }));
+      const cell = await screen.findByLabelText('Property value');
+      type(cell, 'Marketing');
+      return cell;
+    };
+    fireEvent.keyDown(await edited(), { key: 'Escape' });
+    expect(notices()).toEqual([]);
+    const field = await edited();
     rows.value = [];
     changedElsewhere('removeProperty');
     await gone(field);
@@ -1281,6 +1412,22 @@ describe('a field that goes while the user stays (#571)', () => {
     await screen.findByRole('cell', { name: 'Finance' });
     expect(screen.queryByLabelText('Property value')).toBeNull();
     press('Choose another');
+    await expectSent(sent);
+    expect(notices()).toEqual([dropped('Property value "Marketing"')]);
+  });
+
+  it('tells of a property row of the touch shell that someone else deleted', async () => {
+    const sent = operations();
+    const { press, openSheet } = await showTouch();
+    press(CLIENT);
+    type(await within(await openSheet('Details')).findByLabelText('Value of Owner'), 'Marketing');
+    server.use(
+      http.get(`*/api/models/${MODEL}/concepts/${client.id}`, () => HttpResponse.json(client)),
+    );
+    changedElsewhere('removeProperty');
+    await waitFor(() => {
+      expect(notices()).toEqual([dropped('Value of Owner "Marketing"')]);
+    });
     await expectSent(sent);
   });
 });
@@ -1377,6 +1524,7 @@ describe('what the app does by itself while something is typed in the touch shel
     navigate({ screen: 'workbench', modelId: MODEL }, true);
     backGivesUp();
     await expectSent(sent);
+    expect(notices()).toEqual(['The view no longer exists.']);
     // The picker of the views waited for the sheet, whose field it would take the focus from.
     close();
     expect(await screen.findByRole('dialog', { name: 'Views' })).toBeTruthy();
@@ -1541,6 +1689,7 @@ describe('what the app does by itself while something is typed in the touch shel
     await settled();
     expect(sent.map(({ type }) => type)).not.toContain('rename');
     expect(sent).toHaveLength(1);
+    expect(notices()).toEqual([dropped(`Name "${HALF}"`)]);
   });
 
   it.each([
@@ -1583,6 +1732,7 @@ describe('what the app does by itself while something is typed in the touch shel
       expect(within(sheet()).queryByDisplayValue(text)).toBeNull();
       press(INSURANT);
       await expectSent(sent, { type: 'addComponents' });
+      expect(notices()).toEqual([dropped(`${name} "${text}"`)]);
     },
   );
 });
@@ -1675,6 +1825,26 @@ describe('a field that goes as the session ends or changes (#571)', () => {
     });
     await settled();
     expect(calls).toEqual([]);
+    expect(document.body.textContent).not.toContain('Cus"');
+    expect(lastDropped()).toBeUndefined();
+    if (now !== undefined) {
+      // Nor does the library of the next user tell of it.
+      await screen.findByRole('button', { name: 'More' });
+      losesAccess();
+      expect(await screen.findByText('You no longer have access to Archisurance.')).toBeTruthy();
+    }
+  });
+
+  it('what was dropped before is forgotten with the session', async () => {
+    const { queries } = await typedWithin();
+    deleted({ figures: [CLIENT] });
+    await waitFor(() => {
+      expect(lastDropped()).toEqual([{ field: 'Name', text: 'Cus' }]);
+    });
+    act(() => {
+      endSession(queries, true);
+    });
+    expect(lastDropped()).toBeUndefined();
   });
 
   /** The classic panel within the gate, until its model is closed. */

@@ -3,8 +3,8 @@
 // it is being typed; so does a reading again after an edit that was not made (the editing's
 // `revision`). The text applies at the version that the field showed when the typing started, so
 // that a change by someone else read meanwhile conflicts rather than being overwritten. A field that
-// goes during a typing applies the text when the user went to something else (`model/leaving.ts`,
-// #571). In the touch shell, back and Escape during a typing end it without applying it (#220).
+// goes during a typing applies the text when the user went to something else, and drops it with a
+// notice otherwise (`model/leaving.ts`, #571). In the touch shell, back and Escape during a typing end it without applying it (#220).
 
 import { useEffect, useRef, useState } from 'react';
 
@@ -26,10 +26,11 @@ export interface Draft {
 }
 
 /**
- * The text of a field that shows `value` of an object read at `version`; `onCommit` applies an
- * edited text at the version that the field showed when the typing started.
+ * The text of the field `label`, which shows `value` of an object read at `version`; `onCommit`
+ * applies an edited text at the version that the field showed when the typing started.
  */
 export function useDraft<Version>(
+  label: string,
   value: string,
   version: Version,
   onCommit: ((text: string, version: Version) => void) | undefined,
@@ -64,7 +65,11 @@ export function useDraft<Version>(
       commit();
     }
   };
-  useTyping(typed, { leave, giveUp });
+  useTyping(typed, {
+    held: () => (typing.current && draft !== value ? { field: label, text: draft } : undefined),
+    leave,
+    giveUp,
+  });
   return {
     draft,
     change: (text) => {

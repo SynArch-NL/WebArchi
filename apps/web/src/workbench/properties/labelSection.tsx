@@ -46,7 +46,11 @@ function LabelExpressionField<Version>({
   preview: PreviewScope;
 }) {
   const { t } = useTranslation();
-  const { draft: text, change, commit } = useDraft(expression, version, onCommit);
+  const {
+    draft: text,
+    change,
+    commit,
+  } = useDraft(t('properties.component.labelExpression'), expression, version, onCommit);
   const { modelId } = useWorkbench();
   const { settled, previewable, rendered } = useLabelPreview({ modelId, text, preview });
   const result = rendered.data;

@@ -114,8 +114,8 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     enabled: editing?.column === 'value',
   });
 
-  // A cell goes with its row, as when another tab removes the property, and its typing ends with it:
-  // nothing is sent, now or when the panel goes (`model/leaving.ts`, #571).
+  // A cell goes with its row, as when another tab removes the property, and its typing ends with it
+  // (`LeaveCell`): it does not come back with a row there.
   if (editing !== undefined && rows[editing.row] === undefined) {
     setEditing(undefined);
   }
@@ -156,15 +156,15 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     }
   };
 
-  /** The edit of a cell that was applied last, which the next render ends. */
-  const applied = useRef<Editing | undefined>(undefined);
+  /** The edit of a cell that was applied or cancelled last, which the next render ends. */
+  const ended = useRef<Editing | undefined>(undefined);
   /** Applies the cell, once, and goes on to the next or previous cell for Tab. */
   const commitCell = (step?: 1 | -1) => {
     const current = editing;
-    if (current === undefined || current === applied.current) {
+    if (current === undefined || current === ended.current) {
       return;
     }
-    applied.current = current;
+    ended.current = current;
     setEditing(undefined);
     const row = current.shown;
     const change = current.column === 'key' ? { key: current.text } : { value: current.text };
@@ -196,10 +196,16 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     }
   };
 
-  // A cell that goes with the panel at a press on another object applies like one that is left.
-  useLeaving(() => {
-    commitCell();
-  });
+  /** What is typed in the cell. A value of several objects that differs shows empty: nobody typed that. */
+  const heldInCell = () => {
+    if (editing === undefined || editing === ended.current) {
+      return undefined;
+    }
+    const { column, shown, text } = editing;
+    return text === (column === 'key' ? shown.key : (shown.value ?? ''))
+      ? undefined
+      : { field: t(`properties.table.${column}Field`), text };
+  };
 
   const newRow = () => {
     const [after] = single === undefined ? [] : chosen.slice(-1);
@@ -342,6 +348,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
             commitCell(event.shiftKey ? -1 : 1);
           } else if (event.key === 'Escape') {
             event.preventDefault();
+            ended.current = editing;
             setEditing(undefined);
           }
         }}
@@ -485,6 +492,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
                             startEdit(index, column);
                           }}
                         >
+                          {editingHere ? <LeaveCell held={heldInCell} leave={commitCell} /> : null}
                           {editingHere ? cellEditor(column) : text}
                         </td>
                       );
@@ -577,6 +585,12 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       ) : null}
     </div>
   );
+}
+
+/** The cell that is edited goes with its row, its tab, or the panel (`model/leaving.ts`, #571). */
+function LeaveCell(cell: Parameters<typeof useLeaving>[0]) {
+  useLeaving(cell);
+  return null;
 }
 
 /**
