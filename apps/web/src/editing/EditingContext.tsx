@@ -13,7 +13,8 @@
 //
 // Another tab's change comes through the model's event stream (ADR-0019) and is read the same way:
 // what its operations can have changed is marked stale and read once the user's own edits and
-// gestures leave the reads free, so that an edit under way keeps its place on the screen.
+// gestures leave the reads free, so that an edit under way keeps its place on the screen. What the stream
+// missed is found by the last change that is known (`knownChange.ts`), and has everything read again.
 //
 // The command stack runs the edits in the order they reach it. A gesture of a view that waits for
 // the view's new objects (ADR-0014, #476), and a drop from the model tree that reads first, reach it
@@ -85,8 +86,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useAnsweredAgain } from '../api/answeredAgain.ts';
-import { followModel, sameChange } from '../api/modelEvents.ts';
+import { followModel, streamOf } from '../api/modelEvents.ts';
 import {
   inTime,
   modelQuery,
@@ -95,7 +95,6 @@ import {
   queryKeys,
   readAgain,
   readKindOf,
-  readQuery,
   readsEnded,
   startAgain,
   viewOfKey,
@@ -113,6 +112,7 @@ import {
   type HistoryView,
   type ShownEdit,
 } from './historySteps.ts';
+import { knownChangeOf } from './knownChange.ts';
 import { ModelEdits, type AwaitedEdit } from './modelEdits.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 import { RelationshipEdits, type GoesBy } from './relationshipEdits.ts';
@@ -692,6 +692,8 @@ export function EditingProvider({
   const [shownEdits] = useState(() => new ShownEdits());
   /** What came into the containers of the open views, by whatever way, or left them (#506, #585). */
   const [objects] = useState(() => new AddedObjects());
+  /** The last change of which everything is read, or asked for (#586). */
+  const [known] = useState(() => knownChangeOf(client, modelId));
   const [{ stack, hold, tryFlush, remote, reread, takeLastChange, life, check }] = useState(() => {
     /** The reads marked stale by the edits since the last flush. */
     let stale: Stale | undefined;
@@ -1059,6 +1061,8 @@ export function EditingProvider({
       // after an edit that adds objects, and after every Undo and Redo, whatever it did (#585).
       const others = step !== 'run' || addsObjects(sent);
       const shownStep = step === 'run' ? undefined : steps.underWay();
+      /** The stream that the request names. */
+      const stream = streamOf(modelId);
       try {
         const result = await applyOperation(modelId, sent);
         const answeredAt = nextEventSequence();
@@ -1077,6 +1081,7 @@ export function EditingProvider({
             objects.changed();
           }
           takeLastChange(result.lastChange);
+          known.own(result.lastChange, stream);
           markStale(sent, viewOfGroup(group), step);
         }
         return result;
@@ -1154,55 +1159,34 @@ export function EditingProvider({
     return life.end;
   }, [life]);
 
-  /**
-   * The last change whose consequences are read or asked for: the one of the model as read, or that of
-   * a `hello` that had everything read again, so that the model's answer after it does not once more.
-   */
-  const known = useRef<ModelDetails['lastChange'] | null>(undefined);
+  /** Someone else's changes may have been missed, and it is not known which. */
+  const readMissed = useCallback(() => {
+    objects.changed();
+    remote(EVERYTHING_READ);
+  }, [objects, remote]);
 
   // The changes that other tabs make (ADR-0019), while the model is open.
   useEffect(
     () =>
       followModel(modelId, {
-        hello: (data, again) => {
-          // A last change other than the one read means that changes were missed: before the
-          // stream opened, or while it was away. Without a read yet, the comparison waits for the
-          // first read, which may have begun before a change that the stream no longer tells.
-          const compare = (read: ModelDetails) => {
-            if (!sameChange(read.lastChange, data.lastChange)) {
-              objects.changed(); // it is not known which changes were missed
-              remote(EVERYTHING_READ);
-              known.current = data.lastChange;
-            } else if (again) {
-              remote(ACCESS_READ);
-            }
-          };
-          const read = client.getQueryData<ModelDetails>(queryKeys.model(modelId));
-          if (read !== undefined) {
-            compare(read);
-            return;
+        // Another last change than the one known: changes were missed as the stream was away or not open yet.
+        hello: ({ lastChange }, again) => {
+          if (known.opened(lastChange)) {
+            readMissed();
+          } else if (again) {
+            remote(ACCESS_READ);
           }
-          // The read under way, not a second one (a restarted read is waited for again); a failed
-          // read shows itself on the workbench.
-          readQuery(client, { ...modelQuery(modelId), staleTime: 'static' }).then(
-            compare,
-            () => undefined,
-          );
         },
         change: (data) => {
           if (mayBringObjects(data.operations)) {
             objects.changed();
           }
-          const before = client.getQueryData<ModelDetails>(queryKeys.model(modelId))?.lastChange;
           takeLastChange(data.lastChange);
+          known.told(data.lastChange);
           remote(readsChangedByTypes(data.operations));
-          // An open stream tells of every change, so this one is known when those before it were. After an
-          // own edit they need not be: someone else's may have come before it while the stream was away.
-          if (sameChange(known.current, before)) {
-            known.current = data.lastChange;
-          }
         },
         access: () => {
+          known.accessTold();
           remote(ACCESS_READ);
         },
         deleted: () => {
@@ -1213,28 +1197,31 @@ export function EditingProvider({
           remote(ACCESS_READ);
         },
       }),
-    [modelId, client, remote, reread, takeLastChange, objects],
+    [modelId, known, readMissed, remote, reread, takeLastChange, objects],
   );
 
-  // When a later read of the model is answered after a failure (#580), its last change is compared
-  // with the one from before, as at the stream's `hello`: the stream was often away meanwhile, and a
-  // `hello` after this answer finds the last change that it brought.
-  const { data: lastChange, isRefetchError } = useQuery({
+  // The first answer about the model is compared as the `hello` is, which may come before it, and so is
+  // the first after a read of it that failed: the stream is often away then too, for longer (#580). Any
+  // other answer says nothing of what else changed, which the next `hello` finds. An own edit that puts its
+  // last change beside the failure is no answer (#596).
+  const {
+    data: lastChange,
+    isRefetchError,
+    errorUpdateCount: failedReads,
+  } = useQuery({
     ...modelQuery(modelId),
     select: (read) => read.lastChange ?? null,
   });
-  useAnsweredAgain(isRefetchError, () => {
-    if (!sameChange(known.current, lastChange)) {
-      objects.changed(); // it is not known which changes were missed
-      remote(EVERYTHING_READ);
-    }
-  });
-  // While the read has no answer, an own edit puts its last change there: not one that was read (#596).
+  /** How many reads of the model had failed before the answer compared last. */
+  const compared = useRef<number>(undefined);
   useEffect(() => {
-    if (!isRefetchError) {
-      known.current = lastChange;
+    if (!isRefetchError && lastChange !== undefined && compared.current !== failedReads) {
+      compared.current = failedReads;
+      if (known.answered(lastChange, failedReads)) {
+        readMissed();
+      }
     }
-  }, [lastChange, isRefetchError]);
+  }, [lastChange, isRefetchError, failedReads, known, readMissed]);
 
   /** The notices as they are now, also before they are drawn (`droppedTyping.ts`). */
   const showing = useRef<readonly Notice[]>([]);
