@@ -539,7 +539,7 @@ describe('Manage Templates', () => {
     // Add Template... again, and Cancel in the file chooser: the browser's `cancel` bubbles.
     fireEvent(chooser, new Event('cancel', { bubbles: true }));
     // Escape that only drops what an input method composes.
-    expect(fireEvent.keyDown(name, { key: 'Escape', isComposing: true })).toBe(true);
+    expect(fireEvent.keyDown(name, { key: 'Escape', keyCode: 229 })).toBe(true);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'OK' }).disabled).toBe(false);
     expect(within(list).getByText('Typed')).toBeTruthy();
     expect(name.value).toBe('Typed');

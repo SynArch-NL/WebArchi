@@ -2,6 +2,8 @@
 
 import { configure } from '@testing-library/react';
 
+import { leaveKeysToInputMethod } from '../src/compositionKeys.ts';
+
 // The longest that a test waits for the screen to reach a state (`waitFor`, `findBy…`). Such a
 // wait is not a guard: it ends as soon as its state is there, and its limit only bounds a test that
 // would otherwise hang. On a busy machine, happy-dom, jsdom, and React render several times slower,
@@ -10,3 +12,8 @@ import { configure } from '@testing-library/react';
 // guards a time (that something does not happen, or happens within a delay of the product) states
 // its own limit and says what it guards.
 configure({ asyncUtilTimeout: 20_000 });
+
+// The keys of an input method do not reach a control, as in the page that `main.tsx` starts (#621).
+if (typeof document !== 'undefined') {
+  leaveKeysToInputMethod();
+}

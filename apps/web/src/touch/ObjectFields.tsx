@@ -72,8 +72,8 @@ export function Field({
 
 /**
  * The keys of a field in which something is typed: Enter applies it, for a text of several lines
- * (`lines`) with Ctrl or Cmd, and Escape gives the typing up. An Escape that ends the composition of a
- * character is not one of the field; the others go on, so that Escape closes a sheet over the page.
+ * (`lines`) with Ctrl or Cmd, and Escape gives the typing up. The Escape goes on, so that it also closes
+ * a sheet over the page.
  */
 export function onFieldKey(
   event: ReactKeyboardEvent,
@@ -82,7 +82,7 @@ export function onFieldKey(
   if (event.key === 'Enter' && (!lines || event.ctrlKey || event.metaKey)) {
     event.preventDefault();
     apply();
-  } else if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+  } else if (event.key === 'Escape') {
     giveUp();
   }
 }
