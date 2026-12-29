@@ -14,7 +14,7 @@
 // loads, as after the return from the sign-in provider, and a sign-out or a sign-in in another tab
 // of the browser.
 
-import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, skipToken, type QueryClient } from '@tanstack/react-query';
 import {
   answered,
   AppApiError,
@@ -33,7 +33,7 @@ import {
 } from '@webarchi/app-api-client';
 
 import { READ_AGAIN_MS } from '../api/answeredAgain.ts';
-import { changesOver } from '../api/changesUnderWay.ts';
+import { changesOver, editsOver } from '../api/changesUnderWay.ts';
 import { api } from '../api/queries.ts';
 import { keepContentOf, onSessionElsewhere } from '../browserStorage.ts';
 import { leaveField } from '../focusMoves.ts';
@@ -41,6 +41,8 @@ import { leaveField } from '../focusMoves.ts';
 export const SESSION_KEY = ['session'] as const;
 /** Under `session`, so that the end of a session keeps it: the methods do not change with it. */
 export const METHODS_KEY = ['session', 'methods'] as const;
+/** Under `session` too: whether an edit may be lost, for the sign-in screen (`editMayBeLost`). */
+const LOST_KEY = ['session', 'editMayBeLost'] as const;
 
 /**
  * The ways to sign in that this installation offers (iteration 20b): the password, the code, the
@@ -174,12 +176,30 @@ function follow(client: QueryClient, before: SessionState | undefined, now: Sess
   if (user === undefined || (before !== undefined && userOf(before) !== user)) {
     dropQueries(client);
   }
+  if (user !== undefined) {
+    client.setQueryData(LOST_KEY, false);
+  }
   keepContentOf(user);
 }
 
 /** Drops a read of the session that is under way: it began before what the page does with it now. */
 function stopReading(client: QueryClient): void {
   void client.cancelQueries({ queryKey: SESSION_KEY, exact: true });
+}
+
+export function editLostOptions() {
+  return queryOptions<boolean>({ queryKey: LOST_KEY, queryFn: skipToken });
+}
+
+/**
+ * An edit of this page was not made, or it is not known to be. Without a signed-in user, from the click on
+ * a sign-out on, its screens are gone and tell nothing: the sign-in screen does (#612). It does not say
+ * what the edit was, as the next user may read it (#571).
+ */
+export function editMayBeLost(client: QueryClient): void {
+  if (client.getQueryData<SessionState>(SESSION_KEY)?.kind !== 'signedIn') {
+    client.setQueryData(LOST_KEY, true);
+  }
 }
 
 /** Puts the session to a state that a call of this page made, and has the web follow it. */
@@ -277,27 +297,51 @@ export function signOutEverywhere(client: QueryClient): void {
 }
 
 /**
+ * How long a sign-out waits for the edits of the page to go out, so that it ends the session however
+ * long they take. An edit needs one second at most, and what it reads first ten (development agreements
+ * §9), so this is as long as a try to sign out gets (`ASK_AGAIN_MS` in Leaving.tsx).
+ */
+const EDITS_GO_OUT_MS = READ_AGAIN_MS;
+
+/**
  * Asks the app-api to end the session, here or everywhere, and throws unless it answered so before
- * `signal` ends the call. A sign-out comes after the changes of this page that are under way: while
- * a call that changes something has no answer yet, the end is asked for once more after it. That
- * wait has no limit of its own, as the browser and the proxy end such a call: `onWait` tells that the
- * app-api has answered and that the wait begins, and `onAsk` that it is over and the next call for the
- * end goes out, which has a limit again.
+ * `signal` ends the call. A sign-out comes after the changes of this page. The `first` try waits for the
+ * edits that are not over, for `EDITS_GO_OUT_MS` at most: one that waits for its turn, or for what it reads,
+ * would come without the session after the end (#612). And while a call that changes something still has no
+ * answer after the end, that is asked for once more after it. This wait has no limit of its own, as the
+ * browser and the proxy end such a call: `onWait` tells that a wait for changes begins, and `onAsk` that it
+ * is over and the next call for the end goes out, which has a limit again.
  */
 export async function askForTheEnd(
   everywhere: boolean,
   signal: AbortSignal,
-  { onWait, onAsk }: { readonly onWait: () => void; readonly onAsk: () => void },
+  {
+    first,
+    onWait,
+    onAsk,
+  }: { readonly first: boolean; readonly onWait: () => void; readonly onAsk: () => void },
 ): Promise<void> {
+  const stopped = new Promise((resolve) => {
+    signal.addEventListener('abort', resolve, { once: true });
+  });
+  // Once the page has gone on without this try, the next call throws without being sent.
+  const waitFor = async (...over: readonly Promise<unknown>[]) => {
+    onWait();
+    await Promise.race([...over, stopped]);
+    onAsk();
+  };
+  const edits = first ? editsOver() : undefined;
+  if (edits !== undefined) {
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    const passed = new Promise((resolve) => {
+      limit = setTimeout(resolve, EDITS_GO_OUT_MS);
+    });
+    await waitFor(edits, passed);
+    clearTimeout(limit);
+  }
   await askOnce(everywhere, signal);
   for (let changes = changesOver(); changes !== undefined; changes = changesOver()) {
-    onWait();
-    const stopped = new Promise((resolve) => {
-      signal.addEventListener('abort', resolve, { once: true });
-    });
-    await Promise.race([changes, stopped]);
-    onAsk();
-    // Once the page has gone on without this try, this throws without a call.
+    await waitFor(changes);
     await askOnce(everywhere, signal);
   }
 }

@@ -2734,11 +2734,17 @@ describe('a field that goes as the session ends or changes (#571)', () => {
     fireEvent.click(await screen.findByRole('button', { name }));
   };
   const COMES = {
-    'the session ended here': async (queries: QueryClient) => {
+    'the session ended by itself': async (queries: QueryClient) => {
+      act(() => {
+        endSession(queries, true);
+      });
+      await screen.findByRole('heading', { name: 'Sign in' });
+    },
+    'the user signs out': async (queries: QueryClient) => {
       act(() => {
         signOut(queries);
       });
-      await screen.findByRole('heading', { name: 'Sign in' });
+      await screen.findByText(/A change of yours is still being stored/);
     },
     'the session is another user’s': async () => {
       sessionIs(other);
@@ -2749,10 +2755,12 @@ describe('a field that goes as the session ends or changes (#571)', () => {
   };
 
   it.each([
-    { waits: 'what it reads first', now: 'the session ended here', sends: false },
+    { waits: 'what it reads first', now: 'the session ended by itself', sends: false },
+    { waits: 'what it reads first', now: 'the user signs out', sends: true },
     { waits: 'what it reads first', now: 'the session is another user’s', sends: false },
     { waits: 'what it reads first', now: 'its model is closed in the same session', sends: true },
     { waits: 'its turn', now: 'the session is another user’s', sends: false },
+    { waits: 'its turn', now: 'the user signs out', sends: true },
     { waits: 'its turn', now: 'its model is closed in the same session', sends: true },
   ] as const)('an edit waits for $waits while $now (sent: $sends)', async (each) => {
     const sent: string[] = [];
@@ -2769,7 +2777,10 @@ describe('a field that goes as the session ends or changes (#571)', () => {
         await held.passed;
         return HttpResponse.json({ ...recorded.renameResult, versions: [], inverse: operation });
       }),
-      http.delete('*/api/session', () => new HttpResponse(null, { status: 204 })),
+      http.delete('*/api/session', () => {
+        sent.push('sign-out');
+        return new HttpResponse(null, { status: 204 });
+      }),
     );
     const { client: queries } = renderWithProviders(
       <SessionGate>
@@ -2790,7 +2801,12 @@ describe('a field that goes as the session ends or changes (#571)', () => {
     expect(sent).toEqual(before);
     await COMES[each.now](queries);
     held.open();
-    const after = [...before, ...(each.sends ? [reads ? 'compound' : 'setDocumentation'] : [])];
+    const after = [
+      ...before,
+      ...(each.sends ? [reads ? 'compound' : 'setDocumentation'] : []),
+      // The end of the session comes after the edit (#612).
+      ...(each.now === 'the user signs out' ? ['sign-out'] : []),
+    ];
     await waitFor(() => {
       expect(sent).toEqual(after);
     });
@@ -2815,8 +2831,6 @@ describe('a field that goes as the session ends or changes (#571)', () => {
     await screen.findByRole('heading', { name: 'Sign in' });
     expect(field.isConnected).toBe(false);
     await settled();
-    expect(calls[0]).toBe('rename');
-    expect(calls.filter((call) => call === 'rename')).toHaveLength(1);
-    expect(calls).toContain('sign-out');
+    expect(calls).toEqual(['rename', 'sign-out']);
   });
 });

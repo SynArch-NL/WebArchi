@@ -2,7 +2,8 @@
 // once the app-api has answered it"; #580), in place of the screens of both shells. The session
 // holds until then, so the page says that the user is still signed in, what that means on a
 // computer that others use, and asks again by itself and by a button. Who chose everywhere can ask
-// for the sign-out of this browser alone in its place. The sign-in screen comes with the answer.
+// for the sign-out of this browser alone in its place. The sign-in screen comes with the answer. The first
+// try lets the edits that wait on the page go out before it asks (#612).
 // Archi has no counterpart.
 //
 // The tries are this component's and go with it: a sign-out or a sign-in in another tab puts the
@@ -26,8 +27,8 @@ interface Tries {
   readonly started: number;
   /** Whether the last one is under way. */
   readonly asking: boolean;
-  /** Whether the app-api answered it, and it waits for the changes of the page that are under way. */
-  readonly answered?: boolean;
+  /** Whether it waits for changes of the page: for the edits first, and for a call after the answer. */
+  readonly waits?: boolean;
   /** Why the last try that ended failed; none while the first is under way. */
   readonly message?: string;
 }
@@ -36,13 +37,13 @@ const oneMore = (tries: Tries): Tries => ({
   ...tries,
   started: tries.started + 1,
   asking: true,
-  answered: false,
+  waits: false,
 });
 
 export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const [{ started, asking, answered = false, message }, setTries] = useState<Tries>({
+  const [{ started, asking, waits = false, message }, setTries] = useState<Tries>({
     started: 1,
     asking: true,
   });
@@ -55,28 +56,29 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
     let next: ReturnType<typeof setTimeout> | undefined;
     const call = new AbortController();
     let limit: ReturnType<typeof setTimeout> | undefined;
-    /** Every call for the end has the limit; the wait for a change between two of them has none. */
+    /** Every call for the end has the limit; no wait for the changes of the page does (`askForTheEnd`). */
     const limited = () => {
       limit = setTimeout(() => {
         call.abort(new Error(t('session.leaving.noAnswer')));
       }, ASK_AGAIN_MS);
     };
-    const waits = (answered: boolean) => {
+    const waitsNow = (now: boolean) => {
       if (!gone) {
-        // The app-api has answered, so what an earlier try said no longer holds.
-        setTries(({ started: tried }) => ({ started: tried, asking: true, answered }));
+        // What an earlier try said no longer holds: only an answer of the app-api leads here after one.
+        setTries(({ started: tried }) => ({ started: tried, asking: true, waits: now }));
       }
     };
     limited();
     void askForTheEnd(all, call.signal, {
+      first: started === 1,
       onWait: () => {
         clearTimeout(limit);
-        waits(true);
+        waitsNow(true);
       },
       onAsk: () => {
         if (!gone) {
           limited();
-          waits(false);
+          waitsNow(false);
         }
       },
     })
@@ -91,7 +93,7 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
             setTries((tries) => ({
               ...tries,
               asking: false,
-              answered: false,
+              waits: false,
               message: messageOf(error),
             }));
             next = setTimeout(() => {
@@ -113,7 +115,7 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
 
   return (
     <main className={styles.centered}>
-      {message === undefined || answered ? null : (
+      {message === undefined || waits ? null : (
         <>
           <div role="alert">
             <h1>{t('session.leaving.heading')}</h1>
@@ -147,7 +149,7 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
         </>
       )}
       <p role="status">
-        {answered ? t('session.leaving.changes') : asking ? t('session.leaving.asking') : null}
+        {waits ? t('session.leaving.changes') : asking ? t('session.leaving.asking') : null}
       </p>
     </main>
   );

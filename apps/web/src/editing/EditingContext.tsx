@@ -86,6 +86,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { useAnsweredAgain } from '../api/answeredAgain.ts';
+import { editAsked } from '../api/changesUnderWay.ts';
 import { followModel, sameChange } from '../api/modelEvents.ts';
 import {
   modelQuery,
@@ -101,7 +102,7 @@ import {
 } from '../api/queries.ts';
 import { markDeleted } from '../model/lostAccess.ts';
 import { sinceNow, type WentOn } from '../model/wentOn.ts';
-import { sessionNow } from '../session/session.ts';
+import { editMayBeLost, sessionNow } from '../session/session.ts';
 import { AddedObjects } from './addedObjects.ts';
 import { AskedOrder, turnIn, type AskedEdit, type Turn, type ViewOrders } from './askedOrder.ts';
 import { useDroppedTyping, type Typing } from './droppedTyping.ts';
@@ -1296,10 +1297,24 @@ export function EditingProvider({
   const turnBehind = useCallback(() => turnIn(waitsNow()), [waitsNow]);
   /** What was asked for, for the turn of an Undo or a Redo. */
   const [askedOrder] = useState(() => new AskedOrder());
+  /** The edits of the views that were handed over (`run`). */
+  const handedOver = useRef(new WeakSet<AskedEdit>());
   const askedIn = useCallback(
-    (owner: object, take: () => Turn, gone: () => void) =>
-      askedOrder.edit(new Map([[owner, take]]), gone),
-    [askedOrder],
+    (owner: object, take: () => Turn, gone: () => void) => {
+      const over = editAsked();
+      const edit = askedOrder.edit(new Map([[owner, take]]), () => {
+        gone();
+        over();
+        // It is handed over in this task, or not at all, as when its question went with the screens.
+        queueMicrotask(() => {
+          if (!handedOver.current.has(edit)) {
+            editMayBeLost(client);
+          }
+        });
+      });
+      return edit;
+    },
+    [askedOrder, client],
   );
   const stepWaitsForAnswer = useCallback(() => {
     const orders = askedOrder.stepsWaitIn();
@@ -1348,6 +1363,9 @@ export function EditingProvider({
       shown?: ShownEdit,
       asked?: AskedEdit,
     ) => {
+      if (asked !== undefined) {
+        handedOver.current.add(asked);
+      }
       const goes = fieldGoes();
       if (goes !== undefined && !mayEdit.current) {
         dropTyping(goes);
@@ -1392,6 +1410,7 @@ export function EditingProvider({
         };
         return await inTurn(start, behind);
       } catch (error: unknown) {
+        editMayBeLost(client);
         if (refused?.(error) === true) {
           return undefined;
         }
@@ -1409,6 +1428,7 @@ export function EditingProvider({
     },
     [
       stack,
+      client,
       life,
       notify,
       dropTyping,
@@ -1457,6 +1477,7 @@ export function EditingProvider({
         };
         await objects.during(start());
       } catch (error: unknown) {
+        editMayBeLost(client);
         notify(failureText('', error, translate.current));
       } finally {
         // Nothing was sent for it: there was nothing to undo or redo.
@@ -1464,7 +1485,7 @@ export function EditingProvider({
         awaited?.end();
       }
     },
-    [stack, life, notify, inTurn, askedOrder, objects, shownEdits],
+    [stack, client, life, notify, inTurn, askedOrder, objects, shownEdits],
   );
   const report = useCallback(
     (label: string, error: unknown) => {
@@ -1472,9 +1493,10 @@ export function EditingProvider({
       if (origin === 'before' && rereadsBefore(error)) {
         reread();
       }
+      editMayBeLost(client);
       notify(failureText(label, error, translate.current, origin));
     },
-    [notify, reread],
+    [client, notify, reread],
   );
   const childrenMayDiffer = useCallback(
     (began: number | undefined) => objects.changedSince(began),

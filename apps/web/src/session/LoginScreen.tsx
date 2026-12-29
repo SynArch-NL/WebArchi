@@ -82,7 +82,14 @@ function loginMessage(error: unknown, t: TFunction, provider: string): string {
 /** Why the code step shows: the user asked for a code, or the address needs its verification. */
 type CodeReason = 'asked' | 'unverified';
 
-export function LoginScreen({ ended }: { readonly ended: boolean }) {
+export function LoginScreen({
+  ended,
+  editLost,
+}: {
+  readonly ended: boolean;
+  /** Whether an edit of the session that ended may not be stored (`editMayBeLost`). */
+  readonly editLost: boolean;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const headingId = useId();
@@ -277,6 +284,11 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
       {ended ? (
         <p role="status" className={styles.notice}>
           {t('session.expired')}
+        </p>
+      ) : null}
+      {editLost ? (
+        <p role="alert" className={styles.error}>
+          {t('session.editLost')}
         </p>
       ) : null}
       {reason === undefined || provider === undefined ? null : (

@@ -2,8 +2,9 @@
 // the screens with the link to a model kept, a wrong password told, the user in the header,
 // signing out, the first sign-in of a made user with the code that verifies its address and the
 // forced change of a given password, and the sign-in by a code mailed instead of a password; and
-// the screens that stay while the app-api does not answer, and a sign-out in such a moment (#580).
-// These tests start without the storage state of the others, but the last three; the codes are read
+// the screens that stay while the app-api does not answer, and a sign-out in such a moment (#580); and
+// a sign-out while an edit waits for the answer to another one, on a copy of Archisurance (#612).
+// These tests start without the storage state of the others, but the last four; the codes are read
 // from the smoke stack's Mailpit.
 
 import { expect, test } from '../test.ts';
@@ -16,7 +17,16 @@ import {
   WEB_URL,
 } from '../auth.ts';
 import { GUI_MAIL_DOMAIN, codeFor } from '../mailpit.ts';
-import { DEMO_MODEL, returnAfterAMinute, stopAnswering, treeRow } from '../support.ts';
+import {
+  DEMO_MODEL,
+  deleteModel,
+  importArchisurance,
+  openModel,
+  returnAfterAMinute,
+  selectClient,
+  stopAnswering,
+  treeRow,
+} from '../support.ts';
 
 test.use({ storageState: SIGNED_OUT });
 
@@ -264,5 +274,62 @@ test.describe('while the app-api does not answer', () => {
     await page.reload();
     await expect(signIn).toBeVisible();
     expect(new URL(page.url()).hash).toBe(`#/models/${DEMO_MODEL}`);
+  });
+});
+
+test.describe('with an edit that waits for the answer to another one', () => {
+  test.use({ storageState: ADMIN_STORAGE_STATE });
+
+  test('ends the session after both are stored, and shows them after the next sign-in (#612)', async ({
+    page,
+    request,
+  }) => {
+    const modelId = await importArchisurance(request);
+    try {
+      await openModel(page, modelId);
+      await selectClient(page);
+      const calls: string[] = [];
+      page.on('request', (call) => {
+        if (call.method() !== 'GET') {
+          calls.push(`${call.method()} ${new URL(call.url()).pathname.split('/').at(-1) ?? ''}`);
+        }
+      });
+      let release: () => void = () => undefined;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route('**/api/models/*/operations', async (route) => {
+        await released;
+        await route.continue();
+      });
+
+      const documentation = page.getByRole('textbox', { name: 'Documentation:' });
+      await documentation.fill('Written before the sign-out.');
+      await documentation.press('Control+Enter');
+      await expect.poll(() => calls).toEqual(['POST operations']);
+      await treeRow(page, 'Front Office', 4).click();
+      await page.keyboard.press('F2');
+      await page.getByRole('textbox', { name: 'New name' }).fill('Client Services');
+      await page.keyboard.press('Enter');
+
+      await page.getByRole('button', { name: 'Signed in as Administrator' }).click();
+      await page.getByRole('menuitem', { name: 'Sign Out', exact: true }).click();
+      await expect(page.getByText('A change of yours is still being stored.')).toBeVisible();
+      expect(calls).toEqual(['POST operations']);
+      release();
+      await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+      expect(calls).toEqual(['POST operations', 'POST operations', 'DELETE session']);
+      await expect(page.getByRole('alert')).toHaveCount(0);
+
+      await page.getByLabel('E-mail address').fill(SMOKE_ADMIN.email);
+      await page.getByLabel('Password').fill(SMOKE_ADMIN.password);
+      await page.getByRole('button', { name: 'Sign in' }).click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
+      await selectClient(page);
+      await expect(documentation).toHaveValue('Written before the sign-out.');
+      await expect(treeRow(page, 'Client Services', 4)).toBeVisible();
+    } finally {
+      await deleteModel(request, modelId);
+    }
   });
 });
