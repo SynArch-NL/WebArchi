@@ -7,7 +7,7 @@ WebArchi itself is licensed under `AGPL-3.0-only` (`LICENSE`, [ADR-0023](docs/ad
 ## Archi
 
 - **Project:** Archi, <https://github.com/archimatetool/archi>
-- **Source version:** the `archi-master/` submodule, upstream commit `fbfa447` ([ADR-0001](docs/adr/0001-archi-source-as-submodule.md))
+- **Source version:** the `archi-master/` submodule, upstream commit `2e3c423`, the release 5.12.1 ([ADR-0001](docs/adr/0001-archi-source-as-submodule.md))
 - **Licence:** MIT
 
 ### Derived parts in WebArchi
@@ -43,8 +43,8 @@ WebArchi itself is licensed under `AGPL-3.0-only` (`LICENSE`, [ADR-0023](docs/ad
 | `packages/notation/src/connection-labels.ts` | `setText`, `setLabelLocator`, `setLabelFontColor`, and `clipTextLabel` of `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/figures/connections/AbstractDiagramConnectionFigure.java` | ported to TypeScript; draw2d's text flow and connection locators are rebuilt from their behaviour without draw2d code |
 | `packages/notation/src/text.ts` | `getDefaultViewOSFontData` of `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/ui/FontFactory.java` and `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/figures/TextPositionDelegate.java` | ported to TypeScript; draw2d's word wrapping and engraved disabled text are rebuilt without draw2d code; the line metrics of Segoe UI at 9 points are measured in Archi's images |
 | `packages/notation/src/scene.ts` | `shouldBeHiddenConnection` of `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/model/DiagramModelUtils.java` (with the default preferences of `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/preferences/PreferenceInitializer.java` and `ConnectionPreferences.java`) and `getDefaultSize` of `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/figures/AbstractContainerFigure.java`, `AbstractDiagramModelObjectFigure.java`, `diagram/DiagramImageFigure.java`, and `diagram/LegendFigure.java` in that folder; the concepts that a legend lists of `update` and `isValid` in `diagram/LegendGraphics.java` in that folder; the image of an object of `getImagePath` in `IconicDelegate.java` in that folder, and the name of a view reference of `getName` in `archi-master/com.archimatetool.model/src/com/archimatetool/model/impl/DiagramModelReference.java`; the ghosting of `refreshFigure` in `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/editparts/AbstractArchimateElementEditPart.java` and of `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/figures/connections/AbstractArchimateConnectionFigure.java`, with `isAllowedDiagramModelComponent` of `archi-master/com.archimatetool.model/src/com/archimatetool/model/viewpoints/ViewpointManager.java` | ported to TypeScript; the grey of disabled draw2d shapes is rebuilt without draw2d code; the layout, paint order, and relative bendpoints of draw2d and GEF are rebuilt without their code |
-| `packages/notation/src/draw.ts` | `createImage` and `getMinimumBounds` of `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/util/DiagramUtils.java` and `getViewportBounds` of `archi-master/com.archimatetool.export.svg/src/com/archimatetool/export/svg/AbstractExportProvider.java`: the area of a view's image, its extent with a margin of 10 | ported to TypeScript; the extent of a draw2d polyline connection is rebuilt without draw2d code |
-| `apps/web/src/views/exportView.ts`, `apps/web/src/workbench/views/ExportMenu.tsx`, and `apps/app-api/src/models/view-image.ts` (the same drawing by the app-api, with the notation's estimated text measure) | "Export View As Image" of `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/util/DiagramUtils.java` and `archi-master/com.archimatetool.export.svg/` | rebuilt on the notation's drawing: SVG, and PNG on white at 100% or 200% |
+| `packages/notation/src/draw.ts` | `getFigureBounds` and `getMinimumBounds` of `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/util/DiagramImageFactory.java` and `getViewportBounds` of `archi-master/com.archimatetool.export.svg/src/com/archimatetool/export/svg/AbstractExportProvider.java`: the area of a view's image, its extent with a margin of 10 | ported to TypeScript; the extent of a draw2d polyline connection is rebuilt without draw2d code |
+| `apps/web/src/views/exportView.ts`, `apps/web/src/workbench/views/ExportMenu.tsx`, and `apps/app-api/src/models/view-image.ts` (the same drawing by the app-api, with the notation's estimated text measure) | "Export View As Image" of `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/util/DiagramImageFactory.java` and `archi-master/com.archimatetool.export.svg/` | rebuilt on the notation's drawing: SVG, and PNG on white at 100% or 200% |
 | `packages/core/src/features.ts` | `putString`, `getString`, and `getFeature` of `src/com/archimatetool/model/impl/FeaturesEList.java` | ported to TypeScript |
 | `packages/core/src/model.ts` (`addDefaultFolders`) | `setDefaults` and `createDefaultFolder` of `src/com/archimatetool/model/impl/ArchimateModel.java` | ported to TypeScript |
 | `packages/archimate-io/src/compatibility.ts` | the handlers in `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/model/compatibility/handlers/` (`FixDefaultSizesHandler`, `Archimate2To3Handler`, `DefaultTextAlignmentHandler`, `OutlineOpacityHandler`, `Archimate32Handler`) in the order of `archi-master/com.archimatetool.editor/plugin.xml`, with the default sizes of the UI providers in `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/ui/factory/` | ported to TypeScript |
@@ -73,7 +73,7 @@ WebArchi itself is licensed under `AGPL-3.0-only` (`LICENSE`, [ADR-0023](docs/ad
 | `packages/core/test/model-checker.test.ts` | `archi-master/tests/com.archimatetool.editor.tests/src/com/archimatetool/editor/model/ModelCheckerTests.java` | test cases translated |
 | `packages/core/test/tree.test.ts` | the case of `testNormaliseNewLineCharacters` in `archi-master/tests/com.archimatetool.editor.tests/src/com/archimatetool/editor/utils/StringUtilsTests.java` | test case translated |
 | `packages/notation/test/geometry.test.ts` | `getAbsoluteBounds` and `getRelativeBounds` of `archi-master/tests/com.archimatetool.editor.tests/src/com/archimatetool/editor/model/DiagramModelUtilsTests.java` | test cases translated |
-| `tests/gui/fixtures/archi-5.5/*/*.png` | The images of every view of Archisurance (`archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate`, as the demo model stores it) and of the kitchen sink, drawn by Archi 5.5.0 (`com.archimatetool.reports`, `HTMLReportExporter`) | made with Archi's command line, unchanged |
+| `tests/gui/fixtures/archi-images/*/*.png` | The images of every view of Archisurance (`archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate`, as the demo model stores it) and of WebArchi's own reference models, drawn by Archi 5.12.1 (`com.archimatetool.reports`, `HTMLReportExporter`) with the font Selawik (below) | made with Archi's command line, unchanged (`pnpm make:archi-images`) |
 | `packages/core/test/features.test.ts` | `archi-master/tests/com.archimatetool.model.tests/src/com/archimatetool/model/impl/FeaturesEListTests.java` | test cases translated |
 | `packages/archimate-io/test/compatibility.test.ts` | `FixDefaultSizesHandlerTests.java`, `ArchiMate2To3HandlerTests.java`, and `OutlineOpacityHandlerTests.java` in `archi-master/tests/com.archimatetool.editor.tests/src/com/archimatetool/editor/model/compatibility/handlers/` | test cases translated |
 | `packages/core/test/images.test.ts`, `packages/archimate-io/test/read.test.ts` | `archi-master/tests/com.archimatetool.editor.tests/src/com/archimatetool/editor/model/impl/ArchiveManagerTests.java` and `archi-master/tests/com.archimatetool.editor.tests/src/com/archimatetool/editor/ui/ImageFactoryTests.java`; the test images and zipped model are read from the submodule, not copied | test cases translated |
@@ -291,4 +291,29 @@ SOFTWARE.
 
 ```text
 This work is licensed under a Creative Commons Attribution 3.0 Unported License.
+```
+
+## Selawik
+
+- **Project:** Selawik, <https://github.com/microsoft/Selawik>
+- **Source version:** release 1.01 (`Selawik_Release.zip`)
+- **Licence:** SIL Open Font License 1.1
+
+### Derived parts in WebArchi
+
+| WebArchi | Selawik source | How |
+| --- | --- | --- |
+| `tests/gui/fixtures/fonts/selawik/selawk.ttf`, `tests/gui/fixtures/fonts/selawik/selawkb.ttf` | the regular and the bold font of the release | unchanged; test fixtures, in no build of the app |
+| `tests/gui/fixtures/archi-images/*/*.png` | the letters of most texts | drawn by Archi with the fonts |
+
+### Licence notice
+
+The whole licence is beside the fonts, in `tests/gui/fixtures/fonts/selawik/LICENSE.txt`.
+
+```text
+Copyright 2015, Microsoft Corporation (www.microsoft.com), with Reserved Font Name Selawik.  All Rights Reserved.  Selawik is a trademark of Microsoft Corporation in the United States and/or other countries.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
 ```

@@ -1,5 +1,5 @@
-// A view as an image, drawn by the app-api (Archi: "Export View As Image…", DiagramUtils and
-// com.archimatetool.export.svg; the web's exportView.ts draws the same in the browser): the scene
+// A view as an image, drawn by the app-api (Archi: "Export View As Image…", DiagramImageFactory
+// and com.archimatetool.export.svg; the web's exportView.ts draws the same in the browser): the scene
 // of the view's read model on the notation, as the editor draws it, as a standalone SVG document.
 // The app-api has no canvas, so the text is measured with the notation's estimate from a sans-serif
 // font's metrics, and a label may break into lines differently from the browser's drawing. The model's images go

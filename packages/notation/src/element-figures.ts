@@ -12,8 +12,9 @@
 //   CapabilityFigure, ValueStreamFigure, CourseOfActionFigure, WorkPackageFigure, PlateauFigure,
 //   GapFigure, and LocationFigure. The grouping's own figure needs the text's width and is in
 //   figures.ts. Each figure puts an image where its `drawIconImage` call puts it: most in their
-//   whole bounds, some in an area or with offsets of their own. Draw2d's precise points, which
-//   round down to whole pixels, are rebuilt (`floorPoint`).
+//   whole bounds, which the offset of a wide line moves in some (`movedImage`), some in an area or
+//   with offsets of their own. Draw2d's precise points, which round down to whole pixels, are
+//   rebuilt (`floorPoint`).
 //
 // These figures draw their outline solid and always, whatever the line style: only the boxes of
 // figure type 0, the motivation octagon, groups, groupings, and notes follow it. Java's integer
@@ -31,6 +32,7 @@ import {
   fillOnly,
   imageRect,
   labelBox,
+  movedBounds,
   onPixels,
   outlineRect,
   paint,
@@ -81,10 +83,17 @@ function figure(
 /** The rectangle of `applyLineWidthOffset` that an own figure positions its image in. */
 const lineRect = (input: FigureInput) => imageRect(input.bounds, input.style.lineWidth);
 
-/** An image in the whole bounds, moved by offsets at its sides. */
-const offsetImage = (input: FigureInput, offsets: Partial<ImageOffsets>): ImagePlacement => ({
-  area: input.bounds,
-  clip: input.bounds,
+/** The whole bounds, which `applyLineWidthOffset` moves with everything that is drawn after it. */
+const movedArea = (input: FigureInput) => movedBounds(input.bounds, input.style.lineWidth);
+
+/**
+ * An image in the whole bounds, by offsets at its sides, for the figures that call
+ * `applyLineWidthOffset` before they draw it: those with their outline on `outlineRect`. A figure
+ * that Archi draws on its bounds as they are (`onPixels`) moves no image and names no placement.
+ */
+const movedImage = (input: FigureInput, offsets: Partial<ImageOffsets> = {}): ImagePlacement => ({
+  area: movedArea(input),
+  clip: movedArea(input),
   offsets: { top: 0, right: 0, bottom: 0, left: 0, ...offsets },
 });
 
@@ -116,7 +125,7 @@ function processFigure(input: FigureInput): Figure {
       : bounds;
   const rect = lineRect(input);
   const band = toInt(rect.height / 5) + 1;
-  const image = offsetImage(input, {
+  const image = movedImage(input, {
     top: band,
     right: -toInt(Math.fround(rect.width * Math.fround(0.2))),
     bottom: -band,
@@ -178,7 +187,7 @@ function serviceFigure(input: FigureInput): Figure {
         width: rect.width - toInt(arc.width / 3),
         height: rect.height - toInt(arc.height / 3),
       },
-      clip: bounds,
+      clip: movedArea(input),
     },
   };
 }
@@ -270,7 +279,7 @@ function nodeImage(input: FigureInput): ImagePlacement {
       width: rect.width - BOX_EDGE,
       height: rect.height - BOX_EDGE,
     },
-    clip: input.bounds,
+    clip: movedArea(input),
     after: 2,
   };
 }
@@ -313,7 +322,7 @@ function deviceFigure(input: FigureInput): Figure {
         width: rect.width - 6,
         height: rect.height - toInt(rect.height / 5) - 6,
       },
-      clip: bounds,
+      clip: movedArea(input),
     },
   );
 }
@@ -362,7 +371,7 @@ function componentFigure(input: FigureInput): Figure {
       rectShape({ x, y: y + 30, width: indent * 2, height: 13 }, paint(style, darker)),
     ],
     labelBox({ ...bounds, x: bounds.x + 18, width: bounds.width - 18 }, style),
-    offsetImage(input, { left: indent * 2 }),
+    movedImage(input, { left: indent * 2 }),
   );
 }
 
@@ -428,7 +437,7 @@ function roleFigure(input: FigureInput): Figure {
   const { x, y, width, height } = outlineRect(input.bounds, style.lineWidth);
   const end = toInt(width / 4);
   const right = x + width - end;
-  return figure(input, [
+  const shapes = [
     pathShape(
       [
         ...arcParts(x, y, end, height, 90, 180),
@@ -438,7 +447,8 @@ function roleFigure(input: FigureInput): Figure {
       paint(style, style.fillColour),
     ),
     pathShape(arcParts(right, y, end, height, 90, 180), strokeOnly(style)),
-  ]);
+  ];
+  return figure(input, shapes, undefined, movedImage(input));
 }
 
 /** Collaboration: two overlapping circles (`CollaborationFigure`). */
@@ -489,7 +499,7 @@ function eventFigure(input: FigureInput): Figure {
   const centreY = y + toInt(height / 2) - 1;
   const arcStart = x + width - indent;
   const lineOffset = style.lineWidth / 2;
-  return figure(input, [
+  const shapes = [
     pathShape(
       [
         'M',
@@ -509,7 +519,8 @@ function eventFigure(input: FigureInput): Figure {
       ],
       paint(style, style.fillColour),
     ),
-  ]);
+  ];
+  return figure(input, shapes, undefined, movedImage(input));
 }
 
 /** Function: a bookmark pointing up (`FunctionFigure`). */
@@ -522,7 +533,7 @@ function functionFigure(input: FigureInput): Figure {
   const rect = lineRect(input);
   const band = toInt(rect.height / 5);
   const position = imagePosition(input);
-  const image = offsetImage(
+  const image = movedImage(
     input,
     position === 0 || position === 2
       ? { top: band }
@@ -648,7 +659,12 @@ function contractFigure(input: FigureInput): Figure {
 function deliverableFigure(input: FigureInput): Figure {
   const style = solid(input.style);
   const rect = outlineRect(input.bounds, style.lineWidth);
-  return figure(input, [pathShape(waveParts(rect, 8, 0), paint(style, style.fillColour))]);
+  return figure(
+    input,
+    [pathShape(waveParts(rect, 8, 0), paint(style, style.fillColour))],
+    undefined,
+    movedImage(input),
+  );
 }
 
 /** Representation: a smaller wave and a band at the top (`RepresentationFigure`). */
@@ -665,6 +681,7 @@ function representationFigure(input: FigureInput): Figure {
       ),
     ],
     belowBand(input, OBJECT_BAND - TEXT_MARGIN - 1),
+    movedImage(input),
   );
 }
 
@@ -750,6 +767,7 @@ function artifactFigure(input: FigureInput): Figure {
     ],
     // Its icon offset counts in figure type 1 too, for the fold.
     textBoxWithIcon(input, 22),
+    movedImage(input),
   );
 }
 
@@ -1084,6 +1102,7 @@ function facilityFigure(input: FigureInput): Figure {
       ),
     ],
     labelBox(input.bounds, style, TEXT_MARGIN, 0),
+    movedImage(input),
   );
 }
 
@@ -1212,7 +1231,7 @@ function resourceFigure(input: FigureInput): Figure {
   const lineTop = y + toInt(height / 5);
   const lineBottom = y + toInt((height * 4) / 5);
   const gap = toInt(width / 6);
-  return figure(input, [
+  const shapes = [
     pathShape(
       [
         'M',
@@ -1299,7 +1318,8 @@ function resourceFigure(input: FigureInput): Figure {
       ],
       strokeOnly(style),
     ),
-  ]);
+  ];
+  return figure(input, shapes, undefined, movedImage(input));
 }
 
 /** Capability: three steps of blocks (`CapabilityFigure`), no top margin. */
@@ -1374,6 +1394,7 @@ function capabilityFigure(input: FigureInput): Figure {
       ),
     ],
     labelBox(input.bounds, style, TEXT_MARGIN, 0),
+    movedImage(input),
   );
 }
 
@@ -1388,7 +1409,7 @@ function valueStreamFigure(input: FigureInput): Figure {
   const rect = lineRect(input);
   const inset = Math.min(toInt(rect.height / 2), toInt(rect.width / 2));
   const position = imagePosition(input);
-  const image = offsetImage(
+  const image = movedImage(
     input,
     position === 0 || position === 6
       ? { left: 10 }
@@ -1870,7 +1891,7 @@ function parallelogramFigure(input: FigureInput, slash: boolean): Figure {
   if (slash) {
     shapes.push(pathShape(['M', x + FLANGE + 20, y, 'L', x + 20, y + height], strokeOnly(style)));
   }
-  return figure(input, shapes);
+  return figure(input, shapes, undefined, movedImage(input));
 }
 
 /** Meaning: a cloud (`MeaningFigure`). */
@@ -1948,7 +1969,7 @@ function valueFigure(input: FigureInput): Figure {
   const top = toInt(rect.height / 6);
   const left = toInt(rect.width / 6);
   const position = imagePosition(input);
-  const image = offsetImage(
+  const image = movedImage(
     input,
     position === 0
       ? { top, left }

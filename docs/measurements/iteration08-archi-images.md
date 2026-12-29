@@ -1,15 +1,15 @@
 # The pixel comparison with Archi, iteration 8
 
-Every view of the reference models, as the workbench exports it as PNG at 100%, against the image that Archi 5.5 drew of it. The acceptance of iteration 8 asks that the difference falls within an agreed tolerance for all views. This file keeps the measurement after each workset that changes the drawing.
+Every view of the reference models, as the workbench exports it as PNG at 100%, against the image that Archi drew of it: Archi 5.5 in the measurements up to iteration 13, and Archi 5.12.1 in the last one (#389). The acceptance of iteration 8 asks that the difference falls within an agreed tolerance for all views. This file keeps the measurement after each workset that changes the drawing.
 
 ## Setup
 
-- **Archi's images:** `tests/gui/fixtures/archi-5.5/`, made with Archi 5.5.0's command line (`--html.createReport`), at scale 1 with a margin of 10; see its README.
+- **Archi's images:** `tests/gui/fixtures/archi-images/`, made with Archi's command line (`--html.createReport`), at scale 1 with a margin of 10; see its README. Every measurement up to iteration 13 is against the images of Archi 5.5.0, drawn on Windows; Archi 5.12.1 drew them again on 2026-12-29 (#389), at the end of this file.
 - **Ours:** the export of workset 2, made by the workbench of the smoke stack in Chromium (`pnpm compare:archi`, `tests/gui/compare/archi-images.spec.ts`). Each view opens by its link, `#/models/<model>/views/<view>`.
-- **The machine:** the development machine, Windows with Segoe UI, the font that Archi draws views with. On another system the text differs.
+- **The machine:** up to iteration 13 the development machine, Windows with Segoe UI, the font that Archi draws views with; on another system the text differs. The last measurement was made otherwise, as its section says.
 - **The measure:** the share of the drawing that differs.
   - Our image may be shifted by up to 4 pixels as a whole; the shift with the fewest differences counts.
-  - A pixel differs when a pixel of either image has no pixel of the other at or next to it whose colour channels are each within 24. The neighbour forgives the anti-aliasing of edges and text, which GDI and the browser do differently.
+  - A pixel differs when a pixel of either image has no pixel of the other at or next to it whose colour channels are each within 24. The neighbour forgives the anti-aliasing of edges and text, which Archi's renderer (GDI on Windows, cairo on Linux) and the browser do differently.
   - The share is of the drawn pixels, those that are not white in either image, so that the white around a view does not dilute it.
 - **The report:** `test-results/archi-images/report.md`, with an image of the differences per view (`<view>.diff.png`, differences in red) and our export (`<view>.ours.png`).
 
@@ -457,3 +457,27 @@ Median 3.80%, largest 12.63% (the sketch view, outside the tolerance).
 | formatting | Figures (`id-view-figures`) | 0, 0 | 6.09% |
 | formatting | Labels (`id-view-labels`) | 0, 0 | 5.20% |
 | formatting | Objects (`id-view-objects`) | 0, 0 | 4.36% |
+
+### The images of Archi 5.12.1 (2026-12-29, issue #389)
+
+The reference images are drawn again by the release of Archi that the pinned source is, 5.12.1, on Linux, with Selawik in place of Segoe UI. What the notation draws is now compared with what the same source draws.
+
+This was not a run of `pnpm compare:archi`. Headless Chromium drew every view from its scene, outside the workbench and without a stack, with the same Selawik under the name Segoe UI, and the function of the comparison counted the differences. So the shares are an indication, and the tolerance of 10% stays as it was agreed; which tolerance holds with the new images, and where the comparison runs, is #388.
+
+Median 3.47%, largest 12.35% (the sketch view, outside the tolerance); all others are below 10%, and no image is shifted. The five largest after the sketch view:
+
+| Model | View | Shift | Differing share |
+| --- | --- | --- | ---: |
+| kitchen-sink | Connection appearance (`id-view-connections`) | 0, 0 | 9.03% |
+| kitchen-sink | Appearance (`id-view-appearance`) | 0, 0 | 8.27% |
+| archisurance | Information Structure View (`3821`) | 0, 0 | 7.89% |
+| kitchen-sink | Relationships (`id-view-relationships`) | 0, 0 | 7.30% |
+| formatting | Connections (`id-view-connections`) | 0, 0 | 7.25% |
+
+- **What the images of Archi 5.5 could not settle:** the legend of the Appearance view is drawn by Archi too, with the same entries at the same places; and the realization of the Relationships view whose bendpoint lies inside its source starts at the source's corner, as WebArchi draws it.
+- **What is left** is mostly text: the browser sets the same font a little wider than Archi, so that some labels break into other lines. Beside it, these differ in the views with formats and relationships:
+  - The arrow head of a wide connection is outlined at the width of the connection here, and at one pixel by Archi (#390).
+  - A line of two pixels lies half a pixel lower here (#390).
+  - The fill of a figure lies half a pixel off here, which shows where the line is translucent or dashed (#390). At a line width of 3 this came with the new release, which fills on whole pixels since it rounds the offset of the line down; at a width of 1, both releases do.
+  - The Connections view of the formatting model is 595 pixels high here and 596 in Archi's image, not explained yet (#390).
+  - The strength of an influence, which Archi adds to its label, is missing here (#654).

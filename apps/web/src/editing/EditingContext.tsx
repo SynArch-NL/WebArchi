@@ -13,7 +13,8 @@
 //
 // Another tab's change comes through the model's event stream (ADR-0019) and is read the same way:
 // what its operations can have changed is marked stale and read once the user's own edits and
-// gestures leave the reads free, so that an edit under way keeps its place on the screen.
+// gestures leave the reads free, so that an edit under way keeps its place on the screen. What the stream
+// missed is found by the last change that is known (`knownChange.ts`), and has everything read again.
 //
 // The command stack runs the edits in the order they reach it. A gesture of a view that waits for
 // the view's new objects (ADR-0014, #476), and a drop from the model tree that reads first, reach it
@@ -52,6 +53,7 @@ import {
   EVERYTHING_READ,
   historyKeeps,
   HistoryStepFailed,
+  EditsMade,
   expectations,
   mayBringObjects,
   OwnVersions,
@@ -60,6 +62,7 @@ import {
   readsChangedBy,
   readsChangedByTypes,
   relationshipsChangedBy,
+  ViewReads,
   type EditInTurn,
   type Executor,
   type Expectation,
@@ -83,8 +86,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useAnsweredAgain } from '../api/answeredAgain.ts';
-import { followModel, sameChange } from '../api/modelEvents.ts';
+import { followModel, streamOf } from '../api/modelEvents.ts';
 import {
   modelQuery,
   newImageVersion,
@@ -92,7 +94,6 @@ import {
   queryKeys,
   readAgain,
   readKindOf,
-  readQuery,
   readsEnded,
   startAgain,
   viewOfKey,
@@ -110,6 +111,8 @@ import {
   type HistoryView,
   type ShownEdit,
 } from './historySteps.ts';
+import { knownChangeOf } from './knownChange.ts';
+import { ModelEdits, type AwaitedEdit } from './modelEdits.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 import { RelationshipEdits, type GoesBy } from './relationshipEdits.ts';
 
@@ -239,6 +242,10 @@ export interface EditingActions {
    * the first. A read of the group's view that began earlier is older than that edit (ADR-0008).
    */
   readonly lastAnswerAt: (group: string) => number | undefined;
+  /** The reads of a view that opens, against its own edits and every Undo and Redo of the model (ADR-0008). */
+  readonly viewReads: () => ViewReads;
+  /** The edits of the model that a view that opens waits for, wherever they are made (#587, #599). */
+  readonly modelEdits: ModelEdits;
   /**
    * Undoes the edit asked for last that is not undone yet: at once when the command stack has it, and
    * in its turn behind it while it still waits in a view (`AskedOrder`). `redo` redoes the last undone
@@ -290,7 +297,7 @@ export interface EditingActions {
   readonly relationshipsStored: (...by: GoesBy) => Promise<boolean>;
   /**
    * A view is open, and follows every Undo and Redo asked for from now on, to show at once what it
-   * leaves (#566); the answer ends that.
+   * leaves (#566), and those that have not ended; the answer ends that.
    */
   readonly followHistory: (view: HistoryView) => () => void;
   /**
@@ -387,9 +394,18 @@ interface Stale {
 const noStale = (): Record<ReadKind, number> =>
   Object.fromEntries(READ_KINDS.map((kind) => [kind, 0])) as Record<ReadKind, number>;
 
-/** The view an edit was made in, from its group (`view:<id>`), if any. */
+/**
+ * A group for the edits made in a view from when it opens until it closes. One that is opened again has
+ * another, so that a refusal of an edit from before drops none that was made in it (#599).
+ */
+export const viewGroup = (viewId: string): string =>
+  `view:${viewId}#${String(nextEventSequence())}`;
+
+/** The view an edit was made in, from its group (`viewGroup`), if any. */
 const viewOfGroup = (group: string | undefined): string | undefined =>
-  group?.startsWith('view:') === true ? group.slice('view:'.length) : undefined;
+  group?.startsWith('view:') === true
+    ? group.slice('view:'.length).replace(/#\d+$/, '')
+    : undefined;
 
 /**
  * How reads marked stale are read again: `read`, at once by what shows them, and every read of
@@ -671,6 +687,8 @@ export function EditingProvider({
   const [shownEdits] = useState(() => new ShownEdits());
   /** What came into the containers of the open views, by whatever way, or left them (#506, #585). */
   const [objects] = useState(() => new AddedObjects());
+  /** The last change of which everything is read, or asked for (#586). */
+  const [known] = useState(() => knownChangeOf(client, modelId));
   const [{ stack, hold, tryFlush, remote, reread, takeLastChange, life, check }] = useState(() => {
     /** The reads marked stale by the edits since the last flush. */
     let stale: Stale | undefined;
@@ -950,8 +968,12 @@ export function EditingProvider({
         dropped.current.set(group, (dropped.current.get(group) ?? 0) + count);
       }
     };
+    /** The Undos and Redos handed over, for the reads of every open view. */
+    const stepsMade = new EditsMade(nextEventSequence);
+    const viewReads = () => new ViewReads(nextEventSequence, stepsMade);
+    const modelEdits = new ModelEdits((view) => letGo.has(view));
     /** The Undos and Redos, as the open views follow them (#566). */
-    const steps = new HistorySteps(dropWaiting);
+    const steps = new HistorySteps(dropWaiting, stepsMade);
     /** An Undo or a Redo is asked for: every open view follows it. */
     const askStep = () => {
       const asked = steps.asked();
@@ -978,6 +1000,7 @@ export function EditingProvider({
     const letReadsGo = (owner: object) => {
       letGo.add(owner);
       tryFlush();
+      modelEdits.look();
       return () => {
         letGo.delete(owner);
       };
@@ -992,6 +1015,8 @@ export function EditingProvider({
       rest,
       queue,
       askStep,
+      viewReads,
+      modelEdits,
       follow: (view: HistoryView) => steps.open(view),
       stepUnread: () => stepped,
       versionsRead,
@@ -1031,9 +1056,12 @@ export function EditingProvider({
       // after an edit that adds objects, and after every Undo and Redo, whatever it did (#585).
       const others = step !== 'run' || addsObjects(sent);
       const shownStep = step === 'run' ? undefined : steps.underWay();
+      /** The stream that the request names. */
+      const stream = streamOf(modelId);
       try {
         const result = await applyOperation(modelId, sent);
         const answeredAt = nextEventSequence();
+        modelEdits.answered(answeredAt);
         if (group !== undefined) {
           answered.current.set(group, answeredAt);
         }
@@ -1048,6 +1076,7 @@ export function EditingProvider({
             objects.changed();
           }
           takeLastChange(result.lastChange);
+          known.own(result.lastChange, stream);
           markStale(sent, viewOfGroup(group), step);
         }
         return result;
@@ -1055,6 +1084,7 @@ export function EditingProvider({
         // The edits of the group that wait behind this one leave the queue now, before the next
         // one starts; the owner of the group hears how many (`takeDropped`).
         const answeredAt = nextEventSequence();
+        modelEdits.answered(answeredAt);
         if (group !== undefined) {
           answered.current.set(group, answeredAt);
           dropWaiting(group);
@@ -1122,55 +1152,34 @@ export function EditingProvider({
     return life.end;
   }, [life]);
 
-  /**
-   * The last change whose consequences are read or asked for: the one of the model as read, or that of
-   * a `hello` that had everything read again, so that the model's answer after it does not once more.
-   */
-  const known = useRef<ModelDetails['lastChange'] | null>(undefined);
+  /** Someone else's changes may have been missed, and it is not known which. */
+  const readMissed = useCallback(() => {
+    objects.changed();
+    remote(EVERYTHING_READ);
+  }, [objects, remote]);
 
   // The changes that other tabs make (ADR-0019), while the model is open.
   useEffect(
     () =>
       followModel(modelId, {
-        hello: (data, again) => {
-          // A last change other than the one read means that changes were missed: before the
-          // stream opened, or while it was away. Without a read yet, the comparison waits for the
-          // first read, which may have begun before a change that the stream no longer tells.
-          const compare = (read: ModelDetails) => {
-            if (!sameChange(read.lastChange, data.lastChange)) {
-              objects.changed(); // it is not known which changes were missed
-              remote(EVERYTHING_READ);
-              known.current = data.lastChange;
-            } else if (again) {
-              remote(ACCESS_READ);
-            }
-          };
-          const read = client.getQueryData<ModelDetails>(queryKeys.model(modelId));
-          if (read !== undefined) {
-            compare(read);
-            return;
+        // Another last change than the one known: changes were missed as the stream was away or not open yet.
+        hello: ({ lastChange }, again) => {
+          if (known.opened(lastChange)) {
+            readMissed();
+          } else if (again) {
+            remote(ACCESS_READ);
           }
-          // The read under way, not a second one (a restarted read is waited for again); a failed
-          // read shows itself on the workbench.
-          readQuery(client, { ...modelQuery(modelId), staleTime: 'static' }).then(
-            compare,
-            () => undefined,
-          );
         },
         change: (data) => {
           if (mayBringObjects(data.operations)) {
             objects.changed();
           }
-          const before = client.getQueryData<ModelDetails>(queryKeys.model(modelId))?.lastChange;
           takeLastChange(data.lastChange);
+          known.told(data.lastChange);
           remote(readsChangedByTypes(data.operations));
-          // An open stream tells of every change, so this one is known when those before it were. After an
-          // own edit they need not be: someone else's may have come before it while the stream was away.
-          if (sameChange(known.current, before)) {
-            known.current = data.lastChange;
-          }
         },
         access: () => {
+          known.accessTold();
           remote(ACCESS_READ);
         },
         deleted: () => {
@@ -1181,28 +1190,31 @@ export function EditingProvider({
           remote(ACCESS_READ);
         },
       }),
-    [modelId, client, remote, reread, takeLastChange, objects],
+    [modelId, known, readMissed, remote, reread, takeLastChange, objects],
   );
 
-  // When a later read of the model is answered after a failure (#580), its last change is compared
-  // with the one from before, as at the stream's `hello`: the stream was often away meanwhile, and a
-  // `hello` after this answer finds the last change that it brought.
-  const { data: lastChange, isRefetchError } = useQuery({
+  // The first answer about the model is compared as the `hello` is, which may come before it, and so is
+  // the first after a read of it that failed: the stream is often away then too, for longer (#580). Any
+  // other answer says nothing of what else changed, which the next `hello` finds. An own edit that puts its
+  // last change beside the failure is no answer (#596).
+  const {
+    data: lastChange,
+    isRefetchError,
+    errorUpdateCount: failedReads,
+  } = useQuery({
     ...modelQuery(modelId),
     select: (read) => read.lastChange ?? null,
   });
-  useAnsweredAgain(isRefetchError, () => {
-    if (!sameChange(known.current, lastChange)) {
-      objects.changed(); // it is not known which changes were missed
-      remote(EVERYTHING_READ);
-    }
-  });
-  // While the read has no answer, an own edit puts its last change there: not one that was read (#596).
+  /** How many reads of the model had failed before the answer compared last. */
+  const compared = useRef<number>(undefined);
   useEffect(() => {
-    if (!isRefetchError) {
-      known.current = lastChange;
+    if (!isRefetchError && lastChange !== undefined && compared.current !== failedReads) {
+      compared.current = failedReads;
+      if (known.answered(lastChange, failedReads)) {
+        readMissed();
+      }
     }
-  }, [lastChange, isRefetchError]);
+  }, [lastChange, isRefetchError, failedReads, known, readMissed]);
 
   /** The notices as they are now, also before they are drawn (`droppedTyping.ts`). */
   const showing = useRef<readonly Notice[]>([]);
@@ -1340,13 +1352,16 @@ export function EditingProvider({
         shownEdits.keep(edit, shown);
       }
       let ended: (() => void) | undefined;
+      /** For the views that open meanwhile: until it is handed over, it waits in the views that it is behind. */
+      const awaited = life.modelEdits.began(behind.keys());
       /** The operation, once it is made: none that is made in its turn adds objects or relationships. */
       let made = typeof operation === 'function' ? undefined : operation;
       try {
-        // The view that made it counts its new objects itself, but not once it is closed and opened
-        // again (#506).
+        // One that adds objects counts for every view: an import (#506), and a view's own for a drop
+        // after it, which connects to them (#603).
         const start = () => {
           edit.waitsNoMore();
+          awaited.waitsNoMore();
           ended = life.relationshipEdits.add(
             made === undefined ? [] : relationshipsChangedBy(made),
           );
@@ -1376,6 +1391,7 @@ export function EditingProvider({
         return undefined;
       } finally {
         ended?.();
+        awaited.end();
       }
     },
     [
@@ -1408,6 +1424,8 @@ export function EditingProvider({
       // The views first: moves by the keys that they report now are an edit asked for before it.
       const onViews = life.askStep();
       const waitsIn = askedOrder.step(which, (step) => stack.next(step)?.edit);
+      /** For the views that open meanwhile, from when it is handed over: before that nothing of it is stored. */
+      let awaited: AwaitedEdit | undefined;
       try {
         const start = (): Promise<OperationResult | undefined> => {
           // Asked again each time that a turn of it has come.
@@ -1416,6 +1434,7 @@ export function EditingProvider({
             return inTurn(start, behind);
           }
           const next = stack.next(which);
+          awaited = life.modelEdits.began();
           onViews.expect(next === undefined ? undefined : stepOf(next));
           const turn = (entry: HistoryEntry<Operation>) => {
             wentOnSinceStep.current = wentOn;
@@ -1429,6 +1448,7 @@ export function EditingProvider({
       } finally {
         // Nothing was sent for it: there was nothing to undo or redo.
         onViews.end('dropped');
+        awaited?.end();
       }
     },
     [stack, life, notify, inTurn, askedOrder, objects, shownEdits],
@@ -1472,6 +1492,8 @@ export function EditingProvider({
       dryRun: check,
       takeDropped,
       lastAnswerAt,
+      viewReads: life.viewReads,
+      modelEdits: life.modelEdits,
       undo,
       redo,
       queueBehind,

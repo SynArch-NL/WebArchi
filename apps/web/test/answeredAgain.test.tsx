@@ -468,17 +468,83 @@ describe('an open model whose later read fails alone (#607)', () => {
     expect(reads).toContain(VIEW_PATH);
   });
 
+  /** The stream breaks, and opens again by itself. */
+  const streamOpensAgain = async (stream: string) => {
+    act(() => {
+      FakeEventSource.opened.at(-1)?.fail(0);
+      FakeEventSource.opened.at(-1)?.emit('hello', { stream, lastChange });
+    });
+    await settled();
+  };
+  it.each([
+    { stream: 'stays open', until: () => Promise.resolve() },
+    {
+      stream: 'breaks and opens again before the model is answered',
+      until: () => streamOpensAgain('S2'),
+    },
+  ])(
+    'shows what somebody else changed before an own edit and no stream told, once, when the stream $stream',
+    async ({ until }) => {
+      await opacityShown();
+      const pass = await failed();
+      // Stored without an answer for the app-api, or held back as the stream broke during a check.
+      const [first, ...others] = fixtures.tree.items;
+      const theirs = 'Their folder';
+      const renamed = { ...first, name: theirs, label: theirs, text: theirs };
+      server.use(
+        http.get('*/api/models/:modelId/tree', () =>
+          HttpResponse.json({ items: [renamed, ...others] }),
+        ),
+      );
+      edit();
+      await settled();
+      expect(titles()).not.toContain(theirs);
+      await until();
+      server.use(
+        http.get('*/api/models/:modelId', () =>
+          HttpResponse.json({ ...fixtures.model, lastChange }),
+        ),
+      );
+      await pass(READ_AGAIN_MS);
+      expect(failures()).toEqual([]);
+      await waitFor(() => {
+        expect(titles()).toContain(theirs);
+      });
+      expect(reads.filter((path) => path === `${MODEL_PATH}/tree`)).toHaveLength(1);
+      forget();
+      await streamOpensAgain('S3');
+      expect(reads.filter((path) => path !== MODEL_PATH)).toEqual([]);
+    },
+  );
+
+  it('has everything read again once for a change that no stream told, however often the read fails', async () => {
+    await classicView();
+    const pass = await failed();
+    const answered = async () => {
+      server.use(
+        http.get('*/api/models/:modelId', () =>
+          HttpResponse.json({ ...fixtures.model, lastChange }),
+        ),
+      );
+      forget();
+      await pass(READ_AGAIN_MS);
+      expect(failures()).toEqual([]);
+      return reads.filter((path) => path !== MODEL_PATH);
+    };
+    expect(await answered()).toContain(VIEW_PATH);
+    server.use(http.get('*/api/models/:modelId', unavailable));
+    await returnToWindow();
+    expect(failures()).toEqual([FAILED]);
+    expect(await answered()).toEqual([]);
+  });
+
   it('has nothing else read as the stream connects again with the change that it told', async () => {
     await classicView();
     await failed();
     told();
     await settled();
     forget();
-    act(() => {
-      FakeEventSource.opened.at(-1)?.fail(0);
-      FakeEventSource.opened.at(-1)?.emit('hello', { stream: 'S2', lastChange });
-    });
-    await settled();
+    await streamOpensAgain('S2');
     expect(reads).toContain(MODEL_PATH);
     expect(reads).not.toContain(VIEW_PATH);
   });
@@ -565,7 +631,11 @@ describe('what somebody else changed while the app-api did not answer (#580)', (
   it('is nothing when the last change is the one from before', async () => {
     const { client } = await classicView();
     lastChanged();
-    await readAlone(client, queryKeys.model(MODEL));
+    act(() => {
+      const change = { lastChange: LATER, operations: ['addComponents'] };
+      FakeEventSource.opened.at(-1)?.emit('change', change);
+    });
+    await settled();
     stopAnswering();
     await readAlone(client, queryKeys.model(MODEL));
     answerAgain();
