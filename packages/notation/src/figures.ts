@@ -39,6 +39,7 @@ import {
   imageShapes,
   ROUNDED_ARC,
   labelBox,
+  movedBounds,
   opacity,
   outlineRect,
   paint,
@@ -329,8 +330,10 @@ function boxFigure(input: FigureInput, elementClass: string): Figure {
   const icon = iconOf(elementClass);
   const rect = outlineRect(bounds, style.lineWidth, outline);
   const lineRect = imageRect(bounds, style.lineWidth, outline);
+  const moved = movedBounds(bounds, style.lineWidth, outline);
   // RectangleFigureDelegate in the rectangle of its outline; RoundedRectangleFigureDelegate and the
-  // grouping in their bounds; the motivation octagon in its rectangle, 5 inside.
+  // grouping in their bounds, which the offset of the line moves; the motivation octagon in its
+  // rectangle, 5 inside.
   const image: ImagePlacement = motivation
     ? {
         area: {
@@ -339,10 +342,10 @@ function boxFigure(input: FigureInput, elementClass: string): Figure {
           width: lineRect.width - MOTIVATION_INSET,
           height: lineRect.height - MOTIVATION_INSET,
         },
-        clip: bounds,
+        clip: moved,
       }
     : rounded || elementClass === 'Grouping'
-      ? { area: bounds, clip: bounds }
+      ? { area: moved, clip: moved }
       : { area: lineRect, clip: lineRect };
   return {
     image,
@@ -374,13 +377,14 @@ function groupFigure(input: FigureInput, measure: TextMeasure): Figure {
   const text =
     style.textPosition === TEXT_POSITION_TOP ? { ...bounds, y: bounds.y + 5 - 4 - 3 } : bounds;
   const label = labelBox(text, style, 4, 4);
+  const moved = movedBounds(bounds, style.lineWidth, outline);
   if (input.borderType === 1) {
     return {
       shapes: [rectShape(rect, paint(style, style.fillColour))],
       anchor: { kind: 'orthogonal', corner: NO_CORNER },
       label,
       fidelity: 'archi',
-      image: { area: bounds, clip: bounds },
+      image: { area: moved, clip: moved },
     };
   }
   let tabWidth = toInt(rect.width / 2);
@@ -390,50 +394,45 @@ function groupFigure(input: FigureInput, measure: TextMeasure): Figure {
     tabWidth = Math.min(Math.max(tabWidth, textWidth + 8), rect.width);
     tabHeight = Math.max(GROUP_TOPBAR_HEIGHT, lineHeight);
   }
-  const { x, y, width, height } = rect;
   return {
-    shapes: [
-      rectShape(
-        { x, y, width: tabWidth, height: tabHeight },
-        {
-          ...paint(style, darkerColour(style.fillColour)),
-          stroke: 'none',
-        },
-      ),
-      rectShape(
-        { x, y: y + tabHeight, width, height: height - tabHeight },
-        paint(style, style.fillColour),
-      ),
-      pathShape(
-        [
-          'M',
-          x,
-          y + tabHeight,
-          'L',
-          x,
-          y,
-          'L',
-          x + tabWidth - 1,
-          y,
-          'L',
-          x + tabWidth - 1,
-          y + tabHeight,
-        ],
-        paint(style, 'none'),
-      ),
-    ],
+    shapes: tabbedShapes(
+      rect,
+      { width: tabWidth, height: tabHeight },
+      style,
+      darkerColour(style.fillColour),
+    ),
     anchor: { kind: 'orthogonal', corner: NO_CORNER },
     label,
     fidelity: 'archi',
-    image: tabImage(bounds, tabHeight),
+    image: tabImage(moved, tabHeight),
   };
 }
 
-/** The image of a figure with a tab: in its bounds, below the tab, after both fills. */
-function tabImage(bounds: Bounds, tabHeight: number): ImagePlacement {
+/**
+ * The shapes of a figure with a tab: the fill of the tab, the box below it, and the outline of the
+ * tab, a rectangle of its own as wide as its fill (since Archi 5.12; before, three of its lines, a
+ * pixel short on the right).
+ */
+function tabbedShapes(
+  rect: Bounds,
+  tab: { readonly width: number; readonly height: number },
+  style: FigureStyle,
+  tabFill = style.fillColour,
+): SvgElement[] {
+  const top = { x: rect.x, y: rect.y, ...tab };
+  const box = { ...rect, y: rect.y + tab.height, height: rect.height - tab.height };
+  return [
+    rectShape(top, { ...paint(style, tabFill), stroke: 'none' }),
+    rectShape(box, paint(style, style.fillColour)),
+    rectShape(top, paint(style, 'none')),
+  ];
+}
+
+/** The image of a figure with a tab: in its moved bounds, below the tab, after both fills. */
+function tabImage(moved: Bounds, tabHeight: number): ImagePlacement {
   return {
-    area: bounds,
-    clip: bounds,
+    area: moved,
+    clip: moved,
     offsets: { top: tabHeight, right: 0, bottom: 0, left: 0 },
     after: 2,
   };
@@ -455,39 +454,12 @@ function groupingFigure(input: FigureInput, measure: TextMeasure): Figure {
     tabWidth = Math.min(Math.max(tabWidth, textWidth + 8), rect.width);
     tabHeight = Math.max(GROUP_TOPBAR_HEIGHT, measure.lineHeight(style.font));
   }
-  const { x, y, width, height } = rect;
   return {
-    shapes: [
-      rectShape(
-        { x, y, width: tabWidth, height: tabHeight },
-        { ...paint(style, style.fillColour), stroke: 'none' },
-      ),
-      rectShape(
-        { x, y: y + tabHeight, width, height: height - tabHeight },
-        paint(style, style.fillColour),
-      ),
-      pathShape(
-        [
-          'M',
-          x,
-          y + tabHeight,
-          'L',
-          x,
-          y,
-          'L',
-          x + tabWidth - 1,
-          y,
-          'L',
-          x + tabWidth - 1,
-          y + tabHeight,
-        ],
-        paint(style, 'none'),
-      ),
-    ],
+    shapes: tabbedShapes(rect, { width: tabWidth, height: tabHeight }, style),
     anchor: { kind: 'orthogonal', corner: NO_CORNER },
     label: groupingTextBox(input, 0),
     fidelity: 'archi',
-    image: tabImage(bounds, tabHeight),
+    image: tabImage(movedBounds(bounds, style.lineWidth, outline), tabHeight),
   };
 }
 
@@ -522,7 +494,8 @@ function noteFigure(input: FigureInput): Figure {
           paint(style, style.fillColour, outline),
         )
       : rectShape(rect, paint(style, style.fillColour, outline));
-  const area = border === 0 ? bounds : imageRect(bounds, style.lineWidth, outline);
+  const imageArea = border === 0 ? movedBounds : imageRect;
+  const area = imageArea(bounds, style.lineWidth, outline);
   return {
     shapes: [shape],
     anchor: { kind: 'orthogonal', corner: NO_CORNER },

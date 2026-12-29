@@ -2,7 +2,7 @@
 
 Status: drawn up in iteration 1 (2026-10-06).
 
-Source: the submodule `archi-master/` at upstream commit `fbfa447` (Archi `5.10.0-SNAPSHOT`, model version `5.0.0`, ArchiMate 3.2).
+Source: the submodule `archi-master/` at upstream commit `2e3c423` (Archi 5.12.1, model version `5.0.0`, ArchiMate 3.2).
 
 This document describes what Archi does and how, and assesses per part how WebArchi adopts it. The [development plan](development-plan.md) builds on it. Source references are relative to `archi-master/`.
 

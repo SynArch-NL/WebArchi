@@ -1,8 +1,8 @@
 // What Archi shows for the label expressions of the models that the read smoke reads (#322): the
 // oracle for the labels of a view. The app-api renders a label with core's port of Archi's renderers
 // (packages/core/src/label-expressions.ts), so an oracle that calls the same port agrees with it also
-// where the port is wrong. These texts come from Archi: read off the images that Archi 5.5 made of the
-// views (tests/gui/fixtures/archi-5.5/kitchen-sink/), and in accordance with its classes in
+// where the port is wrong. These texts come from Archi: read off the images that Archi 5.12.1 made of
+// the views (tests/gui/fixtures/archi-images/kitchen-sink/), and in accordance with its classes in
 // com.archimatetool.editor/src/com/archimatetool/editor/ui/textrender/:
 //   TextRenderer            the expression is the feature `labelExpression` of an object; each renderer
 //                           fills in its own part of it, and what is no part of it stays as written

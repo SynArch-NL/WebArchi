@@ -122,7 +122,7 @@ const SVG_ROOT = /^<(?:[A-Za-z_][\w.-]*:)?svg[\s/>]/;
 
 /**
  * Whether bytes are an SVG image: UTF-8 text, a byte order mark allowed, whose root element is
- * `svg`. Archi 5.10 reads SVG files through its image library; the text decides here.
+ * `svg`. Archi reads SVG files through its image library; the text decides here.
  */
 function isSvg(bytes: Uint8Array): boolean {
   let text: string;
