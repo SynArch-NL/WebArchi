@@ -4,9 +4,10 @@
 // it"): the screens go at once, and the sign-in screen shows once the app-api has answered. Until
 // then the page says that the user is still signed in, reads no session, and asks again, every
 // fifteen seconds and by a button. What the browser keeps of the user goes with the answer too, and
-// the other tabs hear of the sign-out then. A sign-out comes after the changes of the page that are under way.
+// the other tabs hear of the sign-out then. A sign-out comes after the changes of the page that are under way,
+// and after the edits that wait, which `signOutEdits.test.tsx` makes on a view.
 
-import { focusManager, onlineManager } from '@tanstack/react-query';
+import { focusManager, onlineManager, QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import {
   AppApiError,
@@ -22,12 +23,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, importArchimateFile } from '../src/api/queries.ts';
 import { App } from '../src/App.tsx';
 import { ASK_AGAIN_MS } from '../src/session/Leaving.tsx';
-import { changePassword } from '../src/session/session.ts';
+import { changePassword, forAnEdit } from '../src/session/session.ts';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { addTemplateFile } from '../src/templates/templatesApi.ts';
 import { ADMIN_PASSWORD, session } from './fixtures/session.ts';
 import { gate as gateOf } from './gate.ts';
+import { useHeldTimers } from './heldTimers.ts';
 import { refused } from './mocks/handlers.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
@@ -51,16 +53,10 @@ const SIGN_OUTS = [
 
 useFixtureServer();
 
-/** The waits of `ASK_AGAIN_MS`, which pass when a test says so; every other timer runs as ever. */
-const waits = new Map<unknown, () => void>();
+/** The waits of `ASK_AGAIN_MS`, which pass when a test says so. */
+const { timers: waits, pass } = useHeldTimers(ASK_AGAIN_MS);
 const fifteenSeconds = async () => {
-  const over = [...waits.values()];
-  waits.clear();
-  act(() => {
-    for (const run of over) {
-      run();
-    }
-  });
+  pass();
   await settled();
 };
 
@@ -69,26 +65,6 @@ beforeEach(() => {
   window.localStorage.setItem('webarchi.shell', 'classic');
   window.location.hash = '#/';
   resetShell();
-  waits.clear();
-  const start = globalThis.setTimeout;
-  const stop = globalThis.clearTimeout;
-  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
-    run: () => void,
-    ms?: number,
-    ...rest: unknown[]
-  ) => {
-    if (ms !== ASK_AGAIN_MS) {
-      return start(run, ms, ...rest);
-    }
-    const wait = {};
-    waits.set(wait, run);
-    return wait;
-  }) as typeof setTimeout);
-  vi.spyOn(globalThis, 'clearTimeout').mockImplementation(((wait: never) => {
-    if (!waits.delete(wait)) {
-      stop(wait);
-    }
-  }) as typeof clearTimeout);
 });
 afterEach(() => {
   cleanup();
@@ -490,11 +466,9 @@ describe.each(SIGN_OUTS)(
       expect(window.localStorage.getItem(USER_KEY)).toBeNull();
     });
 
-    it('after edits that wait for one another: the end is asked for until none is under way', async () => {
-      await signedIn();
-      const first = held('post', '*/api/models');
-      const second = held('post', '*/api/models/:modelId/operations');
-      const made = expectData(postApiModels({ client: api, body: {} })).then(() =>
+    /** Two calls, the second of which is made once the first is answered. */
+    const oneAfterAnother = () =>
+      expectData(postApiModels({ client: api, body: {} })).then(() =>
         expectOk(
           postApiModelsByModelIdOperations({
             client: api,
@@ -503,6 +477,35 @@ describe.each(SIGN_OUTS)(
           }),
         ),
       );
+
+    it('after edits that wait for one another: the end is asked for once none is left, as the app-api refuses one after it (#612)', async () => {
+      await signedIn();
+      const first = held('post', '*/api/models');
+      const asked = answers(signOut, ended);
+      let made = 0;
+      server.use(
+        http.post('*/api/models/:modelId/operations', () => {
+          made += 1;
+          return asked.tries === 0 ? HttpResponse.json({ items: [] }) : noSession();
+        }),
+      );
+      const edits = forAnEdit(new QueryClient(), oneAfterAnother());
+      await choose(signOut.entry);
+      expect(asked.tries).toBe(0);
+      expect(shown()).toEqual({ screens: false, signIn: false, stillSignedIn: false });
+      first.open();
+      await edits;
+      await settled();
+      expect(made).toBe(1);
+      expect(asked.tries).toBe(1);
+      expect(shown()).toEqual(SIGN_IN);
+    });
+
+    it('after calls that follow one another and are no edits: the end is asked for until none is under way', async () => {
+      await signedIn();
+      const first = held('post', '*/api/models');
+      const second = held('post', '*/api/models/:modelId/operations');
+      const made = oneAfterAnother();
       const asked = answers(signOut, ended);
       await choose(signOut.entry);
       first.open();

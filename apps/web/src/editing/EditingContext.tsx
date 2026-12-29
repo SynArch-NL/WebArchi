@@ -88,6 +88,7 @@ import { useTranslation } from 'react-i18next';
 
 import { followModel, streamOf } from '../api/modelEvents.ts';
 import {
+  inTime,
   modelQuery,
   newImageVersion,
   nextEventSequence,
@@ -100,7 +101,7 @@ import {
 } from '../api/queries.ts';
 import { markDeleted } from '../model/lostAccess.ts';
 import { sinceNow, type WentOn } from '../model/wentOn.ts';
-import { sessionNow } from '../session/session.ts';
+import { editAskedIn, editMayBeLost, sessionNow } from '../session/session.ts';
 import { AddedObjects } from './addedObjects.ts';
 import { AskedOrder, turnIn, type AskedEdit, type Turn, type ViewOrders } from './askedOrder.ts';
 import { useDroppedTyping, type Typing } from './droppedTyping.ts';
@@ -217,6 +218,11 @@ export interface EditingActions {
   readonly fieldGoes: () => Typing | undefined;
   /** Tells of what was typed in a field that went without an edit (`editing/droppedTyping.ts`). */
   readonly dropTyping: (typing: Typing) => void;
+  /**
+   * Tells that what the user asked for or entered here is not stored, or may not be, when no screen of the
+   * model can: the sign-in screen says so once the user signs out or the session ended (`editMayBeLost`).
+   */
+  readonly mayBeLost: () => void;
   /** Whether the user may edit the model now, and not only as the last render found. */
   readonly mayEdit: () => boolean;
   /**
@@ -226,9 +232,13 @@ export interface EditingActions {
    * edit on at its turn (ADR-0014), so that the dry run meets a conflict only where the edit would
    * (#449). It changes nothing, keeps nothing for Undo, and rejects with the app-api's error;
    * refused, it reads the model again as a refused edit does, and `report` shows it with the notice
-   * of a dry run, which says that nothing was done (#455).
+   * of a dry run, which says that nothing was done (#455). With `limited`, it has the time limit of a
+   * read (`inTime`) once it is sent, for an edit that other edits of its view wait behind (#574).
    */
-  readonly dryRun: (operation: Operation) => Promise<OperationResult>;
+  readonly dryRun: (
+    operation: Operation,
+    options?: { readonly limited: boolean },
+  ) => Promise<OperationResult>;
   /**
    * How many edits of a group were dropped behind one that failed, since the last call: when an
    * edit of a group is refused, or its outcome is not known, the edits of the group that still
@@ -689,6 +699,11 @@ export function EditingProvider({
   const [objects] = useState(() => new AddedObjects());
   /** The last change of which everything is read, or asked for (#586). */
   const [known] = useState(() => knownChangeOf(client, modelId));
+  /**
+   * The session of the user whose editing this is. The screens of a session go with it, and this provider with
+   * them; an edit that still waits for its turn, or for a read of what it needs, goes on after that.
+   */
+  const [session] = useState(sessionNow);
   const [{ stack, hold, tryFlush, remote, reread, takeLastChange, life, check }] = useState(() => {
     /** The reads marked stale by the edits since the last flush. */
     let stale: Stale | undefined;
@@ -971,7 +986,10 @@ export function EditingProvider({
     /** The Undos and Redos handed over, for the reads of every open view. */
     const stepsMade = new EditsMade(nextEventSequence);
     const viewReads = () => new ViewReads(nextEventSequence, stepsMade);
-    const modelEdits = new ModelEdits((view) => letGo.has(view));
+    const modelEdits = new ModelEdits(
+      (view) => letGo.has(view),
+      () => editAskedIn(session),
+    );
     /** The Undos and Redos, as the open views follow them (#566). */
     const steps = new HistorySteps(dropWaiting, stepsMade);
     /** An Undo or a Redo is asked for: every open view follows it. */
@@ -1034,9 +1052,6 @@ export function EditingProvider({
         }
       };
     };
-    // The screens of a session go with it, and this provider with them. An edit that still waits for
-    // its turn, or for a read of what it needs, comes here after that.
-    const session = sessionNow();
     const execute: Executor<Operation, OperationResult, Operation | EditInTurn> = async (
       operation,
       step,
@@ -1115,11 +1130,13 @@ export function EditingProvider({
     // A dry run expects what the edit will expect at its turn: the versions after the own edits
     // before it, once they are answered. Refused, it reads again what the edit would (#455), and
     // its error is marked so that `report` shows the notice of a dry run (`failureText`).
-    const check = async (operation: Operation) => {
+    const check: EditingActions['dryRun'] = async (operation, options) => {
       await stack.settled();
       const sent = own.rebase(operation);
       try {
-        return await applyOperation(modelId, sent, { dryRun: true });
+        return options?.limited === true
+          ? await inTime((signal) => applyOperation(modelId, sent, { dryRun: true, signal }))
+          : await applyOperation(modelId, sent, { dryRun: true });
       } catch (error: unknown) {
         own.forget(conflictsOf(error, sent));
         if (rereadsAfter(error)) {
@@ -1263,6 +1280,10 @@ export function EditingProvider({
     [life],
   );
 
+  const mayBeLost = useCallback(() => {
+    editMayBeLost(client, session);
+  }, [client, session]);
+
   /** What waits in the views before it reaches the stack (`queueBehind`). */
   const waits = useRef(new Set<{ readonly owner: object; readonly take: () => Turn }>());
   const queueBehind = useCallback((owner: object, take: () => Turn) => {
@@ -1283,10 +1304,24 @@ export function EditingProvider({
   const turnBehind = useCallback(() => turnIn(waitsNow()), [waitsNow]);
   /** What was asked for, for the turn of an Undo or a Redo. */
   const [askedOrder] = useState(() => new AskedOrder());
+  /** The edits of the views that were handed over (`run`). */
+  const handedOver = useRef(new WeakSet<AskedEdit>());
   const askedIn = useCallback(
-    (owner: object, take: () => Turn, gone: () => void) =>
-      askedOrder.edit(new Map([[owner, take]]), gone),
-    [askedOrder],
+    (owner: object, take: () => Turn, gone: () => void) => {
+      const over = editAskedIn(session);
+      const edit = askedOrder.edit(new Map([[owner, take]]), () => {
+        gone();
+        over();
+        // It is handed over in this task, or not at all, as when its question went with the screens.
+        queueMicrotask(() => {
+          if (!handedOver.current.has(edit)) {
+            mayBeLost();
+          }
+        });
+      });
+      return edit;
+    },
+    [askedOrder, session, mayBeLost],
   );
   const stepWaitsForAnswer = useCallback(() => {
     const orders = askedOrder.stepsWaitIn();
@@ -1335,6 +1370,9 @@ export function EditingProvider({
       shown?: ShownEdit,
       asked?: AskedEdit,
     ) => {
+      if (asked !== undefined) {
+        handedOver.current.add(asked);
+      }
       const goes = fieldGoes();
       if (goes !== undefined && !mayEdit.current) {
         dropTyping(goes);
@@ -1379,6 +1417,7 @@ export function EditingProvider({
         };
         return await inTurn(start, behind);
       } catch (error: unknown) {
+        mayBeLost();
         if (refused?.(error) === true) {
           return undefined;
         }
@@ -1396,6 +1435,7 @@ export function EditingProvider({
     },
     [
       stack,
+      mayBeLost,
       life,
       notify,
       dropTyping,
@@ -1444,6 +1484,7 @@ export function EditingProvider({
         };
         await objects.during(start());
       } catch (error: unknown) {
+        mayBeLost();
         notify(failureText('', error, translate.current));
       } finally {
         // Nothing was sent for it: there was nothing to undo or redo.
@@ -1451,7 +1492,7 @@ export function EditingProvider({
         awaited?.end();
       }
     },
-    [stack, life, notify, inTurn, askedOrder, objects, shownEdits],
+    [stack, mayBeLost, life, notify, inTurn, askedOrder, objects, shownEdits],
   );
   const report = useCallback(
     (label: string, error: unknown) => {
@@ -1488,6 +1529,7 @@ export function EditingProvider({
       leaving,
       fieldGoes,
       dropTyping,
+      mayBeLost,
       mayEdit: mayEditNow,
       dryRun: check,
       takeDropped,
@@ -1519,6 +1561,7 @@ export function EditingProvider({
       leaving,
       fieldGoes,
       dropTyping,
+      mayBeLost,
       mayEditNow,
       check,
       takeDropped,

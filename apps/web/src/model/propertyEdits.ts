@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 import { distinctObjects } from '../editing/deletes.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { readExpected, type Expected } from '../editing/operations.ts';
+import { forAnEdit } from '../session/session.ts';
 import type { SelectedObject } from './selected.ts';
 
 /** Whether a selected object keeps its name: a top-level folder (FolderSection.isNameEditable). */
@@ -94,9 +95,9 @@ export function useEditSelection(input: EditSelectionInput) {
           leaving(() => void run(label, operation), goes);
         }
       };
-      readExpected(modelId, client, shown === undefined ? objects : objects.slice(1), {
-        leaveOutGone: goes !== undefined,
-      }).then(
+      const others = shown === undefined ? objects : objects.slice(1);
+      const reads = readExpected(modelId, client, others, { leaveOutGone: goes !== undefined });
+      forAnEdit(client, reads).then(
         (read) => {
           const expected =
             shown === undefined ? read : [{ target: shown, expected: version }, ...read];

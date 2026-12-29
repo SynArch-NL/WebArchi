@@ -26,7 +26,7 @@ import { ErrorBoundary } from '../ErrorBoundary.tsx';
 import { ChangePasswordDialog } from './ChangePasswordDialog.tsx';
 import { Leaving } from './Leaving.tsx';
 import { LoginScreen } from './LoginScreen.tsx';
-import { attachSessionGuard, sessionOptions } from './session.ts';
+import { attachSessionGuard, editLostOptions, sessionOptions } from './session.ts';
 import styles from './Session.module.css';
 
 const SessionContext = createContext<SessionUser | undefined>(undefined);
@@ -41,6 +41,7 @@ export function SessionGate({ children }: { readonly children: ReactNode }) {
   const client = useQueryClient();
   useEffect(() => attachSessionGuard(client), [client]);
   const session = useQuery(sessionOptions());
+  const { data: editLost = false } = useQuery(editLostOptions());
   useAnsweredAgain(session.isRefetchError, () => {
     readFailedAgain(client);
   });
@@ -70,7 +71,7 @@ export function SessionGate({ children }: { readonly children: ReactNode }) {
     );
   }
   if (session.data.kind === 'anonymous') {
-    return <LoginScreen ended={session.data.ended === true} />;
+    return <LoginScreen ended={session.data.ended === true} editLost={editLost} />;
   }
   if (session.data.kind === 'leaving') {
     return <Leaving everywhere={session.data.everywhere} />;

@@ -56,7 +56,7 @@ import { defaultSize, type Point, type Scene } from '@webarchi/notation';
 import type { TFunction } from 'i18next';
 import { useRef, type RefObject } from 'react';
 
-import { conceptQuery, readQuery, relationsQuery } from '../api/queries.ts';
+import { conceptQuery, inTime, readQuery, relationsQuery } from '../api/queries.ts';
 import {
   invalidateModel,
   type EditHooks,
@@ -378,8 +378,9 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     type,
     source,
     target,
-    { dropped, earlier },
+    gesture,
   ) => {
+    const { dropped, earlier } = gesture;
     const ends: GoesBy = [[source.concept.id], [target.concept.id]];
     let relations: Relation[];
     try {
@@ -388,7 +389,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       // drag changes, is read again (#498).
       relations = (await edits.readRelationships(...ends)).flat();
     } catch (error: unknown) {
-      editing.report(t('editing.labels.createConnection'), error);
+      gesture.fail(t('editing.labels.createConnection'), error);
       return undefined;
     }
     if (wasDropped(dropped)) {
@@ -673,7 +674,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     try {
       relations = await edits.readRelationships(...typesGoBy(ends.source, ends.target));
     } catch (error: unknown) {
-      editing.report(label, error);
+      gesture.fail(label, error);
       return;
     }
     const entries = magicMenuOf(matrix, relations, ends, drawn);
@@ -768,31 +769,27 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     };
     return new Promise((resolve) => {
       edits.guardedInOrder(
+        label,
         async (guard) => {
-          try {
-            // A refusal of an edit before it, while the stack runs that edit, drops the reconnect:
-            // it then sends no dry run and asks nothing.
-            await edits.answered();
-            if (edits.dropped(guard)) {
-              return;
-            }
-            const dryRun = await editing.dryRun(operation);
-            if (edits.dropped(guard)) {
-              return;
-            }
-            if ((dryRun.affectedViews ?? []).length > 0) {
-              const proceed = await edits.ask(
-                () => shell.current.askReconnect(),
-                false,
-                () => edits.dropped(guard),
-              );
-              if (!proceed) {
-                return;
-              }
-            }
-          } catch (error: unknown) {
-            editing.report(label, error);
+          // A refusal of an edit before it, while the stack runs that edit, drops the reconnect:
+          // it then sends no dry run and asks nothing.
+          await edits.answered();
+          if (edits.dropped(guard)) {
             return;
+          }
+          const dryRun = await editing.dryRun(operation, { limited: true });
+          if (edits.dropped(guard)) {
+            return;
+          }
+          if ((dryRun.affectedViews ?? []).length > 0) {
+            const proceed = await edits.ask(
+              () => shell.current.askReconnect(),
+              false,
+              () => edits.dropped(guard),
+            );
+            if (!proceed) {
+              return;
+            }
           }
           // On the scene as it is now, with the edits before the reconnect that it shows already.
           const onScene = edits.show(
@@ -849,7 +846,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
 
   /** A relationship as the model has it now, for a turn. */
   const readConcept = (id: string) =>
-    readQuery(queries, { ...conceptQuery(modelId, id), staleTime: 0 });
+    inTime(() => readQuery(queries, { ...conceptQuery(modelId, id), staleTime: 0 }));
 
   /**
    * Invert Connection Direction (InvertConnectionCommand) of the connections `ids`. The
@@ -871,19 +868,14 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     const label = t('editing.labels.invertConnection');
     return new Promise((resolve) => {
       edits.guardedInOrder(
+        label,
         async (guard) => {
-          let read: Awaited<ReturnType<typeof readConcept>>[];
-          try {
-            await edits.answered();
-            if (edits.dropped(guard)) {
-              return;
-            }
-            read = await Promise.all(relationships.map(({ id }) => readConcept(id)));
-            if (edits.dropped(guard)) {
-              return;
-            }
-          } catch (error: unknown) {
-            editing.report(label, error);
+          await edits.answered();
+          if (edits.dropped(guard)) {
+            return;
+          }
+          const read = await Promise.all(relationships.map(({ id }) => readConcept(id)));
+          if (edits.dropped(guard)) {
             return;
           }
           const changed = relationships.filter((shown, index) => {

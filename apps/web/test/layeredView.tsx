@@ -7,6 +7,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Operation } from '@webarchi/app-api-client';
 import { TREE_DRAG_FORMAT, treeDragModelFormat } from '@webarchi/editing';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 
 import { FRESH_FOR_MS, queryKeys, relationsQuery } from '../src/api/queries.ts';
@@ -181,14 +182,18 @@ const Editing = () => {
 export const editElsewhere = (operation: Operation, group?: string) => {
   void editing.run('An edit', operation, undefined, undefined, group);
 };
-/** The workbench with the Layered View open, over the view as stored. */
-export async function openView(): Promise<StoredView> {
+/** The workbench with the Layered View open, over the view as stored; `around` gives what it stands in. */
+export async function openView(
+  around: (workbench: ReactElement) => ReactElement = (workbench) => workbench,
+): Promise<StoredView> {
   const stored = storedView();
   ({ client } = renderWithProviders(
-    <OpenModel modelId={fixtures.MODEL_ID}>
-      <Editing />
-      <Workbench modelId={fixtures.MODEL_ID} />
-    </OpenModel>,
+    around(
+      <OpenModel modelId={fixtures.MODEL_ID}>
+        <Editing />
+        <Workbench modelId={fixtures.MODEL_ID} />
+      </OpenModel>,
+    ),
   ));
   await open('Layered View');
   await waitFor(() => {

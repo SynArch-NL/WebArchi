@@ -501,6 +501,10 @@ export function storedView(): StoredView {
           type: 'delete',
           targets: [{ target: component(PASTED_NOTE), expected: versionOf(PASTED_NOTE) }],
         };
+      case 'rename':
+      case 'move':
+        // The view as stored has neither the names of the concepts nor their folders.
+        return operation;
       default:
         throw new Error(`The stored view knows no ${operation.type}`);
     }

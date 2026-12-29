@@ -749,6 +749,10 @@ export const en = {
     reasons: {
       conflict: 'what it changes was changed since it was read, perhaps by someone else',
       missing: 'what it changes no longer exists',
+      // A read that the edit waits for, which has a time limit (issue #574).
+      readTooLate: 'the App API did not answer in time',
+      // A paste after a copy that could not be read, until the next one (issue #574).
+      copyFailed: 'the copy or cut before it failed, so copy again first',
     },
     labels: {
       rename: 'Rename',
@@ -1439,6 +1443,8 @@ export const en = {
       noAnswer: 'The App API did not answer in time.',
     },
     expired: 'Your session has ended. Sign in again to continue.',
+    // On the sign-in screen, when an edit was not stored as the user signed out (#612).
+    editLost: 'Your last changes may not all be stored. Check them after you sign in again.',
     login: {
       heading: 'Sign in',
       intro: 'Sign in with your e-mail address and your password, or with a code we mail to you.',

@@ -60,12 +60,14 @@ import {
   lineConnectionTypeValue,
   type LineConnectionType,
 } from '@webarchi/notation';
+import { useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { imageEdit, type ImageChoice } from '../editing/imageChoice.ts';
+import { forAnEdit } from '../session/session.ts';
 import {
   useFormatDraft,
   useFormatEdit,
@@ -714,6 +716,7 @@ export function useFigureStyle(selection: FormatSelection): FigureStyle | undefi
  */
 export function useImageEdit(selection: FormatSelection): (choice: ImageChoice | null) => void {
   const { t } = useTranslation();
+  const client = useQueryClient();
   const { report, dryRun } = useEditingActions();
   const edit = useFormatEdit(selection);
   return (choice) => {
@@ -722,7 +725,7 @@ export function useImageEdit(selection: FormatSelection): (choice: ImageChoice |
       return;
     }
     const label = t('editing.labels.setImage');
-    imageEdit(dryRun, choice).then(
+    forAnEdit(client, imageEdit(dryRun, choice)).then(
       ({ path, add }) => {
         edit(label, { imagePath: path }, undefined, add === undefined ? [] : [add]);
       },

@@ -24,6 +24,7 @@ import {
   type ViewFindCandidate,
   type ViewFindSource,
 } from '@webarchi/core';
+import { useQueryClient } from '@tanstack/react-query';
 import { componentIn } from '@webarchi/editing';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,6 +36,7 @@ import {
   type FindParameters,
   type FindProvider,
 } from '../model/findReplace.ts';
+import { forAnEdit } from '../session/session.ts';
 
 /** An operation of a compound edit. */
 type Step = Extract<Operation, { type: 'compound' }>['operations'][number];
@@ -144,6 +146,7 @@ export interface ViewFindHost {
 /** Registers the provider of a view under `owner` for the Find/Replace dialog. */
 export function useViewFind(owner: string, host: ViewFindHost): void {
   const { t } = useTranslation();
+  const client = useQueryClient();
 
   const candidates = (parameters: FindParameters): ViewFindCandidate[] => {
     const shown = host.shown();
@@ -236,7 +239,7 @@ export function useViewFind(owner: string, host: ViewFindHost): void {
       if (candidate === undefined || !matching(parameters)(candidate)) {
         return provider.find(parameters);
       }
-      await replaceIn(parameters, [candidate.id]);
+      await forAnEdit(client, replaceIn(parameters, [candidate.id]));
       return true;
     },
     replaceAll: async (parameters) => {
@@ -247,7 +250,7 @@ export function useViewFind(owner: string, host: ViewFindHost): void {
         return false;
       }
       host.select(ids);
-      await replaceIn(parameters, ids);
+      await forAnEdit(client, replaceIn(parameters, ids));
       return true;
     },
   };
