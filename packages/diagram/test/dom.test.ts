@@ -1367,7 +1367,7 @@ describe('the own engine, editing: the selection', () => {
   });
 
   it('tells so too of a marquee, of a press while it is frozen, and of a press on a handle (#623)', () => {
-    const { diagram, selections, again } = mountEditing();
+    const { diagram, selections, again } = mountEditing({ onChange: () => undefined });
     const r2 = { ids: ['r2'], primary: 'r2' };
     diagram.select(['r2']);
     fireWith(diagram.svg, 'pointerdown', 480, 20);

@@ -7,7 +7,7 @@
 // one again. What is given up is told in a notice.
 // The rule itself is held by leaving.test.tsx.
 
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Operation, OperationRequest, ValidationResponse } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -114,7 +114,7 @@ const pressTab = (title: string) => {
   }
 };
 /** A second view, without figures. */
-const SECOND_VIEW = { id: '4165', name: 'Actor Cooperation view' };
+const SECOND_VIEW = { id: '3698', name: 'Organisation Structure View' };
 const answerSecond = () => {
   server.use(
     http.get(`*/api/models/:modelId/views/${SECOND_VIEW.id}`, () =>
@@ -937,19 +937,21 @@ describe('what the workbench has selected once what a view or the tree had selec
     await heading('Layered View');
   });
 
-  it('is the view at a press in it by which the user goes on, with the link on', async () => {
+  it.each([
+    { goesOn: true, from: 'Business' },
+    { goesOn: false, from: 'Layered View' },
+  ])('is the view at a press in it after $from in the tree (goes on: $goesOn)', async (each) => {
     await openView();
     link();
-    await open('Business');
-    fireEvent.click(row('Business'));
-    row('Business').focus();
-    await heading(/^Business/);
+    fireEvent.click(row(each.from));
+    row(each.from).focus();
+    await heading(each.from);
     const wentOn = movedSinceNow();
     point('pointerdown', OUTSIDE);
-    await heading('Layered View');
-    point('pointerup', OUTSIDE);
     await readsSettled();
-    expect(wentOn()).toBe(true);
+    point('pointerup', OUTSIDE);
+    await heading('Layered View');
+    expect(wentOn()).toBe(each.goesOn);
   });
 
   it('is in the linked view the figure for which the Validator shows it, and no other', async () => {
@@ -1016,6 +1018,22 @@ describe('what the workbench has selected once what a view or the tree had selec
     link();
     await chooseIssue();
     expect(handles()).toBe(HANDLES);
+  });
+
+  it('is every figure of the concept when its Analysis shows it in the view', async () => {
+    const stored = await openView();
+    await storedAndRead(stored, () => {
+      drop('1337', { ...OUTSIDE, ctrlKey: true });
+    });
+    await followed(false);
+    expect(handles()).toBe(HANDLES);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Analysis' }));
+    const views = await screen.findByRole('list', { name: /Used in Views/ });
+    fireEvent.doubleClick(await within(views).findByText('Layered View'));
+    await waitFor(() => {
+      expect(handles()).toBeGreaterThan(HANDLES);
+    });
+    await heading('(Multiple Selection)');
   });
 
   it.each([{ linked: false }, { linked: true }])(

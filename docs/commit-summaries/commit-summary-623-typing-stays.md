@@ -17,11 +17,13 @@ Now the field stays, with its text and its focus.
 - **Whose selection it is** is known now (`WorkbenchContext.tsx`): what is selected in a view is that view's own for as long as the view is open. Before, each panel guessed it from the objects, which another panel may show too: the same concept in the model tree, or a figure of the view in the Validator.
 - **A view** (`ViewEditor.tsx`):
   - It tells the workbench of a selection that changed by itself, as when a component left it, only while the selection is its own.
-  - A press on what is selected in it already, or beside every figure, takes the selection back from another panel, as the active editor of Archi has the selection of its workbench. Before, the Properties stayed on the object of the tree, and a name that was typed then went to that. The engine tells of such a press (`onChosenAgain` in `packages/diagram/src/dom.ts`).
+  - A press on what is selected in it already, also with the right button or on one of its handles, or beside every figure, takes the selection back from another panel, as the active editor of Archi has the selection of its workbench. Before, the Properties stayed on the object of the tree, and a name that was typed then went to that. The engine tells of such a press (`onChosenAgain` in `packages/diagram/src/dom.ts`).
+  - A view that is opened for a concept or a component, as from the Analysis tab, tells the workbench what it then has selected, when the selection there was its own.
   - When it closes, what was selected in it stays and is no view's own any more.
 - **The model tree** (`TreeRows.tsx`) tells what is left of its selection only while the workbench shows an object that went, and not when that is a figure selected in an open view.
 - **Link to Editor:** the tree that follows a view tells the workbench nothing any more, as Archi's does not (`TreeSelectionSynchroniser`, `isSelecting`). Before, it put the concept alone in the place of the view's selection. So the Properties of a figure now keep its own tabs, such as Appearance, with the link as without it, and several selected figures stay selected.
-  - A view that comes to the front gives the workbench what is selected in it, and the tree shows the view, as Archi's `partActivated` has it. A press in the view that brings it to the front selects first, so then the tree shows what was pressed. Before, the view took its place a moment later, with what was typed for it.
+  - A view that comes to the front gives the workbench what is selected in it, and the tree shows the view, as Archi's `partActivated` has it. A press in the view that brings it to the front selects first, so then the tree shows what was pressed. Before, the view took its place a moment later, with what was typed for it. A press on the tab of the view applies what is typed in the Properties first, as without the link.
+  - A view that comes to the front by itself, as the one before it closes, leaves the Properties as they are while the user is in a field, a dialog, or a menu.
 - **Two figures of one concept** are one object for an edit of its name, its documentation, or its properties (`propertyEdits.ts`, `owners.ts`, both shells). Before, the edit named the concept twice, which the app-api refuses. With the link on, the tree hid that.
 - **Delete from Model in a view** deletes the concepts of what is selected in that view, as its menu offers it and as Archi's `DeleteFromModelAction` does. Before, it took the selection of the workbench, which may be the tree's. Both shells find the concepts by one function (`conceptsOf` in `viewSelection.ts`).
 - **The list of properties** has its rule in one new module for both shells, `apps/web/src/model/propertyIds.ts`. A property has no ID, so the list gives each one its own, which it keeps from read to read.
@@ -44,10 +46,10 @@ No Archi source was ported. Deviation from Archi: none; Archi has one user per m
   - the name of a figure's concept, typed while that figure leaves the view, with the link and without it;
   - the tree's concept that goes while the name of a figure is typed;
   - what is selected after a figure or its concept went: Delete from Model after Delete from View, a concept in a closed folder, a figure that Undo brought back, a concept of the filtered tree, and a concept whose view closed before;
-  - a figure that is pressed in a view that is not in front, one that is pressed again after its concept in the tree, a press beside every figure, a view that comes to the front, and a figure that a switch of the shell hands over;
+  - a figure that is pressed in a view that is not in front, one that is pressed again after its concept in the tree, a press beside every figure, a right click and a drag of a handle, a view that comes to the front by a press on it, by its tab, and by itself, and a figure that a switch of the shell hands over;
   - a figure that the Validator tells of, and one edit for two figures of one concept.
 - `newObjects.test.tsx`: a press on what the view has selected already, and one beside every figure while the view itself shows, are no going on (#602), so the new object that was asked for before is selected.
-- `packages/diagram/test/dom.test.ts`: the engine tells of a press on what is selected already.
+- `packages/diagram/test/dom.test.ts`: the engine tells of a press on what is selected already, of a marquee around it, and of a press on its handle, also while it is frozen.
 - `leaving.test.tsx`: the touch shell, whose sheet does not depend on the selection of the view behind it, does not have the first case.
 - `keptWaits.test.tsx`: a cell that was left in a panel that could not be read, when the property before it is gone by the answer. The case "is gone" of an existing test now takes away the property itself; before, it took away the one before it, which is the defect of this issue.
 
@@ -59,7 +61,7 @@ The Properties Manager goes by the key, the Specializations Manager by the ID, t
 
 ## Validation
 
-- Two independent reviews: the first found one P1, six P2, and one P3, and the second, of the state after those, one P1, six P2, and two P3. All are fixed here, but one P3, which is #649.
+- Three independent reviews, the later two of the state after the fixes of the one before: one P1, six P2, and one P3; one P1, six P2, and two P3; and one P1, three P2, and three P3. All are fixed here, but one P3, which is #649.
 - `pnpm check` passes: 8,691 unit and component tests (2 skipped) and the 32 of the performance suite, with the changes of #602 and #570 as they were in their pull requests then.
 - The smoke suite passes with Trilibre `main` at `7ef01d0`: 174 of 174 steps. So do the GUI flows of what the change touches, `selection`, `tree`, `editing`, `properties`, `live-updates`, and the views of both shells: 48 passed.
 - Not run on the last state: the rest of the GUI suite, which the pull request's CI runs. No GUI flow makes the three cases themselves; the component tests hold them.
