@@ -101,12 +101,13 @@ describe('the files of the two folders', () => {
       .split('\0')
       .filter((file) => file !== '' && existsSync(join(REPO_ROOT, file)));
     expect(files.length).toBeGreaterThan(100);
-    // Beside the scripts: the recipe of Archi's images (#389), the lock's shell script, and the
-    // lists that two checks read.
+    // Beside the scripts: the recipe of Archi's images (#389), the recorded answers of a test
+    // (#319), the lock's shell script, and the lists that two checks read.
     expect(files.filter((file) => !isChecked(file)).sort()).toEqual([
       'scripts/archi-images/Dockerfile',
       'scripts/archi-images/draw.sh',
       'scripts/archi-images/fonts.conf',
+      'scripts/lib/base-images.recorded.json',
       'scripts/paragraph-lengths.json',
       'scripts/stack-lock.sh',
       PENDING_LIST,

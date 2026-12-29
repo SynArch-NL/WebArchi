@@ -1,6 +1,6 @@
 # One-shot installation of the semantic assets (packages/semantic-install) into HealthyData.
 # Build context: repository root. Node runs the TypeScript sources directly (type stripping).
-FROM node:24-bookworm-slim
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 WORKDIR /repo
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable pnpm

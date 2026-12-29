@@ -1,7 +1,7 @@
 # WebArchi app-api. Build context: repository root.
 # Node runs the TypeScript sources of the app-api and its workspace packages directly (type
 # stripping); type checking happens in CI (`pnpm typecheck`).
-FROM node:24-bookworm-slim AS install
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS install
 WORKDIR /repo
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable pnpm
@@ -24,7 +24,7 @@ COPY packages/notation/src packages/notation/src
 COPY packages/exchange/src packages/exchange/src
 COPY apps/app-api/src apps/app-api/src
 
-FROM node:24-bookworm-slim
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 ENV NODE_ENV=production
 WORKDIR /repo
 COPY --from=install /repo ./

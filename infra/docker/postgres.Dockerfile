@@ -3,7 +3,7 @@
 # PostgreSQL's PID namespace and is therefore started after it. Build context: infra/docker/pki.
 # PostgreSQL major versions do not automatically follow HealthyData main: a major upgrade requires
 # an explicit data migration.
-FROM postgres:16-alpine
+FROM postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
 COPY wait-for-files.sh /pki/wait-for-files.sh
 # HealthyData's init scripts, which the image's entrypoint runs in this order on an empty data
 # volume only (infra/docker/README.md, "PostgreSQL"): the OneDB schema as the bootstrap superuser
