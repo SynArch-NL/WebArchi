@@ -4,8 +4,8 @@
 // `READ_AGAIN_MS`, and the open model's also at the answer of an edit or a change that the event
 // stream tells (#607); when it is answered, every read that the screens show as failed is made again,
 // once. The model tree, which reads outside a component, does its own part
-// (workbench/tree/ModelTree.tsx); and when the model comes with another last change than before,
-// everything of it is read again (editing/EditingContext.tsx).
+// (workbench/tree/ModelTree.tsx); and when the model comes with another last change than the one known,
+// everything of it is read again (editing/knownChange.ts).
 //
 // Besides these two reads only the event stream is tried again, 5 to 60 s apart (modelEvents.ts).
 // Each try that is refused has the model read, and the open folders of the model tree that were read
