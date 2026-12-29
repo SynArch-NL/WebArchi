@@ -123,6 +123,7 @@ function useStarted(modelId: string, viewId: string, content: UseQueryResult<Vie
   const [started, setStarted] = useState(false);
   const { data, dataUpdatedAt } = content;
   const began = viewReadStartOf(modelId, viewId, dataUpdatedAt);
+  // As it renders, so that a view that shows its last read does so without saying first that it is read.
   if (!started && data !== undefined && reads.shows(began)) {
     setStarted(true);
   }

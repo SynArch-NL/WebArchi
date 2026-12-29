@@ -26,6 +26,7 @@ import {
   closeView,
   deleteKeeping,
   drag,
+  drawnAt,
   drawNote,
   drop,
   editElsewhere,
@@ -447,6 +448,44 @@ describe('a view opened again while a gesture that only adds objects waits for w
     await dragIsStored(stored, FIRST, SERVICES);
   });
 
+  it('shows no read without its own drag while the drop of the closed view is answered before it', async () => {
+    const stored = await openView();
+    stored.relate('r1', '1202', '1214', 'AssociationRelationship');
+    const relations = stored.holdRelations();
+    drop('1202', OUTSIDE);
+    await closeView();
+    await startOpening();
+    await isShown();
+    const dropStore = stored.holdStore('addComponents');
+    const store = stored.holdStore('setBounds');
+    const before = drawnAt(FIRST);
+    relations.open();
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['addComponents']);
+    });
+    drag(FIRST, 8, 6);
+    dropStore.open();
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['addComponents', 'setBounds']);
+    });
+    // The Properties read the view, as the row of the model tree is selected.
+    let begun = 0;
+    onTestFinished(
+      stored.onRead(() => {
+        begun += 1;
+      }),
+    );
+    fireEvent.click(row('Layered View'));
+    await waitFor(() => {
+      expect(begun).toBeGreaterThan(0);
+    });
+    await readsSettled();
+    expect(drawnAt(FIRST)).not.toBe(before);
+    store.open();
+    await answers(stored, 200, 200);
+    await dragIsStored(stored, FIRST, SERVICES);
+  });
+
   it('keeps an edit of its own when the paste of the closed view is refused', async () => {
     const stored = await openView();
     const { copied } = pasteBeforeCopy();
@@ -547,17 +586,29 @@ describe('in the touch shell, and from one shell to the other', () => {
   };
 
   it.each([
-    ['closes and opens again in the touch shell', 'touch', 'touch'],
-    ['goes from the classic to the touch shell', 'classic', 'touch'],
-    ['goes from the touch to the classic shell', 'touch', 'classic'],
-  ] as const)('a user who %s sees what the edit left', async (_what, from, to) => {
-    const stored = await show(from);
+    ['closes the view and opens it again in the touch shell', 'touch', 'touch', 'sent'],
+    ['goes from the classic to the touch shell', 'classic', 'touch', 'sent'],
+    ['goes from the touch to the classic shell', 'touch', 'classic', 'sent'],
+    ['goes from the classic to the touch shell at once', 'classic', 'touch', 'not sent'],
+    ['goes from the touch to the classic shell at once', 'touch', 'classic', 'not sent'],
+  ] as const)('a user who %s sees what the edit left', async (_what, from, to, edit) => {
+    // Both shells are loaded, so that the other one takes over at once.
+    const stored = await show(to);
+    act(() => {
+      switchShell(from);
+    });
+    await isShown();
+    await readsSettled();
     const { x, y } = stored.placeOf(FIRST);
     const store = stored.holdStore('setBounds');
     moveByKeys(FIRST);
-    await waitFor(() => {
-      expect(types(stored)).toEqual(['setBounds']);
-    });
+    // The moves are sent once they come to rest, or as the view closes.
+    expect(types(stored)).toEqual([]);
+    if (edit === 'sent') {
+      await waitFor(() => {
+        expect(types(stored)).toEqual(['setBounds']);
+      });
+    }
     act(() => {
       if (from !== to) {
         switchShell(to);
@@ -574,6 +625,7 @@ describe('in the touch shell, and from one shell to the other', () => {
       });
     }
     await isLoading();
+    expect(types(stored)).toEqual(['setBounds']);
     store.open();
     await isShown();
     const moved = stored.placeOf(FIRST);
@@ -586,33 +638,4 @@ describe('in the touch shell, and from one shell to the other', () => {
     expect(stored.statuses).toEqual([200, 200]);
     expect(stored.placeOf(FIRST)).toEqual({ x: x + 2 * (moved.x - x), y });
   });
-
-  it.each([
-    ['classic', 'touch'],
-    ['touch', 'classic'],
-  ] as const)(
-    'is read, and says so, when moves by the keys go on as the %s shell gives way to the %s one',
-    async (from, to) => {
-      // Both shells are loaded, so that the other one takes over at once.
-      const stored = await show(to);
-      act(() => {
-        switchShell(from);
-      });
-      await isShown();
-      await readsSettled();
-      const { x, y } = stored.placeOf(FIRST);
-      const store = stored.holdStore('setBounds');
-      moveByKeys(FIRST);
-      expect(types(stored)).toEqual([]);
-      act(() => {
-        switchShell(to);
-      });
-      await isLoading();
-      expect(types(stored)).toEqual(['setBounds']);
-      store.open();
-      await isShown();
-      expect(stored.placeOf(FIRST).x).toBeGreaterThan(x);
-      expect(stored.placeOf(FIRST).y).toBe(y);
-    },
-  );
 });
