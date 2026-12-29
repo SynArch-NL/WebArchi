@@ -17,6 +17,7 @@ import type { Typing } from '../editing/droppedTyping.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { readExpected, type Expected } from '../editing/operations.ts';
 import { useKept } from '../KeptContent.tsx';
+import { forAnEdit } from '../session/session.ts';
 import type { LeftField } from './leaving.ts';
 import { canRename, nameOf, type TreeItem } from './treeItems.ts';
 
@@ -79,7 +80,7 @@ export function useInlineRename(input: InlineRenameInput) {
     }
     const label = t('editing.labels.rename');
     const goes = fieldGoes();
-    current.expected.then(
+    forAnEdit(client, current.expected).then(
       ([first]) => {
         if (first === undefined) {
           return;
@@ -97,7 +98,7 @@ export function useInlineRename(input: InlineRenameInput) {
         report(label, error);
       },
     );
-  }, [run, report, leaving, fieldGoes, t, kept]);
+  }, [client, run, report, leaving, fieldGoes, t, kept]);
 
   const start = useCallback(
     /** `known`: the version as an edit just answered it, such as the create of a new object. */
