@@ -64,6 +64,20 @@ describe('the keys of the text catalogue', () => {
     ).toEqual(['views.open', 'views.openOne']);
   });
 
+  it('of a text with a count are not built from a prefix without `keyForCount`', () => {
+    const keys = ['views.open', 'views.openOne', 'views.close'];
+    expect(judgeKeys(keys, ['t(`views.${id}`, { count })'])).toEqual({
+      unused: [],
+      withoutCount: ['views.open', 'views.openOne'],
+      prefixesWithoutText: [],
+    });
+    expect(judgeKeys(keys, ['t(keyForCount(\n  `views.${id}`, count), { count })'])).toEqual({
+      unused: [],
+      withoutCount: [],
+      prefixesWithoutText: [],
+    });
+  });
+
   it('are each used by a source, but for the listed ones', () => {
     expect(judgeKeys(keysOf(en), textSources()).unused).toEqual(UNUSED_LISTED);
   });

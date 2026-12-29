@@ -3,8 +3,9 @@
 // of the catalogue that names no group of it. A use is the key as a string, or a template literal
 // that builds keys from a prefix of it (`views.menu.${id}`); a plural of i18next (`_one`, `_other`)
 // is used with its key. A text with a count and the one beside it for one, `<key>One`, are used where
-// `keyForCount('<key>', count)` chooses between them, and nowhere else (#367). A key that is built from a prefix outside a template, or through a scope of
-// its own (`c('arrows.' + …)`), is not seen; the typed prefix helpers of #318 cover those.
+// `keyForCount('<key>', count)` chooses between them, also from such a prefix, and nowhere else
+// (#367). A key that is built from a prefix outside a template, or through a scope of its own
+// (`c('arrows.' + …)`), is not seen; the typed prefix helpers of #318 cover those.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -52,12 +53,19 @@ export function keysOf(catalogue, prefix = '') {
 
 /**
  * What a source text names as a text: the keys that it gives to `keyForCount`, its other strings
- * that could be keys, and the prefixes from which its template literals build keys.
+ * that could be keys, and the prefixes from which its template literals build keys, those outside
+ * `keyForCount` once more on their own.
  * @param {string} text
- * @returns {{ counted: Set<string>, strings: Set<string>, prefixes: Set<string> }}
+ * @returns {{ counted: Set<string>, strings: Set<string>, prefixes: Set<string>, uncounted: Set<string> }}
  */
 export function namedIn(text) {
   const counted = /\bkeyForCount\(\s*(['"`])([\w.-]+)\1/gu;
+  const prefixesIn = (/** @type {string} */ source) =>
+    new Set(
+      [...source.matchAll(/`([A-Za-z][\w-]*(?:\.[\w-]+)*\.)\$\{/gu)].map(
+        ([, prefix = '']) => prefix,
+      ),
+    );
   return {
     counted: new Set([...text.matchAll(counted)].map(([, , string = '']) => string)),
     strings: new Set(
@@ -65,9 +73,8 @@ export function namedIn(text) {
         ([, , string = '']) => string,
       ),
     ),
-    prefixes: new Set(
-      [...text.matchAll(/`([A-Za-z][\w-]*(?:\.[\w-]+)*\.)\$\{/gu)].map(([, prefix = '']) => prefix),
-    ),
+    prefixes: prefixesIn(text),
+    uncounted: prefixesIn(text.replaceAll(/\bkeyForCount\(\s*`/gu, '')),
   };
 }
 
@@ -82,11 +89,13 @@ export function judgeKeys(keys, texts) {
   const counted = new Set();
   const strings = new Set();
   const prefixes = new Set();
+  const uncounted = new Set();
   for (const text of texts) {
     const named = namedIn(text);
     named.counted.forEach((key) => counted.add(key).add(`${key}One`));
     named.strings.forEach((string) => strings.add(string));
     named.prefixes.forEach((prefix) => prefixes.add(prefix));
+    named.uncounted.forEach((prefix) => uncounted.add(prefix));
   }
   const unused = keys
     .filter((key) => {
@@ -101,7 +110,7 @@ export function judgeKeys(keys, texts) {
     .sort();
   const withoutCount = keys
     .filter((key) => key.endsWith('One') || keys.includes(`${key}One`))
-    .filter((key) => strings.has(key))
+    .filter((key) => strings.has(key) || [...uncounted].some((prefix) => key.startsWith(prefix)))
     .sort();
   // A prefix counts as one of the catalogue when its first part is a group of it; the scopes of
   // their own (`arrows.`) and the strings that are no keys (`dc.`) are left alone.

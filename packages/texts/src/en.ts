@@ -7,7 +7,8 @@
 // `One`, and `keyForCount` chooses between the two (#367, docs/adr/README.md). Where one can never
 // occur, a comment above the text states the smallest count that it can show, as `Smallest count: 2`.
 // A number that stands apart from the words, as in `Views ({{count}})`, needs neither.
-// `scripts/lib/text-counts.test.mjs` holds this.
+// `scripts/lib/text-counts.test.mjs` holds this. The names of Archi's commands that hold no number
+// (`editing.labels.move` and `moveElements`) are texts of their own, which the caller chooses from.
 
 export const en = {
   app: {

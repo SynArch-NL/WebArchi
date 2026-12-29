@@ -98,6 +98,11 @@ export function judgeCounts(texts) {
     const problems = valuesOf(text)
       .filter((name) => !COUNTS.includes(name) && !OTHER_VALUES.includes(name))
       .map((name) => `{{${name}}} is listed neither as a count nor as another value`);
+    if (text.replaceAll(/\{\{\w+\}\}/gu, '').includes('{{')) {
+      problems.push(
+        'has a value that is not written as `{{name}}`, which this check does not read',
+      );
+    }
     if (/several$/iu.test(key)) {
       problems.push('is named for several: the text for one has the suffix, `One`');
     }

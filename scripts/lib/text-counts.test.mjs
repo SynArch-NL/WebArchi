@@ -98,6 +98,15 @@ describe('a text with a count', () => {
       'limit: {{copies}} is listed neither as a count nor as another value',
     ]);
   });
+
+  it.each(['{{ count }}', '{{count, number}}', '{{view.count}}', '{{- count}}'])(
+    'fails for a value written as %s, which the translators may fill in all the same',
+    (value) => {
+      expect(judged(`items: '${value} items',`)).toEqual([
+        'items: has a value that is not written as `{{name}}`, which this check does not read',
+      ]);
+    },
+  );
 });
 
 describe('the catalogue', () => {
