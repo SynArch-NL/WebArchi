@@ -655,6 +655,21 @@ describe('what the workbench has selected once what a view or the tree had selec
     expect(row('Client').getAttribute('aria-selected')).toBe('true');
   });
 
+  it('is the view, and not the folder, when another tab deletes the concept of the figure', async () => {
+    const stored = await openView();
+    await openActors();
+    link();
+    await followed();
+    deletedInTree('Client');
+    await waitFor(() => {
+      expect(row('Actors').getAttribute('aria-selected')).toBe('true');
+    });
+    await readsSettled();
+    await heading(/^Client/);
+    await takenOut(stored, CLIENTS);
+    await heading('Layered View');
+  });
+
   it('is the view when another tab deletes the concept in a folder that is closed again', async () => {
     const stored = await openView();
     await openActors();
