@@ -26,7 +26,7 @@ export class AddedObjects {
 
   /**
    * Counts an Undo or a Redo from when it is asked for until it is answered, refused, or dropped,
-   * whatever it does, as which edit it is of is known only in its turn in the command stack; and in
+   * whatever it does, as what it changes is known only in its turn in the command stack; and in
    * the same way an edit that adds objects, from when the stack gets it.
    */
   async during<T>(made: Promise<T>): Promise<T> {

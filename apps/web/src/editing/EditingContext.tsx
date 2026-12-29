@@ -16,8 +16,9 @@
 // gestures leave the reads free, so that an edit under way keeps its place on the screen. What the stream
 // missed is found by the last change that is known (`knownChange.ts`), and has everything read again.
 //
-// The command stack runs the edits in the order they reach it. A gesture of a view that waits for
-// the view's new objects (ADR-0014, #476), and a drop from the model tree that reads first, reach it
+// The command stack runs the edits in the order they reach it: the web takes no place in its line yet for
+// one that is not known when it is asked for (`CommandStack.ask`, #567). A gesture of a view that waits
+// for the view's new objects (ADR-0014, #476), and a drop from the model tree that reads first, reach it
 // later than they were asked for; so while one waits, the edits that belong to no view's group (the
 // Properties, the model tree, the dialogs) take a turn behind it in the order of its view
 // (`queueBehind`, #510), and the stack holds them in the order asked for, as Archi's does. The edits of
@@ -258,8 +259,8 @@ export interface EditingActions {
   readonly modelEdits: ModelEdits;
   /**
    * Undoes the edit asked for last that is not undone yet: at once when the command stack has it, and
-   * in its turn behind it while it still waits in a view (`AskedOrder`). `redo` redoes the last undone
-   * edit in the same way.
+   * in its turn behind it while it still waits in a view (`AskedOrder`). It does nothing when that edit is
+   * not made after all, or changes nothing (#567). `redo` redoes the last undone edit in the same way.
    */
   readonly undo: () => Promise<void>;
   readonly redo: () => Promise<void>;
@@ -1453,7 +1454,6 @@ export function EditingProvider({
       /** The step as the views follow it, of the edit that it applies to. */
       const stepOf = ({ edit, reverse }: HistoryEntry<Operation>): HistoryStep => ({
         step: which,
-        edit,
         sends: reverse,
         change: shownEdits.of(edit)?.change,
         keep: (change) => {
@@ -1476,9 +1476,9 @@ export function EditingProvider({
           const next = stack.next(which);
           awaited = life.modelEdits.began();
           onViews.expect(next === undefined ? undefined : stepOf(next));
-          const turn = (entry: HistoryEntry<Operation>) => {
+          const turn = (entry: HistoryEntry<Operation> | undefined) => {
             wentOnSinceStep.current = wentOn;
-            return onViews.begin(stepOf(entry));
+            return onViews.begin(entry === undefined ? undefined : stepOf(entry));
           };
           return which === 'undo' ? stack.undo(turn) : stack.redo(turn);
         };

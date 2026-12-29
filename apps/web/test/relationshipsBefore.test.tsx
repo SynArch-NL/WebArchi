@@ -324,7 +324,7 @@ describe('a connection drawn, or the Magic Connector, right after a relationship
     await stores(stored, 'delete', 'restore', 'delete', 'compound');
   });
 
-  it('offers the one that an Undo makes again, which was expected to be of an edit that is refused', async () => {
+  it('offers the one that the second of two Undos makes again, when the edit of the first is refused', async () => {
     const stored = await related();
     await storedAndRead(stored, () => deleteInTree('r1'));
     await relationsRead(PARENT_SERVICE);
@@ -338,6 +338,7 @@ describe('a connection drawn, or the Magic Connector, right after a relationship
     await waitFor(() => {
       expect(types(stored)).toEqual(['delete', 'rename']);
     });
+    undo();
     undo();
     await draw();
     await pause();
