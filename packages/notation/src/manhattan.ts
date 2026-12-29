@@ -8,7 +8,7 @@
 //     on the side that its end point lies on (at a corner, through the top or the bottom);
 //   - between them it turns as few times as it can: once when the sides are at right angles and
 //     the end lies ahead, through the middle when they face each other, and around with a
-//     clearance of 10 when a side faces away;
+//     clearance when a side faces away, which no view with an image of Archi's has;
 //   - the segments between the ends lie on even rows and columns.
 // The ends themselves are the points of Archi's orthogonal anchors, as with the bendpoint router.
 
@@ -23,7 +23,10 @@ const NORMALS: Readonly<Record<Side, Point>> = {
   bottom: { x: 0, y: 1 },
 };
 
-/** The clearance of a route that has to go around a figure. */
+/**
+ * The clearance of a route that has to go around a figure. The source of the value was not
+ * recorded, and no image of Archi's in this repository shows such a route (#312).
+ */
 const CLEARANCE = 10;
 
 /** The side of a box that a point on its outline lies on; at a corner, the top or the bottom. */
