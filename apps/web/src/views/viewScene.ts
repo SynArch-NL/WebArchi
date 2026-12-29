@@ -4,7 +4,7 @@
 // the browser's measure of text. The scene waits for the images and the ARM settings, so that
 // nothing shows for a moment that the next render takes back: a hidden connection, or a figure
 // without its image. For the same reason the scene of a view that opens waits for what the edits
-// before it left (`useStarted`). Building it is timed (`webarchi:scene`), for the measurement of
+// of the model before it left (`useStarted`). Building it is timed (`webarchi:scene`), for the measurement of
 // opening a view (pnpm measure:view).
 
 import {
@@ -25,7 +25,6 @@ import {
   type SceneView,
   type ViewInput,
 } from '@webarchi/notation';
-import { ViewReads } from '@webarchi/editing';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
@@ -95,52 +94,52 @@ export const storedScene = (content: ViewContent, arm?: ArmSettings): Scene =>
   });
 
 /**
- * Reads a view again when a read of it was dropped for what was under way, and none follows by itself:
- * a read under way that shows all that the edits left does, and is not started again.
+ * Reads a view again, but for a read of it under way that has what is wanted (`has`, by when it began in the
+ * order of events): that one is not started again.
  */
-export function readIfMissed(
+export function readViewUnless(
   client: QueryClient,
   modelId: string,
   viewId: string,
-  reads: ViewReads,
+  has: (began: number) => boolean,
 ): void {
   const began = viewReadUnderWay(client, modelId, viewId);
-  if (reads.needsRead() && (began === undefined || !reads.shows(began))) {
+  if (began === undefined || !has(began)) {
     void readAgain(client, { queryKey: queryKeys.view(modelId, viewId) });
   }
 }
 
 /**
  * Whether a view that opens has a read to start from (ADR-0014, #587, #599): one that shows all that the
- * edits of the view and the Undos and Redos left, whoever made them before the view opened (`MadeOfView`).
- * Until then the view is still loading: nothing is made on a scene that an edit has left behind, and none
- * of these edits has to be known to it. Once it shows, `useViewEdits` weighs each read; `startLater` tells
- * that it does not show after all, as an edit from before it opened was handed over meanwhile.
+ * edits of the model left, wherever they were made (`ModelEdits`). Until then the view is still loading:
+ * nothing is made on a scene that an edit has left behind, and none of these edits has to be known to it.
+ * Once it shows, `useViewEdits` weighs each read against the edits of the view; `startLater` tells that it
+ * does not show after all, as an edit was made before it was drawn.
  */
-function useStarted(
-  modelId: string,
-  viewId: string,
-  content: UseQueryResult<ViewContent>,
-  reads: ViewReads,
-) {
+function useStarted(modelId: string, viewId: string, content: UseQueryResult<ViewContent>) {
   const queries = useQueryClient();
+  const { modelEdits } = useEditingActions();
   const [started, setStarted] = useState(false);
   const { data, dataUpdatedAt } = content;
   const began = viewReadStartOf(modelId, viewId, dataUpdatedAt);
   // As it renders, so that a view that shows its last read does so without saying first that it is read.
-  if (!started && data !== undefined && reads.shows(began)) {
+  if (!started && data !== undefined && modelEdits.shownBy(began)) {
     setStarted(true);
   }
   useEffect(() => {
     if (started || data === undefined) {
-      return;
+      return undefined;
     }
-    if (reads.readArrived(began) === 'show') {
-      setStarted(true);
-    } else {
-      readIfMissed(queries, modelId, viewId, reads);
-    }
-  }, [started, data, began, reads, queries, modelId, viewId]);
+    const look = () => {
+      if (modelEdits.shownBy(began)) {
+        setStarted(true);
+      } else if (modelEdits.atRest()) {
+        readViewUnless(queries, modelId, viewId, (read) => modelEdits.shownBy(read));
+      }
+    };
+    look();
+    return modelEdits.follow(look);
+  }, [started, data, began, modelEdits, queries, modelId, viewId]);
   const startLater = useCallback(() => {
     setStarted(false);
   }, []);
@@ -149,14 +148,12 @@ function useStarted(
 
 /**
  * A view of a model, read, with what its drawing needs: the read of the view and of the model,
- * its concepts and the views that it refers to by ID, its reads against its edits (`reads`), whether it
- * has a read to start from (`started`, `startLater`), and the scene, once everything it waits for is there.
+ * its concepts and the views that it refers to by ID, whether it has a read to start from (`started`,
+ * `startLater`), and the scene, once everything it waits for is there.
  */
 export function useViewScene(modelId: string, viewId: string) {
   const content = useQuery(viewQuery(modelId, viewId));
-  const { madeOfView } = useEditingActions();
-  const [reads] = useState(() => new ViewReads(madeOfView(viewId)));
-  const { started, startLater } = useStarted(modelId, viewId, content, reads);
+  const { started, startLater } = useStarted(modelId, viewId, content);
   const model = useQuery(modelQuery(modelId));
   const concepts = useMemo(() => conceptsOf(content.data), [content.data]);
   const views = useMemo(() => viewsOf(content.data), [content.data]);
@@ -198,7 +195,7 @@ export function useViewScene(modelId: string, viewId: string) {
           ),
     [content.data, concepts, images, views, arm, fillColours, started, keepScene],
   );
-  return { content, reads, started, startLater, model, concepts, views, scene };
+  return { content, started, startLater, model, concepts, views, scene };
 }
 
 /** A view of a model as `useViewScene` reads it. */

@@ -3,7 +3,7 @@
 // open views show the Undos and Redos is in `afterUndo.test.tsx`, and a view that opens meanwhile in
 // `viewOpenedAgain.test.tsx` and `unseenQuestions.test.tsx`.
 
-import { MadeOfView, ViewReads, type EditOutcome } from '@webarchi/editing';
+import { EditsMade, ViewReads, type EditOutcome } from '@webarchi/editing';
 import type { Scene } from '@webarchi/notation';
 import { describe, expect, it } from 'vitest';
 
@@ -41,7 +41,7 @@ describe('the views that follow an Undo or a Redo (#566, #599)', () => {
   /** The steps, what the reads of every view share, and what each view heard, in its order. */
   const start = () => {
     let at = 0;
-    const everyView = new MadeOfView(() => (at += 1));
+    const everyView = new EditsMade(() => (at += 1));
     const heard: string[] = [];
     const view = (name: string): HistoryView => ({
       group: `view:${name}`,
@@ -56,7 +56,7 @@ describe('the views that follow an Undo or a Redo (#566, #599)', () => {
       },
     });
     const steps = new HistorySteps(() => undefined, everyView);
-    return { steps, reads: new ViewReads(everyView), heard, view };
+    return { steps, reads: new ViewReads(() => at, everyView), heard, view };
   };
 
   it('are those that are open as it is asked for, and those that open before it ended', () => {

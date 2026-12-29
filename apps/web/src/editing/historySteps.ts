@@ -6,12 +6,12 @@
 // when it ended. What a view shows of an edit is kept with the edit (`ShownEdits`), for the steps of it
 // that follow, for as long as the history has the edit.
 //
-// From when a step is handed over to the stack, it counts for the reads of every view, open or not
-// (`MadeOfView`), so that a view that opens meanwhile starts from what the step left (#599). While it waits
-// for its turn before that, nothing of it is stored: a view that opens shows itself, and follows it too.
+// From when a step is handed over to the stack, it counts for the reads of every open view (`ViewReads`).
+// While it waits for its turn before that, nothing of it is stored, so the views show what is read, and a
+// view that opens meanwhile follows it too (#599).
 
 import type { Operation } from '@webarchi/app-api-client';
-import type { EditKey, EditOutcome, MadeOfView } from '@webarchi/editing';
+import type { EditKey, EditOutcome, EditsMade } from '@webarchi/editing';
 
 import type { ShownChange } from '../views/sceneChange.ts';
 
@@ -91,8 +91,8 @@ export interface HistoryView {
 export class HistorySteps {
   private readonly views = new Set<HistoryView>();
   private readonly drop: (group: string) => void;
-  /** What counts for the reads of every view (`MadeOfView`). */
-  private readonly reads: MadeOfView;
+  /** What counts for the reads of every open view (`ViewReads`). */
+  private readonly reads: EditsMade;
   /** How a view that opens follows each step that has not ended. */
   private readonly joins = new Set<(view: HistoryView) => void>();
   /** The step whose turn it is in the command stack, for the answer to it. */
@@ -102,7 +102,7 @@ export class HistorySteps {
    * `drop` drops the edits of a group that wait in the command stack; `reads` is what the reads of
    * every view share.
    */
-  constructor(drop: (group: string) => void, reads: MadeOfView) {
+  constructor(drop: (group: string) => void, reads: EditsMade) {
     this.drop = drop;
     this.reads = reads;
   }

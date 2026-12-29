@@ -2,11 +2,10 @@
 
 // A view that is closed and opened again, or that the other shell takes over, while its edits are under
 // way, wait, or are answered and not read yet (#587, #599): it is read until it has what they left, and
-// a gesture is made on that. So it is after an Undo and a Redo, of an open view or of a closed one. And
-// a view shows itself at once when nothing of it was answered since its last read, also while a gesture
-// that only adds objects to it still waits for what it adds. Each is held to what the app-api stores
-// (`storedView.ts`). A view that opens while an Undo waits behind the question of another view is in
-// `unseenQuestions.test.tsx`.
+// a gesture is made on that. So it is after an Undo and a Redo, and after an edit made elsewhere. And a view
+// shows itself at once when nothing was answered since its last read, also while a gesture that only adds
+// objects still waits for what it adds. Each is held to what the app-api stores (`storedView.ts`). A view
+// that opens while another view asks a question out of sight is in `unseenQuestions.test.tsx`.
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { QueryClient } from '@tanstack/react-query';
@@ -678,36 +677,106 @@ describe('a view opened again while a gesture that only adds objects waits for w
   });
 });
 
-describe('a view opened again with nothing of it answered since its last read (#599)', () => {
-  it.each([
-    ['nothing was made', undefined],
-    ['an edit was made in another view', 'view:another'],
-    ['an edit was made outside the views', undefined],
-  ])('shows that read at once, before it is read again, when %s', async (what, group) => {
+describe('a view opened again after an edit elsewhere (#587)', () => {
+  const IN_ANOTHER_VIEW = 'view:another';
+  const makeElement = (group?: string) => {
+    editElsewhere(
+      { type: 'createElement', folder: 'a-folder', elementType: 'BusinessActor', id: 'elsewhere' },
+      group,
+    );
+  };
+
+  it('shows its last read at once, before it is read again, when nothing was made', async () => {
     const stored = await openView();
     await storedAndRead(stored, () => {
       drag(FIRST, 8, 6);
     });
     await closeView();
-    if (what !== 'nothing was made') {
-      editElsewhere(
-        {
-          type: 'createElement',
-          folder: 'a-folder',
-          elementType: 'BusinessActor',
-          id: 'elsewhere',
-        },
-        group,
-      );
-      await answers(stored, 200, 200);
-      await readsSettled();
-    }
     const reads = stored.holdReads();
     await startOpening();
     expect(figure(FIRST)).not.toBeNull();
     expect(loads()).toBe(false);
     reads.open();
     await readsSettled();
+    await dragIsStored(stored, FIRST, SERVICES);
+  });
+
+  it.each([
+    ['in another view, under way', IN_ANOTHER_VIEW, 'under way'],
+    ['in another view, answered and not read', IN_ANOTHER_VIEW, 'answered'],
+    ['outside the views, under way', undefined, 'under way'],
+    ['outside the views, answered and not read', undefined, 'answered'],
+  ])('is read until it has what that left: one %s', async (_what, group, state) => {
+    const stored = await openView();
+    await closeView();
+    const store = stored.holdStore('createElement');
+    const reads = stored.holdReads();
+    makeElement(group);
+    if (state === 'answered') {
+      store.open();
+      await answers(stored, 200);
+    }
+    await startOpening();
+    await staysLoading();
+    reads.open();
+    if (state === 'under way') {
+      await staysLoading();
+      store.open();
+    }
+    await isShown();
+    await dragIsStored(stored, FIRST, SERVICES);
+  });
+
+  it('is read for the first time until it has what is under way', async () => {
+    const stored = await openView();
+    await closeView();
+    forgetRead();
+    const store = stored.holdStore('createElement');
+    makeElement();
+    await startOpening();
+    await readsSettled();
+    await staysLoading();
+    store.open();
+    await isShown();
+    await dragIsStored(stored, FIRST, SERVICES);
+  });
+
+  it('has a gesture made on what the edit moved, and not refused as a conflict', async () => {
+    const stored = await openView();
+    await closeView();
+    const store = stored.holdStore('setBounds');
+    const place = stored.placeOf(FIRST);
+    const before = stored.boundsAsStored(FIRST);
+    editElsewhere({
+      type: 'setBounds',
+      changes: [{ ...before, bounds: { ...before.bounds, x: before.bounds.x + 20 } }],
+    });
+    await startOpening();
+    await showsFirst(store);
+    const { x, y } = stored.placeOf(FIRST);
+    expect({ x, y }).toEqual({ x: place.x + 20, y: place.y });
+    await dragIsStored(stored, FIRST, SERVICES);
+    expect(stored.statuses).toEqual([200, 200]);
+  });
+
+  it.each([
+    ['is refused', 409],
+    ['changes nothing', 200],
+  ])('shows itself once an edit elsewhere %s', async (_what, status) => {
+    const stored = await openView();
+    await closeView();
+    const store = stored.holdStore('createElement');
+    if (status === 200) {
+      stored.leaveUnchanged('createElement');
+    } else {
+      stored.refuse('createElement');
+    }
+    makeElement();
+    await startOpening();
+    await staysLoading();
+    store.open();
+    await isShown();
+    expect(stored.statuses).toEqual([status]);
     await dragIsStored(stored, FIRST, SERVICES);
   });
 });

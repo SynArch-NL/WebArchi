@@ -52,15 +52,16 @@ import {
   EVERYTHING_READ,
   historyKeeps,
   HistoryStepFailed,
+  EditsMade,
   expectations,
   mayBringObjects,
   OwnVersions,
-  MadeOfView,
   outcomeOf,
   READ_KINDS,
   readsChangedBy,
   readsChangedByTypes,
   relationshipsChangedBy,
+  ViewReads,
   type EditInTurn,
   type Executor,
   type Expectation,
@@ -111,6 +112,7 @@ import {
   type HistoryView,
   type ShownEdit,
 } from './historySteps.ts';
+import { ModelEdits } from './modelEdits.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 import { RelationshipEdits, type GoesBy } from './relationshipEdits.ts';
 
@@ -240,12 +242,10 @@ export interface EditingActions {
    * the first. A read of the group's view that began earlier is older than that edit (ADR-0008).
    */
   readonly lastAnswerAt: (group: string) => number | undefined;
-  /**
-   * What was made of a view, with the Undos and Redos of the model: the same for every editor of the view
-   * while the model is open, in either shell, so that one that opens starts from what the edits of the one
-   * before leave (#587, #599).
-   */
-  readonly madeOfView: (viewId: string) => MadeOfView;
+  /** The reads of a view that opens, against its own edits and every Undo and Redo of the model (ADR-0008). */
+  readonly viewReads: () => ViewReads;
+  /** The edits of the model that a view that opens waits for, wherever they are made (#587, #599). */
+  readonly modelEdits: ModelEdits;
   /**
    * Undoes the edit asked for last that is not undone yet: at once when the command stack has it, and
    * in its turn behind it while it still waits in a view (`AskedOrder`). `redo` redoes the last undone
@@ -966,16 +966,12 @@ export function EditingProvider({
         dropped.current.set(group, (dropped.current.get(group) ?? 0) + count);
       }
     };
-    /** What counts for the reads of every view: the Undos and Redos. */
-    const everyView = new MadeOfView(nextEventSequence);
-    const madeOfViews = new Map<string, MadeOfView>();
-    const madeOfView = (viewId: string): MadeOfView => {
-      const made = madeOfViews.get(viewId) ?? new MadeOfView(nextEventSequence, everyView);
-      madeOfViews.set(viewId, made);
-      return made;
-    };
+    /** The Undos and Redos handed over, for the reads of every open view. */
+    const stepsMade = new EditsMade(nextEventSequence);
+    const viewReads = () => new ViewReads(nextEventSequence, stepsMade);
+    const modelEdits = new ModelEdits((view) => letGo.has(view));
     /** The Undos and Redos, as the open views follow them (#566). */
-    const steps = new HistorySteps(dropWaiting, everyView);
+    const steps = new HistorySteps(dropWaiting, stepsMade);
     /** An Undo or a Redo is asked for: every open view follows it. */
     const askStep = () => {
       const asked = steps.asked();
@@ -1002,6 +998,7 @@ export function EditingProvider({
     const letReadsGo = (owner: object) => {
       letGo.add(owner);
       tryFlush();
+      modelEdits.look();
       return () => {
         letGo.delete(owner);
       };
@@ -1016,7 +1013,8 @@ export function EditingProvider({
       rest,
       queue,
       askStep,
-      madeOfView,
+      viewReads,
+      modelEdits,
       follow: (view: HistoryView) => steps.open(view),
       stepUnread: () => stepped,
       versionsRead,
@@ -1059,6 +1057,7 @@ export function EditingProvider({
       try {
         const result = await applyOperation(modelId, sent);
         const answeredAt = nextEventSequence();
+        modelEdits.answered(answeredAt);
         if (group !== undefined) {
           answered.current.set(group, answeredAt);
         }
@@ -1080,6 +1079,7 @@ export function EditingProvider({
         // The edits of the group that wait behind this one leave the queue now, before the next
         // one starts; the owner of the group hears how many (`takeDropped`).
         const answeredAt = nextEventSequence();
+        modelEdits.answered(answeredAt);
         if (group !== undefined) {
           answered.current.set(group, answeredAt);
           dropWaiting(group);
@@ -1365,6 +1365,8 @@ export function EditingProvider({
         shownEdits.keep(edit, shown);
       }
       let ended: (() => void) | undefined;
+      /** For the views that open meanwhile: until it is handed over, it waits in the views that it is behind. */
+      let awaited = life.modelEdits.began(behind.keys());
       /** The operation, once it is made: none that is made in its turn adds objects or relationships. */
       let made = typeof operation === 'function' ? undefined : operation;
       try {
@@ -1372,6 +1374,9 @@ export function EditingProvider({
         // after it, which connects to them (#603).
         const start = () => {
           edit.waitsNoMore();
+          const waited = awaited;
+          awaited = life.modelEdits.began();
+          waited();
           ended = life.relationshipEdits.add(
             made === undefined ? [] : relationshipsChangedBy(made),
           );
@@ -1401,6 +1406,7 @@ export function EditingProvider({
         return undefined;
       } finally {
         ended?.();
+        awaited();
       }
     },
     [
@@ -1433,6 +1439,8 @@ export function EditingProvider({
       // The views first: moves by the keys that they report now are an edit asked for before it.
       const onViews = life.askStep();
       const waitsIn = askedOrder.step(which, (step) => stack.next(step)?.edit);
+      /** For the views that open meanwhile, from when it is handed over: before that nothing of it is stored. */
+      let awaited: (() => void) | undefined;
       try {
         const start = (): Promise<OperationResult | undefined> => {
           // Asked again each time that a turn of it has come.
@@ -1441,6 +1449,7 @@ export function EditingProvider({
             return inTurn(start, behind);
           }
           const next = stack.next(which);
+          awaited = life.modelEdits.began();
           onViews.expect(next === undefined ? undefined : stepOf(next));
           const turn = (entry: HistoryEntry<Operation>) => {
             wentOnSinceStep.current = wentOn;
@@ -1454,6 +1463,7 @@ export function EditingProvider({
       } finally {
         // Nothing was sent for it: there was nothing to undo or redo.
         onViews.end('dropped');
+        awaited?.();
       }
     },
     [stack, life, notify, inTurn, askedOrder, objects, shownEdits],
@@ -1497,7 +1507,8 @@ export function EditingProvider({
       dryRun: check,
       takeDropped,
       lastAnswerAt,
-      madeOfView: life.madeOfView,
+      viewReads: life.viewReads,
+      modelEdits: life.modelEdits,
       undo,
       redo,
       queueBehind,

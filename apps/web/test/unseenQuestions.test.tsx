@@ -23,6 +23,7 @@ import {
   drag,
   drawNote,
   drawnAt,
+  editElsewhere,
   figure,
   FIRST,
   host,
@@ -326,6 +327,56 @@ describe('a question of a view behind another tab (#573)', () => {
     await waitFor(() => {
       expect(types(stored)).toEqual(['reparentComponents', 'reparentComponents', 'setBounds']);
     });
+  });
+
+  it('holds a view that opens only until the question is asked (#587)', async () => {
+    const reads = gate();
+    const stored = await openBoth(reads, [association]);
+    closeTab(OTHER_NAME);
+    await waitFor(() => {
+      expect(tabs()).not.toContain(OTHER_NAME);
+    });
+    ARM.ask();
+    await open(OTHER_NAME);
+    // The nesting is under way, and nobody is asked anything yet.
+    await screen.findByText('Reading the view…', { selector: '[role="status"]' });
+    await act(nextTask);
+    expect(otherCanvas()).toBeNull();
+    reads.open();
+    await found(LAYERED_NAME);
+    await waitFor(() => {
+      expect(otherCanvas()).not.toBeNull();
+    });
+    expect(stored.sent).toEqual([]);
+    await answerNone(stored, 1);
+  });
+
+  it('holds no view that opens for an edit that waits behind it (#587)', async () => {
+    const { stored } = await askBehindTab(ARM);
+    closeTab(OTHER_NAME);
+    await waitFor(() => {
+      expect(tabs()).not.toContain(OTHER_NAME);
+    });
+    // The Undo waits for the nesting, and the edit for the Undo.
+    undo();
+    editElsewhere({
+      type: 'createElement',
+      folder: 'a-folder',
+      elementType: 'BusinessActor',
+      id: 'elsewhere',
+    });
+    await open(OTHER_NAME);
+    await waitFor(() => {
+      expect(otherCanvas()).not.toBeNull();
+    });
+    expect(stored.sent).toEqual([]);
+    await showLayered();
+    const question = await screen.findByRole('dialog', { name: 'New Relationship' });
+    fireEvent.click(within(question).getByRole('button', { name: 'None' }));
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200, 200, 200]);
+    });
+    expect(types(stored)).toEqual(['reparentComponents', 'reparentComponents', 'createElement']);
   });
 
   it('is not named as what an Undo waits for that waits for something else', async () => {
