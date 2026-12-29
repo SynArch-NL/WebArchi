@@ -12,6 +12,7 @@ import { waitFor } from '@testing-library/react';
 import type {
   LastChange,
   Operation,
+  OperationConflict,
   OperationRequest,
   OperationResult,
 } from '@webarchi/app-api-client';
@@ -55,7 +56,15 @@ interface Related {
 }
 
 /** An answer that the app-api refuses an edit with. */
-class Refused extends Error {}
+class Refused extends Error {
+  /** The object that is not at the version that the edit expected, as the app-api names it. */
+  readonly conflicts: readonly OperationConflict[];
+
+  constructor(message: string, ...conflicts: OperationConflict[]) {
+    super(message);
+    this.conflicts = conflicts;
+  }
+}
 
 /** Reads of the view that are held until their gate is opened; `begun` tells whether one has begun. */
 export type HeldReads = Gate & { readonly begun: () => boolean };
@@ -284,8 +293,16 @@ export function storedView(): StoredView {
   };
   const expecting = (id: string, expected: string): StoredObject => {
     const object = objects.get(id);
-    if (object === undefined || versionOf(id) !== expected) {
+    if (object === undefined) {
       throw new Refused(`${id} is not as it was read`);
+    }
+    const version = versionOf(id);
+    if (version !== expected) {
+      throw new Refused(`${id} is not as it was read`, {
+        target: component(id),
+        expected,
+        version,
+      });
     }
     return object;
   };
@@ -666,7 +683,7 @@ export function storedView(): StoredView {
         }
         statuses.push(409);
         return HttpResponse.json(
-          { ...recorded.conflictError, message: error.message },
+          { ...recorded.conflictError, message: error.message, conflicts: error.conflicts },
           { status: 409 },
         );
       }

@@ -87,7 +87,10 @@ function together(operations: readonly SingleOperation[]): Operation | undefined
   return { type: 'compound', operations: [...operations] };
 }
 
-/** Sets the key or the value of a row on every owner. */
+/**
+ * Sets the key or the value of a row on every owner, also on one that had it when it was read, as an edit
+ * that waits may change that first (#570); the app-api finds it when nothing changes.
+ */
 export function setRow(
   owners: readonly Owner[],
   row: PropertyRow,
@@ -96,13 +99,7 @@ export function setRow(
   return together(
     owners.flatMap((owner, at) => {
       const index = row.indexes[at];
-      const current = index === undefined ? undefined : owner.properties[index];
-      if (index === undefined || current === undefined) {
-        return [];
-      }
-      const unchanged =
-        'key' in change ? current.key === change.key : current.value === change.value;
-      return unchanged
+      return index === undefined || owner.properties[index] === undefined
         ? []
         : [
             {
