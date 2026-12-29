@@ -126,17 +126,32 @@ describe('the click of a press', () => {
     expect(pressed()).toEqual(['Fit']);
   });
 
-  /** A control of react-aria would press itself 80 ms after a release without a click. */
+  /** A control of react-aria presses itself 80 ms after a release on it that gave no click. */
   const pressesItself = () =>
     new Promise((resolve) => {
       window.setTimeout(resolve, 150);
     });
-  it.each(['touch', 'mouse'])(
-    'of a %s presses once a control of react-aria that something covers by then',
-    async (by) => {
-      tap(screen.getByRole('button', { name: 'Validator' }), undo(), { pointerType: by });
+  it.each([
+    { by: 'touch', clicks: 'Undo' },
+    { by: 'mouse', clicks: 'the page' },
+  ])(
+    'of a $by presses neither a control of react-aria that something covers by then nor that',
+    async ({ by, clicks }) => {
+      const validator = screen.getByRole('button', { name: 'Validator' });
+      onTop = validator;
+      act(() => {
+        pointer('pointerdown', validator, { pointerType: by });
+      });
+      now += 100;
+      onTop = undo();
+      act(() => {
+        // The browser gives the release to what is there, at which react-aria gives the press up.
+        pointer('pointerup', undo(), { pointerType: by });
+        now += 5;
+        expect(click(clicks === 'Undo' ? undo() : page())).toBe(false);
+      });
       await pressesItself();
-      expect(pressed()).toEqual(['Validator']);
+      expect(pressed()).toEqual([]);
     },
   );
 
@@ -225,12 +240,15 @@ describe('a click that no press gave', () => {
 });
 
 describe('the second tap of a double tap', () => {
-  it('in a view presses nothing that came there after the first', () => {
-    tap(figure());
-    now += 150;
-    expect(tap(undo())).toBe(false);
-    expect(pressed()).toEqual(['the view', 'the view']);
-  });
+  it.each(['touch', 'pen', 'mouse'])(
+    'of a %s in a view presses nothing that came there after the first',
+    (pointerType) => {
+      tap(figure(), figure(), { pointerType });
+      now += 150;
+      expect(tap(undo(), undo(), { pointerType })).toBe(false);
+      expect(pressed()).toEqual(['the view', 'the view']);
+    },
+  );
 
   it('presses a control beside the first that was there already', () => {
     tap(figure());

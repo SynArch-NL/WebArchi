@@ -26,7 +26,7 @@ Nothing ported.
 
 ## Validation
 
-- `pnpm check`: CHECKLINE
+- `pnpm check` passes with `main` at `ae83f739` merged in: 9,382 unit and component tests (2 skipped) and the 32 of the performance suite.
 - In Chromium, over a stand-in for the app-api: a press of the mouse on "Fit" under the action bar fits the view, as a finger does; a swipe of a pen from the button of the details sheet opens and folds it; and a pen that slides off "Fit" does not fit the view. Every control that shows was pressed with the mouse, in both shells, with a label under edit (110 controls) and without (108): each got its click once, or none where it is disabled or, as the tab of the model tree, replaced at the press; the menu that opens at the press stayed open.
 - The smoke suite and the GUI suite were not run here: they run in the pull request's CI, with Trilibre at its current `main`.
 

@@ -536,6 +536,57 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
       await readsSettled();
     });
 
+    it('begins with the one before it after a refusal, also while the model is read again', async () => {
+      await show(shell);
+      answer = () => refusal(400, 'InvalidOperation');
+      await edit(TYPED, FINGER, id);
+      // The view, which takes no edit until it is read again, is there before the tree.
+      const tree = gate();
+      treeReads = tree.passed;
+      tap(BACKGROUND);
+      await waitFor(() => {
+        expect(notices()).toHaveLength(1);
+        expect(treeWaits).toBeGreaterThan(0);
+      });
+      // At an interval, and not at each change of the page, as a tap that comes too early gives a notice.
+      await vi.waitFor(() => {
+        if (editor() === null) {
+          doubleTap(shell, pointIn(id, 60));
+        }
+        expect(editor()?.value).toBe(was);
+      });
+      expect(treeWaits).toBeGreaterThan(0);
+      tree.open();
+      await expectSent(first);
+    });
+
+    it("does not go over someone else's text that the view does not show yet", async () => {
+      await show(shell);
+      await edit(TYPED, FINGER, id);
+      const read = gate();
+      viewReads = read.passed;
+      tap(BACKGROUND);
+      await waitFor(() => {
+        expect(changes.size).toBe(1);
+      });
+      names.set(CONCEPT[CLIENT], BY_OTHERS);
+      noted = BY_OTHERS;
+      changes.set(id === NOTE ? NOTE : CONCEPT[CLIENT], 2);
+      doubleTap(shell, pointIn(id, 60));
+      await waitFor(() => {
+        expect(editor()?.value).toBe(TYPED);
+      });
+      type(editor() ?? document.body, 'Customers');
+      tap(BACKGROUND);
+      await waitFor(() => {
+        expect(notices()).toHaveLength(1);
+      });
+      expect(id === NOTE ? noted : names.get(CONCEPT[CLIENT])).toBe(BY_OTHERS);
+      read.open();
+      // The web finds it for a name, as it reads the concept, and the app-api for a note.
+      await expectSent(...(id === NOTE ? [first, again] : [first]));
+    });
+
     it("begins with someone else's text once the view shows it, whatever is read still", async () => {
       await show(shell);
       await edit(TYPED, FINGER, id);

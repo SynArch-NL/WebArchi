@@ -7,8 +7,9 @@
 // user meant and saw the first, and the click of a mouse to what holds both, so to neither.
 //
 // So a click that went to another control does not reach the page. The one that was pressed gets it
-// instead, if it is still there, as React Aria does for its own controls: they press themselves when
-// they get none.
+// instead, if it is still there. A control of React Aria does nothing with it: React Aria gives the
+// press up when the release goes to what covers its control. Nothing covers one at a press today, but
+// for the menus that open with it.
 //
 // - A mouse or a pen that was dragged is left out: the browser gives a click after a drag too, as
 //   after a swipe of the details sheet that began on its button, but none after a finger that moved.
