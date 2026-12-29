@@ -45,7 +45,7 @@ Each of these changes makes at least one test fail:
 ## Validation
 
 - `pnpm check` passes: 8,946 unit and component tests (2 skipped) and the 32 of the performance suite.
-- The smoke suite and the GUI flows of the session, with the account in the touch shell: their result, with the commit of Trilibre, is in the pull request, as they ran after this commit.
+- The smoke suite passes with Trilibre `main` at `fd524bf`: 174 of 174 steps. So do the 22 GUI tests of `session.spec.ts` and `touch-shell-account.spec.ts`, the new flow among them.
 - Not run: the rest of the GUI suite, which the pull request's CI runs.
 
 ## Known limitations and follow-up
