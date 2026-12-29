@@ -55,6 +55,7 @@ How the dependencies fit. MIT, ISC, the BSD licences, 0BSD, MIT-0, PSF-2.0, and 
   - The bundle that the browser gets holds the code of the web's packages, without their licence texts or copyright notices. elkjs is not in it: only the app-api uses it.
   - The app-api's image holds its packages as they were published, each with the licence file that it ships, elkjs's among them; a few ship none.
   - No image holds `LICENSE` or `THIRD_PARTY_NOTICES.md`. The images are built on the host that runs them, and none is published to a registry.
+  - Bringing the licence texts into the bundle and these two files into the images is [#666](https://github.com/SynArch-NL/WebArchi/issues/666).
 - A publication of the repository asks more than this licence, each a decision or a change of its own:
   - **The source in the interface.** Section 13 asks a modified version to offer its users its source. A link in the application to its source makes every installation offer it, and a fork points it at its own.
   - **Contributions from others.** Under the AGPL, the owner is bound by it for code that others contribute, unless they grant more, as in a contributor licence agreement. Without such a grant, WebArchi can no longer be offered under another licence beside the AGPL.

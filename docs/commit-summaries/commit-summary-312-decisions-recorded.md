@@ -14,7 +14,7 @@ No behaviour changes. In the code only comments change, and the description in t
 | --- | --- | --- |
 | 1. The API for other clients | Without any guarantee; the bearer session and the CORS setting stay as they are | ADR-0016, "A client that is not of this repository"; the description in the OpenAPI document; the index |
 | 2. The view without a schema | Still so; #314 is the work | The index |
-| 3. Dependencies | `re2js` was recorded already (technology choices §5, ADR-0011), and `openid-client` in a plan. The others were not | Technology choices §3 to §6 |
+| 3. Dependencies | `re2js` was recorded already (technology choices §5, ADR-0011), and in part `d3-selection` (ADR-0012), `openid-client`, and `jsdom` beside `happy-dom` (both in a plan). The others were not | Technology choices §3 to §6 |
 | 4. Versions without an owner of their update | Updated by hand, reported by nothing; #319 and #92 are the work | Technology choices §7; the index |
 | 5. Licences of what is passed on | ADR-0023 settled how the licences fit. What the bundle and the images hold of them was not recorded | ADR-0023, Consequences |
 | 6. The preview on the local network and behind a proxy | As in the development agreements §10 | The index |
@@ -51,5 +51,5 @@ Chosen in the pull request, within the issue:
 
 ## Follow-up
 
-- The licence texts and notices of the packages in the web's bundle do not go with it (ADR-0023, Consequences). #524, which offers the source and the licence in the interface, leaves a list of third-party licences out.
+- #666: the licence texts and notices of the packages in the web's bundle go with it, and the images hold `LICENSE` and the notices (ADR-0023, Consequences).
 - #314, #319, #92, #225, and #105 hold the other work.
