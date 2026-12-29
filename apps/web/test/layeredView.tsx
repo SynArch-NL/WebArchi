@@ -137,8 +137,15 @@ export const drag = (id: string, dx: number, dy: number) => {
   point('pointermove', to);
   point('pointerup', to);
 };
-/** Drops an element from the model tree, a relationship by an ID as `r1`, or a view by one as `v1`. */
-export const drop = (id: string, at: { clientX: number; clientY: number; ctrlKey?: boolean }) => {
+/**
+ * Drops an element from the model tree, a relationship by an ID as `r1`, or a view by one as `v1`, in the
+ * Layered View unless another is given.
+ */
+export const drop = (
+  id: string,
+  at: { clientX: number; clientY: number; ctrlKey?: boolean },
+  into = host(),
+) => {
   const event = new MouseEvent('drop', { bubbles: true, cancelable: true, ...at });
   const item = /^r\d/.test(id)
     ? { id, kind: 'relationship', type: 'CompositionRelationship' }
@@ -152,7 +159,7 @@ export const drop = (id: string, at: { clientX: number; clientY: number; ctrlKey
       getData: () => JSON.stringify({ modelId: fixtures.MODEL_ID, items: [item] }),
     },
   });
-  host().dispatchEvent(event);
+  into.dispatchEvent(event);
 };
 /** Above and left of the view's origin, where no object is. */
 export const OUTSIDE = { clientX: -50, clientY: -50 };
