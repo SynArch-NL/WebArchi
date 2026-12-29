@@ -1,7 +1,8 @@
 // What the web does by itself once the app-api answers again after a moment without an answer
 // (#580). Two reads tell: the session's (session/SessionGate.tsx) and the open model's
 // (model/OpenModel.tsx). While a later read of one of them fails, it is read again every
-// `READ_AGAIN_MS`; when it is answered, every read that the screens show as failed is made again,
+// `READ_AGAIN_MS`, and the open model's also at the answer of an edit or a change that the event
+// stream tells (#607); when it is answered, every read that the screens show as failed is made again,
 // once. The model tree, which reads outside a component, does its own part
 // (workbench/tree/ModelTree.tsx); and when the model comes with another last change than before,
 // everything of it is read again (editing/EditingContext.tsx).

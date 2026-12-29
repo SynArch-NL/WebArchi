@@ -174,8 +174,14 @@ test('the Magic Connector draws to a figure with a menu of the valid types, and 
   await page.mouse.click(client.x, client.y);
   await page.mouse.click(empty.x, empty.y);
   await openSubmenu(page, 'Associated to');
-  // At the edge of the window: this one lies over its own item (#610).
+  // At the edge of the window, where this one has no room to the right of its item. A press where the
+  // pointer rests meets the item, which leaves the submenu open and chooses nothing (#626).
   const businessMenu = await openSubmenu(page, 'Business');
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(businessMenu.getByRole('menuitem', { name: 'Business Actor' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(businessMenu.getByRole('menuitem', { name: 'Business Role' })).toBeFocused();
   await businessMenu.getByRole('menuitem', { name: 'Business Object' }).click();
   // The new element's name is edited at once, as Archi does.
   const editor = page.getByRole('textbox', { name: 'Label' });

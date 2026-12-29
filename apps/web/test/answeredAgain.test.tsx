@@ -20,6 +20,7 @@ import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import { renameResult } from './fixtures/operations.ts';
+import { gate as hold } from './gate.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { refused } from './mocks/handlers.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
@@ -121,6 +122,12 @@ function holdClock() {
   };
 }
 
+/** Waits until the model was asked for so often since the last `forget`, while its reads are held. */
+const modelAskedFor = (times: number) =>
+  act(async () => {
+    await vi.waitUntil(() => reads.filter((path) => path === MODEL_PATH).length >= times);
+  });
+
 /** Reads one query again, alone. */
 const readAlone = async (client: Client, queryKey: QueryKey) => {
   await act(() => client.refetchQueries({ queryKey, exact: true }));
@@ -158,6 +165,20 @@ async function classicView() {
   await settled();
   forget();
   return rendered;
+}
+
+/** Chooses a figure of that view, with its appearance in the Properties. */
+async function chooseFigure() {
+  const figure = document.querySelector(`[data-view="${LAYERED}"] svg [data-id="4071"]`);
+  const [, x, y] =
+    /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '') ?? [];
+  const at = { bubbles: true, button: 0, clientX: Number(x) + 12, clientY: Number(y) + 12 };
+  for (const type of ['pointerdown', 'pointerup']) {
+    act(() => {
+      figure?.dispatchEvent(new PointerEvent(type, at));
+    });
+  }
+  fireEvent.click(await screen.findByRole('tab', { name: 'Appearance' }));
 }
 
 /** The touch shell with the Layered View, all read. */
@@ -301,6 +322,177 @@ describe('the reads that failed, once the app-api answers again (#580)', () => {
       expect(reads).toEqual([]);
     },
   );
+});
+
+describe('an open model whose later read fails alone (#607)', () => {
+  const FAILED = 'The model could not be read again: The app-api is starting';
+  const lastChange = { ...renameResult.lastChange, at: '2026-12-26T10:00:00.000Z' };
+  /** The workbench with the opacity of a figure in the Properties. */
+  const opacityShown = async () => {
+    await classicView();
+    await chooseFigure();
+    await screen.findByLabelText('Fill Opacity');
+    await settled();
+  };
+  // Both change the format of a figure, after which only views are read again.
+  const edit = () => {
+    server.use(
+      http.post('*/api/models/:modelId/operations', () =>
+        HttpResponse.json({ ...renameResult, versions: [], lastChange }),
+      ),
+    );
+    const opacity = screen.getByLabelText('Fill Opacity');
+    fireEvent.input(opacity, { target: { value: '100' } });
+    fireEvent.change(opacity);
+  };
+  const told = (last = lastChange) => {
+    act(() => {
+      const change = { lastChange: last, operations: ['setBounds'] };
+      FakeEventSource.opened.at(-1)?.emit('change', change);
+    });
+  };
+  it.each([
+    { by: 'an own edit', shell: 'the workbench', open: opacityShown, change: edit, missed: true },
+    {
+      by: 'a change over the event stream',
+      shell: 'the workbench',
+      open: classicView,
+      change: () => {
+        told();
+      },
+      missed: false,
+    },
+    {
+      by: 'a change over the event stream',
+      shell: 'the touch shell',
+      open: touchView,
+      change: () => {
+        told();
+      },
+      missed: false,
+    },
+  ])('is read again after $by in $shell, and says so until it is answered', async (each) => {
+    await each.open();
+    const pass = holdClock();
+    server.use(http.get('*/api/models/:modelId', unavailable));
+    await returnToWindow();
+    expect(failures()).toEqual([FAILED]);
+
+    forget();
+    each.change();
+    await settled();
+    expect(failures()).toEqual([FAILED]);
+    // The model once, and nothing as if a change had been missed.
+    expect(reads.filter((path) => !path.endsWith('/operations')).sort()).toEqual([
+      MODEL_PATH,
+      VIEW_PATH,
+    ]);
+    forget();
+    await pass(READ_AGAIN_MS);
+    expect(reads).toEqual([MODEL_PATH]);
+    expect(failures()).toEqual([FAILED]);
+
+    server.use(
+      http.get('*/api/models/:modelId', () => HttpResponse.json({ ...fixtures.model, lastChange })),
+    );
+    forget();
+    await pass(READ_AGAIN_MS);
+    expect(failures()).toEqual([]);
+    // The stream tells of every change. Before an own edit somebody else's may have been missed (#596).
+    expect(reads.includes(VIEW_PATH)).toBe(each.missed);
+    forget();
+    await pass(READ_AGAIN_MS);
+    expect(reads).toEqual([]);
+  });
+
+  /** The workbench with the model's read failed, and what the reads after it get. */
+  const failed = async () => {
+    const pass = holdClock();
+    server.use(http.get('*/api/models/:modelId', unavailable));
+    await returnToWindow();
+    expect(failures()).toEqual([FAILED]);
+    forget();
+    return pass;
+  };
+
+  it('does not take the answer of a read that began before the edit for one after it', async () => {
+    await opacityShown();
+    const pass = await failed();
+    // The app-api answers again, the next read slowly, with what it finds as the read begins.
+    let stored: typeof lastChange | null = null;
+    const slow = hold();
+    server.use(
+      http.get('*/api/models/:modelId', async () => {
+        const found = stored;
+        await slow.passed;
+        return HttpResponse.json({ ...fixtures.model, lastChange: found });
+      }),
+      http.post('*/api/models/:modelId/operations', () => {
+        stored = lastChange;
+        return HttpResponse.json({ ...renameResult, versions: [], lastChange });
+      }),
+    );
+    const next = pass(READ_AGAIN_MS);
+    await modelAskedFor(1);
+    const opacity = screen.getByLabelText('Fill Opacity');
+    fireEvent.input(opacity, { target: { value: '100' } });
+    fireEvent.change(opacity);
+    await modelAskedFor(2);
+    slow.open();
+    await next;
+    await settled();
+    expect(failures()).toEqual([]);
+    // The answer after the edit has everything read again: a change before the edit may have been missed.
+    expect(reads).toContain(`${MODEL_PATH}/tree`);
+  });
+
+  it('still has everything read again when the stream tells of a change after an own edit', async () => {
+    await opacityShown();
+    const pass = await failed();
+    // Somebody else's change may have come before the edit, and the next one does not say.
+    edit();
+    await settled();
+    const later = { ...lastChange, at: '2026-12-26T10:00:05.000Z' };
+    told(later);
+    await settled();
+    server.use(
+      http.get('*/api/models/:modelId', () =>
+        HttpResponse.json({ ...fixtures.model, lastChange: later }),
+      ),
+    );
+    forget();
+    await pass(READ_AGAIN_MS);
+    expect(failures()).toEqual([]);
+    expect(reads).toContain(VIEW_PATH);
+  });
+
+  it('has nothing else read as the stream connects again with the change that it told', async () => {
+    await classicView();
+    await failed();
+    told();
+    await settled();
+    forget();
+    act(() => {
+      FakeEventSource.opened.at(-1)?.fail(0);
+      FakeEventSource.opened.at(-1)?.emit('hello', { stream: 'S2', lastChange });
+    });
+    await settled();
+    expect(reads).toContain(MODEL_PATH);
+    expect(reads).not.toContain(VIEW_PATH);
+  });
+
+  it('has the Validator say that the model has changed since', async () => {
+    await classicView();
+    // The keys that open the Validator, which validates then.
+    fireEvent.keyDown(window, { code: 'Digit8', ctrlKey: true, shiftKey: true });
+    await screen.findByText(/: validated at/);
+    const changed = () => screen.queryByText('The model has changed since.');
+    await failed();
+    expect(changed()).toBeNull();
+    told();
+    await settled();
+    expect(changed()).not.toBeNull();
+  });
 });
 
 describe('what somebody else changed while the app-api did not answer (#580)', () => {
@@ -544,18 +736,9 @@ describe('the model tree while the app-api does not answer (#580)', () => {
     });
     let last = lastChange('2026-12-26T10:00:00.000Z');
     await classicView();
-    const figure = document.querySelector(`[data-view="${LAYERED}"] svg [data-id="4071"]`);
-    const [, x, y] =
-      /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '') ?? [];
-    const at = { bubbles: true, button: 0, clientX: Number(x) + 12, clientY: Number(y) + 12 };
-    for (const type of ['pointerdown', 'pointerup']) {
-      act(() => {
-        figure?.dispatchEvent(new PointerEvent(type, at));
-      });
-    }
-    fireEvent.click(await screen.findByRole('tab', { name: 'Appearance' }));
+    await chooseFigure();
     const opacity = await screen.findByLabelText('Fill Opacity');
-    const pass = holdClock();
+    holdClock();
     stopAnswering();
     await refuseStream();
     answerAgain();
@@ -577,8 +760,8 @@ describe('the model tree while the app-api does not answer (#580)', () => {
     await settled();
     fireEvent.click(screen.getByRole('tab', { name: 'Main' }));
     const name = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name:' });
-    expect(name.value).toBe('Client');
-    await pass(READ_AGAIN_MS);
+    // At the answer of the edit, which tells that the app-api answers again (#607).
+    await settled();
     expect(name.value).toBe('Theirs');
   });
 
