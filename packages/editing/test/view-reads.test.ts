@@ -9,6 +9,7 @@ import {
   PASSING_CODES,
   PASSING_ONCE_CODES,
   REFUSAL_CODES,
+  EditsMade,
   ViewReads,
   historyKeeps,
   outcomeOf,
@@ -127,6 +128,55 @@ describe('ViewReads', () => {
     expect(reads.readArrived(time.now())).toBe('show');
     expect(reads.isBlocked()).toBe(false);
     expect(reads.readFailed(503)).toBe('none');
+  });
+
+  it('counts the Undos and Redos that every view shares, and no edit of another view (#599)', () => {
+    const time = clock();
+    const steps = new EditsMade(time.now);
+    const [one, other] = [new ViewReads(time.now, steps), new ViewReads(time.now, steps)];
+    const read = time.now();
+    time.tick();
+    one.editStarted();
+    expect(one.shows(undefined)).toBe(false);
+    one.editEnded('stored');
+    expect(one.shows(read)).toBe(false);
+    expect(one.shows(time.now())).toBe(true);
+    expect(other.shows(read)).toBe(true);
+    steps.editStarted(); // an Undo
+    expect(other.edits()).toBe(1);
+    expect(other.readArrived(time.now())).toBe('drop');
+    expect(other.needsRead()).toBe(false);
+    time.tick();
+    steps.editEnded('stored');
+    expect(other.needsRead()).toBe(true);
+    expect(one.needsRead()).toBe(false);
+    expect(other.readArrived(read)).toBe('drop');
+    expect(other.readArrived(time.now())).toBe('show');
+  });
+
+  it('is blocked by itself alone, until a read from after what every view shares (#599)', () => {
+    const time = clock();
+    const steps = new EditsMade(time.now);
+    const [one, other] = [new ViewReads(time.now, steps), new ViewReads(time.now, steps)];
+    const read = time.now();
+    time.tick();
+    steps.editStarted();
+    steps.editEnded('stored'); // an Undo whose outcome is not known
+    one.block();
+    expect(one.isBlocked()).toBe(true);
+    expect(other.isBlocked()).toBe(false);
+    expect(one.readArrived(read)).toBe('drop');
+    expect(one.isBlocked()).toBe(true);
+    time.tick();
+    expect(one.readArrived(time.now())).toBe('show');
+    expect(one.isBlocked()).toBe(false);
+  });
+
+  it('has a view that opens without a read to start from ask for a failed one again (#599)', () => {
+    const reads = new ViewReads(clock().now);
+    expect([undefined, 503, 404, 401, 403].map((status) => reads.readFailed(status, true))).toEqual(
+      ['retry', 'retry', 'none', 'none', 'none'],
+    );
   });
 
   it('a view that the edit itself deleted ends the recovery', () => {

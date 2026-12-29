@@ -155,61 +155,108 @@ export function outcomeOf(error: unknown): Extract<EditOutcome, 'refused' | 'unk
 }
 
 /**
- * The reads of one view against its own edits. The editor tells it when an edit of the view
- * starts (its gesture ended with a change, or an action asked for it) and how it ended, and asks
- * what to do with a read, by the time the read began. The times are one order of events: numbers
- * that grow from one event to the next, from a counter or a clock, so that a read that began
- * before an answer has the smaller one; with a clock whose resolution could give both the same
+ * Edits, and when the last of them was answered, which a read has to show. The times are one order of
+ * events: numbers that grow from one event to the next, from a counter or a clock, so that a read that
+ * began before an answer has the smaller one; with a clock whose resolution could give both the same
  * number, the caller counts instead.
  */
-export class ViewReads {
+export class EditsMade {
   private readonly now: () => number;
-  /** The edits of the view under way: from the end of the gesture until the answer. */
+  /** The edits under way: from the end of the gesture until the answer. */
   private pending = 0;
   /** When the last edit that may have changed the model was answered. */
   private lastAnswerAt = Number.NEGATIVE_INFINITY;
-  /** Set at an outcome that is not known, until a read from after it is shown or the view is gone. */
-  private blockedSince: number | undefined;
-  /** Whether a read was dropped since the last one shown. */
-  private missed = false;
 
   constructor(now: () => number = () => performance.now()) {
     this.now = now;
   }
 
-  /** An edit of the view starts: its gesture ended with a change, or an action asked for it. */
+  /** An edit starts: its gesture ended with a change, or an action asked for it. */
   editStarted(): void {
     this.pending += 1;
   }
 
   /**
-   * An edit of the view ended. `answeredAt` is when its answer came, in the order of events,
-   * before the reads that the answer set off began; without it, now. A dropped edit never reached
-   * the app-api.
+   * An edit ended. `answeredAt` is when its answer came, in the order of events, before the reads that
+   * the answer set off began; without it, now. A dropped edit never reached the app-api.
    */
   editEnded(outcome: EditOutcome, answeredAt?: number): void {
     this.pending = Math.max(0, this.pending - 1);
-    if (outcome === 'dropped') {
-      return;
-    }
-    this.lastAnswerAt = Math.max(this.lastAnswerAt, answeredAt ?? this.now());
-    if (outcome === 'unknown') {
-      this.blockedSince = this.lastAnswerAt;
+    if (outcome !== 'dropped') {
+      this.lastAnswerAt = Math.max(this.lastAnswerAt, answeredAt ?? this.now());
     }
   }
 
-  /** The number of edits of the view under way. */
+  /** The number of edits under way. */
   edits(): number {
     return this.pending;
   }
 
+  /** When the last of them was answered. */
+  answeredLast(): number {
+    return this.lastAnswerAt;
+  }
+}
+
+/**
+ * The reads of one view against its own edits, and against the Undos and Redos of the model, which every
+ * open view shares (`steps`). The editor tells it when an edit of the view starts and how it ended, and
+ * asks what to do with a read, by the time the read began.
+ */
+export class ViewReads {
+  private readonly own: EditsMade;
+  private readonly steps: EditsMade;
+  /** Set at an outcome that is not known, until a read from after it is shown or the view is gone. */
+  private blockedSince: number | undefined;
+  /** Whether a read was dropped since the last one shown. */
+  private missed = false;
+
+  constructor(now?: () => number, steps: EditsMade = new EditsMade(now)) {
+    this.own = new EditsMade(now);
+    this.steps = steps;
+  }
+
+  /** An edit of the view starts (`EditsMade.editStarted`). */
+  editStarted(): void {
+    this.own.editStarted();
+  }
+
+  /** An edit of the view ended (`EditsMade.editEnded`). */
+  editEnded(outcome: EditOutcome, answeredAt?: number): void {
+    this.own.editEnded(outcome, answeredAt);
+    if (outcome === 'unknown') {
+      this.block();
+    }
+  }
+
+  /** The view takes no change until it shows a read that began after what was answered so far. */
+  block(): void {
+    this.blockedSince = this.answeredLast();
+  }
+
+  private answeredLast(): number {
+    return Math.max(this.own.answeredLast(), this.steps.answeredLast());
+  }
+
+  /** The number of edits of the view under way, with the Undos and Redos. */
+  edits(): number {
+    return this.own.edits() + this.steps.edits();
+  }
+
   /**
-   * A read of the view arrived, begun at `startedAt`: shown when no edit is under way and it
-   * began after the last answer; dropped otherwise, as a newer read follows. A read whose start is
-   * not known, such as the first one, counts as begun now.
+   * Whether a read of the view that began at `startedAt` shows all that its edits left: none is under
+   * way, and it began after the last answer. A read whose start is not known counts as begun now.
+   */
+  shows(startedAt: number | undefined): boolean {
+    return this.edits() === 0 && (startedAt === undefined || startedAt >= this.answeredLast());
+  }
+
+  /**
+   * A read of the view arrived, begun at `startedAt`: shown when it shows all that the edits left
+   * (`shows`); dropped otherwise, as a newer read follows.
    */
   readArrived(startedAt: number | undefined): ReadDecision {
-    if (this.pending > 0 || (startedAt !== undefined && startedAt < this.lastAnswerAt)) {
+    if (!this.shows(startedAt)) {
       this.missed = true;
       return 'drop';
     }
@@ -222,11 +269,11 @@ export class ViewReads {
    * A read of the view failed with this status, or without one for no answer. While the view
    * waits for a fresh read: a `404` ends the wait, the view is gone; a `401` or `403` is not
    * asked again, as the session or the access is what the workbench has to deal with; anything
-   * else is asked again.
+   * else is asked again. So it is with `opens`: the view has no read to start from yet.
    */
-  readFailed(status: number | undefined): FailedReadDecision {
+  readFailed(status: number | undefined, opens = false): FailedReadDecision {
     if (this.blockedSince === undefined) {
-      return 'none';
+      return opens && status !== 404 && status !== 401 && status !== 403 ? 'retry' : 'none';
     }
     if (status === 404) {
       this.blockedSince = undefined;
@@ -248,6 +295,6 @@ export class ViewReads {
    * edits are done, so no read may follow by itself (an edit that changed nothing asks for none).
    */
   needsRead(): boolean {
-    return this.pending === 0 && this.missed;
+    return this.edits() === 0 && this.missed;
   }
 }
