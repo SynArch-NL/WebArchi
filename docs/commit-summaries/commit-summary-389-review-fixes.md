@@ -20,7 +20,7 @@ The agent's own review of the pull request: two reviewers, one for correctness a
 | The header of `draw.ts` and the notices named a method that `DiagramImageFactory` does not have | `getFigureBounds` in both |
 | ADR-0001 called the content of the first zip copy identical to the submodule | It is that of the first pin |
 | The measurements' first sentence named Archi 5.5 for all of them | It names both releases, and so do the lines on the machine and on the renderer |
-| What stays open had no issue, or one that did not name it | The strength of an influence is #654; #390 and #391 name the rest. The first commit summary, the index, and the measurements refer to them |
+| What stays open had no issue, or one that did not name it | The strength of an influence is #654; #390 and #391 name the rest. The first commit summary, the index, and the measurements refer to them; the index says that what #390 and #654 are about shows in no frozen drawing |
 
 Three statements in the first commit summary were factually wrong and are corrected there: what is taken over of the offset, how many elements and views are as Archi, and the reason in the row of `9826e95b7`. Its follow-up names the issues that exist now.
 

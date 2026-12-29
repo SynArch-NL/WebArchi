@@ -36,6 +36,8 @@ The five elements that deviate do so by half a pixel, for two reasons:
 - **In Archi's image, a line of 1 or 1.2 px lies on the middle of a pixel, and a line of 1.5 or 2 px, or a filled shape, on the edge between two.** The notation moves both by half a pixel, which is right for the first kind only: in the icons of Course Of Action, Path, Work Package, and Plateau (`packages/notation/src/icons.ts`), and in figure 2 of Work Package, whose filled arrow head moves with its line (`packages/notation/src/element-figures.ts`).
 - **Archi clips a figure to its bounds.** The lower line of Contract's figure 2 is drawn on the bounds, and ends half a pixel past their right side in the notation (`packages/notation/src/element-figures.ts`). The Business Product View has such a contract, so it deviates too.
 
+What else differs from Archi's images shows in no file here: the arrow head of a wide connection and a line of two pixels (#390), and the strength of an influence in its label (#654), which none holds; and the fill of a figure, which lies half a pixel off behind a translucent or dashed line (#390). Only the grouping has such a line here, a dashed one, and its fill is white.
+
 The elements were compared in the kitchen sink's element views, at 120 by 55 with the same names; an icon's place was measured as the box of its dark pixels. A view of the demo model was compared with Archi's image of it as a whole. No command of the repository repeats this per element, so the rows record what it found; the measurements of whole views are those of `pnpm compare:archi`, in `docs/measurements/iteration08-archi-images.md`.
 
 ### Elements
