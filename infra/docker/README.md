@@ -439,7 +439,7 @@ A service of any stack starts without the rights that Docker gives by default (#
 - **No capability** (`cap_drop: ALL`): root in the container owns root's files and has no other power of root. It cannot read what another user keeps to itself, give a file away, or become another user.
 - **A read-only root file system** (`read_only`): the container writes in its volumes, and in a tmpfs where the table says so, which is empty at every start.
 
-What a service gets back stands at its own lines with the reason, and `scripts/lib/container-rights.test.mjs` lists it: one that is not listed fails there, and so does a service without the block.
+What a service gets back stands at its own lines with the reason, and `scripts/lib/container-rights.test.mjs` lists it: one that is not listed fails there, and so does a service without the block, a mount of the host that is not listed, or a key of Compose that the test does not know.
 
 | Service | User | Capabilities | Where it writes besides its volumes |
 | --- | --- | --- | --- |
@@ -447,7 +447,7 @@ What a service gets back stands at its own lines with the reason, and `scripts/l
 | `app-api` | `node`, 1000 | none | its root file system |
 | `healthydata-postgres` | `postgres`, 70 | none | a tmpfs for its local socket |
 | `healthydata-schema` | root, whose key its sidecar writes | none | nowhere |
-| `web` | root, so that nginx's master alone reads the certificate's key; its workers are `nginx` | `CHOWN`, `NET_BIND_SERVICE`, `SETGID`, `SETUID`: the master gives its workers their folders and their user, and listens on 443 | a tmpfs, `/run`: nginx's settings, its PID file, and the pipe of its error log |
+| `web` | root, so that nginx's master alone reads the file of the certificate's key; its workers are `nginx` | `CHOWN`, `SETGID`, `SETUID`: the master gives its workers their folders and their user. For 443 it needs none, as Docker opens every port within a container that has a network of its own | a tmpfs, `/run`: nginx's settings, its PID file, and the pipe of its error log |
 | `ca` | `step`, 1000 | `NET_BIND_SERVICE`, which the image's program asks for at its start and, not being root's, does not get | its root file system |
 | `ca-fingerprint` | root, which owns the volume it writes | `DAC_OVERRIDE`: the CA's files are open to the CA's own user alone | nowhere |
 | A certificate sidecar with `CERT_OWNER` | root, which owns the certificate volumes | `CHOWN`, `DAC_OVERRIDE`, `FOWNER`: it gives the files to that user, and renews them when they are root's no longer; PostgreSQL's also `KILL`, for the signal after a renewal (without it the sidecar's log says that it sent the signal, and PostgreSQL gets none) | its root file system |

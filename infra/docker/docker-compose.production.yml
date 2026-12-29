@@ -656,11 +656,12 @@ services:
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile
-    # nginx's master is root, so that it alone reads the certificate's key. It gives the workers
-    # their user (SETGID, SETUID) and their folders in a new cache volume (CHOWN), and listens on
-    # 443 and 80 (NET_BIND_SERVICE).
+    # nginx's master is root, so that it alone reads the file of the certificate's key. It gives the
+    # workers their user (SETGID, SETUID) and their folders in a new cache volume (CHOWN). It
+    # listens on 443 and 80 without a capability, as Docker opens every port to every user within
+    # a container that has a network of its own.
     user: root
-    cap_add: [CHOWN, NET_BIND_SERVICE, SETGID, SETUID]
+    cap_add: [CHOWN, SETGID, SETUID]
     tmpfs:
       # nginx's PID file, its settings, and the pipe of its error log (web-entrypoint.sh).
       - /run

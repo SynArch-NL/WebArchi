@@ -1,9 +1,11 @@
 // What a container of a stack may do (#319, ADR-0018): every service of every compose file has the
 // block without rights (no new privileges, no capability, a read-only root file system) and names
-// its user. What a service has beyond that is listed here, so that a new exception fails until it
-// is listed in the same change, where a reviewer sees it, and one that is gone is taken off. The
-// reason of each is at its line in the compose files and in infra/docker/README.md, "What a
-// container may do". That the shared services agree with production's is held by
+// its user. What a service has beyond that is listed here (a capability, root, a mount of the host, a
+// tmpfs, what it shares with another container), so that a new exception fails until it is listed in the
+// same change, where a reviewer sees it, and one that is gone is taken off. So does a key of a service
+// that no list names, as Compose has many that give rights. The reason of each is at its line in the
+// compose files and in infra/docker/README.md, "What a container may do". That the shared services
+// agree with production's is held by
 // compose-parity.test.mjs and demo-stack.test.mjs; here a service that one stack has alone is held too.
 
 import { readFileSync, readdirSync } from 'node:fs';
@@ -21,7 +23,7 @@ const FILES = readdirSync(FOLDER).filter((name) => /^docker-compose\..*\.yml$/.t
 const CAPABILITIES = /** @type {Readonly<Record<string, readonly string[]>>} */ ({
   ca: ['NET_BIND_SERVICE'],
   'ca-fingerprint': ['DAC_OVERRIDE'],
-  web: ['CHOWN', 'NET_BIND_SERVICE', 'SETGID', 'SETUID'],
+  web: ['CHOWN', 'SETGID', 'SETUID'],
 });
 
 /** The services that run as root, besides the certificate sidecars. */
@@ -33,11 +35,47 @@ const IMAGE_USER = ['healthydata-api'];
 /** A user and a group by their numbers, neither of them root's. */
 const UNPRIVILEGED = /^[1-9]\d*:[1-9]\d*$/;
 
-/** Keys of a service that would give it more than the block takes away. */
-const FORBIDDEN = ['privileged', 'devices', 'group_add', 'userns_mode', 'cgroup'];
+/** The files of the host that a service reads. Every other mount is a volume of the stack. */
+const MOUNTS = /** @type {Readonly<Record<string, readonly string[]>>} */ ({
+  // Trilibre's SQL files.
+  'healthydata-postgres': ['../../.cache/healthydata/sql:/workspace/sql:ro'],
+  'healthydata-schema': ['../../.cache/healthydata/sql:/healthydata-sql:ro'],
+});
 
-/** Keys that share something of the host with a container when their value is `host`. */
-const SHARED = ['network_mode', 'pid', 'ipc', 'uts'];
+/** What a service writes in its memory. */
+const TMPFS = /** @type {Readonly<Record<string, readonly string[]>>} */ ({
+  'healthydata-postgres': ['/run/postgresql:uid=70,gid=70,mode=3775'],
+  mailpit: ['/tmp'],
+  web: ['/run'],
+});
+
+/** The namespaces that a service has in common with another container, or does without. */
+const NAMESPACES = /** @type {Readonly<Record<string, Readonly<Record<string, string>>>>} */ ({
+  'ca-fingerprint': { network_mode: 'none' },
+  // For the signal after a renewal.
+  'healthydata-postgres-cert': { pid: 'service:healthydata-postgres' },
+});
+
+/** The keys of a service that say what it may do. The tests below hold what each of them gives. */
+const RIGHTS = [
+  ...['cap_add', 'cap_drop', 'network_mode', 'pid', 'read_only', 'security_opt'],
+  ...['secrets', 'tmpfs', 'user', 'volumes'],
+];
+
+/** The keys of a service that give it no right on the host or on another container. */
+const PLAIN = [
+  ...[
+    'build',
+    'command',
+    'depends_on',
+    'entrypoint',
+    'environment',
+    'healthcheck',
+    'image',
+    'init',
+  ],
+  ...['logging', 'mem_limit', 'memswap_limit', 'networks', 'pids_limit', 'ports', 'restart'],
+];
 
 /**
  * @param {string} file
@@ -71,6 +109,9 @@ function reasoned(name, service) {
   return needed.length === 0 ? undefined : needed;
 }
 
+/** What a mount in its short form takes, a volume or a folder of the host. */
+const sourceOf = (/** @type {unknown} */ mount) => String(mount).split(':', 1).join('');
+
 describe('the rights of the containers in the compose files (#319)', () => {
   it('are looked for in every compose file', () => {
     expect(FILES.sort()).toEqual([
@@ -85,11 +126,8 @@ describe('the rights of the containers in the compose files (#319)', () => {
     for (const [name, service] of servicesOf(file)) {
       expect(service.security_opt, name).toEqual(['no-new-privileges:true']);
       expect(service.cap_drop, name).toEqual(['ALL']);
-      const more = [
-        ...FORBIDDEN.filter((key) => key in service),
-        ...SHARED.filter((key) => service[key] === 'host'),
-      ];
-      expect(more, name).toEqual([]);
+      const unknown = Object.keys(service).filter((key) => ![...RIGHTS, ...PLAIN].includes(key));
+      expect(unknown, name).toEqual([]);
     }
   });
 
@@ -98,6 +136,38 @@ describe('the rights of the containers in the compose files (#319)', () => {
     const given = (/** @type {(name: string, service: Record<string, unknown>) => unknown} */ of) =>
       Object.fromEntries(services.map(([name, service]) => [name, of(name, service)]));
     expect(given((_name, service) => service.cap_add)).toEqual(given(reasoned));
+  });
+
+  it.each(FILES)('reach the host and other containers only as listed, in %s', (file) => {
+    const services = servicesOf(file);
+    /**
+     * What a list has for the services of this file, and what they have.
+     * @param {Readonly<Record<string, unknown>>} list
+     * @param {(service: Record<string, unknown>) => unknown} of
+     */
+    const compared = (list, of) => {
+      const all = services.map(([name, service]) => [name, list[name], of(service)]);
+      const some = all.filter((each) => each[1] !== undefined || each[2] !== undefined);
+      return [
+        some.map(([name, , has]) => [name, has]),
+        some.map(([name, listed]) => [name, listed]),
+      ];
+    };
+    const volumes = /** @type {Record<string, unknown>} */ (valueAt(readCompose(file), 'volumes'));
+    // Docker makes them for the stack. One with options of its own could be a folder of the host.
+    expect(Object.values(volumes).filter((options) => options !== null)).toEqual([]);
+    const [mounts, listedMounts] = compared(MOUNTS, (service) => {
+      const mounted = /** @type {readonly unknown[]} */ (service.volumes ?? []);
+      const others = mounted.filter((mount) => !Object.hasOwn(volumes, sourceOf(mount)));
+      return others.length > 0 ? others : undefined;
+    });
+    expect(mounts).toEqual(listedMounts);
+    const [tmpfs, listedTmpfs] = compared(TMPFS, (service) => service.tmpfs);
+    expect(tmpfs).toEqual(listedTmpfs);
+    const [shared, listedShared] = compared(NAMESPACES, ({ network_mode, pid }) =>
+      network_mode === undefined && pid === undefined ? undefined : { network_mode, pid },
+    );
+    expect(shared).toEqual(listedShared);
   });
 
   it.each(FILES)('are not root’s, but for the services listed, in %s', (file) => {
@@ -120,7 +190,8 @@ describe('the rights of the containers in the compose files (#319)', () => {
 
   it('list no service that is in none of the files', () => {
     const names = new Set(FILES.flatMap((file) => servicesOf(file).map(([name]) => name)));
-    expect([...Object.keys(CAPABILITIES), ...ROOT].filter((name) => !names.has(name))).toEqual([]);
+    const lists = [CAPABILITIES, MOUNTS, TMPFS, NAMESPACES].flatMap((list) => Object.keys(list));
+    expect([...lists, ...ROOT].filter((name) => !names.has(name))).toEqual([]);
   });
 });
 
@@ -129,8 +200,7 @@ describe('what the web writes in its container (#319)', () => {
 
   it.each(FILES)('is in its tmpfs or in its volume, in %s', (file) => {
     const web = Object.fromEntries(servicesOf(file)).web;
-    expect(web?.tmpfs).toEqual(['/run']);
-    // nginx's temporary files, on the disk.
+    // nginx's temporary files, on the disk. The tmpfs is held above.
     expect(web?.volumes).toEqual(['web_certs:/certs:ro', 'web_cache:/var/cache/nginx']);
   });
 
