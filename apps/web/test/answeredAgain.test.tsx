@@ -138,6 +138,16 @@ const row = (title: string) => {
   }
   return found;
 };
+/**
+ * Waits until the tree has taken a row away. On a busy machine it draws that some tasks after its last
+ * read (#646). `waitFor` does not come round while a test holds the clock of the repeated reads.
+ */
+async function rowGone(title: string) {
+  for (let round = 0; round < 50 && titles().includes(title); round += 1) {
+    await settled();
+  }
+  expect(titles()).not.toContain(title);
+}
 const selected = () =>
   rows()
     .filter((each) => each.getAttribute('aria-selected') === 'true')
@@ -532,8 +542,8 @@ describe('the model tree while the app-api does not answer (#580)', () => {
       ),
     );
     await pass(READ_AGAIN_MS);
+    await rowGone('Layered View');
     expect(titles()).toContain('Views');
-    expect(titles()).not.toContain('Layered View');
   });
 
   it('shows what changed meanwhile also when an own edit is answered before the model (#596)', async () => {
@@ -600,9 +610,8 @@ describe('the model tree while the app-api does not answer (#580)', () => {
         operations: ['delete'],
       });
     });
-    await settled();
+    await rowGone('Layered View');
     expect(titles()).toContain('Views');
-    expect(titles()).not.toContain('Layered View');
     expect(selected()).toEqual(['Views']);
   });
 });
