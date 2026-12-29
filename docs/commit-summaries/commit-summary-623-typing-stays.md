@@ -46,11 +46,12 @@ No Archi source was ported. Deviation from Archi: none; Archi has one user per m
   - what is selected after a figure or its concept went: Delete from Model after Delete from View, a concept in a closed folder, a figure that Undo brought back, a concept of the filtered tree, and a concept whose view closed before;
   - a figure that is pressed in a view that is not in front, one that is pressed again after its concept in the tree, a press beside every figure, a view that comes to the front, and a figure that a switch of the shell hands over;
   - a figure that the Validator tells of, and one edit for two figures of one concept.
+- `newObjects.test.tsx`: a press on what the view has selected already, and one beside every figure while the view itself shows, are no going on (#602), so the new object that was asked for before is selected.
 - `packages/diagram/test/dom.test.ts`: the engine tells of a press on what is selected already.
 - `leaving.test.tsx`: the touch shell, whose sheet does not depend on the selection of the view behind it, does not have the first case.
 - `keptWaits.test.tsx`: a cell that was left in a panel that could not be read, when the property before it is gone by the answer. The case "is gone" of an existing test now takes away the property itself; before, it took away the one before it, which is the defect of this issue.
 
-Each condition of the change was taken out by itself, @@MUT@@ in all, and each time at least one of these tests fails.
+Each condition of the change was taken out by itself, and each time at least one of these tests fails.
 
 ## Compared
 
@@ -58,7 +59,7 @@ The Properties Manager goes by the key, the Specializations Manager by the ID, t
 
 ## Validation
 
-- An independent review found one P1, six P2, and one P3, all fixed.
+- Two independent reviews: the first found one P1, six P2, and one P3, and the second, of the state after those, one P1, six P2, and two P3. All are fixed here, but one P3, which is #649.
 - `pnpm check` passes: 8,691 unit and component tests (2 skipped) and the 32 of the performance suite, with the changes of #602 and #570 as they were in their pull requests then.
 - The smoke suite passes with Trilibre `main` at `7ef01d0`: 174 of 174 steps. So do the GUI flows of what the change touches, `selection`, `tree`, `editing`, `properties`, `live-updates`, and the views of both shells: 48 passed.
 - Not run on the last state: the rest of the GUI suite, which the pull request's CI runs. No GUI flow makes the three cases themselves; the component tests hold them.

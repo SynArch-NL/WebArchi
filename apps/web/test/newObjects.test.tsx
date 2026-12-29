@@ -71,6 +71,12 @@ const added = (stored: StoredView): string[] => {
   );
 };
 
+/** Presses beside every figure of the view. */
+const pressBeside = () => {
+  for (const type of ['pointerdown', 'pointerup']) {
+    point(type, OUTSIDE);
+  }
+};
 const paste = () => {
   fireEvent.keyDown(host(), { key: 'v', ctrlKey: true });
 };
@@ -291,14 +297,32 @@ describe('a new object in a view (#602)', () => {
   it('is not selected in place of the view that a press beside every figure shows', async () => {
     const stored = await opened();
     const onScreen = await storedUnread(stored, drawNote);
-    for (const type of ['pointerdown', 'pointerup']) {
-      point(type, OUTSIDE);
-    }
+    pressBeside();
     await headed('Layered View');
     onScreen.open();
     await readsSettled();
     expect(heading()).toBe('Layered View');
     expect(labelEditor()).toBeNull();
+  });
+
+  // Nothing else shows after such a press, so the user did not go on (#623).
+  it('is selected after a press on what the view has selected already', async () => {
+    const stored = await opened();
+    const onScreen = await storedUnread(stored, paste);
+    click(THIRD);
+    onScreen.open();
+    await headed('A note');
+  });
+
+  it('is selected after a press beside every figure when the tree had the view itself', async () => {
+    const stored = await opened();
+    pressBeside();
+    fireEvent.click(row('Layered View'));
+    await headed('Layered View');
+    const onScreen = await storedUnread(stored, paste);
+    pressBeside();
+    onScreen.open();
+    await headed('A note');
   });
 
   it('leaves the colour that an open picker moved to, and an open dialog', async () => {
