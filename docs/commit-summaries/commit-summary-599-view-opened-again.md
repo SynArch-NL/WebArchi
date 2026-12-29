@@ -39,11 +39,11 @@ On that code, 31 of the 40 tests of the new file fail; the others hold what stay
 
 ## Validation
 
-- `pnpm check` passes: 8,454 unit and component tests (2 skipped) and the 32 of the performance suite.
-- The smoke suite passes with Trilibre `main` at `7ef01d0`: 174 of 174 steps.
-- The GUI flows of what the change touches, on the smoke stack: 65 passed and 2 skipped as they are for a mouse, of `diagram-editing`, `quick-edits`, `redraw`, `shell-choice`, `live-updates`, `views`, `connections`, `quick-add`, and the touch shell's `edits`, `views`, `many-views`, and `questions`.
+- `pnpm check` passes: 8,758 unit and component tests (2 skipped) and the 32 of the performance suite.
+- Before the fixes of the last two reviews, the smoke suite passed with Trilibre `main` at `7ef01d0`: 174 of 174 steps.
+- On the same state, the GUI flows of what the change touches: 65 passed and 2 skipped as they are for a mouse, of `diagram-editing`, `quick-edits`, `redraw`, `shell-choice`, `live-updates`, `views`, `connections`, `quick-add`, and the touch shell's `edits`, `views`, `many-views`, and `questions`.
 - Three independent reviews before the pull request, the later two of the state after the fixes of the one before: three P2 and four P3, two P2 and two P3, and one P2 and one P3. All are fixed here.
-- Not run: the rest of the GUI suite, which the pull request's CI runs, and a flow in a browser that closes a view and opens it again under a held answer.
+- Not run: the smoke suite and the GUI flows on the last state, and the rest of the GUI suite, which the pull request's CI runs, and a flow in a browser that closes a view and opens it again under a held answer.
 
 ## Known limitations and follow-up
 
