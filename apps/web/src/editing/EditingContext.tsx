@@ -1197,21 +1197,24 @@ export function EditingProvider({
   // the first after a read of it that failed: the stream is often away then too, for longer (#580). Any
   // other answer says nothing of what else changed, which the next `hello` finds. An own edit that puts its
   // last change beside the failure is no answer (#596).
-  const { data: lastChange, isRefetchError } = useQuery({
+  const {
+    data: lastChange,
+    isRefetchError,
+    errorUpdateCount: failedReads,
+  } = useQuery({
     ...modelQuery(modelId),
     select: (read) => read.lastChange ?? null,
   });
-  const modelAnswered = useRef(false);
+  /** How many reads of the model had failed before the answer compared last. */
+  const compared = useRef<number>(undefined);
   useEffect(() => {
-    if (isRefetchError) {
-      modelAnswered.current = false;
-    } else if (lastChange !== undefined && !modelAnswered.current) {
-      modelAnswered.current = true;
-      if (known.answered(lastChange)) {
+    if (!isRefetchError && lastChange !== undefined && compared.current !== failedReads) {
+      compared.current = failedReads;
+      if (known.answered(lastChange, failedReads)) {
         readMissed();
       }
     }
-  }, [lastChange, isRefetchError, known, readMissed]);
+  }, [lastChange, isRefetchError, failedReads, known, readMissed]);
 
   /** The notices as they are now, also before they are drawn (`droppedTyping.ts`). */
   const showing = useRef<readonly Notice[]>([]);

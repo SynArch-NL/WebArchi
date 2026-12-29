@@ -517,6 +517,27 @@ describe('an open model whose later read fails alone (#607)', () => {
     },
   );
 
+  it('has everything read again once for a change that no stream told, however often the read fails', async () => {
+    await classicView();
+    const pass = await failed();
+    const answered = async () => {
+      server.use(
+        http.get('*/api/models/:modelId', () =>
+          HttpResponse.json({ ...fixtures.model, lastChange }),
+        ),
+      );
+      forget();
+      await pass(READ_AGAIN_MS);
+      expect(failures()).toEqual([]);
+      return reads.filter((path) => path !== MODEL_PATH);
+    };
+    expect(await answered()).toContain(VIEW_PATH);
+    server.use(http.get('*/api/models/:modelId', unavailable));
+    await returnToWindow();
+    expect(failures()).toEqual([FAILED]);
+    expect(await answered()).toEqual([]);
+  });
+
   it('has nothing else read as the stream connects again with the change that it told', async () => {
     await classicView();
     await failed();

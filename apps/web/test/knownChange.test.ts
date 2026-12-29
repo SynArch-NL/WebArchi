@@ -17,15 +17,15 @@ const [FIRST, SECOND, THIRD] = [change(1), change(2), change(3)] as const;
 
 /** The stream that is open, if any. */
 let open: string | undefined;
-/** Whether the last read of the model failed. */
-let fails: boolean;
+/** How many reads of the model have failed. */
+let failed: number;
 let known: KnownChange;
 beforeEach(() => {
   open = undefined;
-  fails = false;
+  failed = 0;
   known = new KnownChange(
     () => open,
-    () => fails,
+    () => failed,
   );
 });
 /** The stream opens, with the model's last change; whether changes were missed. */
@@ -43,21 +43,21 @@ describe('what the hello of a stream is compared with', () => {
   });
 
   it('is the last change of the first answer about the model', () => {
-    expect(known.answered(FIRST)).toBe(false);
+    expect(known.answered(FIRST, 0)).toBe(false);
     expect(opens('S1', FIRST)).toBe(false);
     breaks();
     expect(opens('S2', SECOND)).toBe(true);
   });
 
   it('is none for a model that was never changed, which is not the same as nothing known', () => {
-    expect(known.answered(null)).toBe(false);
+    expect(known.answered(null, 0)).toBe(false);
     expect(opens('S1', null)).toBe(false);
     breaks();
     expect(opens('S2', FIRST)).toBe(true);
   });
 
   it('is the last change of the hello before, whether changes were missed then or not', () => {
-    known.answered(FIRST);
+    known.answered(FIRST, 0);
     expect(opens('S1', SECOND)).toBe(true);
     breaks();
     expect(opens('S2', SECOND)).toBe(false);
@@ -123,18 +123,17 @@ describe('an own edit', () => {
   });
 });
 
-describe('an own edit that is answered while a read of the model fails (#607)', () => {
+describe('an own edit that is answered after a read of the model failed (#607)', () => {
   /** The own edit, answered under the open stream that it named. */
   const edited = () => {
     opens('S1', FIRST);
-    fails = true;
+    failed += 1;
     known.own(SECOND, 'S1');
   };
 
   it('does not hide what no stream told, which the next answer about the model finds, once', () => {
     edited();
-    fails = false;
-    expect(known.answered(SECOND)).toBe(true);
+    expect(known.answered(SECOND, failed)).toBe(true);
     breaks();
     expect(opens('S2', SECOND)).toBe(false);
   });
@@ -142,9 +141,8 @@ describe('an own edit that is answered while a read of the model fails (#607)', 
   it('does not either when the stream tells of a change after it, or another own edit follows', () => {
     edited();
     known.told(THIRD);
-    fails = false;
     known.own(THIRD, 'S1');
-    expect(known.answered(THIRD)).toBe(true);
+    expect(known.answered(THIRD, failed)).toBe(true);
     breaks();
     expect(opens('S2', THIRD)).toBe(false);
   });
@@ -154,33 +152,57 @@ describe('an own edit that is answered while a read of the model fails (#607)', 
     breaks();
     expect(opens('S2', SECOND)).toBe(true);
     known.told(THIRD);
-    fails = false;
-    expect(known.answered(THIRD)).toBe(false);
+    expect(known.answered(THIRD, failed)).toBe(false);
+  });
+
+  it('puts in doubt again after that `hello`, as the model was not answered yet', () => {
+    edited();
+    breaks();
+    opens('S2', SECOND);
+    known.own(THIRD, 'S2');
+    expect(known.answered(THIRD, failed)).toBe(true);
+  });
+
+  it('counts again once an answer after the failure was compared, and not before', () => {
+    edited();
+    known.answered(SECOND, failed);
+    known.own(THIRD, 'S1');
+    breaks();
+    expect(opens('S2', THIRD)).toBe(false);
+    // The answer that is compared may be one from before the last failure.
+    failed += 2;
+    known.answered(THIRD, failed - 1);
+    known.own(FIRST, 'S2');
+    breaks();
+    expect(opens('S3', FIRST)).toBe(true);
   });
 
   it('is what matters: a change that the stream tells while the read fails is known', () => {
     opens('S1', FIRST);
-    fails = true;
+    failed += 1;
     known.told(SECOND);
-    fails = false;
-    expect(known.answered(SECOND)).toBe(false);
+    expect(known.answered(SECOND, failed)).toBe(false);
   });
 });
 
 describe('an answer about the model that is compared', () => {
-  it('tells of what was missed while the stream is away, once', () => {
+  it.each([
+    ['while the stream is away', breaks],
+    ['while the stream is open, which did not tell of it', () => undefined],
+  ])('tells of what was missed %s, once', (_when, before) => {
     opens('S1', FIRST);
+    before();
+    expect(known.answered(SECOND, 0)).toBe(true);
+    expect(known.answered(SECOND, 0)).toBe(false);
     breaks();
-    expect(known.answered(SECOND)).toBe(true);
-    expect(known.answered(SECOND)).toBe(false);
     expect(opens('S2', SECOND)).toBe(false);
   });
 
-  it('leaves what an open stream told: the read may have begun before', () => {
+  it('hides nothing when its read began before what the stream told', () => {
     opens('S1', SECOND);
-    expect(known.answered(FIRST)).toBe(true);
+    expect(known.answered(FIRST, 0)).toBe(true);
     breaks();
-    expect(opens('S2', SECOND)).toBe(false);
+    expect(opens('S2', SECOND)).toBe(true);
   });
 });
 
@@ -193,6 +215,23 @@ describe('the last change known of a model', () => {
     expect(knownChangeOf(createQueryClient({}), 'one')).not.toBe(one);
     client.removeQueries({ queryKey: queryKeys.model('one') });
     expect(knownChangeOf(client, 'one')).not.toBe(one);
+    client.clear();
+  });
+
+  it('is in doubt from a failed read of it until an answer after that is compared, not until it came', async () => {
+    const client = createQueryClient({});
+    const queryKey = queryKeys.model('one');
+    const last = knownChangeOf(client, 'one');
+    last.answered(FIRST, 0);
+    const read = (queryFn: () => Promise<unknown>) =>
+      client.query({ queryKey, queryFn, retry: false, staleTime: 0 });
+    await expect(read(() => Promise.reject(new Error('starting')))).rejects.toThrow('starting');
+    await read(() => Promise.resolve({ lastChange: SECOND }));
+    expect(client.getQueryState(queryKey)?.status).toBe('success');
+    // Without the doubt, what the stream tells next is known, and the answer finds no difference.
+    last.own(SECOND, 'S1');
+    last.told(SECOND);
+    expect(last.answered(SECOND, client.getQueryState(queryKey)?.errorUpdateCount ?? 0)).toBe(true);
     client.clear();
   });
 });

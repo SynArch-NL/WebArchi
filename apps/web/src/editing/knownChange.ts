@@ -15,9 +15,10 @@
 // - it is compared, and everything is read again when it is another one than the one known (`opened` for
 //   a `hello`, `answered` for the few answers about the model that are compared too).
 //
-// An own edit that is answered while a read of the model fails leaves all of this in doubt (#607). The
-// storage is in trouble then, and may have stored a change without an answer for the app-api, which no
-// stream tells. From that edit on nothing becomes known, until the next comparison.
+// An own edit that is answered after a read of the model failed, and before an answer that came after that
+// failure is compared, leaves all of this in doubt (#607). The storage is in trouble then, and may have
+// stored a change without an answer for the app-api, which no stream tells. From that edit on nothing
+// becomes known, until the next comparison.
 
 import type { QueryClient } from '@tanstack/react-query';
 import type { LastChange } from '@webarchi/app-api-client';
@@ -30,18 +31,20 @@ export class KnownChange {
   private last: LastChange | null | undefined;
   /** The one known before the own edits since. */
   private beforeOwn: LastChange | null | undefined;
-  /** Whether an own edit was answered while a read of the model failed, and nothing was compared since. */
+  /** Whether an own edit was answered after a read of the model failed, and nothing was compared since. */
   private inDoubt = false;
+  /** How many reads of the model had failed before the last answer that was compared. */
+  private failuresCompared = 0;
   private readonly openStream: () => string | undefined;
-  private readonly readFails: () => boolean;
+  private readonly failedReads: () => number;
 
   /**
-   * `openStream` gives the ID of the tab's stream of the model, while it is open, and `readFails` whether
-   * the last read of the model failed.
+   * `openStream` gives the ID of the tab's stream of the model, while it is open, and `failedReads` how
+   * many reads of the model have failed.
    */
-  constructor(openStream: () => string | undefined, readFails: () => boolean) {
+  constructor(openStream: () => string | undefined, failedReads: () => number) {
     this.openStream = openStream;
-    this.readFails = readFails;
+    this.failedReads = failedReads;
   }
 
   /**
@@ -54,16 +57,10 @@ export class KnownChange {
     return missed;
   }
 
-  /**
-   * An answer about the model, with its last change, as `opened`. But what an open stream told stays the
-   * one known, unless that is in doubt: the read may have begun before it.
-   */
-  answered(last: LastChange | null): boolean {
-    const missed = this.differs(last);
-    if (this.inDoubt || this.openStream() === undefined) {
-      this.knows(last);
-    }
-    return missed;
+  /** An answer about the model, with its last change, after so many failed reads of it; as `opened`. */
+  answered(last: LastChange | null, failedReads: number): boolean {
+    this.failuresCompared = failedReads;
+    return this.opened(last);
   }
 
   /** The stream told of a change of another tab, which the caller has read again. */
@@ -86,7 +83,7 @@ export class KnownChange {
     if (last === undefined) {
       return;
     }
-    this.inDoubt ||= this.readFails();
+    this.inDoubt ||= this.failedReads() !== this.failuresCompared;
     if (!this.inDoubt && stream !== undefined && stream === this.openStream()) {
       this.last = last;
     }
@@ -119,7 +116,7 @@ export function knownChangeOf(client: QueryClient, modelId: string): KnownChange
     kept.get(query) ??
     new KnownChange(
       () => streamOf(modelId),
-      () => query.state.status === 'error',
+      () => query.state.errorUpdateCount,
     );
   kept.set(query, known);
   return known;
