@@ -3,7 +3,15 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { en, escapeHtml, interpolate, textOf, translator, type Translate } from '../src/index.ts';
+import {
+  en,
+  escapeHtml,
+  interpolate,
+  keyForCount,
+  textOf,
+  translator,
+  type Translate,
+} from '../src/index.ts';
 
 describe('texts by key', () => {
   it('finds a text by its dotted key, and nothing for a key that is not a text', () => {
@@ -26,11 +34,23 @@ describe('texts by key', () => {
   it("translates the catalogue's texts, and answers the key for a text it lacks", () => {
     const t = translator(en);
     expect(t('validator.category', { name: 'Warnings', count: 3 })).toBe('Warnings (3 items)');
-    // The singular of a text with a count is a text of its own, which the caller chooses (#328).
-    expect(t('validator.categoryOne', { name: 'Warnings' })).toBe('Warnings (1 item)');
     expect(t('views.magic.forward.CompositionRelationship')).toBe('Composed of');
     // A key outside the catalogue is refused by the typecheck; at run time it answers itself.
     expect((t as Translate<string>)('no.such.key')).toBe('no.such.key');
+  });
+
+  it('chooses the text for one where the count is one, and the text for several otherwise', () => {
+    const t = translator(en);
+    const category = (count: number) =>
+      t(keyForCount('validator.category', count), { name: 'Warnings', count });
+    expect([0, 1, 2, 21].map(category)).toEqual([
+      'Warnings (0 items)',
+      'Warnings (1 item)',
+      'Warnings (2 items)',
+      'Warnings (21 items)',
+    ]);
+    // @ts-expect-error -- a text without one of its own for one beside it
+    expect(keyForCount('validator.menuLabel', 2)).toBe('validator.menuLabel');
   });
 
   it("types the keys from the catalogue, so that a shell's keys are checked", () => {

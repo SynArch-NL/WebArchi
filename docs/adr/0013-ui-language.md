@@ -48,6 +48,7 @@ What applies:
 - A second language is an addition, not a rebuild. It means:
   - a second catalogue with the same keys;
   - translations of the generated texts;
+  - the plural forms of the translation library, as a language may have more than the two that English has. Until then, a text with a count has a text of its own for one beside it (the owner, 2026-12-29, #367; [the index](README.md));
   - a language choice.
   - It is planned when the user asks for it, not before.
 
