@@ -14,6 +14,7 @@ import {
   holdCopyOf,
   onCopyChange,
   setPasteOffset,
+  whenCopied,
 } from '../src/views/clipboard.ts';
 import { lastPasteSpecial, rememberPasteSpecial } from '../src/views/pasteSpecial.ts';
 
@@ -123,6 +124,24 @@ describe('the clipboard (LocalClipboard)', () => {
     answerLater({ ...snapshot, model: 'this tab, later' });
     await later;
     expect(heldCopy()?.snapshot.model).toBe('this tab, later');
+  });
+
+  it('tells what waits for a copy why it could not be read, and what asks later nothing (#574)', async () => {
+    holdCopy(snapshot);
+    let fail: (reason: Error) => void = () => undefined;
+    const copied = holdCopyOf(
+      new Promise<CopySnapshot>((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    const waits = whenCopied();
+    const reason = new Error('No answer');
+    fail(reason);
+    await expect(copied).rejects.toBe(reason);
+    expect(await waits).toBe(reason);
+    // A paste from now on is one of the copy held before.
+    expect(await whenCopied()).toBeUndefined();
+    expect(heldCopy()?.snapshot.model).toBe('m1');
   });
 
   it('leaves no older copy in the browser when a copy does not fit there', () => {

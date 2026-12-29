@@ -27,7 +27,13 @@ import {
   reorderedScene,
   routerScene,
 } from '../src/views/ownScene.ts';
-import { changedScene, drawnAsShown, knowsAllOf, sceneChange } from '../src/views/sceneChange.ts';
+import {
+  changedScene,
+  drawnAsShown,
+  knowsAllOf,
+  madeOn,
+  sceneChange,
+} from '../src/views/sceneChange.ts';
 
 const CONCEPTS: ReadonlyMap<string, SceneConcept> = new Map([
   ['x', { type: 'BusinessActor', name: 'X' }],
@@ -123,6 +129,13 @@ function stored(change: (view: DraftView) => void = () => undefined): ViewInput 
 }
 
 const build = (view: ViewInput): Scene => buildScene(view, CONCEPTS, APPROXIMATE_MEASURE);
+
+/** A scene with the children of one container in this order. */
+const order = (scene: Scene, ids: readonly string[]): Scene =>
+  reorderedScene(
+    scene,
+    ids.map((id, position) => ({ id, position })),
+  );
 
 /** What a scene draws, with the connections by ID: their order follows the stored lists. */
 const drawn = (scene: Scene) => ({
@@ -467,6 +480,38 @@ describe('what an own edit changed on the scene, both ways (#566)', () => {
       expect(knowsAllOf(onScreen, onScreen)).toBe(true);
       expect(knowsAllOf(onScreen, onWhole)).toBe(false);
     }
+  });
+
+  it('is made on another edit when it changed the same object, or orders a container that this one filled or emptied (#574)', () => {
+    const nested = reparentObjects(build(stored()), ['a'], 'd');
+    const nesting = sceneChange(build(stored()), nested);
+    const moved = (id: string) => boundsScene(nested, [{ id, bounds: at(35, 45) }]);
+    const later: readonly [string, Scene, boolean][] = [
+      ['a move of the nested element', moved('a'), true],
+      [
+        'a delete of the group that held it, with what is in it',
+        deletedScene(nested, ['g']),
+        false,
+      ],
+      ['a delete of the element that holds it', deletedScene(nested, ['d']), true],
+      ['an order of what is left in the group', order(nested, ['c', 'b']), true],
+      ['a move of the element that holds it', moved('d'), false],
+      ['a move of another element in the group', moved('b'), false],
+      ['another element out of the group', reparentObjects(nested, ['b'], undefined), false],
+      ['an order of the view', order(nested, ['e', 'g', 'd', 'f']), false],
+    ];
+    expect(
+      later.map(([name, scene]) => {
+        const change = sceneChange(nested, scene);
+        return [name, change && nesting && madeOn(change, nesting)];
+      }),
+    ).toEqual(later.map(([name, , made]) => [name, made]));
+
+    // A container without children before has a list of them only in the scene after the nesting.
+    const both = reparentObjects(build(stored()), ['a', 'b'], 'd');
+    const change = sceneChange(build(stored()), both);
+    const ordered = sceneChange(both, order(both, ['b', 'a']));
+    expect(change && ordered && madeOn(ordered, change)).toBe(true);
   });
 
   it('changes nothing of the scene of another view', () => {

@@ -523,14 +523,20 @@ export function findInModel(
 
 /**
  * The snapshot of a selection in a view, which a copy keeps (Archi: CopySnapshot). A POST, since a
- * selection can be longer than a URL holds; it changes nothing.
+ * selection can be longer than a URL holds; it changes nothing. `signal` ends the read.
  */
-export function readSnapshot(modelId: string, viewId: string, components: readonly string[]) {
+export function readSnapshot(
+  modelId: string,
+  viewId: string,
+  components: readonly string[],
+  signal: AbortSignal,
+) {
   return expectData(
     postApiModelsByModelIdViewsByViewIdSnapshot({
       client: api,
       path: { modelId, viewId },
       body: { components: [...components] },
+      signal,
     }),
   );
 }
@@ -624,6 +630,37 @@ export const viewQuery = (modelId: string, viewId: string) =>
 
 /** The hard limit of a read of the app-api (`docs/development-agreements.md`). */
 export const READ_LIMIT_MS = 10_000;
+
+/** A read that was not answered within its limit (`inTime`), which says so in a text of the catalogue. */
+export class ReadTooLate extends Error {
+  constructor() {
+    super(i18next.t('editing.reasons.readTooLate'));
+    this.name = 'ReadTooLate';
+  }
+}
+
+/**
+ * Waits for a read of the app-api for at most the hard limit of a read, and fails with `ReadTooLate`
+ * after it: for a read that an edit in the order of a view waits for, as the edits behind it wait too
+ * (#574). The limit begins with the read, so the read is started here, once what comes before it is done,
+ * such as another edit or a question. `signal` aborts at the limit, for a read that nobody else waits
+ * for. One that the query cache shares goes on without it: others may wait for its answer, and the
+ * gesture made again takes it.
+ */
+export function inTime<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const limit = AbortSignal.timeout(READ_LIMIT_MS);
+    // Before the read listens, whose own failure at the abort then comes too late.
+    limit.addEventListener(
+      'abort',
+      () => {
+        reject(new ReadTooLate());
+      },
+      { once: true },
+    );
+    read(limit).then(resolve, reject);
+  });
+}
 
 /**
  * The view as it is now, past the cache: a read of it that is already under way may have begun

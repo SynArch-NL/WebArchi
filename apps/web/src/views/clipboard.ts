@@ -83,7 +83,10 @@ export function holdCopy(snapshot: CopySnapshot): void {
   hold({ snapshot, offset: { x: 0, y: 0 }, copy: newMark() });
 }
 
-/** The copy being read, which a paste waits for: Archi's copy is done before a paste can start. */
+/**
+ * The copy being read, which a paste waits for: Archi's copy is done before a paste can start. It answers
+ * why it could not be read, or nothing once it is.
+ */
 let copying: Promise<unknown> = Promise.resolve();
 
 /** Keeps the copy that the app-api reads, once it is read; a paste meanwhile waits for it. */
@@ -95,13 +98,23 @@ export function holdCopyOf(reading: Promise<CopySnapshot>): Promise<void> {
       holdCopy(snapshot);
     }
   });
-  copying = done.catch(() => undefined);
+  const read = done.catch((error: unknown) => {
+    // A paste from now on goes by the copy held before, as it is all there is.
+    if (copying === read) {
+      copying = Promise.resolve();
+    }
+    return error;
+  });
+  copying = read;
   return done;
 }
 
-/** Waits for a copy being read, if any. */
-export function whenCopied(): Promise<void> {
-  return copying.then(() => undefined);
+/**
+ * Waits for a copy being read, if any, and answers why it could not be read: a paste asked for meanwhile
+ * is one of that copy, and not of the one held before it (#574).
+ */
+export function whenCopied(): Promise<unknown> {
+  return copying;
 }
 
 /** The offset of the last paste of the copy held, for the next one. */

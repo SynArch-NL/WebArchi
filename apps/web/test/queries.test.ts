@@ -3,7 +3,7 @@
 // happens when a panel refetches a folder that the model tree reads after an edit (iteration 10,
 // workset 6), or leaves it as the user selects something else (#582). A read under way when the
 // model is written is started again, so that no read keeps the state before the write (iteration
-// 10, workset 12).
+// 10, workset 12). A read that an edit of a view waits for has a time limit (#574).
 
 import {
   CancelledError,
@@ -16,20 +16,68 @@ import { describe, expect, it, vi } from 'vitest';
 import { READ_KINDS } from '@webarchi/editing';
 
 import {
+  inTime,
   nextEventSequence,
   queryKeys,
   readAgain,
   READS_AT_MOST,
   readsEnded,
+  READ_LIMIT_MS,
   readKindOf,
   readQuery,
+  ReadTooLate,
   searchPagesQuery,
   viewOfKey,
   viewQuery,
   viewReadStartOf,
 } from '../src/api/queries.ts';
+import { gate } from './gate.ts';
+import { holdReadLimits } from './readLimits.ts';
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('a read with a time limit (#574)', () => {
+  it('answers in time, or fails as the read does', async () => {
+    holdReadLimits();
+    expect(await inTime(() => Promise.resolve('answered'))).toBe('answered');
+    const refusal = new Error('refused');
+    await expect(inTime(() => Promise.reject(refusal))).rejects.toBe(refusal);
+  });
+
+  it('fails as too late, and aborts the read for one that nobody else waits for', async () => {
+    const limits = holdReadLimits();
+    const read = inTime(
+      (signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(new Error('aborted'));
+          });
+        }),
+    );
+    void limits.pass(1);
+    await expect(read).rejects.toBeInstanceOf(ReadTooLate);
+    expect(limits.set).toEqual([READ_LIMIT_MS]);
+  });
+
+  it('leaves a shared read to those who wait for it too, and its answer to the next', async () => {
+    const limits = holdReadLimits();
+    const client = new QueryClient();
+    const answer = gate();
+    const queryFn = vi.fn(async () => {
+      await answer.passed;
+      return 'answered';
+    });
+    const options = { queryKey: ['shared'], staleTime: 60_000, queryFn };
+    const other = readQuery(client, options);
+    const late = inTime(() => readQuery(client, options));
+    void limits.pass(1);
+    await expect(late).rejects.toBeInstanceOf(ReadTooLate);
+    answer.open();
+    expect(await other).toBe('answered');
+    expect(await inTime(() => readQuery(client, options))).toBe('answered');
+    expect(queryFn).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('reading a query outside a component', () => {
   const FRESH = 60_000;

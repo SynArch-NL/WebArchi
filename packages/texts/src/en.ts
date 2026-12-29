@@ -737,6 +737,8 @@ export const en = {
     reasons: {
       conflict: 'what it changes was changed since it was read, perhaps by someone else',
       missing: 'what it changes no longer exists',
+      // A read that the edit waits for, which has a time limit (issue #574).
+      readTooLate: 'the App API did not answer in time',
     },
     labels: {
       rename: 'Rename',
