@@ -56,7 +56,7 @@ export function movedSinceNow(): WentOn {
 }
 
 /** Whether the user is in a field, a dialog, or a menu now, which a new selection would take away. */
-function isBusy(): boolean {
+export function isBusy(): boolean {
   const at = document.activeElement;
   return (
     (at !== null && isField(at)) || document.querySelector('dialog[open], [role="menu"]') !== null

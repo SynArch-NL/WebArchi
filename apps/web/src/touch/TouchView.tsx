@@ -28,13 +28,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppApiError } from '@webarchi/app-api-client';
-import {
-  canCopySelection,
-  canPasteInto,
-  matrixOf,
-  nameText,
-  type Addressable,
-} from '@webarchi/editing';
+import { canCopySelection, canPasteInto, matrixOf, nameText } from '@webarchi/editing';
 import {
   mountDiagram,
   toScreen,
@@ -91,7 +85,7 @@ import { LabelEditor } from '../views/LabelEditor.tsx';
 import { useViewEdits, type Rename } from '../views/viewEdits.ts';
 import { findSourceOf, useViewFind } from '../views/viewFind.ts';
 import type { GenerateElement } from '../views/generateView.tsx';
-import { generateElementsOf, inModelOf } from '../views/viewSelection.ts';
+import { conceptsOf, generateElementsOf, inModelOf } from '../views/viewSelection.ts';
 import { zoomStep } from '../views/zoom.ts';
 import { timed, useViewScene } from '../views/viewScene.ts';
 import { focusIsFree, focusNow, leaveField } from '../focusMoves.ts';
@@ -742,16 +736,7 @@ export function TouchView({
   const selectedConnections =
     figure?.connections.filter((connection) => selectedIds.includes(connection.id)) ?? [];
   /** The concepts that the selection shows, for Delete from Model. */
-  const selectedConcepts: Addressable[] = [
-    ...selectedObjects.flatMap((object) =>
-      object.elementId === undefined ? [] : [{ id: object.elementId, kind: 'element' }],
-    ),
-    ...selectedConnections.flatMap((connection) =>
-      connection.relationshipId === undefined
-        ? []
-        : [{ id: connection.relationshipId, kind: 'relationship' }],
-    ),
-  ].filter((each, index, all) => all.findIndex((other) => other.id === each.id) === index);
+  const selectedConcepts = figure === undefined ? [] : conceptsOf(figure, selectedIds);
   const one = selectedIds.length === 1;
   const oneObject = one ? selectedObjects[0] : undefined;
   const oneConnection = one ? selectedConnections[0] : undefined;

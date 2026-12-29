@@ -103,7 +103,7 @@ export const pointIn = (id: string) => {
 };
 export const point = (
   type: string,
-  at: { clientX: number; clientY: number; shiftKey?: boolean },
+  at: { clientX: number; clientY: number; shiftKey?: boolean; button?: number },
 ) => {
   canvas()?.dispatchEvent(
     new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at }),

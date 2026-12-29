@@ -19,6 +19,7 @@ import { targetOf } from '@webarchi/editing';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { distinctObjects } from '../editing/deletes.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { readExpected, type Expected } from '../editing/operations.ts';
 import type { SelectedObject } from './selected.ts';
@@ -69,8 +70,8 @@ export function useEditSelection(input: EditSelectionInput) {
         }
         return;
       }
-      // The objects that an operation can name, in the order of the selection.
-      const objects = selection.filter((each) => targetOf(each) !== undefined);
+      // The objects that an operation can name, each once, in the order of the selection.
+      const objects = distinctObjects(selection.filter((each) => targetOf(each) !== undefined));
       const [first] = objects;
       const firstTarget = first === undefined ? undefined : targetOf(first);
       if (objects.length === 1 && first !== undefined && firstTarget !== undefined) {

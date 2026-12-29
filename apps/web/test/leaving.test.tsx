@@ -2212,6 +2212,22 @@ describe('what the app does by itself while something is typed in the touch shel
     expect(await screen.findByRole('dialog', { name: 'Views' })).toBeTruthy();
   });
 
+  it('the typing in a sheet goes on when what is selected in the view behind it is gone (#623)', async () => {
+    const sent = operations();
+    const { press } = await showTouch();
+    press(CLIENT);
+    await screen.findByRole('toolbar', { name: 'Actions of Client' });
+    const { field } = await typedForModel();
+    deleted({ figures: [CLIENT] });
+    await waitFor(() => {
+      expect(screen.queryByRole('toolbar', { name: 'Actions of Client', hidden: true })).toBeNull();
+    });
+    await settled();
+    goesOn(field);
+    await expectSent(sent);
+    expect(notices()).toEqual([]);
+  });
+
   it('the typing in a sheet goes on when the view behind it gets its new ID, and applies once', async () => {
     popstateFirst();
     viewsByAnyId();
