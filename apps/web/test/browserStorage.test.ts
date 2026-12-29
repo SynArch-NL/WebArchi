@@ -26,7 +26,13 @@ import { markCreated, wasCreated } from '../src/model/newModel.ts';
 import { peekHandover, provideHandover, resetShell, switchShell } from '../src/shells/shell.ts';
 import { profileKey, recentTypes, rememberType, typeKey } from '../src/touch/newEntries.ts';
 import { recentViews, rememberView } from '../src/touch/recentViews.ts';
-import { heldCopy, holdCopy, holdCopyOf, onCopyChange } from '../src/views/clipboard.ts';
+import {
+  copyToPaste,
+  heldCopy,
+  holdCopy,
+  holdCopyOf,
+  onCopyChange,
+} from '../src/views/clipboard.ts';
 import { painterSource, setPainterSource } from '../src/views/formatPainter.ts';
 import { textMeasure } from '../src/views/textMeasure.ts';
 import { savedLayout, viewPanelId } from '../src/workbench/layout.ts';
@@ -328,6 +334,7 @@ describe('the end of a session', () => {
         answer = resolve;
       }),
     );
+    const waits = copyToPaste();
     const forgotten = vi.fn();
     forgetAtSessionEnd(forgotten);
 
@@ -335,6 +342,8 @@ describe('the end of a session', () => {
     answer(snapshot);
     await reading;
 
+    // Neither the clipboard nor a paste that waited for the copy takes it.
+    expect((await waits)?.held()).toBeUndefined();
     expect(forgotten).toHaveBeenCalledTimes(1);
     expect(painterSource()).toBeUndefined();
     expect(takeLostAccess()).toBeUndefined();
@@ -379,6 +388,15 @@ describe('what the modules forget from the memory of the page', () => {
     expect(told).toHaveBeenCalledTimes(1);
     expect(heldCopy()).toBeUndefined();
     stop();
+  });
+
+  it('forgets that a copy of the user before failed, which a paste is told until the next copy (#574)', async () => {
+    keepContentOf(ALICE);
+    await expect(holdCopyOf(Promise.reject(new Error('No answer')))).rejects.toThrow('No answer');
+    expect(await copyToPaste()).toBeUndefined();
+    keepContentOf(undefined);
+    keepContentOf(BOB);
+    expect(await copyToPaste()).toBeDefined();
   });
 
   it('forgets the texts that the views measured, which are names of the model', () => {
