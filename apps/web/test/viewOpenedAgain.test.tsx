@@ -7,7 +7,7 @@
 // objects still waits for what it adds. Each is held to what the app-api stores (`storedView.ts`). A view
 // that opens while another view asks a question out of sight is in `unseenQuestions.test.tsx`.
 
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { QueryClient } from '@tanstack/react-query';
 import type { CopySnapshot } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
@@ -19,6 +19,7 @@ import { clearCopy } from '../src/views/clipboard.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import { gate, type Gate } from './gate.ts';
 import {
+  answersStayFresh,
   bringToFront,
   canvas,
   click,
@@ -105,6 +106,13 @@ const dragIsStored = async (stored: StoredView, id: string, container: string) =
   expect(stored.containerOf(id)).toBe(container);
   expect(stored.placeOf(id)).toEqual({ x: place.x + 8, y: place.y + 6 });
 };
+
+/** The connections of relationships that were sent to the view. */
+const connections = (stored: StoredView) =>
+  stored.sent
+    .flatMap((each) => (each.type === 'compound' ? each.operations : [each]))
+    .flatMap((each) => (each.type === 'addComponents' ? each.components : []))
+    .filter(({ object }) => object.eClass === 'DiagramModelArchimateConnection');
 
 /** Holds the read of what is copied, which `copied` answers or refuses. */
 const holdCopy = () => {
@@ -426,6 +434,52 @@ describe('a view opened again while an edit of it is under way or waits (#587)',
     await dragIsStored(stored, THIRD, SERVICES);
   });
 
+  /** Draws a composition from the second to the third object. */
+  const drawComposition = () => {
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', {
+        name: 'Composition relation',
+      }),
+    );
+    click(SECOND);
+    click(THIRD);
+  };
+
+  it('waits for a connection drawn that reads its relationships, and nesting adds no second one', async () => {
+    const stored = await openView();
+    // One of another element, so that the relationships are answered as the edits leave them.
+    stored.relate('r1', '1202', '1337', 'AssociationRelationship');
+    const relations = stored.holdRelations();
+    drawComposition();
+    await closeView();
+    await startOpening();
+    await staysLoading();
+    expect(types(stored)).toEqual([]);
+    relations.open();
+    await isShown();
+    const drawn = stored.sent.length;
+    const [from, to] = [pointIn(THIRD), pointIn(SECOND)];
+    drag(THIRD, to.clientX - from.clientX, to.clientY - from.clientY);
+    await waitFor(() => {
+      expect(stored.containerOf(THIRD)).toBe(SECOND);
+    });
+    expect(connections(stored)).toHaveLength(1);
+    expect(stored.sent).toHaveLength(drawn + 1);
+  });
+
+  it('shows itself when a connection drawn asked its question as the view was closed', async () => {
+    const stored = await openView();
+    stored.relate('r1', '1202', '1214', 'CompositionRelationship');
+    drawComposition();
+    await screen.findByRole('dialog', { name: 'New Connection' });
+    await closeView();
+    await startOpening();
+    await isShown();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(stored.sent).toEqual([]);
+    await dragIsStored(stored, FIRST, SERVICES);
+  });
+
   it('adds no second connection when an object is nested again, and taken out and nested again', async () => {
     const stored = await openView();
     // A composition between the elements of two objects of the group, which the view does not show.
@@ -433,15 +487,10 @@ describe('a view opened again while an edit of it is under way or waits (#587)',
     const [parent, child] = [SECOND, THIRD];
     const [from, to] = [pointIn(child), pointIn(parent)];
     const over = [to.clientX - from.clientX, to.clientY - from.clientY] as const;
-    const connections = () =>
-      stored.sent
-        .flatMap((each) => (each.type === 'compound' ? each.operations : [each]))
-        .flatMap((each) => (each.type === 'addComponents' ? each.components : []))
-        .filter(({ object }) => object.eClass === 'DiagramModelArchimateConnection');
     const reads = await storedUnread(stored, () => {
       drag(child, ...over);
     });
-    expect(connections()).toHaveLength(1);
+    expect(connections(stored)).toHaveLength(1);
     await closeView();
     await startOpening();
     await showsFirst(reads);
@@ -459,7 +508,7 @@ describe('a view opened again while an edit of it is under way or waits (#587)',
     });
     await storedAndRead(stored, nestAgain);
     expect(stored.containerOf(child)).toBe(parent);
-    expect(connections()).toHaveLength(1);
+    expect(connections(stored)).toHaveLength(1);
   });
 
   it.each([
@@ -740,6 +789,25 @@ describe('a view opened again after an edit elsewhere (#587)', () => {
     relations.open();
     await isShown();
     expect(types(stored)).toEqual(['addComponents', 'createElement']);
+    await dragIsStored(stored, FIRST, SERVICES);
+  });
+
+  it('is read again after one in another view that marks no read of it stale', async () => {
+    const stored = await openView();
+    answersStayFresh();
+    await closeView();
+    const before = stored.boundsAsStored(FIRST);
+    editElsewhere(
+      {
+        type: 'setBounds',
+        changes: [{ ...before, bounds: { ...before.bounds, x: before.bounds.x + 20 } }],
+      },
+      IN_ANOTHER_VIEW,
+    );
+    await answers(stored, 200);
+    await readsSettled();
+    await startOpening();
+    await isShown();
     await dragIsStored(stored, FIRST, SERVICES);
   });
 

@@ -7,12 +7,7 @@
 // of the model before it left (`useStarted`). Building it is timed (`webarchi:scene`), for the measurement of
 // opening a view (pnpm measure:view).
 
-import {
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-  type UseQueryResult,
-} from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { ViewContent } from '@webarchi/app-api-client';
 import { DEFAULT_ARM_SETTINGS, type ArmSettings } from '@webarchi/core';
 import {
@@ -94,22 +89,6 @@ export const storedScene = (content: ViewContent, arm?: ArmSettings): Scene =>
   });
 
 /**
- * Reads a view again, but for a read of it under way that has what is wanted (`has`, by when it began in the
- * order of events): that one is not started again.
- */
-export function readViewUnless(
-  client: QueryClient,
-  modelId: string,
-  viewId: string,
-  has: (began: number) => boolean,
-): void {
-  const began = viewReadUnderWay(client, modelId, viewId);
-  if (began === undefined || !has(began)) {
-    void readAgain(client, { queryKey: queryKeys.view(modelId, viewId) });
-  }
-}
-
-/**
  * Whether a view that opens has a read to start from (ADR-0014, #587, #599): one that shows all that the
  * edits of the model left, wherever they were made (`ModelEdits`). Until then the view is still loading:
  * nothing is made on a scene that an edit has left behind, and none of these edits has to be known to it.
@@ -134,7 +113,11 @@ function useStarted(modelId: string, viewId: string, content: UseQueryResult<Vie
       if (modelEdits.shownBy(began)) {
         setStarted(true);
       } else if (modelEdits.atRest()) {
-        readViewUnless(queries, modelId, viewId, (read) => modelEdits.shownBy(read));
+        // A read under way that will do is not started again.
+        const underWay = viewReadUnderWay(queries, modelId, viewId);
+        if (underWay === undefined || !modelEdits.shownBy(underWay)) {
+          void readAgain(queries, { queryKey: queryKeys.view(modelId, viewId) });
+        }
       }
     };
     look();

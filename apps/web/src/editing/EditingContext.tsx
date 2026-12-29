@@ -112,7 +112,7 @@ import {
   type HistoryView,
   type ShownEdit,
 } from './historySteps.ts';
-import { ModelEdits } from './modelEdits.ts';
+import { ModelEdits, type AwaitedEdit } from './modelEdits.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 import { RelationshipEdits, type GoesBy } from './relationshipEdits.ts';
 
@@ -1366,7 +1366,7 @@ export function EditingProvider({
       }
       let ended: (() => void) | undefined;
       /** For the views that open meanwhile: until it is handed over, it waits in the views that it is behind. */
-      let awaited = life.modelEdits.began(behind.keys());
+      const awaited = life.modelEdits.began(behind.keys());
       /** The operation, once it is made: none that is made in its turn adds objects or relationships. */
       let made = typeof operation === 'function' ? undefined : operation;
       try {
@@ -1374,9 +1374,7 @@ export function EditingProvider({
         // after it, which connects to them (#603).
         const start = () => {
           edit.waitsNoMore();
-          const waited = awaited;
-          awaited = life.modelEdits.began();
-          waited();
+          awaited.waitsNoMore();
           ended = life.relationshipEdits.add(
             made === undefined ? [] : relationshipsChangedBy(made),
           );
@@ -1406,7 +1404,7 @@ export function EditingProvider({
         return undefined;
       } finally {
         ended?.();
-        awaited();
+        awaited.end();
       }
     },
     [
@@ -1440,7 +1438,7 @@ export function EditingProvider({
       const onViews = life.askStep();
       const waitsIn = askedOrder.step(which, (step) => stack.next(step)?.edit);
       /** For the views that open meanwhile, from when it is handed over: before that nothing of it is stored. */
-      let awaited: (() => void) | undefined;
+      let awaited: AwaitedEdit | undefined;
       try {
         const start = (): Promise<OperationResult | undefined> => {
           // Asked again each time that a turn of it has come.
@@ -1463,7 +1461,7 @@ export function EditingProvider({
       } finally {
         // Nothing was sent for it: there was nothing to undo or redo.
         onViews.end('dropped');
-        awaited?.();
+        awaited?.end();
       }
     },
     [stack, life, notify, inTurn, askedOrder, objects, shownEdits],

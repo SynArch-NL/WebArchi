@@ -1,9 +1,18 @@
 // The edits of the model that a view that opens waits for (ADR-0014, #587, #599): what is under way or waits,
 // wherever it was made, and when the last of it was answered. A view that opens shows a read that has all of
-// that, so it needs to know none of the edits. An open view goes by its own edits alone (`ViewReads`).
+// that, so it needs to know none of the edits. An open view goes by its own edits and the Undos and Redos
+// (`ViewReads`).
+
+/** An edit that views that open wait for (`ModelEdits.began`). */
+export interface AwaitedEdit {
+  /** It is handed over, and waits behind no view any more. */
+  readonly waitsNoMore: () => void;
+  /** It is answered, refused, or dropped: no view waits for it. */
+  readonly end: () => void;
+}
 
 export class ModelEdits {
-  private readonly edits = new Set<{ readonly behind: readonly object[] }>();
+  private readonly edits = new Set<{ behind: readonly object[] }>();
   /** When the last edit was answered, in the order of events that the reads of views share. */
   private lastAnswerAt = Number.NEGATIVE_INFINITY;
   private readonly followers = new Set<() => void>();
@@ -15,17 +24,22 @@ export class ModelEdits {
   }
 
   /**
-   * An edit is asked for: views that open wait for it until the answer is called, once. While it still
-   * waits in the order of a view (`behind`) that asks a question out of sight, they do not: nothing of it
-   * is stored, and it may wait for as long as the user works elsewhere.
+   * An edit is asked for: views that open wait for it until it ends. While it still waits in the order of
+   * a view (`behind`) that asks a question out of sight, they do not: nothing of it is stored, and it may
+   * wait for as long as the user works elsewhere.
    */
-  began(behind: Iterable<object> = []): () => void {
-    const edit = { behind: [...behind] };
+  began(behind: Iterable<object> = []): AwaitedEdit {
+    const edit: { behind: readonly object[] } = { behind: [...behind] };
     this.edits.add(edit);
-    return () => {
-      if (this.edits.delete(edit)) {
-        this.look();
-      }
+    return {
+      waitsNoMore: () => {
+        edit.behind = [];
+      },
+      end: () => {
+        if (this.edits.delete(edit)) {
+          this.look();
+        }
+      },
     };
   }
 

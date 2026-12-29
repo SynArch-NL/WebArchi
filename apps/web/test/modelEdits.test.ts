@@ -23,12 +23,12 @@ describe('the edits that a view that opens waits for (#587, #599)', () => {
     const { edits } = start();
     const ends = [edits.began(), edits.began([{}])];
     edits.answered(5);
-    ends[0]?.();
-    ends[0]?.(); // counts once
+    ends[0]?.end();
+    ends[0]?.end(); // counts once
     expect(edits.atRest()).toBe(false);
     expect(edits.shownBy(9)).toBe(false);
     expect(edits.shownBy(undefined)).toBe(false);
-    ends[1]?.();
+    ends[1]?.end();
     expect(edits.shownBy(4)).toBe(false);
     expect(edits.shownBy(6)).toBe(true);
     expect(edits.shownBy(undefined)).toBe(true);
@@ -37,17 +37,17 @@ describe('the edits that a view that opens waits for (#587, #599)', () => {
   it('leaves out an edit that waits behind a view that asks out of sight, for as long as it does (#573)', () => {
     const { asking, edits } = start();
     const [asks, other] = [{}, {}];
-    const end = edits.began([other, asks]);
+    const edit = edits.began([other, asks]);
     expect(edits.atRest()).toBe(false);
     asking.add(asks);
     expect(edits.shownBy(0)).toBe(true);
     asking.delete(asks);
     expect(edits.atRest()).toBe(false);
     asking.add(asks);
-    const handedOver = edits.began();
-    end();
+    expect(edits.atRest()).toBe(true);
+    edit.waitsNoMore(); // handed over
     expect(edits.atRest()).toBe(false);
-    handedOver();
+    edit.end();
     expect(edits.atRest()).toBe(true);
   });
 
@@ -57,16 +57,16 @@ describe('the edits that a view that opens waits for (#587, #599)', () => {
     const leave = edits.follow(follower);
     const asks = {};
     const ends = [edits.began([asks]), edits.began()];
-    ends[1]?.();
+    ends[1]?.end();
     edits.look();
     expect(follower).not.toHaveBeenCalled();
     asking.add(asks);
     edits.look();
     expect(follower).toHaveBeenCalledTimes(1);
-    ends[0]?.();
+    ends[0]?.end();
     expect(follower).toHaveBeenCalledTimes(2);
     leave();
-    edits.began()();
+    edits.began().end();
     expect(follower).toHaveBeenCalledTimes(2);
   });
 });

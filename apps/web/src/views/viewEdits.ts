@@ -139,6 +139,7 @@ import { prepareDelete, runDelete, type DeleteQuestion } from '../editing/delete
 import type { AskedEdit, Turn } from '../editing/askedOrder.ts';
 import { invalidateModel, viewGroup, type EditingActions } from '../editing/EditingContext.tsx';
 import type { HistoryStep, StepOnView } from '../editing/historySteps.ts';
+import type { AwaitedEdit } from '../editing/modelEdits.ts';
 import { canEditWith } from '../model/access.ts';
 import { sinceNow, type WentOn } from '../model/wentOn.ts';
 import { useInSight } from '../shells/inSight.tsx';
@@ -153,7 +154,7 @@ import {
   sceneChange,
   type ShownChange,
 } from './sceneChange.ts';
-import { readViewUnless, storedScene, type ViewScene } from './viewScene.ts';
+import { storedScene, type ViewScene } from './viewScene.ts';
 
 /** The bounds of a diagram object relative to its container, as the model stores them. */
 function relativeTo(
@@ -277,11 +278,11 @@ export interface Guard {
   /** Releases the hold on the reads after the edits that the guard keeps (phase C). */
   readonly release: () => void;
   /**
-   * Ends the wait of the views that open meanwhile (`ModelEdits`). An edit that adds objects has none
-   * until it is handed over, when `run` counts it: it changes nothing that a view shows, and what it waits
-   * for may have no end of its own (#587).
+   * What the views that open meanwhile wait for (`ModelEdits`). An edit that adds objects has none until it
+   * is handed over, when `run` counts it: it changes nothing that a view shows, and what it waits for may
+   * have no end of its own (#587).
    */
-  readonly awaited: (() => void) | undefined;
+  readonly awaited: AwaitedEdit | undefined;
   /** The edit among all that was asked for, for the turn of an Undo or a Redo (`AskedOrder`). */
   readonly asked: AskedEdit;
   /**
@@ -591,14 +592,11 @@ export interface ViewEdits {
    * drops it and closes its open question. With `adding`, its edit adds objects, such as a paste,
    * and counts as one from now on, also while it waits (#476): a gesture that `runOnChildren` runs,
    * asked for after it, counts its objects. Without it, an edit that it sends and that adds
-   * objects counts as one from when it is sent. With `takesAway`, its edit takes away what the view
-   * shows, as a Cut does, so a view that opens waits for it from now on (#587). While an Undo or a Redo
-   * waits for its turn, the gesture is dropped at once, with a notice (#566).
+   * objects counts as one from when it is sent, and a view that opens waits for the gesture from now on, as
+   * a Cut or a connection drawn changes what the view shows (#587). While an Undo or a Redo waits for its
+   * turn, the gesture is dropped at once, with a notice (#566).
    */
-  readonly placeInOrder: (options?: {
-    readonly adding?: boolean;
-    readonly takesAway?: boolean;
-  }) => PlaceInOrder;
+  readonly placeInOrder: (options?: { readonly adding?: boolean }) => PlaceInOrder;
   /**
    * The version of a component, or of the view, as the read that the engine shows has it, or, for one
    * that an Undo or a Redo brought back since, the version that it left with (#566).
@@ -804,7 +802,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   /** Reads the view again when a read was dropped while the edits were under way, and none follows by itself. */
   const readMissed = () => {
     if (reads.needsRead()) {
-      readViewUnless(queries, modelId, viewId, (began) => reads.shows(began));
+      void readAgain(queries, { queryKey: queryKeys.view(modelId, viewId) });
     }
   };
   /** The group of the edits made here in the command stack, for dropping the ones that wait. */
@@ -1010,7 +1008,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     if (guard.adding !== undefined) {
       endAdding(guard.adding, outcome, answeredAt);
     }
-    guard.awaited?.();
+    guard.awaited?.end();
     readMissed();
   };
   /** Says that the edits of the view behind a refused one were not made, in one message. */
@@ -1684,8 +1682,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * (`dropWaiting`), which gives the place up. With `adding`, it counts as an own edit that adds
    * objects from now on (#476), until it gives its place up or its edit ends; without it, an edit
    * that it sends and that adds objects (`addsObjects`), such as the Magic Connector's new element,
-   * counts as one from when it is sent, as `runEdit` counts it. With `takesAway`, a view that opens waits
-   * for it too, until its guard is waited for (#587).
+   * counts as one from when it is sent, as `runEdit` counts it. A view that opens waits for the place too,
+   * until its guard is waited for, unless it adds objects (#587).
    */
   const placeInOrder: ViewEdits['placeInOrder'] = (options) => {
     const controller = new AbortController();
@@ -1704,10 +1702,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const earlier = relating.now();
     const asked = editing.askedIn(order, takeTurn, relating.add('any'));
     const adding = options?.adding === true ? beginAdding() : undefined;
-    const awaited = options?.takesAway === true ? editing.modelEdits.began([order]) : undefined;
+    const awaited = adding === undefined ? editing.modelEdits.began([order]) : undefined;
     /** Without an edit, nothing waits for it, and it adds nothing that a read has to show. */
     const makesNothing = () => {
-      awaited?.();
+      awaited?.end();
       asked.waitsNoMore();
       if (adding !== undefined) {
         endAdding(adding, 'dropped');
@@ -1762,7 +1760,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           asked,
           adding ?? (addsObjects(operation) ? beginAdding() : undefined),
         );
-        awaited?.();
+        awaited?.end();
         return new Promise((resolve) => {
           give(async () => {
             let result: OperationResult | undefined;

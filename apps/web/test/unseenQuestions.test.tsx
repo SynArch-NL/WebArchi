@@ -23,6 +23,7 @@ import {
   drag,
   drawNote,
   drawnAt,
+  drop,
   editElsewhere,
   figure,
   FIRST,
@@ -30,6 +31,7 @@ import {
   nextTask,
   open,
   openView,
+  OUTSIDE,
   pointIn,
   row,
   SECOND,
@@ -377,6 +379,44 @@ describe('a question of a view behind another tab (#573)', () => {
       expect(stored.statuses).toEqual([200, 200, 200]);
     });
     expect(types(stored)).toEqual(['reparentComponents', 'reparentComponents', 'createElement']);
+  });
+
+  it('holds a view that opens for an edit that waited behind it and is under way (#587)', async () => {
+    const reads = gate();
+    const stored = await openBoth(reads, [association]);
+    const store = stored.holdStore('createElement');
+    // The edit elsewhere waits for the drop alone, and the connection drawn asks while it is under way.
+    drop('1202', OUTSIDE);
+    editElsewhere({
+      type: 'createElement',
+      folder: 'a-folder',
+      elementType: 'BusinessActor',
+      id: 'elsewhere',
+    });
+    NEW_CONNECTION.ask();
+    closeTab(OTHER_NAME);
+    await waitFor(() => {
+      expect(tabs()).not.toContain(OTHER_NAME);
+    });
+    await open(OTHER_NAME);
+    reads.open();
+    await found(LAYERED_NAME);
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['addComponents', 'createElement']);
+    });
+    await act(nextTask);
+    await act(nextTask);
+    expect(otherCanvas()).toBeNull();
+    store.open();
+    await waitFor(() => {
+      expect(otherCanvas()).not.toBeNull();
+    });
+    await showLayered();
+    const question = await screen.findByRole('dialog', { name: NEW_CONNECTION.title });
+    fireEvent.click(within(question).getByRole('button', { name: 'New' }));
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200, 200, 200]);
+    });
   });
 
   it('is not named as what an Undo waits for that waits for something else', async () => {
