@@ -88,7 +88,7 @@ import type { GenerateElement } from '../views/generateView.tsx';
 import { conceptsOf, generateElementsOf, inModelOf } from '../views/viewSelection.ts';
 import { zoomStep } from '../views/zoom.ts';
 import { timed, useViewScene } from '../views/viewScene.ts';
-import { focusIsFree, focusNow } from '../focusMoves.ts';
+import { focusIsFree, focusNow, leaveField } from '../focusMoves.ts';
 import { ActionBar, type ScreenBounds } from './ActionBar.tsx';
 import { AddPicker } from './AddPicker.tsx';
 import { useConnectQuestions } from './connectQuestions.tsx';
@@ -299,6 +299,7 @@ export function TouchView({
       doubleTap.current(press);
     },
     onConnectHandle: (gesture) => {
+      leaveField();
       connectRef.current?.gesture(gesture);
     },
   });
@@ -640,6 +641,7 @@ export function TouchView({
       editing.notice(t('workbench.readOnly'));
       return;
     }
+    leaveField();
     setMenu(undefined);
     setPicking({ client, at: current.pointAt(client), containerId: current.containerAt(client) });
   };
@@ -692,6 +694,10 @@ export function TouchView({
     if (finger) {
       swallowAfterLongPress();
     }
+    // The engine keeps the browser from taking the focus out of a field, as a press in the classic shell
+    // does. What a menu, a picker, or `⊕` closes would give the focus back to that field, and what they
+    // made would then find the user in it (`model/wentOn.ts`, #602).
+    leaveField();
     if (target === undefined) {
       setMenu({ client, of: 'canvas' });
       return;
@@ -715,7 +721,7 @@ export function TouchView({
       figure?.connections.some((connection) => connection.id === id) === true,
   );
   // A menu of what is selected goes with that, as when the answer to a question over the menu deletes
-  // it, or makes something new that is selected in its place (#618).
+  // it (#618).
   const menuOf = useRef<{ readonly menu: OpenMenu; readonly ids: readonly string[] }>(undefined);
   if (menu !== undefined && OF_SELECTION.includes(menu.of)) {
     if (menuOf.current?.menu !== menu) {

@@ -2291,6 +2291,27 @@ describe('what the app does by itself while something is typed in the touch shel
     });
   }
 
+  /** Opens a sheet for the next new view, with its name and a choice that takes no typing. */
+  async function nextView() {
+    fireEvent.click(screen.getByRole('button', { name: /Layered View/ }));
+    const picker = await screen.findByRole('dialog', { name: 'Views' });
+    fireEvent.click(await within(picker).findByRole('button', { name: 'New View' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'New View' }));
+    return {
+      name: sheet.getByRole('textbox', { name: 'Name' }),
+      choice: sheet.getByRole('button', { name: /Sketch/ }),
+    };
+  }
+  /** Opens the sheet for a new element, with the same. */
+  async function nextElement() {
+    fireEvent.click(screen.getByRole('button', { name: 'New Element' }));
+    const picker = within(await screen.findByRole('dialog', { name: 'New Element' }));
+    return {
+      name: picker.getByRole('searchbox'),
+      choice: picker.getByRole('button', { name: /Layer/ }),
+    };
+  }
+
   /** Asks for a view generated for Client. */
   async function generatedView(press: Awaited<ReturnType<typeof showTouch>>['press']) {
     press(CLIENT);
@@ -2323,6 +2344,30 @@ describe('what the app does by itself while something is typed in the touch shel
       expect(screen.getAllByRole('dialog')).toHaveLength(1);
       expect(sent).toHaveLength(1);
       expect(notices()).toEqual([]);
+    },
+  );
+
+  it.each([
+    { what: 'view', ask: newView, sheet: 'New View' },
+    { what: 'generated view', ask: generatedView, sheet: 'New View' },
+    { what: 'view', ask: newView, sheet: 'New Element' },
+  ])(
+    'a new $what does not close the sheet $sheet that they opened since, with the name typed in it (#602)',
+    async ({ ask, sheet }) => {
+      popstateFirst();
+      viewsByAnyId();
+      const sent = creations();
+      const { press } = await showTouch();
+      await ask(press);
+      const next = sheet === 'New View' ? await nextView() : await nextElement();
+      fireEvent.change(next.name, { target: { value: HALF } });
+      // The focus has left the field for a choice of the sheet.
+      next.choice.focus();
+      sent[0]?.stored.open();
+      await settled();
+      expect(next.name.isConnected).toBe(true);
+      expect(next.name).toHaveProperty('value', HALF);
+      expect(window.location.hash).toBe(`#/models/${MODEL}/views/${LAYERED}`);
     },
   );
 

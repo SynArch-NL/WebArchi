@@ -68,9 +68,10 @@ export function ImageGalleryDialog({
       );
     }
   };
-  const items = images.data?.items ?? [];
+  // A list that failed shows none, whatever was read before.
+  const items = failed === undefined ? (images.data?.items ?? []) : [];
   const selected = items.find((item) => item.path === chosen);
-  /** OK takes a thumbnail alone, as Archi's does: a model can lack the image that its object names. */
+  /** OK takes a thumbnail that shows, as Archi's does: a model can lack the image of its object. */
   const confirm = () => {
     if (selected !== undefined) {
       choose(selected.path);
