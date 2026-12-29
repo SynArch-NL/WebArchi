@@ -161,7 +161,8 @@ let lastUsers = 0;
 /**
  * The session of the page ended, or is another user's: every query but the session's goes, as what
  * the screens read was the user's. The edits that are not over are not sent any more: the sign-in screen
- * tells of them, and a sign-out of the next user does not wait for them (#612).
+ * tells of them, and a sign-out of the next user does not wait for them (#612), but for a call of them that
+ * has no answer yet (`askForTheEnd`).
  */
 function dropQueries(client: QueryClient): void {
   sessionsOver += 1;
@@ -197,6 +198,14 @@ function stopReading(client: QueryClient): void {
 
 export function editLostOptions() {
   return queryOptions<boolean>({ queryKey: LOST_KEY, queryFn: skipToken });
+}
+
+/**
+ * Counts an edit of the session `session` as asked for, until the answer is called (`editAsked`). One that is
+ * handed over once that session is over is not sent any more (#571), and holds no sign-out of the next user.
+ */
+export function editAskedIn(session: number): () => void {
+  return session === sessionsOver ? editAsked() : () => undefined;
 }
 
 /**

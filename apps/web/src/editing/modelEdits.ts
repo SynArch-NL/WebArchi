@@ -3,8 +3,6 @@
 // that, so it needs to know none of the edits. An open view goes by its own edits and the Undos and Redos
 // (`ViewReads`). A sign-out waits for them too, of every model of the page (`api/changesUnderWay.ts`, #612).
 
-import { editAsked } from '../api/changesUnderWay.ts';
-
 /** An edit that views that open wait for (`ModelEdits.began`). */
 export interface AwaitedEdit {
   /** It is handed over, and waits behind no view any more. */
@@ -19,10 +17,15 @@ export class ModelEdits {
   private lastAnswerAt = Number.NEGATIVE_INFINITY;
   private readonly followers = new Set<() => void>();
   private readonly asksUnseen: (view: object) => boolean;
+  private readonly count: () => () => void;
 
-  /** `asksUnseen` tells whether a view, by its order, asks a question that the user does not see (#573). */
-  constructor(asksUnseen: (view: object) => boolean) {
+  /**
+   * `asksUnseen` tells whether a view, by its order, asks a question that the user does not see (#573), and
+   * `count` counts an edit for a sign-out, until its answer is called.
+   */
+  constructor(asksUnseen: (view: object) => boolean, count: () => () => void) {
     this.asksUnseen = asksUnseen;
+    this.count = count;
   }
 
   /**
@@ -33,7 +36,7 @@ export class ModelEdits {
   began(behind: Iterable<object> = []): AwaitedEdit {
     const edit: { behind: readonly object[] } = { behind: [...behind] };
     this.edits.add(edit);
-    const over = editAsked();
+    const over = this.count();
     return {
       waitsNoMore: () => {
         edit.behind = [];

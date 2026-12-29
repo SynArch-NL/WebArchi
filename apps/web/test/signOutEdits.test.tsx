@@ -690,6 +690,29 @@ describe('the sign-in screen tells of an edit that is not stored (#612)', () => 
     expect(tells()).toBe(false);
   });
 
+  it('nor when that edit is handed over only after that user signed in', async () => {
+    const { stored, got } = await signedIn();
+    const reads = holdReads('versions', versions);
+    fireEvent.keyDown(row('Layered View'), { key: 'F2' });
+    typeName(await screen.findByRole('textbox', { name: 'New name' }));
+    // Its command stack comes to the rename only once the drag is answered.
+    const answer = stored.holdAnswer('setBounds');
+    drag(THIRD, 10, 5);
+    await settled();
+    server.use(http.get('*/api/session', () => HttpResponse.json(another)));
+    await elsewhere('other');
+    await screen.findByRole('button', { name: 'Signed in as Another' });
+    reads.open();
+    await settled();
+    await choose();
+    expect(got).toEqual(['setBounds', 'end']);
+    answer.open();
+    await signInScreen();
+    await settled();
+    expect(got).toEqual(['setBounds', 'end', 'end']);
+    expect(tells()).toBe(false);
+  });
+
   it.each(FLOWS)('when the wait for $what is given up, and to nobody after', async ({ ask }) => {
     const { got } = await signedIn();
     const reads = await ask(unavailable);
