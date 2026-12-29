@@ -21,5 +21,5 @@ Nothing ported. Archi's copy is done before a paste can start, so it has no such
 ## Validation
 
 - New or changed tests: `clipboard.test.ts` (what ends the rule), `readsInTime.test.tsx` (the classic shell, a copy that is not answered), and `touchStyle.test.tsx` (the touch shell, a copy answered with an error). They fail when Paste Special does not look at the failure, and when the failure is forgotten once it is told.
-- `pnpm check` passes, with `main` merged in: see the pull request for the numbers.
+- `pnpm check` passes with `main` merged in: 9,101 unit and component tests (2 skipped), and the 32 of the performance suite.
 - CI runs the smoke suite and the GUI tests.
