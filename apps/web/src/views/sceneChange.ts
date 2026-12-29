@@ -197,18 +197,6 @@ export const knowsAllOf = (one: SceneChange, other: SceneChange): boolean =>
       }),
   );
 
-/**
- * Whether a change was made on what another one left, and does not stand without it (#574): it changed an
- * object or a connection that the other one changed, or it only ordered the children of a container that
- * the other one gave or took one.
- */
-export const madeOn = (later: SceneChange, change: SceneChange): boolean =>
-  later.ids.length > 0
-    ? later.ids.some((id) => change.ids.includes(id))
-    : [...later.after.children.keys()].some((container) =>
-        SIDES.some((side) => change[side].children.has(container)),
-      );
-
 /** The scene's objects with those of a side in it, where that side has them. */
 function objectsWith(scene: Scene, change: SceneChange, side: Side): readonly SceneObject[] {
   const placed = placedIn(scene);

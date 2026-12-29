@@ -31,6 +31,7 @@ import {
   viewQuery,
   viewReadStartOf,
 } from '../src/api/queries.ts';
+import { createQueryClient } from '../src/api/queryClient.ts';
 import { gate } from './gate.ts';
 import { holdReadLimits } from './readLimits.ts';
 
@@ -57,6 +58,22 @@ describe('a read with a time limit (#574)', () => {
     void limits.pass(1);
     await expect(read).rejects.toBeInstanceOf(ReadTooLate);
     expect(limits.set).toEqual([READ_LIMIT_MS]);
+  });
+
+  it('has one limit for both tries of the query client, so an error late in it is too late', async () => {
+    const limits = holdReadLimits();
+    const client = createQueryClient({ staleTime: 60_000, retry: 1 });
+    const queryFn = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error('No answer'))
+      .mockReturnValue(new Promise(() => undefined));
+    const late = inTime(() => readQuery(client, { queryKey: ['tried'], queryFn, retryDelay: 0 }));
+    await vi.waitFor(() => {
+      expect(queryFn).toHaveBeenCalledTimes(2);
+    });
+    void limits.pass(1);
+    await expect(late).rejects.toBeInstanceOf(ReadTooLate);
+    expect(limits.set).toHaveLength(1);
   });
 
   it('leaves a shared read to those who wait for it too, and its answer to the next', async () => {

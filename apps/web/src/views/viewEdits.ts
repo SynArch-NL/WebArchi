@@ -41,7 +41,8 @@
 //   #609), and waits only for those that can change one that it goes by, so that ARM's question opens at
 //   once behind any other;
 // - an edit waits for its reads in time (`inTime`, ADR-0014, #574), as the edits behind it wait too: when one
-//   is not answered by then, it is not made, and what it showed is taken off the canvas (`takeOff`);
+//   is not answered by then, it is not made, and what waits behind it goes on. Behind a nesting or a move,
+//   which the view shows at once, that was made on a scene that never came, and is dropped (`dropBehind`);
 // - an Undo or a Redo runs in the command stack, but the view shows at once what it leaves, as it shows
 //   its own edits, so that a gesture right after it is built on that (`follow`, ADR-0014, #566): it keeps
 //   what each edit changed on the scene (`sceneChange.ts`). While one waits for its turn, so that what it
@@ -154,7 +155,6 @@ import {
   changedScene,
   drawnAsShown,
   knowsAllOf,
-  madeOn,
   sceneChange,
   type ShownChange,
 } from './sceneChange.ts';
@@ -858,8 +858,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const closed = useRef(false);
   /**
    * Whether the engine went back already for the failure that is being handled, or must not, as the
-   * outcome is not known. A gesture that could not read the view (`runOnChildren`) goes back only as it
-   * ends (`shownSkipped`).
+   * outcome is not known. An edit that is not made, as what it reads was not read (`dropBehind`), goes back
+   * only as it ends (`shownSkipped`).
    */
   const wentBack = useRef(true);
   /** What the own edits that the scene shows stored, until a read shows them (`OwnStored`). */
@@ -1077,6 +1077,18 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     return editing.takeDropped(editGroup) + preparing.current + gestures.length;
   };
   /**
+   * Drops what waits behind an edit that the view shows and that is not made in its turn, as what it reads
+   * was not read (#510, #574): it was made on a scene that never came. What is under way began on that
+   * scene too: moves by the keys are reported now, to be dropped and counted with the rest, and a drag
+   * ends without its result. The edit itself is still among the preparations that are counted; the screen
+   * goes back to the scene before it as it ends (`shownSkipped`).
+   */
+  const dropBehind = () => {
+    diagram.current?.flush();
+    diagram.current?.cancel();
+    noticeDropped(dropWaiting() - 1);
+  };
+  /**
    * What follows when an edit of the view was refused, or its outcome is not known, or an Undo or a
    * Redo that the view shows (#566): what waits behind it is dropped (`dropWaiting`), and the engine
    * goes back to the scene before it, or is frozen. Answers how many edits were dropped.
@@ -1245,7 +1257,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * handed its edit over (`send`). Nothing starts while the view takes no change; a preparation
    * that a refusal before it dropped, or that hands nothing over, ends its guard. One that fails, such as
    * by a read that is too late (`inTime`, #574), makes no edit, which a notice says, and what waits behind
-   * it goes on. `changed` tells which relationships its edit can change (`relating`).
+   * it goes on, unless `failed` drops it. `changed` tells which relationships its edit can change
+   * (`relating`).
    */
   const guardedInOrder = (
     label: string,
@@ -1255,10 +1268,12 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       endedAt,
       adding,
       changed = 'any',
+      failed,
     }: {
       readonly endedAt?: number | undefined;
       readonly adding?: Adding | undefined;
       readonly changed?: ChangedRelationships;
+      readonly failed?: () => void;
     } = {},
   ): void => {
     if (reads.isBlocked()) {
@@ -1288,6 +1303,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         // One that a refusal dropped meanwhile is in the message of the dropped edits.
         if (!guard.handedOver && guard.generation === generation.current) {
           editing.report(label, error);
+          failed?.();
         }
       } finally {
         if (!guard.handedOver) {
@@ -1459,45 +1475,6 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       }
     }
   };
-  /** A step that the view shows nothing of yet. */
-  const newStep = (): ShownStep => ({
-    of: undefined,
-    onScene: undefined,
-    changes: false,
-    components: [],
-    earlier: Promise.resolve(),
-  });
-  /**
-   * Takes what a shown edit that is not made showed off the canvas, such as a nesting whose relationships
-   * are not read in time (#574), as an Undo of it does (`showStep`): the edits of the view behind it stay
-   * on the screen, and are made. When one of them was made on what it left (`madeOn`), such as a second
-   * drag of the same object, it would be stored on a state that never was, so all of them are dropped, as
-   * behind a refused edit (decision 10 of the performance plan).
-   */
-  const takeOff = ({ change, ...onScene }: WaitingShown) => {
-    // Moves by the keys are reported first: they were made on the scene that goes, as those behind it.
-    diagram.current?.flush();
-    const builtOnIt = waitingShown.current.some(
-      (later) =>
-        later.change !== undefined &&
-        change !== undefined &&
-        madeOn(later.change.scene, change.scene),
-    );
-    if (builtOnIt) {
-      const dropped = dropWaiting();
-      diagram.current?.cancel();
-      goBack(onScene);
-      noticeDropped(dropped);
-      return;
-    }
-    showStep(newStep(), {
-      step: 'undo',
-      edit: {},
-      sends: undefined,
-      change,
-      keep: () => undefined,
-    });
-  };
   /**
    * Follows an Undo or a Redo from when it is asked for until it ended (`HistoryView.follow`). From when
    * it is handed over, the view shows no read, as while an edit of its own is under way (`HistorySteps`).
@@ -1506,7 +1483,13 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    */
   const follow = (dropQueued: () => void): StepOnView => {
     diagram.current?.flush();
-    const here = newStep();
+    const here: ShownStep = {
+      of: undefined,
+      onScene: undefined,
+      changes: false,
+      components: [],
+      earlier: Promise.resolve(),
+    };
     steps.current.add(here);
     return {
       expect: (step) => {
@@ -1700,13 +1683,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           takeBack();
           return;
         }
-        // What is under way began on the scene that this gesture left: moves by the keys are
-        // reported now, to be dropped and counted with the rest, and a drag ends without its result.
-        diagram.current?.flush();
-        diagram.current?.cancel();
-        // This gesture is still among the preparations that are counted; the screen goes back to
-        // the scene before it as it ends (`shownSkipped`).
-        noticeDropped(dropWaiting() - 1);
+        dropBehind();
         return;
       }
       const current = diagram.current;
@@ -2315,7 +2292,6 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       ...(change === undefined ? {} : { change }),
     };
     waitingShown.current = [...waitingShown.current, onScene];
-    const of = generation.current;
     guardedInOrder(
       label,
       async (guard) => {
@@ -2335,14 +2311,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         // A refusal takes the gesture back to the scene it started from (`send`).
         void send(guard, label, operation, undefined, onScene);
       },
-      () => {
-        leaveWaiting(onScene);
-        // Its preparation failed, and no refusal took the engine back.
-        if (of === generation.current) {
-          takeOff(onScene);
-        }
-      },
-      { endedAt, changed: nestedEnds(changed, moves) },
+      shownSkipped(onScene),
+      { endedAt, changed: nestedEnds(changed, moves), failed: dropBehind },
     );
   };
   const edit = useRef(applyEdit);

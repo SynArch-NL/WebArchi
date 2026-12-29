@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 
 // The time limit of the reads that an edit in a view's order waits for (#574), in the classic shell: a read
-// that the app-api does not answer. The edit that waits for it is not made, a notice names it, what it showed
-// is taken off the canvas, and what waits behind it is stored. The limit is held by the test
-// (`readLimits.ts`). Order ▸, whose read of the view had it before (#510), is in `views.test.tsx`; the touch
-// shell's `⊕` is in `touchConnectDropped.test.tsx`.
+// that the app-api does not answer. The edit that waits for it is not made, a notice names it, and what waits
+// behind it is stored. Behind a nesting or a move, which the view shows at once, it is dropped, as behind a
+// refused edit. The limit is held by the test (`readLimits.ts`). Order ▸ and Delete from View (keep
+// children), whose read of the view had it before (#510), are in `views.test.tsx`; the touch shell's `⊕` is in
+// `touchConnectDropped.test.tsx`.
 
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { CopySnapshot } from '@webarchi/app-api-client';
@@ -26,6 +27,7 @@ import {
   editElsewhere,
   figure,
   FIRST,
+  HOLDING,
   host,
   nextTask,
   openView,
@@ -57,6 +59,8 @@ import {
 /** The services that the second, the third, and the first object show. */
 const [SECOND_SERVICE, THIRD_SERVICE, FIRST_SERVICE] = ['1202', '1214', '1226'];
 const COMPOSITION = 'CompositionRelationship';
+/** A process of Handle Claim (`HOLDING`), another one, and the connection between the two. */
+const [PROCESS, NEXT_PROCESS, FLOW] = ['4092', '4093', '4143'];
 const TOO_LATE = 'was not done: the App API did not answer in time';
 
 useLayeredView();
@@ -87,6 +91,15 @@ const viewChangedAndHangs = () => {
   hangs(VIEW);
   tellChange('addComponents');
 };
+/** What the canvas draws, in its order, and where. */
+const drawn = () =>
+  [...(canvas()?.querySelectorAll('[data-id]') ?? [])].map((node) => [
+    node.getAttribute('data-id'),
+    node.getAttribute('transform'),
+    node.querySelector('polyline')?.getAttribute('points'),
+  ]);
+/** Time for whatever would still be sent. */
+const pause = (ms = 50) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 /** Turns the connection of a relationship round that the view shows from now on. */
 const turn = async (stored: StoredView) => {
   stored.relate('r1', SECOND_SERVICE, THIRD_SERVICE, 'AssociationRelationship');
@@ -134,7 +147,8 @@ interface Case {
   readonly tries: readonly number[];
   readonly label: string;
 }
-const cases: readonly Case[] = [
+/** The gestures that the view shows at once, so that what is behind them is made on what they left. */
+const shownCases: readonly Omit<Case, 'label'>[] = [
   {
     read: 'the relationships for a nesting',
     make: () => {
@@ -142,7 +156,6 @@ const cases: readonly Case[] = [
       nest();
     },
     tries: [2],
-    label: 'Move/Resize',
   },
   {
     read: 'the view for the connection of a nesting',
@@ -153,18 +166,18 @@ const cases: readonly Case[] = [
     },
     // After the relationships of the two.
     tries: [3, 4],
-    label: 'Move/Resize',
   },
   {
     read: 'the relationships for a move out of an element',
     make: () => {
       hangs(RELATIONS);
-      // A process of Handle Claim.
-      drag('4092', 0, 2000);
+      drag(PROCESS, 0, 2000);
     },
     tries: [1],
-    label: 'Move/Resize',
   },
+];
+/** The gestures of which the view shows nothing before their edit is made. */
+const cases: readonly Case[] = [
   {
     read: 'the relationships for a new element in an element',
     make: () => {
@@ -353,7 +366,7 @@ describe('a read that is not answered in time (#574)', () => {
     point('pointerup', corner);
     click(THIRD);
     await limits.pass(2);
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    await pause();
     expect(limits.set).toHaveLength(2);
     expect(notices()).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: 'None' }));
@@ -364,108 +377,239 @@ describe('a read that is not answered in time (#574)', () => {
   });
 });
 
-describe('a nesting whose relationships are not read in time (#574)', () => {
-  /** Nests the third object in the second, with the relationships of both unanswered. */
-  const nested = async () => {
+describe('a nesting or a move that is not read in time (#574)', () => {
+  const NOT_MADE = expect.stringContaining(`Move/Resize ${TOO_LATE}`) as string;
+
+  it.each(shownCases)(
+    '$read: the edit goes off the canvas, and a drag behind it with it',
+    async ({ make, tries }) => {
+      const stored = await openView();
+      const limits = holdReadLimits();
+      const before = [THIRD, PROCESS, BEFORE].map(drawnAt);
+      await make(stored);
+      drag(BEFORE, 8, 6);
+      expect(drawnAt(BEFORE)).not.toBe(before[2]);
+      for (const count of tries) {
+        await limits.pass(count);
+      }
+      await waitFor(() => {
+        expect(notices()).toEqual([
+          NOT_MADE,
+          expect.stringContaining('The edit of this view after it was not done either.'),
+        ]);
+      });
+      expect([THIRD, PROCESS, BEFORE].map(drawnAt)).toEqual(before);
+      await pause();
+      expect(types(stored)).toEqual([]);
+    },
+  );
+
+  /** What was made on the scene that a process left which was dragged out of Handle Claim. */
+  const behind: readonly (readonly [string, () => void | Promise<void>])[] = [
+    [
+      'a delete of the element that it was taken out of',
+      () => {
+        click(HOLDING);
+        fireEvent.keyDown(host(), { key: 'Delete' });
+      },
+    ],
+    [
+      'a Cut of that element, which shows nothing before its turn',
+      () => {
+        hangs(`${VIEW}/snapshot`);
+        click(HOLDING);
+        press('x');
+      },
+    ],
+    [
+      'that element nested in it',
+      () => {
+        const [from, to] = [pointIn(HOLDING), pointIn(PROCESS)];
+        drag(HOLDING, to.clientX - from.clientX, to.clientY - from.clientY);
+      },
+    ],
+    [
+      'another object aligned with it',
+      async () => {
+        click(BEFORE);
+        const at = { ...pointIn(PROCESS), shiftKey: true };
+        point('pointerdown', at);
+        point('pointerup', at);
+        fireEvent.contextMenu(canvas() ?? host(), pointIn(PROCESS));
+        for (const [menu, entry] of [
+          ['View menu', /^Position/],
+          ['Position', /^Align Left/],
+        ] as const) {
+          fireEvent.click(
+            within(await screen.findByRole('menu', { name: menu })).getByRole('menuitem', {
+              name: entry,
+            }),
+          );
+        }
+      },
+    ],
+    [
+      'a bendpoint of its connection',
+      () => {
+        const line = figure(FLOW)?.querySelector('polyline')?.getAttribute('points') ?? '';
+        const [x = 0, y = 0, toX = 0, toY = 0] = line.split(/[ ,]/).map(Number);
+        const middle = { clientX: (x + toX) / 2, clientY: (y + toY) / 2 };
+        point('pointerdown', middle);
+        point('pointerup', middle);
+        point('pointerdown', middle);
+        point('pointermove', { ...middle, clientX: middle.clientX + 60 });
+        point('pointerup', { ...middle, clientX: middle.clientX + 60 });
+      },
+    ],
+    ['an Order ▸ in the element that it was taken out of', () => bringToFront(NEXT_PROCESS)],
+    [
+      'moves by the keys that have not come to rest',
+      () => {
+        click(BEFORE);
+        fireEvent.keyDown(host(), { key: 'ArrowRight' });
+      },
+    ],
+  ];
+  it.each(behind)('takes along %s', async (_what, make) => {
     const stored = await openView();
     const limits = holdReadLimits();
-    const at = drawnAt(THIRD);
     hangs(RELATIONS);
-    nest();
-    expect(drawnAt(THIRD)).not.toBe(at);
-    return { stored, at, tooLate: () => limits.pass(2) };
-  };
-
-  it('goes back on the canvas, and a drag behind it stays there', async () => {
-    const { stored, at, tooLate } = await nested();
-    const before = drawnAt(BEFORE);
-    drag(BEFORE, 8, 6);
-    const dragged = drawnAt(BEFORE);
-    expect(dragged).not.toBe(before);
-    const store = stored.holdStore('setBounds');
-    await tooLate();
+    const before = drawn();
+    drag(PROCESS, 0, 2000);
+    await make();
+    await limits.pass(1);
     await waitFor(() => {
-      expect(drawnAt(THIRD)).toBe(at);
+      expect(notices()).toEqual([
+        NOT_MADE,
+        expect.stringContaining('The edit of this view after it was not done either.'),
+      ]);
     });
-    expect(drawnAt(BEFORE)).toBe(dragged);
-    // Refused, the drag goes back to the scene without the nesting.
-    stored.refuse('setBounds');
-    store.open();
-    await waitFor(() => {
-      expect(drawnAt(BEFORE)).toBe(before);
-    });
-    expect(drawnAt(THIRD)).toBe(at);
+    expect(drawn()).toEqual(before);
+    // Longer than the keys take to come to rest.
+    await pause(700);
+    expect(types(stored)).toEqual([]);
+    expect(drawn()).toEqual(before);
   });
 
-  it('takes along the edits behind it when one moved the same object', async () => {
-    const { stored, at, tooLate } = await nested();
-    const before = drawnAt(BEFORE);
+  it('counts what it takes along in one message, and the view takes the next edit', async () => {
+    const stored = await openView();
+    const limits = holdReadLimits();
+    hangs(RELATIONS);
+    nest();
     drag(THIRD, 6, 4);
     drag(BEFORE, 8, 6);
-    await tooLate();
+    await limits.pass(2);
     await waitFor(() => {
-      expect(notices()).toHaveLength(2);
+      expect(notices()).toEqual([
+        NOT_MADE,
+        expect.stringContaining('The 2 edits of this view after it were not done either.'),
+      ]);
     });
-    expect(notices()).toEqual([
-      expect.stringContaining(`Move/Resize ${TOO_LATE}`),
-      expect.stringContaining('The 2 edits of this view after it were not done either.'),
-    ]);
-    expect([drawnAt(THIRD), drawnAt(BEFORE)]).toEqual([at, before]);
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(types(stored)).toEqual([]);
-    // The view takes the next edit, from where the object is again.
     const place = stored.placeOf(THIRD);
     drag(THIRD, 8, 6);
     await waitFor(() => {
       expect(stored.statuses).toEqual([200]);
     });
+    expect(types(stored)).toEqual(['setBounds']);
     expect(stored.containerOf(THIRD)).toBe(SERVICES);
     expect(stored.placeOf(THIRD)).toEqual({ x: place.x + 8, y: place.y + 6 });
   });
 
-  it.each([
-    ['takes along an Order ▸ in the container that the object left', FIRST, [], 2],
-    ['keeps an Order ▸ in another container', BEFORE, ['reorderComponents'], 1],
-  ])('%s', async (_what, ordered, sent, told) => {
-    const { stored, tooLate } = await nested();
-    await bringToFront(ordered);
-    await tooLate();
-    await waitFor(() => {
-      expect(notices()).toHaveLength(told);
-    });
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(types(stored)).toEqual(sent);
-  });
-
-  it('takes along moves of the same object by the keys that have not come to rest', async () => {
-    const { stored, at, tooLate } = await nested();
-    fireEvent.keyDown(host(), { key: 'ArrowRight' });
-    await tooLate();
-    await waitFor(() => {
-      expect(notices()).toHaveLength(2);
-    });
-    expect(notices().at(-1)).toContain('The edit of this view after it was not done either.');
-    expect(drawnAt(THIRD)).toBe(at);
-    // Longer than the keys take to come to rest.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
-    expect(types(stored)).toEqual([]);
-    expect(drawnAt(THIRD)).toBe(at);
-  });
-
   it('ends a drag under way without its result', async () => {
-    const { stored, at, tooLate } = await nested();
-    const before = drawnAt(BEFORE);
+    const stored = await openView();
+    const limits = holdReadLimits();
+    hangs(RELATIONS);
+    const before = drawn();
+    nest();
     const from = pointIn(BEFORE);
     const to = { clientX: from.clientX + 8, clientY: from.clientY + 6 };
     point('pointerdown', from);
     point('pointermove', to);
-    await tooLate();
+    await limits.pass(2);
     await waitFor(() => {
-      expect(drawnAt(THIRD)).toBe(at);
+      expect(notices()).toEqual([NOT_MADE]);
     });
     point('pointerup', to);
-    expect(drawnAt(BEFORE)).toBe(before);
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(drawn()).toEqual(before);
+    await pause();
     expect(types(stored)).toEqual([]);
+  });
+});
+
+describe('an edit that a refusal dropped while it reads (#574)', () => {
+  it.each([
+    [
+      'a drop',
+      () => {
+        drop(SECOND_SERVICE, OUTSIDE);
+      },
+      1,
+    ],
+    ['a connection drawn', NEW_CONNECTION.ask, 1],
+    ['a nesting', nest, 2],
+  ] as const)(
+    '%s is in the message of the refusal alone, and what is made after that is stored',
+    async (_what, make, reads) => {
+      const stored = await openView();
+      const limits = holdReadLimits();
+      hangs(RELATIONS);
+      stored.refuse('setBounds');
+      const store = stored.holdStore('setBounds');
+      drag(BEFORE, 8, 6);
+      make();
+      await waitFor(() => {
+        expect(limits.set).toHaveLength(reads);
+      });
+      store.open();
+      const told = [
+        expect.stringContaining('The edit of this view after it was not done either.'),
+        expect.stringContaining('Move/Resize was not done'),
+      ];
+      await waitFor(() => {
+        expect(notices()).toEqual(told);
+      });
+      await toolPutAway();
+      const place = stored.placeOf(FIRST);
+      drag(FIRST, 8, 6);
+      await limits.pass(reads);
+      await waitFor(() => {
+        expect(stored.statuses).toHaveLength(2);
+      });
+      expect(stored.statuses.at(-1)).toBe(200);
+      expect(stored.placeOf(FIRST)).toEqual({ x: place.x + 8, y: place.y + 6 });
+      expect(notices()).toEqual(told);
+    },
+  );
+});
+
+describe('a read for one edit that is too late (#574)', () => {
+  it.each([
+    ['the dry run of a reconnect', 'operations', RECONNECT.ask],
+    [
+      'the copy of a Cut',
+      `${VIEW}/snapshot`,
+      () => {
+        click(SECOND);
+        press('x');
+      },
+    ],
+  ] as const)('%s ends with the wait for it', async (_read, path, make) => {
+    await openView();
+    const limits = holdReadLimits();
+    const asked: AbortSignal[] = [];
+    server.use(
+      http.post(`*/api/models/:modelId/${path}`, ({ request }) => {
+        asked.push(request.signal);
+        return new Promise<never>(() => undefined);
+      }),
+    );
+    make();
+    await waitFor(() => {
+      expect(asked.map(({ aborted }) => aborted)).toEqual([false]);
+    });
+    await limits.pass(1);
+    await waitFor(() => {
+      expect(asked.map(({ aborted }) => aborted)).toEqual([true]);
+    });
   });
 });

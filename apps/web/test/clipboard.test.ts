@@ -144,6 +144,27 @@ describe('the clipboard (LocalClipboard)', () => {
     expect(heldCopy()?.snapshot.model).toBe('m1');
   });
 
+  it('has a paste wait for the newest copy when the one before it fails meanwhile (#574)', async () => {
+    let fail: (reason: Error) => void = () => undefined;
+    const older = holdCopyOf(
+      new Promise<CopySnapshot>((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    let answer: (read: CopySnapshot) => void = () => undefined;
+    const newer = holdCopyOf(
+      new Promise<CopySnapshot>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    fail(new Error('No answer'));
+    await expect(older).rejects.toThrow('No answer');
+    const waits = whenCopied().then((failure) => [failure, heldCopy()?.snapshot.model]);
+    answer(snapshot);
+    await newer;
+    expect(await waits).toEqual([undefined, snapshot.model]);
+  });
+
   it('leaves no older copy in the browser when a copy does not fit there', () => {
     holdCopy(snapshot);
     const setItem = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
