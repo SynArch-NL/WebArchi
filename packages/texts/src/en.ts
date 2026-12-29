@@ -2,6 +2,13 @@
 // texts included, for any shell. Every visible text of the web app is here; components look texts
 // up by key, so another language is a catalogue of its own, not a rebuild. The values of a text
 // are `{{name}}`, as i18next fills them in the web app and `translator` fills them elsewhere.
+//
+// A text whose words depend on a number has a text of its own for one beside it, with the suffix
+// `One`, and `keyForCount` chooses between the two (#367, docs/adr/README.md). Where one can never
+// occur, a comment above the text states the smallest count that it can show, as `Smallest count: 2`.
+// A number that stands apart from the words, as in `Views ({{count}})`, needs neither.
+// `scripts/lib/text-counts.test.mjs` holds this. The names of Archi's commands that hold no number
+// (`editing.labels.move` and `moveElements`) are texts of their own, which the caller chooses from.
 
 export const en = {
   app: {
@@ -146,6 +153,7 @@ export const en = {
       renameField: 'New name',
       properties: 'Properties',
       confirmOpenTitle: 'Confirm Open',
+      // Smallest count: 100 (`MAX_VIEWS_AT_ONCE`).
       confirmOpen:
         'You are about to open {{count}} Views. This might cause a long delay while the Views are loading. Are you sure you want to continue?',
     },
@@ -179,6 +187,7 @@ export const en = {
       searching: 'Searching…',
       failed: 'The search failed: {{message}}',
       none: 'Nothing matches the filter.',
+      // Smallest count: 1,000 shown, the most matches of an answer that leaves some out.
       limited: 'The first {{shown}} of {{total}} matches are shown.',
     },
   },
@@ -283,13 +292,13 @@ export const en = {
     // The ARM dialog (NewNestedRelationDialog, NewNestedRelationsDialog), with Archi's sentences of
     // the relationships (ArchiLabelProvider.getRelationshipSentence).
     arm: {
-      title: 'New Relationship',
-      titleSeveral: 'New Relationships',
+      title: 'New Relationships',
+      titleOne: 'New Relationship',
       heading: 'Nested Elements Relationship',
       question:
-        "Select a relationship type if you wish to create a new relationship between '{{parent}}' and '{{child}}'.",
-      questionSeveral:
         "Select a relationship type if you wish to create new relationships between '{{parent}}' and the following elements.",
+      questionOne:
+        "Select a relationship type if you wish to create a new relationship between '{{parent}}' and '{{child}}'.",
       relationships: 'Relationships',
       child: 'Child Element',
       relationship: 'Relationship',
@@ -475,6 +484,7 @@ export const en = {
       noExpression: '(no expression)',
       noItem: '(the folder holds no concepts or views of its own)',
       previewFailed: 'The preview could not be rendered.',
+      // Smallest count: 2,000 (`PREVIEW_MAX_LENGTH`).
       previewTooLong: 'No preview for an expression of more than {{max}} characters.',
     },
     tabs: {
@@ -576,6 +586,7 @@ export const en = {
     text: 'Text',
     showPreview: 'Show the documentation as Markdown',
     showText: 'Show the documentation as text',
+    // Smallest count: 5,000 shown, as `PREVIEW_LENGTH` counts code units and this counts characters.
     previewCut:
       'The preview shows the first {{shown}} of the {{total}} characters of the text; Text shows all of them.',
     failed: 'The properties could not be read: {{message}}',
@@ -705,8 +716,8 @@ export const en = {
     // What was typed or chosen in a field that went before the user entered it (issue #571).
     typingDropped: 'What you had not entered yet was dropped: {{what}}.',
     typing: '{{field}} "{{text}}"',
-    laterDroppedOne: 'The edit of this view after it was not done either.',
     laterDropped: 'The {{count}} edits of this view after it were not done either.',
+    laterDroppedOne: 'The edit of this view after it was not done either.',
     childrenNotRead:
       '{{label}} was not done: the view could not be read again after the changes before it.',
     viewFrozen:
@@ -869,7 +880,9 @@ export const en = {
     close: 'Close',
     notFound: 'Not Found',
     failed: 'Failed: {{message}}',
+    // Smallest count: 1,000 (`MAX_REPLACE_ALL`), and more than that match.
     tooMany: 'Replace All changes at most {{limit}} names at once; {{total}} match.',
+    // Smallest count: 5,000 shown, the most matches that Find All reads.
     truncated: 'Selected the first {{shown}} of {{total}} matches.',
     menu: 'Find/Replace...',
   },
@@ -945,6 +958,7 @@ export const en = {
       save: 'Save',
       cancel: 'Cancel',
       saving: 'Drawing the thumbnails ({{done}} of {{total}}) and saving…',
+      savingOne: 'Drawing the thumbnail ({{done}} of 1) and saving…',
       errorTitle: 'Save As Template',
       ok: 'OK',
     },
@@ -1096,9 +1110,6 @@ export const en = {
     label: 'Issues',
     columns: { type: 'Type', description: 'Description', object: 'Object' },
     sortBy: 'Sort by {{column}}',
-    // The singular of this count is a text of its own, chosen by the caller, as for
-    // `touch.validator.count`. This settles these two texts only; a rule for the catalogue's
-    // texts with a count is open (#367; docs/adr/README.md, #328).
     category: '{{name}} ({{count}} items)',
     categoryOne: '{{name}} (1 item)',
     categories: { error: 'Errors', warning: 'Warnings', advice: 'Advice' },
@@ -1118,6 +1129,7 @@ export const en = {
       intro:
         'These objects have an ID that WebArchi no longer gives: the model cannot be exported with it, or its export is refused when it is imported again. A new ID repairs one: every reference to it follows, and Undo gives the old ID back.',
       id: 'ID {{id}}',
+      // Smallest count: 61, as an ID of up to 60 characters is shown whole (`SHOWN_ID_LENGTH`).
       shortened: 'ID {{start}}… ({{count}} characters)',
       problems: {
         WhiteSpace: 'The ID holds white space, which a file reads as two IDs.',
@@ -1440,7 +1452,9 @@ export const en = {
       signingIn: 'Signing in…',
       invalid: 'The e-mail address or the password is wrong.',
       tooMany: 'Too many attempts. Wait a minute, then try again.',
+      // Smallest count: 2, as `tooMany` says it for a minute.
       tooManyMinutes: 'Too many attempts. Try again in {{minutes}} minutes.',
+      // Smallest count: 2, as a shorter wait is said in minutes.
       tooManyHours: 'Too many attempts. Try again in {{hours}} hours.',
       noUsers:
         'This installation has no users yet. The app-api creates the first administrator at its start from its password file.',
@@ -1597,6 +1611,7 @@ export const en = {
       recent: 'Recent',
       all: 'All views',
       none: 'No view matches.',
+      // Smallest count: 5,000 shown, the most matches of an answer that leaves some out.
       limited:
         'The first {{shown}} of {{total}} views are shown; type a name, or read more at the end.',
       more: 'More views ({{number}})',
@@ -1639,8 +1654,10 @@ export const en = {
       loading: 'Reading the elements…',
       failed: 'The elements could not be read: {{message}}',
       none: 'No element matches.',
+      // Smallest count: 5,000 shown, as for the views.
       limited:
         'The first {{shown}} of {{total}} elements are shown; type a name, or read more at the end.',
+      // Smallest count: 9, as the first 8 are shown at once (`FIRST_MATCHES`).
       allMatches: 'Show all {{number}} matches',
       more: 'More matches ({{number}})',
       readingMore: 'Reading more matches…',
@@ -1687,7 +1704,7 @@ export const en = {
       noView: 'The view is not in the model.',
     },
     properties: {
-      name: 'Name of property {{number}}',
+      name: 'Name of property {{position}}',
       value: 'Value of {{name}}',
       actions: 'Actions of {{name}}',
       openLink: 'Open the link of {{name}}',
@@ -1746,7 +1763,8 @@ export const en = {
     edit: {
       more: 'More actions',
       actionsOf: 'Actions of {{name}}',
-      actionsOfSeveral: 'Actions of {{count}} selected objects',
+      // Smallest count: 2, as `actionsOf` names the one selected object.
+      actionsOfSelection: 'Actions of {{count}} selected objects',
       canvas: 'The view',
       add: 'Add…',
       rename: 'Rename',
@@ -1824,7 +1842,8 @@ export const en = {
     },
     details: {
       label: 'Details',
-      several: '{{count}} selected objects',
+      // Smallest count: 2, as the title for one selected object is its name.
+      selection: '{{count}} selected objects',
       show: 'Show the details',
       hide: 'Hide the details',
       properties: 'Properties',

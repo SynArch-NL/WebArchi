@@ -10,6 +10,7 @@
 
 import { DEFAULT_NAMES, type NestedRelationshipOption } from '@webarchi/core';
 import { sameChoice, type ArmPlan } from '@webarchi/editing';
+import { keyForCount } from '@webarchi/texts';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -73,15 +74,18 @@ export function ArmDialog({ plan, onDone, large = false }: ArmDialogProps) {
     onDone(result);
   };
 
+  const title = t(keyForCount('views.arm.title', plan.rows.length));
+  const question = `${t('views.arm.heading')}\n\n${t(
+    keyForCount('views.arm.question', plan.rows.length),
+    { parent: plan.parent.name, child: single?.child.name ?? '' },
+  )}`;
+
   if (plan.rows.length === 1 && single !== undefined) {
     const selected = chosen[0] ?? 0;
     return (
       <ConfirmDialog
-        title={t('views.arm.title')}
-        question={`${t('views.arm.heading')}\n\n${t('views.arm.question', {
-          parent: plan.parent.name,
-          child: single.child.name,
-        })}`}
+        title={title}
+        question={question}
         confirmLabel={t('views.arm.ok')}
         cancelLabel={t('views.arm.none')}
         onConfirm={() => {
@@ -129,10 +133,8 @@ export function ArmDialog({ plan, onDone, large = false }: ArmDialogProps) {
 
   return (
     <ConfirmDialog
-      title={t('views.arm.titleSeveral')}
-      question={`${t('views.arm.heading')}\n\n${t('views.arm.questionSeveral', {
-        parent: plan.parent.name,
-      })}`}
+      title={title}
+      question={question}
       confirmLabel={t('views.arm.ok')}
       cancelLabel={t('views.arm.none')}
       onConfirm={() => {

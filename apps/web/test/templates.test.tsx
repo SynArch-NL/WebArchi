@@ -797,6 +797,35 @@ describe('Save As Template', () => {
     expect(viewOf(3)).toBe(ids[1]);
   });
 
+  it.each([
+    [1, 'Drawing the thumbnail (1 of 1) and saving…'],
+    [2, 'Drawing the thumbnails (2 of 2) and saving…'],
+  ])(
+    'says that it draws and saves, with %i of the views in the model (#367)',
+    async (count, said) => {
+      const answered = gate();
+      server.use(
+        http.get('*/api/models/:modelId/tree/:folderId', ({ params }) => {
+          const folder = fixtures.folders[String(params.folderId)];
+          const views = folder?.items.filter((item) => item.kind === 'view') ?? [];
+          return HttpResponse.json({ ...folder, items: views.slice(0, count) });
+        }),
+        http.post('*/api/templates', async () => {
+          await answered.passed;
+          return HttpResponse.json(TEMPLATES.items[1], { status: 201 });
+        }),
+      );
+      renderSave();
+      expect(await screen.findAllByRole('option')).toHaveLength(count);
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText(said)).toBeTruthy();
+      answered.open();
+      await waitFor(() => {
+        expect(screen.queryByText(said)).toBeNull();
+      });
+    },
+  );
+
   it("shows a refusal in Archi's dialog", async () => {
     server.use(
       http.post('*/api/templates', () =>

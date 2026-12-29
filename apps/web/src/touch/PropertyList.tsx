@@ -173,7 +173,7 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
                   inputRef={(element) => {
                     names.current[index] = element;
                   }}
-                  label={t('touch.properties.name', { number: index + 1 })}
+                  label={t('touch.properties.name', { position: index + 1 })}
                   value={row.key}
                   at={at}
                   list={keysList}
