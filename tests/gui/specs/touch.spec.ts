@@ -1,10 +1,18 @@
-// Touch on a view of the classic shell (touch-shell-plan §2.9, issue #169): two fingers pinch the
-// view around their centre, through Chromium's touch input, which the browser turns into the
-// pointer events that the engine reads.
+// Touch in the classic shell: two fingers pinch a view around their centre (touch-shell-plan §2.9,
+// issue #169), through Chromium's touch input, which the browser turns into the pointer events that
+// the engine reads; and a tap on an item of a menu that has a submenu (#626).
 
 import { expect, test, type Page } from '../test.ts';
 
-import { boxOf, figure, openWorkbench, treeRow, viewCanvas, viewRoot } from '../support.ts';
+import {
+  boxOf,
+  figure,
+  middleOf,
+  openWorkbench,
+  treeRow,
+  viewCanvas,
+  viewRoot,
+} from '../support.ts';
 
 const LAYERED = '4056';
 
@@ -55,4 +63,24 @@ test('pinches the view around the centre of two fingers, and moves nothing', asy
   // No figure moved, and nothing was saved.
   await expect(client).toHaveAttribute('transform', clientAt ?? '');
   await expect(page.getByText('Saving…')).toHaveCount(0);
+});
+
+test('opens a submenu with a tap on its item and chooses nothing, where it has no room beside the item', async ({
+  page,
+}) => {
+  await openWorkbench(page);
+  await page.setViewportSize({ width: 380, height: 700 });
+  await treeRow(page, 'Archisurance', 1).click({ button: 'right', position: { x: 60, y: 8 } });
+  const item = page.getByRole('menuitem', { name: /^Export/ });
+  const submenu = page.getByRole('menu', { name: 'Export', exact: true });
+  const at = await middleOf(item);
+  // The second tap meets the item too, and leaves the submenu open.
+  for (const tap of ['first', 'second']) {
+    await page.touchscreen.tap(at.x, at.y);
+    await expect(submenu, `after the ${tap} tap`).toBeVisible();
+    await expect(submenu.getByRole('menuitem').first()).toBeFocused();
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(item).toBeFocused();
 });
