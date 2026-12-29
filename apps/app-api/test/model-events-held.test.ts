@@ -152,6 +152,10 @@ async function openStream(options: { readonly recheckMs?: number } = {}) {
       await until('a check', () => waiting.length > 0);
       waiting.shift()?.(answer);
     },
+    /** The app-api stops, and ends its streams. */
+    async stop(): Promise<void> {
+      await app.close();
+    },
     /** The client leaves: it closes its connection, and the app-api goes on. */
     leave(): void {
       controller.abort();
@@ -490,6 +494,33 @@ describe('what a stream tells after its caller lost the grant while a check was 
       await stream.close();
     }
   });
+
+  // Whoever lost the grant does not learn from the end whether the model was changed meanwhile.
+  it.each([
+    { when: 'a check that held a change', checks: true, published: ['first'], told: ['access'] },
+    { when: 'a check that held nothing', checks: true, published: [], told: ['access'] },
+    { when: 'no check', checks: false, published: ['first'], told: ['change first'] },
+  ])(
+    'tells by `access` alone that it may drop changes, as the app-api stops (#586): during $when',
+    async ({ checks, published, told }) => {
+      fakeIntervals();
+      const stream = await openStream({ recheckMs: PERIOD_MS });
+      try {
+        if (checks) {
+          periodicCheck();
+        }
+        expect(stream.checks()).toBe(checks ? 2 : 1);
+        for (const operation of published) {
+          stream.changes.publish(change(operation));
+        }
+        await stream.stop();
+        await stream.until('the end', () => stream.ended());
+        expect(stream.told()).toEqual(told);
+      } finally {
+        await stream.close();
+      }
+    },
+  );
 
   it('tells a deletion at once when no check is under way', async () => {
     const stream = await openStream();

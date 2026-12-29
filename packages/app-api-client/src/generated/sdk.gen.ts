@@ -446,7 +446,7 @@ export const getApiModelsByModelIdConceptsByConceptIdViews = <ThrowOnError exten
 /**
  * Follow the model's changes
  *
- * Server-Sent Events (`text/event-stream`): `hello` first, then `change` for every operation that another tab commits, `access` when the caller’s grant changes, and `deleted` when the model is deleted; a comment line every 25 s keeps the connection alive. An event names what changed, never content: the client reads that again through the read routes (ADR-0019). The stream ends when the model is deleted, when the caller may no longer read it, when the session ends, and when the app-api stops; the client connects again and compares the `lastChange` of the new `hello` with the one it read. The tab that made a change names its stream in `x-webarchi-stream` on the write and is not told. At most 32 streams per user (429).
+ * Server-Sent Events (`text/event-stream`): `hello` first, then `change` for every operation that another tab commits, `access` when the caller’s grant changes, and `deleted` when the model is deleted; a comment line every 25 s keeps the connection alive. An event names what changed, never content: the client reads that again through the read routes (ADR-0019). The stream ends when the model is deleted, when the caller may no longer read it, when the session ends, and when the app-api stops; the client connects again and compares the `lastChange` of the new `hello` with the last change that it knows, which need not be the one that it read last (see `hello`). The tab that made a change names its stream in `x-webarchi-stream` on the write and is not told. At most 32 streams per user (429).
  */
 export const getApiModelsByModelIdEvents = <ThrowOnError extends boolean = false>(
   options: Options<

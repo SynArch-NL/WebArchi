@@ -17,10 +17,16 @@ const [FIRST, SECOND, THIRD] = [change(1), change(2), change(3)] as const;
 
 /** The stream that is open, if any. */
 let open: string | undefined;
+/** Whether the last read of the model failed. */
+let fails: boolean;
 let known: KnownChange;
 beforeEach(() => {
   open = undefined;
-  known = new KnownChange(() => open);
+  fails = false;
+  known = new KnownChange(
+    () => open,
+    () => fails,
+  );
 });
 /** The stream opens, with the model's last change; whether changes were missed. */
 const opens = (id: string, last: LastChange | null) => {
@@ -65,6 +71,14 @@ describe('what the hello of a stream is compared with', () => {
     breaks();
     expect(opens('S3', FIRST)).toBe(true);
   });
+
+  it('is still the last change that the stream told, after it told of the access', () => {
+    opens('S1', FIRST);
+    known.told(SECOND);
+    known.accessTold();
+    breaks();
+    expect(opens('S2', SECOND)).toBe(false);
+  });
 });
 
 describe('an own edit', () => {
@@ -106,6 +120,50 @@ describe('an own edit', () => {
     known.own(undefined, 'S1');
     breaks();
     expect(opens('S2', FIRST)).toBe(false);
+  });
+});
+
+describe('an own edit that is answered while a read of the model fails (#607)', () => {
+  /** The own edit, answered under the open stream that it named. */
+  const edited = () => {
+    opens('S1', FIRST);
+    fails = true;
+    known.own(SECOND, 'S1');
+  };
+
+  it('does not hide what no stream told, which the next answer about the model finds, once', () => {
+    edited();
+    fails = false;
+    expect(known.answered(SECOND)).toBe(true);
+    breaks();
+    expect(opens('S2', SECOND)).toBe(false);
+  });
+
+  it('does not either when the stream tells of a change after it, or another own edit follows', () => {
+    edited();
+    known.told(THIRD);
+    fails = false;
+    known.own(THIRD, 'S1');
+    expect(known.answered(THIRD)).toBe(true);
+    breaks();
+    expect(opens('S2', THIRD)).toBe(false);
+  });
+
+  it('leaves it to the `hello` when that comes before the answer, and what is told then is known', () => {
+    edited();
+    breaks();
+    expect(opens('S2', SECOND)).toBe(true);
+    known.told(THIRD);
+    fails = false;
+    expect(known.answered(THIRD)).toBe(false);
+  });
+
+  it('is what matters: a change that the stream tells while the read fails is known', () => {
+    opens('S1', FIRST);
+    fails = true;
+    known.told(SECOND);
+    fails = false;
+    expect(known.answered(SECOND)).toBe(false);
   });
 });
 

@@ -46,5 +46,5 @@ Each of these changes to the code makes at least one test fail: a read of the mo
 
 ## Known limitations and follow-up
 
-- While the model opens, its first answer counts for what is read beside it. A change stored in the moment between those reads, and before the stream listens, is not found.
+- While the model opens, its first answer counts for what is read beside it. A change stored in the moment between those reads, and before the stream listens, is not found ([#656](https://github.com/SynArch-NL/WebArchi/issues/656)).
 - The description of the event stream in the app-api's OpenAPI document tells another client to compare the `hello` with the last change that it read. That is unchanged here.

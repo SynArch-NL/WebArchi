@@ -1170,8 +1170,8 @@ export function EditingProvider({
 
   // The first answer about the model is compared as the `hello` is, which may come before it, and so is
   // the first after a read of it that failed: the stream is often away then too, for longer (#580). Any
-  // other answer says nothing of what else changed, nor does an own edit that puts its last change beside
-  // the failure (#596): the next `hello` finds that.
+  // other answer says nothing of what else changed, which the next `hello` finds. An own edit that puts its
+  // last change beside the failure is no answer (#596).
   const { data: lastChange, isRefetchError } = useQuery({
     ...modelQuery(modelId),
     select: (read) => read.lastChange ?? null,
