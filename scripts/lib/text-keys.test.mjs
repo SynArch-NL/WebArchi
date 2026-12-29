@@ -40,12 +40,50 @@ describe('the keys of the text catalogue', () => {
     ];
     expect(judgeKeys(keys, sources)).toEqual({
       unused: ['library.unused'],
+      withoutCount: [],
       prefixesWithoutText: ['library.gone.'],
+    });
+  });
+
+  it('of a text with a count are used where `keyForCount` chooses, and not beside it', () => {
+    const keys = ['views.open', 'views.openOne', 'views.close', 'views.closeOne'];
+    expect(
+      judgeKeys(keys, [
+        "t(keyForCount('views.open', count), { count }); t('views.close', { count });",
+      ]),
+    ).toEqual({
+      unused: ['views.closeOne'],
+      withoutCount: ['views.close'],
+      prefixesWithoutText: [],
+    });
+    expect(
+      judgeKeys(keys, [
+        "keyForCount(\n  'views.open',\n  count,\n); keyForCount('views.close', count);",
+        "count === 1 ? t('views.openOne') : t('views.open', { count });",
+      ]).withoutCount,
+    ).toEqual(['views.open', 'views.openOne']);
+  });
+
+  it('of a text with a count are not built from a prefix without `keyForCount`', () => {
+    const keys = ['views.open', 'views.openOne', 'views.close'];
+    expect(judgeKeys(keys, ['t(`views.${id}`, { count })'])).toEqual({
+      unused: [],
+      withoutCount: ['views.open', 'views.openOne'],
+      prefixesWithoutText: [],
+    });
+    expect(judgeKeys(keys, ['t(keyForCount(\n  `views.${id}`, count), { count })'])).toEqual({
+      unused: [],
+      withoutCount: [],
+      prefixesWithoutText: [],
     });
   });
 
   it('are each used by a source, but for the listed ones', () => {
     expect(judgeKeys(keysOf(en), textSources()).unused).toEqual(UNUSED_LISTED);
+  });
+
+  it('are chosen by the count where a text has one of its own for one (#367)', () => {
+    expect(judgeKeys(keysOf(en), textSources()).withoutCount).toEqual([]);
   });
 
   it('are read from the packages that have sources, not from a folder that another branch left', () => {
