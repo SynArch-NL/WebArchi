@@ -10,13 +10,14 @@ packages:
 overrides:
   'shacl-engine>rdf-validation': 0.1.1
   # What asks for these four packages leaves no room for a version without a known advisory, and no
-  # newer release of it does (#661). All of them are tools of the development. An override goes once
-  # the package that it names asks for such a version by itself.
+  # newer release of it does (#661). All of them are tools of the development. Each override takes
+  # the versions with an advisory alone, so a package that asks for a newer one gets that. It can go
+  # once no package asks for such a version: `requires` in `pnpm why -r --json <package>`.
   #
   # The generator of the API client, `@hey-api/openapi-ts`, whose packages name one version exactly:
-  '@hey-api/json-schema-ref-parser>js-yaml': ^4.3.3
-  '@hey-api/shared>cross-spawn': ^7.1.2
-  '@hey-api/shared>semver': ^7.8.6
+  '@hey-api/json-schema-ref-parser>js-yaml@<4.3.2': ^4.3.3
+  '@hey-api/shared>cross-spawn@<7.1.1': ^7.1.2
+  '@hey-api/shared>semver@<7.8.6': ^7.8.6
   # The HTML parsers of Comunica, under shacl-engine, ask for `htmlparser2` 10, whose `domutils` has
-  # no fix. This is the override of Trilibre's package.json, so that the versions stay the same.
-  htmlparser2: ^12.0.0
+  # no fix. Trilibre overrides it with the same range, so that the versions stay the same.
+  'htmlparser2@<12': ^12.0.0

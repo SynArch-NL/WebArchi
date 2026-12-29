@@ -183,10 +183,10 @@ settings:
 
 overrides:
   shacl-engine>rdf-validation: 0.1.1
-  '@hey-api/json-schema-ref-parser>js-yaml': ^4.3.3
-  '@hey-api/shared>cross-spawn': ^7.1.2
-  '@hey-api/shared>semver': ^7.8.6
-  htmlparser2: ^12.0.0
+  '@hey-api/json-schema-ref-parser>js-yaml@<4.3.2': ^4.3.3
+  '@hey-api/shared>cross-spawn@<7.1.1': ^7.1.2
+  '@hey-api/shared>semver@<7.8.6': ^7.8.6
+  htmlparser2@<12: ^12.0.0
 
 importers:
 

@@ -13,7 +13,7 @@ Closes #661.
   - `htmlparser2` 12, whose `domutils` is 4.1.2. The HTML parsers of Comunica, under `shacl-engine`, ask for version 10, and the newest releases of them still do. Trilibre overrides it with the same range, so that the installer's tests keep its versions.
 - `pnpm-lock.yaml`: these versions with what they bring, and by `pnpm update -r --depth 100 cross-spawn` also `cross-spawn` 7.1.2 for ESLint, whose range takes it.
   - `@rdfjs/data-model` 2.1.1 goes, as 2.1.2 was in the tree already. Trilibre has 2.1.2 alone too.
-  - pnpm wrote the optional peer dependency of `ajv-formats` down again. It resolves to the same version.
+  - pnpm now writes down that `ajv-formats` has `ajv` as an optional peer. Both resolve to the same versions as before.
 - `docs/technology-choices.md` names the override of `htmlparser2` beside the one of `rdf-validation`.
 
 ## Archi
@@ -32,4 +32,4 @@ Nothing ported.
 
 ## Known limitations
 
-- An override stays until it is removed by hand. `pnpm why -r <package>` shows what each package asks for.
+- An override stays until it is removed by hand. `pnpm why -r --json <package>` shows what each package asks for, in the field `requires`.
