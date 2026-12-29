@@ -7,8 +7,8 @@
 // An answer about the object, and a first read that fails, show in place of the content. The places
 // that follow the rule are held one by one in `keptPlaces.test.tsx`.
 
-import { focusManager, onlineManager, useQuery } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { focusManager, onlineManager, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { useState } from 'react';
@@ -19,7 +19,7 @@ import { OFFLINE, panelReads } from '../src/api/panelReads.ts';
 import { conceptQuery } from '../src/api/queries.ts';
 import { App } from '../src/App.tsx';
 import { EditingProvider } from '../src/editing/EditingContext.tsx';
-import { KeptContent, NotReadAgain, useKept } from '../src/KeptContent.tsx';
+import { KeptContent, KeptControls, NotReadAgain, useKept } from '../src/KeptContent.tsx';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { ConceptDetails } from '../src/touch/ObjectDetails.tsx';
@@ -30,11 +30,13 @@ import {
   type Selected,
 } from '../src/workbench/WorkbenchContext.tsx';
 import {
+  againButtons,
   expectUsable,
   failReads,
   failures,
   NO_ANSWERS,
   notes,
+  pressReadAgain,
   readAgain,
   returnToWindow,
   settled,
@@ -189,6 +191,23 @@ async function typing({ open, documentation }: (typeof SHELLS)[number]) {
 }
 
 const ofClient = new RegExp(`/concepts/${CLIENT}(/|$)`);
+
+/** The documentation could not be read again, and the keys have gone on from it to the note's button. */
+async function atTheButton({ open, documentation }: (typeof SHELLS)[number]) {
+  await open();
+  const field = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: documentation });
+  await settled();
+  const answer = failReads(ofClient);
+  await returnToWindow();
+  const [button = document.body] = againButtons();
+  act(() => {
+    field.focus();
+    button.focus();
+  });
+  expect(document.activeElement).toBe(button);
+  return { field, button, answer };
+}
+
 /** Has the read of Client bring another documentation, at another version. */
 const storedNow = (documentation: string) => {
   server.use(
@@ -260,6 +279,96 @@ describe.each(SHELLS)('a concept in $shell whose later read fails (#596)', (shel
         expected: fixtures.concepts[CLIENT]?.version,
       },
     ]);
+  });
+
+  it('is read again by the button of the note, once, and the text is typed on (#634)', async () => {
+    const sent = operations();
+    const { field, goesOn } = await typing(shell);
+    const answer = failReads(ofClient);
+    await returnToWindow();
+    const [button = document.body] = againButtons();
+    answer();
+    const held = gate();
+    const read: string[] = [];
+    server.use(
+      http.get('*/api/*', async ({ request }) => {
+        read.push(new URL(request.url).pathname);
+        await held.passed;
+        return undefined;
+      }),
+    );
+    // A press leaves the focus where it is, and so the field that is typed in.
+    expect(fireEvent.mouseDown(button)).toBe(false);
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(button.textContent).toBe('Reading…');
+    });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(button);
+    goesOn();
+    expect(field.readOnly).toBe(true);
+    held.open();
+    await settled();
+    goesOn();
+    expect(field.readOnly).toBe(false);
+    expect(notes()).toEqual([]);
+    expect(sent).toEqual([]);
+    // What had failed, and no other: each once.
+    expect(read.every((path) => ofClient.test(path))).toBe(true);
+    expect(read).toContain(`/api/models/${MODEL}/concepts/${CLIENT}`);
+    expect(new Set(read).size).toBe(read.length);
+  });
+
+  it.each([
+    { how: 'as the reads are answered', leaves: false },
+    { how: 'as they are answered while another window has the focus', leaves: true },
+  ])(
+    'keeps the focus that the keys took to the button at the place of the note, $how (#634)',
+    async ({ leaves }) => {
+      const { field, button, answer } = await atTheButton(shell);
+      const panel = button.parentElement?.parentElement;
+      if (leaves) {
+        // The page keeps its focused element then, and tells of a blur.
+        fireEvent.blur(button);
+        expect(document.activeElement).toBe(button);
+      }
+      answer();
+      fireEvent.click(button);
+      await settled();
+      expect(notes()).toEqual([]);
+      expect(button.isConnected).toBe(false);
+      // Not a control, which a second Enter would press or type in.
+      const place = screen.getByRole('group', { name: 'This has been read again.' });
+      expect(document.activeElement).toBe(place);
+      expect(place.parentElement).toBe(panel);
+      expect(place.childNodes).toHaveLength(0);
+      act(() => {
+        field.focus();
+      });
+      expect(place.isConnected).toBe(false);
+      expect(document.activeElement).toBe(field);
+    },
+  );
+
+  it('leaves the focus where the user went after a press of the button (#634)', async () => {
+    const { field, button, answer } = await atTheButton(shell);
+    answer();
+    const held = gate();
+    server.use(
+      http.get('*/api/*', async () => {
+        await held.passed;
+        return undefined;
+      }),
+    );
+    fireEvent.click(button);
+    act(() => {
+      field.focus();
+    });
+    held.open();
+    await settled();
+    expect(notes()).toEqual([]);
+    expect(document.activeElement).toBe(field);
+    expect(screen.queryByRole('group', { name: 'This has been read again.' })).toBeNull();
   });
 
   it('shows what was read after an own edit that is not read yet, and the edit with the answer', async () => {
@@ -657,9 +766,7 @@ describe('the note of a panel (#596)', () => {
     vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
       seen.push(this);
     });
-    vi.spyOn(HTMLParagraphElement.prototype, 'getBoundingClientRect').mockImplementation(
-      box(700, 55),
-    );
+    vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockImplementation(box(700, 55));
     const { client } = renderWithProviders(
       <div data-testid="scrolls" style={{ overflowY: 'auto' }}>
         <EditingProvider modelId={MODEL} canEdit>
@@ -677,13 +784,18 @@ describe('the note of a panel (#596)', () => {
     await settled();
     const { style } = screen.getByTestId('scrolls');
     /** The note comes and goes while the field has the focus at a height. */
-    const through = async (top: number) => {
+    const through = async (top: number, byButton = false) => {
       field.getBoundingClientRect = box(top, 44);
       field.focus();
       seen.length = 0;
       const answer = failReads(ofClient);
       await readAgain(client);
       expect(style.scrollPaddingBottom).toBe('55px');
+      if (byButton) {
+        act(() => {
+          againButtons()[0]?.focus();
+        });
+      }
       answer();
       await readAgain(client);
       expect(style.scrollPaddingBottom).toBe('');
@@ -693,24 +805,90 @@ describe('the note of a panel (#596)', () => {
       // Above the note, and under it.
       expect(await through(600)).toEqual([]);
       expect(await through(690)).toEqual([field]);
+      // And none is kept for a note that went while its button had the focus.
+      await through(600, true);
     } finally {
       vi.restoreAllMocks();
     }
   });
 
+  it.each([
+    { note: 'its own reads, and no other', dialog: false, again: [CUSTOMER] },
+    { note: 'those of the panel under it too', dialog: true, again: [CLIENT, CUSTOMER] },
+  ])('has read again $note (dialog: $dialog) (#634)', async ({ dialog, again }) => {
+    function Both() {
+      const under = panelReads(useQuery(conceptQuery(MODEL, CLIENT))).unanswered;
+      const own = panelReads(useQuery(conceptQuery(MODEL, CUSTOMER))).unanswered;
+      return (
+        <KeptControls unanswered={under}>
+          <NotReadAgain dialog={dialog} unanswered={own} />
+        </KeptControls>
+      );
+    }
+    const { client } = renderWithProviders(<Both />);
+    await settled();
+    failReads(/\/concepts\//);
+    await readAgain(client);
+    const read: string[] = [];
+    server.use(
+      http.get('*/api/models/:modelId/concepts/:conceptId', ({ params }) => {
+        read.push(String(params.conceptId));
+      }),
+    );
+    await pressReadAgain();
+    expect(read.sort()).toEqual(again);
+  });
+
+  it('has no button while the browser is offline, which makes the read itself once it is back', () => {
+    renderWithProviders(<NotReadAgain unanswered={[OFFLINE]} />);
+    expect(notes()).toEqual(['The browser is offline.']);
+    expect(againButtons()).toEqual([]);
+    // The note takes the focus from nothing.
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('has none either when the browser goes offline after another failure, and keeps the focus', () => {
+    renderWithProviders(<NotReadAgain unanswered={[new Error(STARTING)]} />);
+    const [button] = againButtons();
+    act(() => {
+      button?.focus();
+    });
+    try {
+      act(() => {
+        onlineManager.setOnline(false);
+      });
+      expect(notes()).toEqual(['The browser is offline.']);
+      expect(againButtons()).toEqual([]);
+      expect(document.activeElement?.textContent).toContain('The browser is offline.');
+      expect(document.activeElement).not.toBe(document.body);
+    } finally {
+      act(() => {
+        onlineManager.setOnline(true);
+      });
+    }
+    expect(notes()).toEqual([STARTING]);
+    expect(againButtons()).toHaveLength(1);
+  });
+
   it('stands for a part in it that reads for itself, and then every control in the panel waits', () => {
-    const Waits = () => <button disabled={useKept()} type="button" />;
+    const Waits = () => (
+      <button disabled={useKept()} type="button">
+        Edit
+      </button>
+    );
     const panel = (unanswered: readonly Error[]) => (
       <KeptContent unanswered={[]}>
         <Waits />
         <NotReadAgain unanswered={unanswered} />
       </KeptContent>
     );
-    const { rerender } = render(panel([]));
-    expect(screen.getByRole('button')).toHaveProperty('disabled', false);
-    rerender(panel([new Error(STARTING)]));
+    const { client, rerender } = renderWithProviders(panel([]));
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveProperty('disabled', false);
+    rerender(
+      <QueryClientProvider client={client}>{panel([new Error(STARTING)])}</QueryClientProvider>,
+    );
     expect(notes()).toEqual([STARTING]);
-    expect(screen.getByRole('button')).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveProperty('disabled', true);
   });
 
   it.each([
