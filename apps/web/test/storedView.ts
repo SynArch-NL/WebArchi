@@ -82,6 +82,12 @@ export interface StoredView {
   readonly containerOf: (id: string) => string | undefined;
   /** The place of an object on the canvas, as its containers' places add up. */
   readonly placeOf: (id: string) => { readonly x: number; readonly y: number };
+  /** An object as an edit of its bounds names it: with its version and its bounds, as they are stored. */
+  readonly boundsAsStored: (id: string) => {
+    readonly target: { readonly kind: 'component'; readonly id: string };
+    readonly expected: string;
+    readonly bounds: Bounds;
+  };
   /** Holds the next operation of a type before it is stored. */
   readonly holdStore: (type: Operation['type']) => Gate;
   /** Holds the answer of the next operation of a type, which is stored by then. */
@@ -729,6 +735,11 @@ export function storedView(): StoredView {
     childrenOf,
     containerOf: (id) => objects.get(id)?.container,
     placeOf,
+    boundsAsStored: (id) => ({
+      target: { kind: 'component', id },
+      expected: versionOf(id),
+      bounds: objects.get(id)?.own.bounds as Bounds,
+    }),
     holdStore: (type) => holdNext(stores, type),
     holdAnswer: (type) => holdNext(answers, type),
     loseAnswer: (type) => {
