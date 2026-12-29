@@ -17,6 +17,8 @@
 // The stack `test` is the smoke stack: the command and its package scripts say `test`
 // (`stack:test:*`), its Compose project, its folders under .cache/pki and the documents `smoke`.
 // `destroy` and `reset` delete preview data and require --confirm.
+// `up`, `update`, `reset`, `down` and `destroy` need the stack lock, so they run in a session:
+// pnpm stack:session <command> (scripts/stack-lock.sh; docs/testing.md, "CI").
 // A secret that this script generates for the preview, production or the demo (the CA's
 // provisioner password, PostgreSQL's bootstrap password, the session key, the first admin's
 // password) is written at the stack's first start and never anew while the stack has the volume
@@ -136,7 +138,7 @@ import {
 } from './lib/production.mjs';
 import { productionSettings } from './lib/production-settings.mjs';
 import { NEW_SECRET_FLAG, newSecretFlags } from './lib/secret-file.mjs';
-import { requireStackLock } from './lib/stack-lock.mjs';
+import { requireStackLock, requireStackLockWhereSet } from './lib/stack-lock.mjs';
 import {
   UNKNOWN_HEALTHYDATA_REVISION,
   generatedSecretsEnv,
@@ -829,13 +831,17 @@ try {
         `(${CACHE_DIR_VARIABLE}), not this checkout's .cache/: for the tests of the scripts only`,
     );
   }
-  // Before anything changes: the development stacks share fixed ports and the checkout of
-  // HealthyData. The production stack and the demo run on a host without them, where
-  // STACK_LOCK_DIR is not set, and need no lock there; on a machine that has the lock, a test run
-  // of either takes the lock as well, as its update syncs the same clone of HealthyData.
-  const needsLock = !hosted || (process.env.STACK_LOCK_DIR ?? '') !== '';
-  if (needsLock && ['up', 'update', 'reset'].includes(action)) {
-    requireStackLock();
+  // Before anything changes: the development stacks share fixed ports and the checkout of Trilibre,
+  // and a removal takes away what another run started or uses. The production stack and the demo run
+  // on a host without them, where STACK_LOCK_DIR is not set, and need no lock there; on a machine
+  // that has the lock, a test run of either takes the lock as well, as its update syncs the same
+  // clone of Trilibre.
+  if (['up', 'update', 'reset', 'down', 'destroy'].includes(action)) {
+    if (hosted) {
+      requireStackLockWhereSet();
+    } else {
+      requireStackLock();
+    }
   }
   // A lost generated secret is written anew only where a start hands it to the stack.
   newSecrets = newSecretFlags(flags);

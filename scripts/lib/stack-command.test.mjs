@@ -26,7 +26,7 @@
 // No test here may reach a real Docker: the stand-in is first on the PATH and is asked before
 // anything runs, and DOCKER_HOST names a socket that does not exist.
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -48,6 +48,7 @@ import { postgresDataVolume } from './healthydata-database.mjs';
 import { CACHE_DIR_VARIABLE, REPO_ROOT, cacheDirectory } from './healthydata.mjs';
 import { caDataVolume } from './pki.mjs';
 import { UNUSED_SECRET_PLACEHOLDER } from './secret-file.mjs';
+import { STACK_LOCK_NAME } from './stack-lock.mjs';
 
 const STAND_IN = `#!/bin/sh
 # A stand-in for docker (scripts/lib/stack-command.test.mjs).
@@ -453,6 +454,94 @@ describe.runIf(process.platform === 'linux')(
       });
     });
 
+    describe('the stack lock (issue #369)', () => {
+      /** Runs the sync of Trilibre's clone by itself. */
+      const sync = (env) =>
+        spawnSync(process.execPath, [join(REPO_ROOT, 'scripts/healthydata-sync.mjs')], {
+          encoding: 'utf8',
+          env: environment(env),
+          timeout: 60_000,
+        });
+      const synced = () => existsSync(join(cache, 'healthydata'));
+
+      it.each([
+        ['preview', 'up'],
+        ['preview', 'update'],
+        ['preview', 'reset', '--confirm'],
+        ['preview', 'down'],
+        ['preview', 'destroy', '--confirm'],
+        ['test', 'up'],
+        ['test', 'down'],
+        ['production', 'up'],
+        ['production', 'update'],
+        ['demo', 'up'],
+        ['demo', 'update'],
+        ['demo', 'reset'],
+      ])('%s %s stops outside a session, before anything changes', (...args) => {
+        const result = stack(args, { env: { STACK_LOCK_DIR: cache } });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('Run it as: pnpm stack:session <command>');
+        expect(calls()).toEqual([]);
+        expect(synced()).toBe(false);
+      });
+
+      it.each([
+        ['preview', 'down'],
+        ['preview', 'destroy', '--confirm'],
+        ['test', 'down'],
+      ])('%s %s stops where no folder is set, and names the variable', (...args) => {
+        const result = stack(args, { lock: false });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('STACK_LOCK_DIR is not set');
+        expect(calls()).toEqual([]);
+      });
+
+      it('stop needs no session', () => {
+        const result = stack(['preview', 'stop'], { env: { STACK_LOCK_DIR: cache } });
+        expect(result.status, result.stderr).toBe(0);
+        expect(composeCalls()).toHaveLength(1);
+      });
+
+      it('the sync by itself stops outside a session, and runs on a host without the lock', () => {
+        const refused = sync({ STACK_LOCK_DIR: cache });
+        expect(refused.status).toBe(1);
+        expect(refused.stderr).toContain('Run it as: pnpm stack:session <command>');
+        expect(synced()).toBe(false);
+        const hosted = sync({});
+        expect(hosted.status, hosted.stderr).toBe(0);
+        expect(synced()).toBe(true);
+      });
+
+      it.each(/** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP']))(
+        'a session that %s interrupts takes the smoke stack down',
+        async (signal) => {
+          writeFileSync(join(cache, STACK_LOCK_NAME), '');
+          const down = `"${process.execPath}" "${join(REPO_ROOT, 'scripts/stack.mjs')}" test down`;
+          const session = spawn(
+            'bash',
+            [
+              join(REPO_ROOT, 'scripts/stack-lock.sh'),
+              'bash',
+              '-c',
+              `trap '${down}' EXIT; echo ready; sleep 60`,
+            ],
+            { env: environment({ STACK_LOCK_DIR: cache }), detached: true },
+          );
+          let output = '';
+          session.stdout.on('data', (text) => (output += text));
+          session.stderr.on('data', (text) => (output += text));
+          const ended = new Promise((resolve) => session.on('close', resolve));
+          await expect.poll(() => output, { timeout: 20_000 }).toContain('ready');
+          expect(composeCalls()).toEqual([]);
+          process.kill(-session.pid, signal);
+          await ended;
+          expect(output).not.toContain('Run it as');
+          expect(composeCalls()).toHaveLength(1);
+          expect(composeCalls()[0]).toMatch(/ down --volumes --remove-orphans$/);
+        },
+      );
+    });
+
     describe('stop, down and destroy', () => {
       it.each([
         ['stop', ['stop'], 'stop'],
@@ -525,7 +614,9 @@ describe.runIf(process.platform === 'linux')(
           for (const name of GENERATED) {
             writeFileSync(file(stackName, name), '', { mode: 0o644 });
           }
-          const result = stack([stackName, ...args], { lock: stackName === 'preview' });
+          const result = stack([stackName, ...args], {
+            lock: stackName === 'preview' || stackName === 'test',
+          });
           expect(result.stderr).not.toContain('fingerprint');
           expect(result.stderr).not.toContain('could not be read');
           expect(result.status, result.stderr).toBe(0);
@@ -824,13 +915,13 @@ describe.runIf(process.platform === 'linux')(
         };
         /**
          * Another command of the preview, run by the stand-in while the update starts the whole
-         * stack (`down` and `destroy` take no stack lock), after the shell lines `before`.
+         * stack (no stack lock keeps them apart here), after the shell lines `before`.
          */
         const meanwhile = (command, before = '') =>
           writeFileSync(
             join(bin, 'nested-down'),
             before +
-              `PATH='${bin}:${process.env.PATH}' WEBARCHI_CACHE_DIR='${cache}' ` +
+              `PATH='${bin}:${process.env.PATH}' WEBARCHI_CACHE_DIR='${cache}' STACK_LOCK_DIR=none ` +
               `DOCKER_HOST='${environment().DOCKER_HOST}' HEALTHYDATA_REPO_URL='${healthyData}' ` +
               `'${process.execPath}' '${join(REPO_ROOT, 'scripts/stack.mjs')}' ${command}\n`,
           );

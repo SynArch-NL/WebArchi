@@ -303,7 +303,7 @@ Further:
 Principle: every WebArchi environment runs Trilibre at the current `main` of `https://github.com/SynArch-NL/Trilibre`. This applies to preview, smoke, and CI, and to production, which takes Trilibre's `main` at every update.
 
 - **Source.** The stacks do not build Trilibre from a development checkout, which may be on a feature branch, but from a script-managed clone in `.cache/healthydata/` (listed in `.gitignore`). Files in that clone are never edited by hand.
-- **Synchronisation.** `scripts/healthydata-sync.mjs` (`pnpm healthydata:sync`) fetches `origin/main` and checks the clone out there, detached, before every `stack:*:up` and `stack:preview:update`. The preview update therefore also rebuilds the Trilibre API, keeping the PostgreSQL volume.
+- **Synchronisation.** `scripts/healthydata-sync.mjs` (`pnpm healthydata:sync`) fetches `origin/main` and checks the clone out there, detached, before every `stack:*:up` and `stack:preview:update`; by itself it needs a session of the stack lock where the machine has one (testing.md, "CI"). The preview update therefore also rebuilds the Trilibre API, keeping the PostgreSQL volume.
 - **Traceability.** The Trilibre image gets the commit hash as the label `org.opencontainers.image.revision`. The commit summary of every workset names the Trilibre commit used for testing.
 - **Check.** `scripts/healthydata-check.mjs` (`pnpm healthydata:check`) compares the revision of the running Trilibre container with `git ls-remote origin refs/heads/main`:
   - the smoke suite stops on a difference;

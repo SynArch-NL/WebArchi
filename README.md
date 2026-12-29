@@ -112,13 +112,13 @@ Trilibre listens on HTTPS with a certificate of the stack's own CA: a browser tr
 
 Each stack has its own Trilibre and PostgreSQL. Before every start, the stack script moves Trilibre to the **current `main`** of the online repository, applies the (idempotent) OneDB schema, and then verifies that the running version equals `origin/main`.
 
-A run takes this repository's stack lock from start to teardown. Set `STACK_LOCK_DIR` to the folder with the lock, or to `none` where nothing else uses the ports (`docs/testing.md`, "CI").
+A run takes this repository's stack lock from start to teardown, also when it is interrupted. Set `STACK_LOCK_DIR` to the folder with the lock, or to `none` where nothing else uses the ports (`docs/testing.md`, "CI").
 
 ```bash
 pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm smoke:integration'
 ```
 
-Preview data can only be deleted explicitly, with `pnpm stack:preview:destroy -- --confirm`. All commands and test layers are described in [docs/testing.md](docs/testing.md).
+Preview data can only be deleted explicitly, with `pnpm stack:session pnpm stack:preview:destroy -- --confirm`. All commands and test layers are described in [docs/testing.md](docs/testing.md).
 
 ### Local development
 

@@ -86,7 +86,7 @@ They live in the git-ignored files under `.cache/`: `preview-settings` (the keys
 Every WebArchi environment (preview, smoke, CI, and production at each update) runs Trilibre at the current `main` of `https://github.com/SynArch-NL/Trilibre`.
 
 - The stacks build Trilibre from the script-managed clone `.cache/healthydata/`, not from the developer's own checkout of Trilibre. Never edit files in `.cache/healthydata/` by hand.
-- Start and update stacks only through the `pnpm stack:*` scripts (`scripts/stack.mjs`), never with plain `docker compose` commands. The scripts first move Trilibre to `origin/main` (`pnpm healthydata:sync`) and then also rebuild the Trilibre API, keeping the PostgreSQL volume.
+- Start and update stacks only through the `pnpm stack:*` scripts (`scripts/stack.mjs`), never with plain `docker compose` commands. The scripts first move Trilibre to `origin/main` (by itself `pnpm healthydata:sync`, in a session where the machine has the stack lock) and then also rebuild the Trilibre API, keeping the PostgreSQL volume.
 - Use `pnpm healthydata:check` to verify that the running Trilibre revision equals `origin/main`. If it differs, do not run smoke tests and do not report results as valid.
 - Name the Trilibre commit used for testing in every commit summary.
 - On every start, the stack applies the idempotent OneDB schema of Trilibre `main`. If a new Trilibre `main` also requires a data migration, or PostgreSQL requires a major upgrade, perform it as an explicit, documented step. Never reset the preview data for it.
@@ -268,7 +268,7 @@ Use the preview update flow that keeps the existing data:
 pnpm stack:session pnpm stack:preview:update
 ```
 
-The session takes this repository's stack lock, which `up`, `update` and `reset` require (`docs/testing.md`, "CI").
+The session takes this repository's stack lock, which `up`, `update`, `reset`, `down`, and `destroy` require (`docs/testing.md`, "CI").
 
 This flow syncs Trilibre to the current `main` and rebuilds the Trilibre API, app-api, and web, but must not reset or delete the preview PostgreSQL data.
 
@@ -277,7 +277,7 @@ The preview has two install variants: `empty` (the semantic assets) and `demo` (
 Do not use these for normal changes:
 
 ```bash
-pnpm stack:preview:destroy -- --confirm
+pnpm stack:session pnpm stack:preview:destroy -- --confirm
 pnpm stack:session pnpm stack:preview:reset -- --confirm
 ```
 
@@ -306,7 +306,7 @@ Held by a check:
 - **Text files:** no raw invisible character or non-character (#330): the lint rule of `scripts/lib/lint-rules.mjs` in the files that ESLint reads, and `pnpm docs:check` in every text file that Git tracks, documents included.
 - **Packages:** code outside a package reaches it through an entry of its `package.json`, but the imports listed in `.dependency-cruiser.cjs` (#406), and only the app-api's tests import the mock provider of OpenID Connect (dependency-cruiser).
 - **Archi:** nothing imports `archi-master/` (dependency-cruiser); the generated assets equal their generators' output (`pnpm generate:check`); the names of the exchange format cover the generated metamodel (`packages/exchange/test/names.test.ts`); the notices name files that exist (`pnpm docs:check`).
-- **Stacks:** the preview's and the smoke stack's compose files equal production's but for the listed differences (`scripts/lib/compose-parity.test.mjs`), and the demo's too (`scripts/lib/demo-stack.test.mjs`); a stack is started, updated, or reset only in a session of the stack lock, and the preview's data is deleted only with `--confirm` (`scripts/stack.mjs`, at run time); the running Trilibre is `main` (`pnpm healthydata:check`, and a step of the smoke suite).
+- **Stacks:** the preview's and the smoke stack's compose files equal production's but for the listed differences (`scripts/lib/compose-parity.test.mjs`), and the demo's too (`scripts/lib/demo-stack.test.mjs`); a stack is started, updated, reset, or removed, and the clone of Trilibre synced, only in a session of the stack lock (#369), and the preview's data is deleted only with `--confirm` (`scripts/stack.mjs`, at run time); the running Trilibre is `main` (`pnpm healthydata:check`, and a step of the smoke suite).
 - **Documents:** every path in backticks exists, the layout lists name every package, no value of an installation is in a tracked file, and no paragraph of the reference documents is longer than 1,000 characters beyond the listed ones (#310); all in `pnpm docs:check` (`scripts/check-docs.mjs`).
 - **CI and the scripts:** every job and step of the workflow, and what may skip them (`scripts/lib/ci-workflow.test.mjs`); the signature of a pull request's author under the contributor licence agreement (`scripts/check-contributor-agreement.mjs`); the scripts' types (`pnpm typecheck`, with the list `scripts/typecheck-pending.json`).
 
