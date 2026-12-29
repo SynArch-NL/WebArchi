@@ -1790,7 +1790,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       pressToCreate(event, at);
     } else if (mode === 'connect') {
       pressToConnect(event, client, at);
-    } else if (!pressOnHandle(event, client, at)) {
+    } else if (pressOnHandle(event, client, at)) {
+      // What has the handle is selected.
+      choose(selected);
+    } else {
       pressToSelect(event, client, at, target, panning);
     }
   };

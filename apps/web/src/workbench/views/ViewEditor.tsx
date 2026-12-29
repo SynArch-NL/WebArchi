@@ -131,6 +131,7 @@ import { addressable } from '../../model/idRepair.ts';
 import { useDelete } from '../../model/removeAndDuplicate.tsx';
 import { heldCopy, useHeldCopy, whenCopied } from '../../views/clipboard.ts';
 import { openFindReplace } from '../../model/findReplace.ts';
+import { isBusy } from '../../model/wentOn.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import { titleView } from '../layout.ts';
@@ -333,13 +334,8 @@ function ViewEditor({
               apply.current(chosen);
             }
           },
-          // Something in another panel may be selected since, which a press here leaves, as the active
-          // editor of Archi has the selection of its workbench (#623). The view itself may be too.
           onChosenAgain: (chosen) => {
-            const { ofView, selected: shown } = latest.current.workbench;
-            if (ofView() !== viewId && (chosen.ids.length > 0 || shown?.id !== viewId)) {
-              apply.current(chosen);
-            }
+            again.current(chosen);
           },
           // A move, a resize, and bendpoints; the scene shown; a gesture under way; and `readOnly`
           // for a reader, whose engine keeps the selection tool and changes nothing (#300).
@@ -609,6 +605,28 @@ function ViewEditor({
   };
   const apply = useRef(applySelection);
   apply.current = applySelection;
+  /**
+   * Whether the workbench shows something else than what is selected in this view: another panel may have
+   * selected since. The view itself shows as well when the model tree has it.
+   */
+  const isElsewhere = (chosenIds: Selection) => {
+    const { ofView: shown, selection: ofWorkbench } = latest.current.workbench;
+    const isView = ofWorkbench.length === 1 && ofWorkbench[0]?.id === viewId;
+    return shown() !== viewId && !(chosenIds.ids.length === 0 && isView);
+  };
+  const elsewhere = useRef(isElsewhere);
+  elsewhere.current = isElsewhere;
+  /**
+   * The user pressed on what is selected here already. The workbench takes it again, as the active editor
+   * of Archi has the selection of its workbench (#623).
+   */
+  const chosenAgain = (chosenIds: Selection) => {
+    if (isElsewhere(chosenIds)) {
+      applySelection(chosenIds);
+    }
+  };
+  const again = useRef(chosenAgain);
+  again.current = chosenAgain;
   /**
    * The same for a selection that changed by itself: components left it, or are known by their concepts by
    * now. Only while the workbench's is the one of this view, also when the linked tree followed it: the
@@ -1014,10 +1032,11 @@ function ViewEditor({
     if (figures[0] !== undefined) {
       current.reveal(figures[0]);
     }
-    if (handedOver) {
+    // A view that has the selection of the workbench tells it of every change.
+    if (handedOver || latest.current.workbench.ofView() === viewId) {
       apply.current(current.selection(), true);
     }
-  }, [scene, select, request]);
+  }, [scene, select, request, viewId]);
 
   // The active view: when this tab becomes active, the workbench follows it. It follows the view's
   // viewpoint, not every read of the view: a new scene neither activates the view again nor shows it
@@ -1041,22 +1060,32 @@ function ViewEditor({
         diagram.current?.panTo(centre);
       },
     };
+    let arrival: number | undefined;
     const activate = () => {
-      const { workbench: now, revealInTree: showInTree } = latest.current;
+      const { workbench: now } = latest.current;
       now.setActiveView({ id: viewId, viewpoint });
       now.diagrams.setActive(controller);
       // With the link, what is selected in the view that comes to the front is the workbench's selection
-      // too, and the tree shows the view (TreeSelectionSynchroniser's `partActivated`). A press in the
-      // view may have selected in it before it became the active one (#623).
-      if (now.linked && now.ofView() !== viewId) {
-        if (diagram.current !== undefined) {
-          tell.current(diagram.current.selection(), true);
+      // too, and the tree shows the view (TreeSelectionSynchroniser's `partActivated`). It comes to the
+      // front as a press begins. So this follows once the press took the focus out of a field, which then
+      // applies what is typed there, and has selected in the view what it was on. A user who is in a field
+      // still pressed nothing: the view came by itself, as the one in front of it closed (#623).
+      window.clearTimeout(arrival);
+      arrival = window.setTimeout(() => {
+        const { workbench: then, revealInTree: showInTree } = latest.current;
+        const own = diagram.current?.selection();
+        if (own === undefined || !then.linked || then.ofView() === viewId || isBusy()) {
+          return;
+        }
+        if (elsewhere.current(own)) {
+          tell.current(own, host.current?.contains(document.activeElement) !== true);
         }
         void showInTree(viewId, true).catch(() => undefined);
-      }
+      });
     };
     /** This view is no longer the active one, when it was. */
     const deactivate = () => {
+      window.clearTimeout(arrival);
       const { workbench: now } = latest.current;
       if (now.diagrams.active()?.viewId === viewId) {
         now.diagrams.setActive(undefined);
@@ -1569,6 +1598,8 @@ function ViewEditor({
             if (target === undefined ? chosen.ids.length > 0 : !chosen.ids.includes(target.id)) {
               current.select(target === undefined ? [] : [target.id]);
               apply.current(current.selection());
+            } else {
+              again.current(chosen);
             }
             openMenu({ x: event.clientX, y: event.clientY });
           }}

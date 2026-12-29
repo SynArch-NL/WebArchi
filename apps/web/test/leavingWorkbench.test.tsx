@@ -12,11 +12,13 @@ import type { Operation, OperationRequest, ValidationResponse } from '@webarchi/
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { movedSinceNow } from '../src/model/wentOn.ts';
 import { provideHandover, resetShell, switchShell } from '../src/shells/shell.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import {
+  canvas,
   click,
   closeView,
   drawNote,
@@ -102,15 +104,39 @@ const link = () => {
 };
 /** The figure of Client in the view. */
 const CLIENTS = '4071';
+const tabOf = (title: string) =>
+  [...document.querySelectorAll('.dv-default-tab')].find((each) => each.textContent === title);
 /** Brings a panel to the front by its tab. */
 const pressTab = (title: string) => {
-  const tab = [...document.querySelectorAll('.dv-default-tab')].find(
-    (each) => each.textContent === title,
-  );
+  const tab = tabOf(title);
   for (const press of [fireEvent.pointerDown, fireEvent.mouseDown, fireEvent.click]) {
     press(tab ?? document.body);
   }
 };
+/** A second view, without figures. */
+const SECOND_VIEW = { id: '4165', name: 'Actor Cooperation view' };
+const answerSecond = () => {
+  server.use(
+    http.get(`*/api/models/:modelId/views/${SECOND_VIEW.id}`, () =>
+      HttpResponse.json({
+        ...fixtures.views[LAYERED],
+        view: { eClass: 'ArchimateDiagramModel', ...SECOND_VIEW, children: [] },
+        views: [],
+        labels: {},
+        versions: {},
+      }),
+    ),
+  );
+};
+/** Opens it in front of the first. */
+async function openSecond() {
+  answerSecond();
+  await open(SECOND_VIEW.name);
+  await waitFor(() => {
+    expect(document.querySelector(`[data-view="${SECOND_VIEW.id}"] svg`)).not.toBeNull();
+  });
+  await readsSettled();
+}
 /** An issue of the Validator about the figure of Client in the view. */
 const CLIENTS_ISSUE: ValidationResponse['issues'][number] = {
   check: 'nesting',
@@ -461,6 +487,43 @@ describe('what is typed in the Properties while the selection changes by itself 
       expect(notices()).toEqual([]);
     },
   );
+
+  it('applies in a linked view at a press on the tab of the view (#623)', async () => {
+    const stored = await openView();
+    await openActors();
+    link();
+    fireEvent.click(row('Customer'));
+    const field = await typeName('Payer');
+    // The press brings the view to the front first, and takes the focus out of the field then.
+    fireEvent.pointerDown(tabOf('Layered View') ?? document.body);
+    expect(field.isConnected).toBe(true);
+    field.blur();
+    await waitFor(() => {
+      expect(renames(stored)).toMatchObject([{ name: 'Payer', target: { id: '521' } }]);
+    });
+    await screen.findByRole('heading', { name: 'Layered View' });
+    expect(notices()).not.toContainEqual(dropped('Name "Payer"'));
+  });
+
+  it('stays when the view in front closes, and a linked view comes in its place (#623)', async () => {
+    const stored = await openView();
+    await openActors();
+    await openSecond();
+    link();
+    fireEvent.click(row('Customer'));
+    const field = await typeName();
+    // Without the focus, as when the app closes it.
+    fireEvent.click(
+      tabOf(SECOND_VIEW.name)?.querySelector('.dv-default-tab-action') ?? document.body,
+    );
+    await waitFor(() => {
+      expect(tabOf(SECOND_VIEW.name)).toBeUndefined();
+    });
+    await readsSettled();
+    goesOn(field);
+    expect(stored.sent).toEqual([]);
+    expect(notices()).toEqual([]);
+  });
 
   it('stays when the view reads what an Undo brought back, after another took an object away', async () => {
     const stored = await openView();
@@ -821,14 +884,90 @@ describe('what the workbench has selected once what a view or the tree had selec
     resetShell();
   });
 
-  it('is the view at a press beside every figure, after an object of the tree', async () => {
+  it.each([
+    {
+      by: 'a right click on it',
+      press: () => {
+        const at = pointIn(CLIENTS);
+        point('pointerdown', { ...at, button: 2 });
+        fireEvent.contextMenu(canvas() ?? host(), at);
+      },
+    },
+    {
+      by: 'a drag of its handle',
+      press: () => {
+        const { clientX, clientY } = pointIn(CLIENTS);
+        const [x, y] = [clientX - 12, clientY - 12];
+        point('pointerdown', { clientX: x, clientY: y });
+        point('pointermove', { clientX: x - 24, clientY: y - 24 });
+        point('pointerup', { clientX: x - 24, clientY: y - 24 });
+      },
+    },
+  ])(
+    'is the figure again at $by, after another concept in the tree',
+    async ({ by, press: again }) => {
+      const stored = await openView();
+      await openActors();
+      await followed(false);
+      fireEvent.click(row('Customer'));
+      await readsSettled();
+      expect(row('Client').getAttribute('aria-selected')).toBe('false');
+      expect(screen.queryByRole('tab', { name: 'Appearance' })).toBeNull();
+      again();
+      expect(await screen.findByRole('tab', { name: 'Appearance' })).toBeTruthy();
+      await readsSettled();
+      expect(types(stored)).toEqual(by === 'a drag of its handle' ? ['setBounds'] : []);
+    },
+  );
+
+  it.each([
+    { after: 'an object', also: undefined },
+    { after: 'the view and another one', also: SECOND_VIEW.name },
+  ])('is the view at a press beside every figure, after $after of the tree', async ({ also }) => {
     await openView();
     await openActors();
-    fireEvent.click(row('Client'));
-    await heading(/^Client/);
+    fireEvent.click(row(also === undefined ? 'Client' : 'Layered View'));
+    if (also !== undefined) {
+      answerSecond();
+      fireEvent.click(row(also), { ctrlKey: true });
+    }
+    await heading(also === undefined ? /^Client/ : '(Multiple Selection)');
     point('pointerdown', OUTSIDE);
     point('pointerup', OUTSIDE);
     await heading('Layered View');
+  });
+
+  it('is the view at a press in it by which the user goes on, with the link on', async () => {
+    await openView();
+    link();
+    await open('Business');
+    fireEvent.click(row('Business'));
+    row('Business').focus();
+    await heading(/^Business/);
+    const wentOn = movedSinceNow();
+    point('pointerdown', OUTSIDE);
+    await heading('Layered View');
+    point('pointerup', OUTSIDE);
+    await readsSettled();
+    expect(wentOn()).toBe(true);
+  });
+
+  it('is in the linked view the figure for which the Validator shows it, and no other', async () => {
+    const stored = await openView();
+    await storedAndRead(stored, () => {
+      drop('1337', { ...OUTSIDE, ctrlKey: true });
+    });
+    link();
+    await chooseIssue();
+    // Both figures of the concept.
+    expect(handles()).toBeGreaterThan(HANDLES);
+    fireEvent.doubleClick(await screen.findByRole('row', { name: /Client/ }));
+    await waitFor(() => {
+      expect(handles()).toBe(HANDLES);
+    });
+    pressTab('Properties');
+    await heading(/^Client/);
+    expect(await screen.findByRole('tab', { name: 'Appearance' })).toBeTruthy();
   });
 
   it.each([{ linked: false }, { linked: true }])(

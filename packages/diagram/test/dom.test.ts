@@ -1366,6 +1366,24 @@ describe('the own engine, editing: the selection', () => {
     expect(again).toHaveLength(2);
   });
 
+  it('tells so too of a marquee, of a press while it is frozen, and of a press on a handle (#623)', () => {
+    const { diagram, selections, again } = mountEditing();
+    const r2 = { ids: ['r2'], primary: 'r2' };
+    diagram.select(['r2']);
+    fireWith(diagram.svg, 'pointerdown', 480, 20);
+    fireWith(diagram.svg, 'pointermove', 650, 120);
+    fireWith(diagram.svg, 'pointerup', 650, 120);
+    expect(again).toEqual([r2]);
+    diagram.setFrozen(true);
+    click(diagram.svg, 560, 60);
+    expect(again).toEqual([r2, r2]);
+    diagram.setFrozen(false);
+    const { x, y } = scene.objects.find(({ id }) => id === 'r2')?.bounds ?? { x: 0, y: 0 };
+    click(diagram.svg, x, y);
+    expect(again).toEqual([r2, r2, r2]);
+    expect(selections).toEqual([]);
+  });
+
   it('draws a marquee on the background that selects the objects within it, with the tool the connections too', () => {
     const { diagram, feedback } = mountEditing();
     fireWith(diagram.svg, 'pointerdown', 480, 20);
