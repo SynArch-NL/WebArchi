@@ -13,7 +13,7 @@
 
 import type { IssueObject, ValidationIssue, ValidationResponse } from '@webarchi/app-api-client';
 import { defaultName, issueCategories } from '@webarchi/core';
-import { escapeHtml, type Translate } from '@webarchi/texts';
+import { escapeHtml, keyForCount, type Translate } from '@webarchi/texts';
 
 export type IssueLevel = ValidationIssue['level'];
 
@@ -107,9 +107,7 @@ export function issueTexts(issue: ValidationIssue, t: Translate): IssueTexts {
 /** The text of a category row: "Errors (3 items)". */
 export function categoryText(level: IssueLevel, count: number, t: Translate): string {
   const name = t(`validator.categories.${level}`);
-  return count === 1
-    ? t('validator.categoryOne', { name })
-    : t('validator.category', { name, count });
+  return t(keyForCount('validator.category', count), { name, count });
 }
 
 export type IssueColumn = 'type' | 'description' | 'object';

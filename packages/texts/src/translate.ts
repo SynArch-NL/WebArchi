@@ -62,6 +62,22 @@ export function translator<T extends Catalogue>(catalogue: T): Translate<Catalog
   };
 }
 
+/** The keys of the texts with a text of their own for one beside them, `<key>One` (#367). */
+export type CountedTextKey = {
+  [K in TextKey]: `${K}One` extends TextKey ? K : never;
+}[TextKey];
+
+/**
+ * The key of the text for a count, for the translate function of any shell: `<key>One` for one,
+ * and `<key>` for every other number.
+ */
+export function keyForCount<Key extends CountedTextKey>(
+  key: Key,
+  count: number,
+): Key | `${Key}One` {
+  return count === 1 ? `${key}One` : key;
+}
+
 /** A value escaped for HTML, as i18next escapes an interpolated value: `& < > " ' /`. */
 export function escapeHtml(value: string): string {
   return value.replace(
