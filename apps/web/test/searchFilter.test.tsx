@@ -103,13 +103,18 @@ describe('the options of the search filter (#305)', () => {
       ),
     });
     await waitFor(() => {
-      expect(result.current.map(({ label }) => label)).toEqual([
+      expect(result.current.options?.map(({ label }) => label)).toEqual([
         'Branch',
         'Team',
         'Alias',
         'Channel',
       ]);
     });
-    expect(result.current.map(({ checked }) => checked)).toEqual([false, true, false, false]);
+    expect(result.current.options?.map(({ checked }) => checked)).toEqual([
+      false,
+      true,
+      false,
+      false,
+    ]);
   });
 });

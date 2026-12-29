@@ -20,6 +20,7 @@ import { imageUrl, modelImagesQuery, useModel, useModels } from '../api/queries.
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import type { ImageChoice } from '../editing/imageChoice.ts';
 import { NotReadAgain, useKept } from '../KeptContent.tsx';
+import { UntilRead } from '../UntilRead.tsx';
 import styles from './ConfirmDialog.module.css';
 import { useModalDialog } from './useModalDialog.ts';
 
@@ -170,6 +171,8 @@ export function ImageGalleryDialog({
               {c('openFromFile')}
             </li>
           </ul>
+          {/* Without them the list has the open model alone, as if there were no others. */}
+          <UntilRead read={models} failed={(message) => t('library.failed', { message })} />
           <input
             ref={file}
             type="file"

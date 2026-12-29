@@ -11,6 +11,7 @@ import { panelReads } from '../api/panelReads.ts';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
 import { NotReadAgain } from '../KeptContent.tsx';
+import { UntilRead } from '../UntilRead.tsx';
 import styles from './Access.module.css';
 import { useDirectory, useGiveAccess, useGrants, useTakeAccess } from './accessApi.ts';
 
@@ -143,6 +144,14 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
             setChosen(undefined);
           }}
         />
+        {query.length === 0 ? null : (
+          <UntilRead
+            // The answer of another text is another read.
+            key={query}
+            read={directory}
+            failed={(message) => t('admin.users.failed', { message })}
+          />
+        )}
         {query.length > 0 && found.failed === undefined && directory.data !== undefined ? (
           matches.length === 0 ? (
             <p className={styles.muted}>{t('access.noMatches')}</p>

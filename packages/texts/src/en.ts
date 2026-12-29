@@ -566,6 +566,7 @@ export const en = {
       selectAll: 'Select All',
       deselectAll: 'Deselect All',
       noKeys: 'The model has no properties yet.',
+      keysFailed: 'The properties of the model could not be read: {{message}}',
     },
     modelRelations: 'Model Relations:',
     usedInViews: 'Used in Views:',

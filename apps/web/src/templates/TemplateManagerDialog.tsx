@@ -20,6 +20,7 @@ import { messageOf } from '../api/queries.ts';
 import styles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
 import { NotReadAgain } from '../KeptContent.tsx';
+import { UntilRead } from '../UntilRead.tsx';
 import own from './TemplateDialogs.module.css';
 import {
   addTemplateFile,
@@ -49,6 +50,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
   const templates = useTemplates();
   const unanswered = laterFailures(templates);
   const kept = unanswered.length > 0;
+  const unread = templates.data === undefined;
   const [rows, setRows] = useState<Row[] | undefined>(undefined);
   const [removed, setRemoved] = useState<string[]>([]);
   /** The templates added in this dialog, which Cancel deletes again. */
@@ -229,12 +231,18 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
               </li>
             ))}
           </ul>
+          <UntilRead
+            read={templates}
+            reading={t('templates.newModel.loading')}
+            failed={() => t('templates.newModel.failed')}
+          />
           <NotReadAgain dialog unanswered={unanswered} />
           <div className={own.managerButtons}>
             <button
               type="button"
               className={styles.button}
-              disabled={kept || saving}
+              // The copy that a file is added to is made of what was read.
+              disabled={kept || unread || saving}
               onClick={() => fileInput.current?.click()}
             >
               {t('templates.manager.add')}
@@ -263,7 +271,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             onChange={(event) => {
               const [picked] = event.currentTarget.files ?? [];
               event.currentTarget.value = '';
-              if (picked !== undefined && !kept) {
+              if (picked !== undefined && !kept && !unread) {
                 void addFile(picked);
               }
             }}
