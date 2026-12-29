@@ -1,7 +1,7 @@
 {
   "components": { "schemas": {} },
   "info": {
-    "description": "WebArchi application contracts on top of the generic Trilibre API.",
+    "description": "WebArchi application contracts on top of the generic Trilibre API. Others may build on this API, without any guarantee: a change of it is checked with the clients of the WebArchi repository only, its web and its scripts, and may break any other client at any time, without a version or a notice. A client has the rights of the user whom it signs in, and no more.",
     "title": "WebArchi app-api",
     "version": "0.0.0"
   },

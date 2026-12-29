@@ -73,7 +73,7 @@ React Flow is ruled out for this notation (no connections between relationships)
 
 Small helper libraries for an own engine:
 
-- `d3-zoom` (ISC) for pan and zoom;
+- `d3-zoom` (ISC) for pan and zoom, with `d3-selection` (ISC), which it works on: the engine binds the zoom to the drawing through it and uses it for nothing else. The two are all that the engine takes from outside this repository ([ADR-0012](adr/0012-diagram-engine.md));
 - `rbush` (MIT) as a spatial index for hit testing and marquee selection;
 - `elkjs` (`EPL-2.0 OR GPL-3.0-or-later`, as the package declares it; used unmodified as a library; no code of it is copied) for automatic layout: since iteration 14 (version 0.12, added with the user's approval on 2026-10-16), the app-api lays out a generated view with ELK's layered algorithm, since issue #294 in a process of its own, one layout at a time, within a budget of time and of memory (ADR-0014).
 
@@ -85,11 +85,12 @@ Small helper libraries for an own engine:
 | Build | Vite | Fast, standard, works well on Windows. |
 | Docking layout | `dockview` (MIT) | Panels as in Archi (tree, properties, outline, palette). |
 | Model tree | `headless-tree` or `react-arborist` | Virtualised, for models with thousands of nodes. |
+| Long lists | `@tanstack/react-virtual` (MIT; since iteration 7) | Draws only the rows in sight of the model tree, whose behaviour is `headless-tree`'s, and since the touch shell those of its search results and its pickers. No alternative was recorded. |
 | Accessible primitives | React Aria Components (Apache-2.0) | Focus and keyboard management for menus, context menus, and dialogs. In use in the touch shell since its T2 ([ADR-0020](adr/0020-touch-shell.md)): presses that treat touch, mouse, pen, and keyboard alike, menus, popovers, dialogs, and search fields; the classic shell keeps its own. |
 | Server state | TanStack Query | Caching and invalidation of read models. |
 | Editor state and undo | An own command stack (adopting the GEF `Command` pattern) on an immutable model; Immer `produceWithPatches` provides inverse patches. | Undo/redo without a database rollback. The app-api operations remain authoritative. |
 | i18n | Lingui or i18next | Archi's `messages.properties` can be converted. |
-| Markdown in documentation | `markdown-it` with DOMPurify | Archi supports Markdown in documentation fields. The rendered text holds a closed list of tags and attributes and loads no image ([ADR-0022](adr/0022-rendered-documentation.md)). |
+| Markdown in documentation | `markdown-it` with DOMPurify | Archi supports Markdown in documentation fields. The rendered text holds a closed list of tags and attributes and loads no image ([ADR-0022](adr/0022-rendered-documentation.md)). `markdown-it-ins` (MIT) adds the inserted text of Archi's Markdown (`++text++`), which `markdown-it` leaves out; no alternative was recorded. |
 | Styling | CSS Modules with CSS custom properties | Themes and a dark theme, like the Archi themes, without a heavy CSS framework. |
 
 A generic form layer such as JSON Forms adds little here. Properties panels follow directly from the metamodel metadata per concept type.
@@ -106,6 +107,7 @@ A generic form layer such as JSON Forms adds little here. Properties panels foll
 | RDF | N3.js for Turtle; `shacl-engine` in the same version as Trilibre on `main` (currently 1.1.3) | Validate assets and mapped models already in unit tests, without Docker, with the same engine as production. No check compares the version with Trilibre `main`: a dependency update follows Trilibre's `package-lock.json`, its transitive versions included, with an override in `pnpm-workspace.yaml` where `shacl-engine`'s range would take a newer one (rdf-validation, ADR-0007), and with Trilibre's own override of `htmlparser2`, whose version 10 takes a `domutils` with known advisories (#661). |
 | CSV | an own reader and writer in `packages/exchange` (since iteration 17), where `csv-parse` and `csv-stringify` were planned | Archi's import depends on how Apache Commons CSV reads (the delimiter found through one particular error, `#` comments, white space after a quoted field), and its export quotes every field with its own Excel rules; both are a few dozen lines to port exactly. |
 | Regular expressions | `re2js` (MIT, pure JavaScript; since iteration 7) for the search of the model tree, in RE2's syntax | RE2 matches in linear time, so a pattern from a request cannot hold the app-api up, as one in JavaScript's own engine can; it has no backreferences or lookaround, which the search refuses ([ADR-0011](adr/0011-read-models-over-healthydata.md), "Search"). |
+| Single sign-on | `openid-client` (MIT, on `oauth4webapi`), in the app-api since iteration 20b | It implements the authorization code flow with PKCE and the checks of the tokens; the app-api fetches the provider's discovery document itself. Chosen over `oauth4webapi` alone and over an implementation of our own (decision 10.9 of [end-user-authentication-plan.md, §10.4](end-user-authentication-plan.md)). |
 | Logging and tracing | pino (built into Fastify), a `Server-Timing` header, and later OpenTelemetry | Read model performance visible from day one. |
 
 ## 6. Testing and quality
@@ -120,6 +122,8 @@ A generic form layer such as JSON Forms adds little here. Properties panels foll
 | knip | Find unused code and dependencies. |
 | ESLint with typescript-eslint (type-aware), plus Prettier | Including `no-floating-promises`, essential in an async orchestration layer. |
 | Testcontainers (optional) | Isolated integration tests on temporary ports in CI. The fixed smoke stack stays for flows. |
+| `happy-dom` and `jsdom` (both MIT) | The DOM of the component tests. `happy-dom` is the one of the web's tests and of the diagram engine's; why it and not `jsdom` was not recorded. `jsdom` stands beside it for the tests in which DOMPurify runs, as DOMPurify sanitises wrongly in `happy-dom`: it keeps a `<script>` (`apps/web/test/markdown.test.ts`), and for one of hostile text, as its parser follows the browsers' own algorithm (`apps/web/test/outlineHostile.test.tsx`). |
+| `jose` (MIT) | Makes the keys and signs the tokens of the mock provider of OpenID Connect (`packages/oidc-mock`), which the tests and the smoke stack use. The app-api has it as a dependency of `openid-client` only. No alternative was recorded. |
 | autocannon (MIT) | API performance budgets. |
 
 Visual comparison with Archi exports: pixel diffs differ because of font rendering. We therefore compare the geometry (bounds from the SVG DOM against the model) exactly, and images with a tolerance. Our own renderer's drawings are not compared as images: since issue #293 they are frozen as SVG markup, reviewed, and compared in `pnpm check` (`docs/testing.md`, "The frozen drawings"), so the only golden images are Archi's, in the comparison by hand.
@@ -130,6 +134,21 @@ Visual comparison with Archi exports: pixel diffs differ because of font renderi
 - **TypeScript project references** (`tsc -b`) for incremental type checks. Only add Turborepo when tasks become noticeably slow.
 - **No build step for Node code:** Node 24 runs the TypeScript sources of the app-api, the semantic installation, and the workspace packages directly (type stripping). The code therefore uses erasable syntax only (`erasableSyntaxOnly`) and `.ts` import extensions; `pnpm typecheck` does the type checking. The workspace packages export their TypeScript sources, so the app-api, the web app (through Vite), and the tests share one source without a package build. Only the web app is bundled.
 - Pin versions through `.nvmrc`/`engines` and `packageManager`; `.gitattributes` with `eol=lf`; Renovate for dependency updates.
+- **What is pinned, and who updates it** (the owner, 2026-12-29, issue #312: recorded as it works now). Every update is made by hand, through an issue and a pull request, and nothing reports a newer version as such: Renovate is [#92](https://github.com/SynArch-NL/WebArchi/issues/92). An advisory against an npm package does come to notice: the daily run of CI (`pnpm audit:dependencies`) fails on one against a production dependency and names the others, and GitHub's Dependabot has reported one too (#528). Fixed base images, with a routine for their updates, are part of [#319](https://github.com/SynArch-NL/WebArchi/issues/319).
+
+  | What | Where it stands | What decides the version |
+  | --- | --- | --- |
+  | npm packages | `pnpm-lock.yaml` | Fixed. |
+  | Node.js of local work and of CI | `.nvmrc` | Fixed to a minor version. |
+  | Node.js of the images | `node:24-bookworm-slim` in the Dockerfiles | Follows major version 24, apart from `.nvmrc`. |
+  | nginx | `nginx:stable-alpine` in `apps/web/Dockerfile` | Follows nginx's stable releases. |
+  | PostgreSQL | `postgres:16-alpine` in `infra/docker/postgres.Dockerfile` and the compose files | Follows major version 16, as Trilibre's own stack does. A next one needs a migration of the data, as a step of its own (`AGENTS.md`). |
+  | step-ca and step-cli | `infra/docker/ca.Dockerfile`; `infra/docker/cert-sidecar.Dockerfile`, the compose files, and `scripts/lib/pki.mjs` | Fixed, to the releases of Trilibre's own stack. The places of step-cli move together. |
+  | lego | `infra/docker/acme-sidecar.Dockerfile` | Fixed to a release of version 4: version 5 has another command line. |
+  | mailpit, of the smoke stack only | `infra/docker/docker-compose.test.yml` | Fixed. |
+  | Archi and Ubuntu, of the drawing of Archi's images only | `scripts/archi-images/Dockerfile` | Archi fixed, with its checksum; Ubuntu follows 24.04. |
+
+  The stack scripts build without `--pull`, and a stack reports the revisions that it runs, not its images. So two builds of one commit can stand on different releases of Node.js, nginx, or PostgreSQL.
 - **ADRs** in `docs/adr/` (light MADR format) for the decisions that touch the architecture, a contract, security, or the long-term direction; a fixed format keeps them traceable. The ADR index in `docs/adr/README.md` is the entry point for every decision.
 
 ## 8. Stack summary

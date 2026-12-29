@@ -43,6 +43,7 @@ import {
   type AnyDiagramModel,
 } from '@webarchi/core';
 import type { Point } from '@webarchi/notation';
+import { keyForCount } from '@webarchi/texts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -1481,7 +1482,7 @@ export function TouchView({
             label={
               one
                 ? t('touch.edit.actionsOf', { name: selectionName })
-                : t('touch.edit.actionsOfSeveral', { count: selectedIds.length })
+                : t('touch.edit.actionsOfSelection', { count: selectedIds.length })
             }
             actions={barEntries()}
             onAction={(id, client) => {
@@ -1505,11 +1506,9 @@ export function TouchView({
           <button
             type="button"
             className={cls('validatorCount', sheetBeside ? 'validatorBeside' : undefined)}
-            aria-label={
-              validatorCount.count === 1
-                ? t('touch.validator.countOne')
-                : t('touch.validator.count', { count: validatorCount.count })
-            }
+            aria-label={t(keyForCount('touch.validator.count', validatorCount.count), {
+              count: validatorCount.count,
+            })}
             onClick={onValidator}
           >
             <ClassIcon
@@ -1545,7 +1544,7 @@ export function TouchView({
             : menu.of === 'selection'
               ? one
                 ? selectionName
-                : t('touch.edit.actionsOfSeveral', { count: selectedIds.length })
+                : t('touch.edit.actionsOfSelection', { count: selectedIds.length })
               : t(`touch.edit.${menu.of}`)
         }
         entries={

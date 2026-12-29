@@ -120,6 +120,7 @@ import {
   type Scene,
   type SceneObject,
 } from '@webarchi/notation';
+import { keyForCount } from '@webarchi/texts';
 import type { TFunction } from 'i18next';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
@@ -1013,10 +1014,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   };
   /** Says that the edits of the view behind a refused one were not made, in one message. */
   const noticeDropped = (count: number) => {
-    if (count === 1) {
-      editing.notice(t('editing.laterDroppedOne'));
-    } else if (count > 1) {
-      editing.notice(t('editing.laterDropped', { count }));
+    if (count > 0) {
+      editing.notice(t(keyForCount('editing.laterDropped', count), { count }));
     }
   };
   /**

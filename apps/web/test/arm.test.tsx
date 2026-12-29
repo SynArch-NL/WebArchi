@@ -95,6 +95,9 @@ describe('the ARM dialog', () => {
     const onDone = vi.fn();
     render(<ArmDialog plan={plan} onDone={onDone} />);
     const dialog = screen.getByRole('dialog', { name: 'New Relationships' });
+    expect(dialog.textContent).toContain(
+      "Select a relationship type if you wish to create new relationships between 'Client' and the following elements.",
+    );
     const ofRole = within(dialog).getByRole('combobox', { name: 'Relationship of Insurant' });
     const ofBroker = within(dialog).getByRole('combobox', { name: 'Relationship of Broker' });
     expect((ofRole as HTMLSelectElement).selectedOptions[0]?.textContent).toBe(

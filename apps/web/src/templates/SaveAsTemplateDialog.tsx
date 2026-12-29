@@ -13,6 +13,7 @@
 // tree, where Archi numbers them in the order of the model's contents.
 
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { keyForCount } from '@webarchi/texts';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -262,7 +263,10 @@ export function SaveAsTemplateDialog({
       </fieldset>
       {saving ? (
         <p role="status">
-          {t('templates.save.saving', { done: String(phase.done), total: String(phase.total) })}
+          {t(keyForCount('templates.save.saving', phase.total), {
+            done: String(phase.done),
+            total: String(phase.total),
+          })}
         </p>
       ) : null}
     </ConfirmDialog>
