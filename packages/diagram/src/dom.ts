@@ -436,12 +436,19 @@ export interface Diagram {
   destroy(): void;
 }
 
+/** The size of a handle, in pixels. The source of the value was not recorded (#312). */
 const HANDLE = 6;
-/** How close, in pixels, a moved bendpoint comes to the line of its neighbours before it goes. */
+/**
+ * How close, in pixels, a moved bendpoint comes to the line of its neighbours before it goes (GEF's
+ * BendpointEditPolicy). The source of the value was not recorded (#312).
+ */
 const STRAIGHT_TOLERANCE = 7;
 /** How far, in pixels, a press on the background may move and still count as a click. */
 const CLICK_TOLERANCE = 3;
-/** How close, in pixels, an edge comes to a guide before it snaps (GEF's SnapToGeometry). */
+/**
+ * How close, in pixels, an edge comes to a guide before it snaps (GEF's SnapToGeometry). The source
+ * of the value was not recorded (#312).
+ */
 const GUIDE_THRESHOLD = 5;
 /** How long the arrow keys rest before their moves are one change. */
 export const NUDGE_REST_MS = 400;
