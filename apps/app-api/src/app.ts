@@ -148,7 +148,14 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
       info: {
         title: 'WebArchi app-api',
         version: '0.0.0',
-        description: 'WebArchi application contracts on top of the generic Trilibre API.',
+        // What an author of another client may count on, decided by the owner on 2026-12-29 (#312;
+        // docs/adr/0016-end-user-authentication-and-https.md).
+        description:
+          'WebArchi application contracts on top of the generic Trilibre API. Others may build on ' +
+          'this API, without any guarantee: a change of it is checked with the clients of the ' +
+          'WebArchi repository only, its web and its scripts, and may break any other client at ' +
+          'any time, without a version or a notice. A client has the rights of the user whom it ' +
+          'signs in, and no more.',
       },
     },
   });

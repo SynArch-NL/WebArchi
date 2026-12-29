@@ -36,7 +36,13 @@ const NORTH = 1;
 const SOUTH = 4;
 const WEST = 8;
 const EAST = 16;
+/** Archi's own (`setLabelLocator`). */
 const GAP = 5;
+/**
+ * Along and beside the line at an end (draw2d's ConnectionEndpointLocator). Archi's image of the
+ * formatting model's connections shows both (`formatting/id-view-connections.png` of
+ * tests/gui/fixtures/archi-images/); how they were first found was not recorded (#312).
+ */
 const ALONG = 14;
 const BESIDE = 4;
 

@@ -12,7 +12,9 @@
 //
 // Rebuilt from their behaviour, without the code of Eclipse draw2d (EPL-2.0): the polyline and
 // polygon decorations (the triangle (0,0) (-1,1) (-1,-1) at scale 7 by 3, turned along the last
-// segment of the line), and the dashes of a polyline.
+// segment of the line), and the dashes of a polyline. Archi's image of the kitchen sink's viewpoint
+// view shows the size of the triangle, 7 long and 3 to each side (`kitchen-sink/id-view-viewpoint.png`
+// of tests/gui/fixtures/archi-images/); how it was first found was not recorded (#312).
 
 import type { Point } from './geometry.ts';
 import { svgElement, svgNumber, type SvgElement } from './svg.ts';
