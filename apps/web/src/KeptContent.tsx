@@ -23,8 +23,11 @@
 // itself. It leaves the focus where it was at a press, so that a field goes on being typed in. When the
 // keys took the focus to it, the focus stays at the place of the note as that goes, and the keys go on
 // from there. It is not given to a control: the answer may come at any moment, and a second Enter on the
-// button would then submit a dialog or go into a text. Without a connection the browser makes the read
-// itself once it is back, so the note says so and has no button then.
+// button would then submit a dialog or go into a text. Nor does an Enter there go to the dialog around it,
+// as the gallery of images takes one from anywhere for its OK. Without a connection the browser makes the
+// read itself once it is back, so the note says so and has no button then.
+//
+// What was never read has no content to keep: `UntilRead.tsx` says so in its place, with the same button.
 
 import { onlineManager, useIsFetching, useQueryClient, type Query } from '@tanstack/react-query';
 import {
@@ -125,14 +128,16 @@ function useRoomForNote(note: RefObject<HTMLElement | null>, message: string | u
   }, [note, message]);
 }
 
-/** Makes the reads that failed with these again. */
-function ReadAgain({ failures }: { readonly failures: readonly Error[] }) {
+/** The button Read Again of a note, which leaves the focus where it was at a press. */
+export function ReadAgainButton({
+  reading,
+  onPress,
+}: {
+  /** Whether the read is under way, so that a press does nothing. */
+  readonly reading: boolean;
+  readonly onPress: () => void;
+}) {
   const { t } = useTranslation();
-  const client = useQueryClient();
-  const failed = {
-    predicate: ({ state }: Query) => state.error !== null && failures.includes(state.error),
-  };
-  const reading = useIsFetching(failed) > 0;
   return (
     <button
       type="button"
@@ -143,7 +148,7 @@ function ReadAgain({ failures }: { readonly failures: readonly Error[] }) {
       }}
       onClick={() => {
         if (!reading) {
-          void client.refetchQueries(failed);
+          onPress();
         }
       }}
     >
@@ -152,34 +157,60 @@ function ReadAgain({ failures }: { readonly failures: readonly Error[] }) {
   );
 }
 
+/** Makes the reads that failed with these again. */
+function ReadAgain({ failures }: { readonly failures: readonly Error[] }) {
+  const client = useQueryClient();
+  const failed = {
+    predicate: ({ state }: Query) => state.error !== null && failures.includes(state.error),
+  };
+  return (
+    <ReadAgainButton
+      reading={useIsFetching(failed) > 0}
+      onPress={() => {
+        void client.refetchQueries(failed);
+      }}
+    />
+  );
+}
+
 const whenOnline = (changed: () => void) => onlineManager.subscribe(changed);
 const isOnline = () => onlineManager.isOnline();
+/** Whether the browser is online; while it is not, it holds every read and makes it itself later. */
+export const useOnline = (): boolean => useSyncExternalStore(whenOnline, isOnline);
 
-function Note({ failures }: { readonly failures: readonly Error[] }) {
+/** What is told of a read that failed, with its button, which keeps the place of the focus as it goes. */
+export function ReadNote({
+  text,
+  button,
+  atEdge = false,
+  className,
+}: {
+  /** What is told; nothing once it is read. */
+  readonly text: string | undefined;
+  readonly button: ReactNode;
+  /** Whether it lies at the lower edge of what scrolls, over the content. */
+  readonly atEdge?: boolean;
+  readonly className: string | undefined;
+}) {
   const { t } = useTranslation();
-  const online = useSyncExternalStore(whenOnline, isOnline);
   const note = useRef<HTMLDivElement>(null);
   /** Whether the focus is at the note, which then keeps its place until the focus leaves. */
   const [focused, setFocused] = useState(false);
-  const [error] = failures;
-  const byButton = online && error !== OFFLINE;
-  const message =
-    error === undefined ? undefined : byButton ? messageOf(error) : t('session.offline');
-  useRoomForNote(note, message);
-  const button = message !== undefined && byButton;
+  useRoomForNote(note, atEdge ? text : undefined);
+  const withButton = text !== undefined && button !== undefined;
   useLayoutEffect(() => {
     // The button that had the focus is gone.
-    if (focused && !button && note.current?.contains(document.activeElement) === false) {
+    if (focused && !withButton && note.current?.contains(document.activeElement) === false) {
       note.current.focus({ preventScroll: true });
     }
-  }, [focused, button]);
-  return message === undefined && !focused ? null : (
+  }, [focused, withButton]);
+  return text === undefined && !focused ? null : (
     <div
       ref={note}
       tabIndex={focused ? -1 : undefined}
-      {...(message === undefined
+      {...(text === undefined
         ? { className: styles.gone, role: 'group', 'aria-label': t('app.wasReadAgain') }
-        : { className: styles.note })}
+        : { className })}
       onFocus={() => {
         setFocused(true);
       }}
@@ -187,14 +218,39 @@ function Note({ failures }: { readonly failures: readonly Error[] }) {
         // At a change to another window the element keeps the focus of the page.
         setFocused(currentTarget.contains(document.activeElement));
       }}
+      onKeyDown={(event) => {
+        // It is for the button, or for nothing.
+        if (event.key === 'Enter') {
+          event.stopPropagation();
+        }
+      }}
     >
-      {message === undefined ? null : (
+      {text === undefined ? null : (
         <>
-          <p role="alert">{t('app.notReadAgain', { message })}</p>
-          {button ? <ReadAgain failures={failures} /> : null}
+          <p role="alert">{text}</p>
+          {button}
         </>
       )}
     </div>
+  );
+}
+
+function Note({ failures }: { readonly failures: readonly Error[] }) {
+  const { t } = useTranslation();
+  const online = useOnline();
+  const [error] = failures;
+  const byButton = online && error !== OFFLINE;
+  return (
+    <ReadNote
+      text={
+        error === undefined
+          ? undefined
+          : t('app.notReadAgain', { message: byButton ? messageOf(error) : t('session.offline') })
+      }
+      button={byButton ? <ReadAgain failures={failures} /> : undefined}
+      atEdge
+      className={styles.note}
+    />
   );
 }
 

@@ -59,6 +59,7 @@ import { useOwners } from '../../model/owners.ts';
 import { sameTarget } from '../../model/propertyEdits.ts';
 import { usePropertyIds } from '../../model/propertyIds.ts';
 import { focusIsFree, focusNow } from '../../focusMoves.ts';
+import { UntilRead, type FirstRead } from '../../UntilRead.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
 
@@ -660,8 +661,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       )}
       {adding ? (
         <AddMultipleDialog
-          keys={keys.data?.keys ?? []}
-          unanswered={laterFailures(keys)}
+          read={keys}
           onAdd={(chosenKeys, unique) => {
             setAdding(false);
             apply(t('editing.labels.addProperties'), addKeys(owners, chosenKeys, unique));
@@ -678,22 +678,23 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
 /**
  * New Multiple... (UserPropertiesKeySelectionDialog): the keys of the model to check, Select All
  * and Deselect All, and Add Selected, Add Unique (only the keys an object does not have), or
- * Cancel. Without keys in the model, nothing can be added.
+ * Cancel. Without keys in the model, nothing can be added; nor before they are read, or when they
+ * could not be, which the dialog says in their place (#562).
  */
 export function AddMultipleDialog({
-  keys,
-  unanswered,
+  read,
   onAdd,
   onCancel,
 }: {
-  keys: readonly string[];
-  /** Why the keys could not be read again. */
-  unanswered?: readonly Error[];
+  /** The keys of the model. */
+  read: FirstRead<{ readonly keys: readonly string[] }>;
   onAdd: (keys: readonly string[], unique: boolean) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const kept = useKept(unanswered);
+  const unanswered = laterFailures(read);
+  const waits = useKept(unanswered) || read.data === undefined;
+  const keys = read.data?.keys ?? [];
   const modal = useModalDialog(onCancel);
   const titleId = useId();
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
@@ -704,7 +705,12 @@ export function AddMultipleDialog({
         {t('properties.table.addMultipleTitle')}
       </h2>
       <p>{t('properties.table.addMultipleMessage')}</p>
-      {keys.length === 0 ? (
+      <UntilRead
+        read={read}
+        reading={t('managers.properties.loading')}
+        failed={(message) => t('properties.table.keysFailed', { message })}
+      />
+      {read.data === undefined ? null : keys.length === 0 ? (
         <p className={styles.muted}>{t('properties.table.noKeys')}</p>
       ) : (
         <ul className={styles.keyList}>
@@ -713,7 +719,7 @@ export function AddMultipleDialog({
               <label>
                 <input
                   type="checkbox"
-                  disabled={kept}
+                  disabled={waits}
                   checked={checked.has(key)}
                   onChange={(event) => {
                     const next = new Set(checked);
@@ -736,7 +742,7 @@ export function AddMultipleDialog({
         <button
           type="button"
           className={styles.tool}
-          disabled={kept}
+          disabled={waits}
           onClick={() => {
             setChecked(new Set(keys));
           }}
@@ -746,7 +752,7 @@ export function AddMultipleDialog({
         <button
           type="button"
           className={styles.tool}
-          disabled={kept}
+          disabled={waits}
           onClick={() => {
             setChecked(new Set());
           }}
@@ -757,7 +763,7 @@ export function AddMultipleDialog({
         <button
           type="button"
           className={styles.tool}
-          disabled={kept || keys.length === 0}
+          disabled={waits || keys.length === 0}
           onClick={() => {
             onAdd(chosen, false);
           }}
@@ -767,7 +773,7 @@ export function AddMultipleDialog({
         <button
           type="button"
           className={styles.tool}
-          disabled={kept || keys.length === 0}
+          disabled={waits || keys.length === 0}
           onClick={() => {
             onAdd(chosen, true);
           }}

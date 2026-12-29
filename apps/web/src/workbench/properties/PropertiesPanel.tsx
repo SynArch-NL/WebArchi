@@ -500,7 +500,7 @@ function useConceptSheet(conceptId: string, classFields: boolean): SheetResult {
             <DocumentationField text={data.documentation} version={data.version} />
             <SpecializationField
               conceptType={data.type}
-              profile={data.specializations[0]?.id ?? ''}
+              own={data.specializations}
               version={data.version}
             />
             {data.accessType === undefined || !classFields ? null : (
@@ -638,22 +638,23 @@ function PurposeField({ text, version }: { text: string; version: string }) {
  */
 function SpecializationField({
   conceptType,
-  profile,
+  own,
   version,
 }: {
   conceptType: string;
-  profile: string;
+  /** The specializations of the concept, of which the field shows the first. */
+  own: readonly { readonly id: string; readonly name: string }[];
   version: string;
 }) {
   const { t } = useTranslation();
   const workbench = useWorkbench();
   const model = useModel(workbench.modelId);
   const edit = useEditSelection(workbench);
-  const profiles = specializationsOf(model.data?.profiles, conceptType);
+  const profiles = specializationsOf(model.data?.profiles, conceptType, own);
   return (
     <SelectField
       label={t('properties.specialization')}
-      value={profile}
+      value={own[0]?.id ?? ''}
       options={[
         { value: '', label: t('properties.none') },
         ...profiles.map((each) => ({ value: each.id, label: each.name })),

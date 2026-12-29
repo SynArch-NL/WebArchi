@@ -17,17 +17,28 @@
   font-size: 0.875rem;
 }
 
+/* In the place of a list that could not be read at all (UntilRead.tsx, #562). */
+.unread {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--color-error);
+}
+
 /* The place of a note that went while its button had the focus, which stays there. */
 .gone {
   position: absolute;
 }
 
 .note:focus,
+.unread:focus,
 .gone:focus {
   outline: none;
 }
 
-.note p {
+.note p,
+.unread p {
   flex: 1 1 12rem;
   min-width: 0;
   margin: 0;

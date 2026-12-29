@@ -31,6 +31,7 @@ import {
   useSpecializationOptions,
   type FilterOption,
   type FilterProps,
+  type ReadOptions,
 } from '../model/searchFilter.ts';
 import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
@@ -320,6 +321,27 @@ function PropertyKeys({ modelId, ...props }: FilterProps & { modelId: string }) 
   const { options, error } = usePropertyKeyOptions(modelId, props, open);
   return (
     <Group title={t('workbench.search.properties')} onToggle={setOpen}>
+      <OfModel options={options} error={error} none={t('workbench.search.noProperties')} />
+    </Group>
+  );
+}
+
+/** The model's specializations. */
+function Specializations({ modelId, ...props }: FilterProps & { modelId: string }) {
+  const { t } = useTranslation();
+  const { options, error } = useSpecializationOptions(modelId, props);
+  return (
+    <Group title={t('workbench.search.specializations')}>
+      <OfModel options={options} error={error} none={t('workbench.search.noSpecializations')} />
+    </Group>
+  );
+}
+
+/** What the model has as options, why they could not be read, that it has none, or that it is read. */
+function OfModel({ options, error, none }: ReadOptions & { none: string }) {
+  const { t } = useTranslation();
+  return (
+    <>
       {error === undefined ? null : (
         <p role="alert" className={cls('error', 'pickerNote')}>
           {error}
@@ -329,27 +351,10 @@ function PropertyKeys({ modelId, ...props }: FilterProps & { modelId: string }) 
         <Checks options={options} />
       ) : error === undefined ? (
         <p className={cls('muted', 'pickerNote')}>
-          {t(
-            options === undefined ? 'workbench.search.searching' : 'workbench.search.noProperties',
-          )}
+          {options === undefined ? t('workbench.search.searching') : none}
         </p>
       ) : null}
-    </Group>
-  );
-}
-
-/** The model's specializations. */
-function Specializations({ modelId, ...props }: FilterProps & { modelId: string }) {
-  const { t } = useTranslation();
-  const options = useSpecializationOptions(modelId, props);
-  return (
-    <Group title={t('workbench.search.specializations')}>
-      {options.length === 0 ? (
-        <p className={cls('muted', 'pickerNote')}>{t('workbench.search.noSpecializations')}</p>
-      ) : (
-        <Checks options={options} />
-      )}
-    </Group>
+    </>
   );
 }
 
