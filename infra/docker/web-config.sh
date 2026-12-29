@@ -1,6 +1,6 @@
 #!/bin/sh
 # The web's nginx settings from its environment (apps/web/Dockerfile; infra/docker/web-entrypoint.sh
-# runs it at every start), written into the directory of the first argument (/etc/nginx in the
+# runs it at every start), written into the directory of the first argument (/run/webarchi in the
 # container) for apps/web/nginx.conf to include:
 #
 #   hsts-hosts.conf       the one DNS name whose answers carry Strict-Transport-Security
@@ -32,7 +32,7 @@
 #                               app-api's own limits; apps/web/nginx.conf makes it of the address.
 set -eu
 
-dir="${1:-/etc/nginx}"
+dir="${1:-/run/webarchi}"
 host="${WEBARCHI_WEB_HSTS_HOST:-}"
 max_age="${WEBARCHI_WEB_HSTS_MAX_AGE:-86400}"
 proxies="${WEBARCHI_WEB_TRUSTED_PROXY:-}"

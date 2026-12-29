@@ -172,9 +172,9 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
       'COPY infra/docker/web-config.sh /pki/web-config.sh',
     );
     expect(read('infra/docker/web-entrypoint.sh')).toContain(
-      '/bin/sh /pki/web-config.sh /etc/nginx',
+      'SETTINGS=/run/webarchi\nmkdir -p "$SETTINGS"\n/bin/sh /pki/web-config.sh "$SETTINGS"\n',
     );
-    expect(read('apps/web/nginx.conf')).toContain('include /etc/nginx/real-ip.conf;');
+    expect(read('apps/web/nginx.conf')).toContain('include /run/webarchi/real-ip.conf;');
     const smoke = read('infra/docker/docker-compose.test.yml');
     expect(composeValue(composeService(smoke, 'web') ?? '', 'WEBARCHI_WEB_TRUSTED_PROXY')).toBe(
       '127.0.0.1',
@@ -286,7 +286,7 @@ describe("the headers of the web's answers (apps/web/nginx.conf, #303)", () => {
     expect(source('$hsts_of_host')).toBe('$host');
     expect(mapped('$hsts_of_host')).toEqual({
       default: '',
-      include: '/etc/nginx/hsts-hosts.conf',
+      include: '/run/webarchi/hsts-hosts.conf',
     });
     expect(source('$cache_control')).toBe('$https $uri');
     // In this order, as the first pattern that fits counts.
@@ -321,7 +321,7 @@ describe("the headers of the web's answers (apps/web/nginx.conf, #303)", () => {
     expect(source('$content_security_policy')).toBe('$upstream_http_content_security_policy');
     expect(
       named('include').map(({ args, within }) => [args[0], within.at(-1)?.args[1]]),
-    ).toContainEqual(['/etc/nginx/frame-ancestors.conf', '$frame_ancestors']);
+    ).toContainEqual(['/run/webarchi/frame-ancestors.conf', '$frame_ancestors']);
     // Their own nosniff goes, as nginx sends one with every answer.
     expect(named('proxy_hide_header').map(({ args }) => args)).toEqual([
       ['X-Content-Type-Options'],
@@ -430,7 +430,7 @@ describe("the headers of the web's answers (apps/web/nginx.conf, #303)", () => {
   it("answer a refused call of the session routes in the app-api's error shape", () => {
     const inSession = conf.filter(({ within }) => within.at(-1)?.args[0] === '/api/session');
     expect(inSession.map(({ name, args }) => [name, ...args])).toEqual([
-      ['include', '/etc/nginx/session-limit.conf'],
+      ['include', '/run/webarchi/session-limit.conf'],
       ['limit_req_status', '429'],
       ['limit_req_log_level', 'warn'],
       ['error_page', '429', '@too_many_attempts'],

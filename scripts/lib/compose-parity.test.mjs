@@ -117,7 +117,7 @@ const LISTED = {
  * @type {Readonly<Record<keyof typeof COMPOSE_STACKS, string>>}
  */
 const PRODUCTION_AT_LISTED = {
-  preview: 'c24f641cd154bc57',
+  preview: '6167e37e622cee67',
   smoke: 'a78427166fdbfd7e',
 };
 
