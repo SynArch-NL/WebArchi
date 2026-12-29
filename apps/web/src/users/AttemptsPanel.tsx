@@ -21,6 +21,7 @@ import styles from '../Screen.module.css';
 import { currentPasswordMessage } from '../session/CurrentPassword.tsx';
 import sessionStyles from '../session/Session.module.css';
 import { useSessionUser } from '../session/SessionGate.tsx';
+import { UntilRead, type FirstRead } from '../UntilRead.tsx';
 import { OwnAccountConfirmation } from './OwnAccountConfirmation.tsx';
 import { useLinkIdentity } from './usersApi.ts';
 
@@ -40,11 +41,14 @@ function addressOf(
 /** "Link to User...": the user chosen from those who may sign in. */
 export function LinkAttemptDialog({
   attempt,
+  read,
   users,
   onClose,
   onLinked,
 }: {
   readonly attempt: AttemptRecord;
+  /** The read of the users, which the screen makes. */
+  readonly read: FirstRead;
   readonly users: readonly DirectoryEntry[];
   readonly onClose: () => void;
   readonly onLinked: (user: DirectoryEntry) => void;
@@ -53,6 +57,10 @@ export function LinkAttemptDialog({
   const select = useRef<HTMLSelectElement>(null);
   const titleId = useId();
   const [userId, setUserId] = useState(users[0]?.id ?? '');
+  // The first one is chosen to begin with, also when the users are read only now.
+  if (userId === '' && users[0] !== undefined) {
+    setUserId(users[0].id);
+  }
   const [currentPassword, setCurrentPassword] = useState('');
   const own = useSessionUser()?.id === userId;
   const link = useLinkIdentity();
@@ -114,6 +122,11 @@ export function LinkAttemptDialog({
             ))}
           </select>
         </label>
+        <UntilRead
+          read={read}
+          reading={t('admin.users.loading')}
+          failed={(message) => t('admin.users.failed', { message })}
+        />
         {own ? (
           <OwnAccountConfirmation value={currentPassword} onChange={setCurrentPassword} />
         ) : null}

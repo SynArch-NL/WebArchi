@@ -32,6 +32,7 @@ import { thumbnailNumbers, thumbnailScale } from '../src/templates/thumbnails.ts
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { gate } from './gate.ts';
+import { refused } from './mocks/handlers.ts';
 import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
@@ -159,6 +160,16 @@ describe('New Model From Template', () => {
     const file = new File(['PK'], 'x.architemplate');
     fireEvent.change(screen.getByLabelText('Open Template'), { target: { files: [file] } });
     expect(props.onOpenFile).toHaveBeenCalledWith(file);
+  });
+
+  it('says why the templates could not be read (#562)', async () => {
+    server.use(
+      http.get('*/api/templates', () => refused(503, 'Unavailable', 'The app-api is starting')),
+    );
+    renderGallery();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'The templates could not be read: The app-api is starting',
+    );
   });
 
   it('says so when there are no templates', async () => {

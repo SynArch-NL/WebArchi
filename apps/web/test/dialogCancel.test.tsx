@@ -29,6 +29,7 @@ import { IdentitiesDialog } from '../src/users/IdentitiesDialog.tsx';
 import { SetPasswordDialog } from '../src/users/SetPasswordDialog.tsx';
 import { UserDialog } from '../src/users/UserDialog.tsx';
 import { ShownPasswordDialog } from '../src/users/usersScreen.tsx';
+import type { FirstRead } from '../src/UntilRead.tsx';
 import { AddMultipleDialog } from '../src/workbench/properties/PropertiesTab.tsx';
 import { MODEL_ID } from './fixtures/archisurance.ts';
 import { ISSUER } from './fixtures/sso.ts';
@@ -62,6 +63,14 @@ const editing = (dialog: ReactElement) => (
     {dialog}
   </EditingProvider>
 );
+
+/** A read that is answered. */
+const readOf = <Data extends object>(data: Data): FirstRead<Data> => ({
+  data,
+  error: null,
+  fetchStatus: 'idle',
+  refetch: nothing,
+});
 
 /** The modal dialogs of each file, by their components, with the Cancel that a test gives them. */
 const DIALOGS: Record<string, Record<string, (cancel: () => void) => ReactElement>> = {
@@ -117,6 +126,7 @@ const DIALOGS: Record<string, Record<string, (cancel: () => void) => ReactElemen
   'users/AttemptsPanel.tsx': {
     LinkAttemptDialog: (cancel) => (
       <LinkAttemptDialog
+        read={readOf({})}
         attempt={ATTEMPT}
         users={[milaRecord]}
         onClose={cancel}
@@ -144,7 +154,7 @@ const DIALOGS: Record<string, Record<string, (cancel: () => void) => ReactElemen
   },
   'workbench/properties/PropertiesTab.tsx': {
     AddMultipleDialog: (cancel) => (
-      <AddMultipleDialog keys={['a', 'b']} onAdd={nothing} onCancel={cancel} />
+      <AddMultipleDialog read={readOf({ keys: ['a', 'b'] })} onAdd={nothing} onCancel={cancel} />
     ),
   },
 };

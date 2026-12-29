@@ -142,11 +142,14 @@ export function filterOptions({ filter, onChange }: FilterProps, t: TFunction): 
   };
 }
 
-/** The property keys of the model as options, and what their read says; neither while it reads. */
-export interface PropertyKeyOptions {
-  /** The keys read last; none before the first read. */
+/**
+ * What the model has as options, such as its property keys, and what their read says; neither while it
+ * reads, so that a group does not say that the model has none before it is known (#562).
+ */
+export interface ReadOptions {
+  /** The options read last; none before the first read. */
   readonly options: readonly FilterOption[] | undefined;
-  /** Why the last read failed, which a group shows above the keys that it has. */
+  /** Why the last read failed, which a group shows above the options that it has. */
   readonly error: string | undefined;
 }
 
@@ -159,7 +162,7 @@ export function usePropertyKeyOptions(
   modelId: string,
   { filter, onChange }: FilterProps,
   open: boolean,
-): PropertyKeyOptions {
+): ReadOptions {
   const keys = useQuery({ ...propertyKeysQuery(modelId), enabled: open });
   return {
     error: keys.error?.message,
@@ -176,14 +179,18 @@ export function usePropertyKeyOptions(
 
 /**
  * The specializations of the model as options: those of elements first, then those of relationships,
- * each by name, as Archi lists them.
+ * each by name, as Archi lists them. They come with the open model, of which a later read that fails is
+ * told above the panels and the view, and not here again.
  */
 export function useSpecializationOptions(
   modelId: string,
   { filter, onChange }: FilterProps,
-): readonly FilterOption[] {
-  const model = useModel(modelId);
-  return [...(model.data?.profiles ?? [])]
+): ReadOptions {
+  const { data, error } = useModel(modelId);
+  if (data === undefined) {
+    return { options: undefined, error: error?.message };
+  }
+  const options = [...data.profiles]
     .sort(
       (a, b) =>
         Number(isRelationshipType(a.conceptType)) - Number(isRelationshipType(b.conceptType)) ||
@@ -198,4 +205,5 @@ export function useSpecializationOptions(
         onChange({ ...filter, specializations: toggled(filter.specializations, profile.id) });
       },
     }));
+  return { options, error: undefined };
 }

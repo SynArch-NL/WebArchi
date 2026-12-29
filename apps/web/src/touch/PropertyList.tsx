@@ -41,6 +41,7 @@ import { usePropertyIds } from '../model/propertyIds.ts';
 import type { SelectedObject } from '../model/selected.ts';
 import { openPropertiesManager } from '../model/managers.ts';
 import { focusIsFree, focusNow } from '../focusMoves.ts';
+import { UntilRead, type FirstRead } from '../UntilRead.tsx';
 import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
 import { Check, onFieldKey } from './ObjectFields.tsx';
@@ -328,8 +329,7 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
       />
       <AddKeys
         open={adding}
-        keys={keys.data?.keys ?? []}
-        unanswered={laterFailures(keys)}
+        read={keys}
         onAdd={(chosen, unique) => {
           setAdding(false);
           apply(t('editing.labels.addProperties'), addKeys(owners, chosen, unique));
@@ -388,24 +388,25 @@ function Cell({
 /**
  * New Multiple... (UserPropertiesKeySelectionDialog): the keys of the model to check, Select All
  * and Deselect All, and Add Selected, Add Unique (only the keys an object does not have), or
- * Cancel. Without keys in the model, nothing can be added.
+ * Cancel. Without keys in the model, nothing can be added; nor before they are read, or when they
+ * could not be, which the sheet says in their place (#562).
  */
 function AddKeys({
   open,
-  keys,
-  unanswered,
+  read,
   onAdd,
   onCancel,
 }: {
   open: boolean;
-  keys: readonly string[];
-  /** Why the keys could not be read again. */
-  unanswered: readonly Error[];
+  /** The keys of the model. */
+  read: FirstRead<{ readonly keys: readonly string[] }>;
   onAdd: (keys: readonly string[], unique: boolean) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const kept = useKept(unanswered);
+  const unanswered = laterFailures(read);
+  const waits = useKept(unanswered) || read.data === undefined;
+  const keys = read.data?.keys ?? [];
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     if (open) {
@@ -434,7 +435,13 @@ function AddKeys({
           </div>
           <div className={cls('pickerBody')}>
             <p className={cls('pickerNote')}>{t('properties.table.addMultipleMessage')}</p>
-            {keys.length === 0 ? (
+            <UntilRead
+              read={read}
+              reading={t('managers.properties.loading')}
+              failed={(message) => t('properties.table.keysFailed', { message })}
+              className={cls('pickerNote')}
+            />
+            {read.data === undefined ? null : keys.length === 0 ? (
               <p className={cls('muted', 'pickerNote')}>{t('properties.table.noKeys')}</p>
             ) : (
               keys.map((key) => (
@@ -442,7 +449,7 @@ function AddKeys({
                   key={key}
                   label={key}
                   checked={checked.has(key)}
-                  disabled={kept}
+                  disabled={waits}
                   onChange={(on) => {
                     const next = new Set(checked);
                     if (on) {
@@ -461,7 +468,7 @@ function AddKeys({
             <button
               type="button"
               className={cls('action')}
-              disabled={kept}
+              disabled={waits}
               onClick={() => {
                 setChecked(new Set(keys));
               }}
@@ -471,7 +478,7 @@ function AddKeys({
             <button
               type="button"
               className={cls('action')}
-              disabled={kept}
+              disabled={waits}
               onClick={() => {
                 setChecked(new Set());
               }}
@@ -481,7 +488,7 @@ function AddKeys({
             <button
               type="button"
               className={cls('action')}
-              disabled={kept || chosen.length === 0}
+              disabled={waits || chosen.length === 0}
               onClick={() => {
                 onAdd(chosen, false);
               }}
@@ -491,7 +498,7 @@ function AddKeys({
             <button
               type="button"
               className={cls('action')}
-              disabled={kept || chosen.length === 0}
+              disabled={waits || chosen.length === 0}
               onClick={() => {
                 onAdd(chosen, true);
               }}
