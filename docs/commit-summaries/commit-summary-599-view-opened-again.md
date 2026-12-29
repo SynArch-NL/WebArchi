@@ -33,11 +33,15 @@ No Archi source was ported. Archi's commands change the model at once, so a diag
 
 The tests of a nesting make their gesture on the first scene that the view shows, whatever that is. On the code from before, they fail at what is stored: the nested object is deleted, and the relationship has two connections.
 
-On that code, @BEFORE@ of the 29 tests of the new file fail; the others hold what stays. Each of these changes makes at least one test fail: the reads kept by each editor again, Undo and Redo that do not count or count from when they are asked for, a view that does not follow a step that has not ended, a view that shows itself at once, one that never does, no read after one that was dropped or after an edit that ended, a read under way that is started again, a view that says nothing while it waits after all, a drop that counts while it reads or that never counts again, no waiting edit that counts, and one group for all openings of a view.
+On that code, 22 of the 29 tests of the new file fail; the others hold what stays. Each of these changes makes at least one test fail: the reads kept by each editor again, Undo and Redo that do not count or count from when they are asked for, a view that does not follow a step that has not ended, a view that shows itself at once, one that never does, no read after one that was dropped or after an edit that ended, a read under way that is started again, a view that says nothing while it waits after all, a drop that counts while it reads or that never counts again, no waiting edit that counts, and one group for all openings of a view.
 
 ## Validation
 
-@VALIDATION@
+- `pnpm check` passes: 8,454 unit and component tests (2 skipped) and the 32 of the performance suite.
+- The smoke suite passes with Trilibre `main` at `7ef01d0`: 174 of 174 steps.
+- The GUI flows of what the change touches, on the smoke stack: 65 passed and 2 skipped as they are for a mouse, of `diagram-editing`, `quick-edits`, `redraw`, `shell-choice`, `live-updates`, `views`, `connections`, `quick-add`, and the touch shell's `edits`, `views`, `many-views`, and `questions`.
+- An independent review before the pull request found three P2 and four P3; all seven are fixed here.
+- Not run: the rest of the GUI suite, which the pull request's CI runs, and a flow in a browser that closes a view and opens it again under a held answer.
 
 ## Known limitations and follow-up
 
