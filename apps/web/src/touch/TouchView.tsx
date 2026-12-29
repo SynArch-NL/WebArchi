@@ -272,7 +272,7 @@ export function TouchView({
   const sheetShown = detailsOpen && scene !== undefined && content.data !== undefined;
   const sheetCovers = sheetShown && !expanded;
   const sheetBeside = sheetShown && expanded;
-  const [labelEdit, setLabelEdit] = useState<(Rename & { value: string }) | undefined>(undefined);
+  const [labelEdit, setLabelEdit] = useState<Rename | undefined>(undefined);
   const [deleteQuestion, setDeleteQuestion] = useState<DeleteQuestion | undefined>(undefined);
   /** Grows with the viewport, so that the action bar and the label editor follow it. */
   const [, setViewportTick] = useState(0);
@@ -299,7 +299,6 @@ export function TouchView({
       doubleTap.current(press);
     },
     onConnectHandle: (gesture) => {
-      leaveField();
       connectRef.current?.gesture(gesture);
     },
   });
@@ -311,7 +310,7 @@ export function TouchView({
     const edit = edits.startRename(id);
     if (edit !== undefined) {
       setMenu(undefined);
-      setLabelEdit({ ...edit, value: edit.text });
+      setLabelEdit(edit);
     }
   };
   const editLabel = useRef(startLabelEdit);
@@ -641,7 +640,6 @@ export function TouchView({
       editing.notice(t('workbench.readOnly'));
       return;
     }
-    leaveField();
     setMenu(undefined);
     setPicking({ client, at: current.pointAt(client), containerId: current.containerAt(client) });
   };
@@ -694,10 +692,6 @@ export function TouchView({
     if (finger) {
       swallowAfterLongPress();
     }
-    // The engine keeps the browser from taking the focus out of a field, as a press in the classic shell
-    // does. What a menu, a picker, or `⊕` closes would give the focus back to that field, and what they
-    // made would then find the user in it (`model/wentOn.ts`, #602).
-    leaveField();
     if (target === undefined) {
       setMenu({ client, of: 'canvas' });
       return;
@@ -1414,6 +1408,11 @@ export function TouchView({
           tabIndex={0}
           onKeyDown={onKeyDown}
           onPointerDownCapture={(event) => {
+            // The engine keeps the browser from taking the focus out of a field, as a press in the
+            // classic shell does. The press leaves it, so that its text applies (#663). What a menu,
+            // a picker, or `⊕` closes would also give the focus back to that field, and what they made
+            // would then find the user in it (`model/wentOn.ts`, #602).
+            leaveField();
             lastPointer.current = event.pointerType;
             keyedMenu.current = false;
             lastPress.current = diagram.current?.pointAt({ x: event.clientX, y: event.clientY });
@@ -1469,23 +1468,11 @@ export function TouchView({
             edit={labelEdit}
             viewport={current.viewport()}
             minFontPixels={LABEL_FONT_MIN}
-            onChange={(value) => {
-              // A name is one line, as the classic shell's editor keeps it.
-              setLabelEdit((now) =>
-                now === undefined
-                  ? undefined
-                  : { ...now, value: now.multiLine ? value : nameText(value) },
-              );
-            }}
-            onCommit={() => {
-              const edit = labelEdit;
-              setLabelEdit(undefined);
-              if (edit.value !== edit.text) {
-                edits.rename(edit, edit.value);
+            onEnd={(text) => {
+              setLabelEdit((now) => (now === labelEdit ? undefined : now));
+              if (text !== undefined) {
+                edits.rename(labelEdit, text);
               }
-            }}
-            onCancel={() => {
-              setLabelEdit(undefined);
             }}
           />
         )}

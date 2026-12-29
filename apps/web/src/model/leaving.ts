@@ -8,8 +8,11 @@
 // - What says that the user went is a place that changed: a choice of the user that decides which
 //   fields show. The places are the address and the shell (`App.tsx`), the selection as the user
 //   made it (`useUserSelection`), the tab of the panel or the sheet, the object of a sheet over the
-//   page, and the open group of the default colours; a control that stays for several objects names
-//   the one that it shows by `of`.
+//   page, the label that is edited in a view, and the open group of the default colours; a control that
+//   stays for several objects names the one that it shows by `of`.
+// - A press on the diagram leaves the focused field before it does anything else, in both shells, though
+//   the engine keeps the browser from moving the focus there (#663): the host of the diagram moves the
+//   focus itself (`ViewEditor.tsx`, `TouchView.tsx`), also for a press that then moves or pinches the view.
 // - What the app does by itself is no such choice: it goes from a view that is gone (`navigate`),
 //   takes what is gone out of the selection, follows a new ID, or selects a new object or opens a new view
 //   once that is there, which it does only when the user did not go on since (`wentOn.ts`, #602).
@@ -33,8 +36,8 @@
 //   refusal gave back is not being typed either.
 //
 // The text fields (`model/draft.ts`), the number fields (`model/numberField.ts`), the colour pickers
-// (`model/colourPicker.ts`), the cells of the classic Properties tab, and the rename in the model tree
-// (`model/treeRename.ts`) leave by it.
+// (`model/colourPicker.ts`), the cells of the classic Properties tab, the rename in the model tree
+// (`model/treeRename.ts`), and the editor of a label in a view (`views/LabelEditor.tsx`) leave by it.
 
 import {
   createContext,

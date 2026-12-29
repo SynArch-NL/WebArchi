@@ -104,7 +104,6 @@ import {
   draggedObjects,
   isTreeDragOf,
   matrixOf,
-  nameText,
   TREE_DRAG_FORMAT,
 } from '@webarchi/editing';
 import { type Scene, type Point } from '@webarchi/notation';
@@ -278,11 +277,12 @@ function ViewEditor({
   const [menuState, setMenuState] = useState<ViewMenuState | undefined>(undefined);
   const [exportFailure, setExportFailure] = useState<string | undefined>(undefined);
   const [grid, setGrid] = useState<GridSettings>(storedGrid);
-  /** The label under direct edit, with the text as typed so far. */
-  const [labelEdit, setLabelEdit] = useState<(Rename & { value: string }) | undefined>(undefined);
+  /** The label under direct edit. */
+  const [labelEdit, setLabelEdit] = useState<Rename | undefined>(undefined);
   /** Changes with the viewport while a label is under edit, so that its editor follows it. */
   const [, setViewportTick] = useState(0);
   const editingLabel = useRef(false);
+  editingLabel.current = labelEdit !== undefined;
   // The installed rules, for drawing connections.
   const metamodel = useQuery(metamodelQuery());
   const matrix = useMemo(
@@ -812,33 +812,17 @@ function ViewEditor({
    * Direct editing (Archi: the edit parts' performRequest with REQ_DIRECT_EDIT, and the Rename
    * action): the label of an object or connection in an editor over it; Enter commits a name,
    * Ctrl+Enter the content of a note (Enter is a new line there), Escape cancels, and the editor
-   * commits when it loses the focus. A name is one line; the edit is one rename or setContent.
+   * commits at a press outside it and when it loses the focus. A name is one line; the edit is one
+   * rename or setContent.
    */
   const startLabelEdit = (id: string) => {
     if (diagram.current === undefined || !workbench.canEdit) {
       return;
     }
     const edit = edits.startRename(id);
-    if (edit === undefined) {
-      return;
+    if (edit !== undefined) {
+      setLabelEdit(edit);
     }
-    editingLabel.current = true;
-    setLabelEdit({ ...edit, value: edit.text });
-  };
-  const commitLabelEdit = () => {
-    const edit = labelEdit;
-    editingLabel.current = false;
-    setLabelEdit(undefined);
-    host.current?.focus({ preventScroll: true });
-    if (edit === undefined || edit.value === edit.text) {
-      return;
-    }
-    edits.rename(edit, edit.value);
-  };
-  const cancelLabelEdit = () => {
-    editingLabel.current = false;
-    setLabelEdit(undefined);
-    host.current?.focus({ preventScroll: true });
   };
   const editLabel = useRef(startLabelEdit);
   editLabel.current = startLabelEdit;
@@ -1618,15 +1602,13 @@ function ViewEditor({
           <LabelEditor
             edit={labelEdit}
             viewport={diagram.current.viewport()}
-            onChange={(value) => {
-              setLabelEdit((current) =>
-                current === undefined
-                  ? undefined
-                  : { ...current, value: current.multiLine ? value : nameText(value) },
-              );
+            onEnd={(text) => {
+              setLabelEdit((now) => (now === labelEdit ? undefined : now));
+              host.current?.focus({ preventScroll: true });
+              if (text !== undefined) {
+                edits.rename(labelEdit, text);
+              }
             }}
-            onCommit={commitLabelEdit}
-            onCancel={cancelLabelEdit}
           />
         )}
         {/* A reader gets no palette (ADR-0016). */}
