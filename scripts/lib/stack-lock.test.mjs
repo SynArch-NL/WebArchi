@@ -72,8 +72,7 @@ describe('the paths with the check', () => {
 describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', { timeout: 30_000 }, () => {
   const SCRIPT = join(REPO_ROOT, 'scripts/stack-lock.sh');
   /** Runs the check by itself, in the environment that it was given. */
-  const CHECKER = [process.execPath, join(REPO_ROOT, 'scripts/lib/require-stack-lock.mjs')];
-  const CHECK = `'${CHECKER.join("' '")}'`;
+  const CHECK = `'${process.execPath}' '${join(REPO_ROOT, 'scripts/lib/require-stack-lock.mjs')}'`;
   let directory = '';
   let file = '';
   /** @type {number[]} */
@@ -87,8 +86,9 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', { timeout:
     delete env.STACK_LOCK_PID;
     return env;
   };
-  const run = (/** @type {string[]} */ args, env = {}) =>
+  const run = (/** @type {string[]} */ args, env = {}, cwd = process.cwd()) =>
     spawnSync('bash', [SCRIPT, ...args], {
+      cwd,
       env: { PATH: process.env.PATH, ...env },
       encoding: 'utf8',
       timeout: 10_000,
@@ -211,11 +211,7 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', { timeout:
 
   it('a folder relative to the caller holds for a command in another folder', () => {
     writeFileSync(file, '');
-    const result = spawnSync('bash', [SCRIPT, 'bash', '-c', 'cd / && "$0" "$1"', ...CHECKER], {
-      cwd: directory,
-      env: { PATH: process.env.PATH, STACK_LOCK_DIR: '.' },
-      encoding: 'utf8',
-    });
+    const result = run(['bash', '-c', `cd / && ${CHECK}`], { STACK_LOCK_DIR: '.' }, directory);
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
   });

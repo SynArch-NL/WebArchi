@@ -28,11 +28,13 @@ In `scripts/lib/stack-command.test.mjs`, with the stand-in for Docker, a lock in
 - each of the three during the teardown, which it cuts off;
 - a terminal that is closed; a start that goes on after the trap is done; two further signals, each of which cuts the holder's own removal off; a removal that fails three times; the whole process group killed during the removal; and a session that updates the preview while a stack of an earlier session stands, which it leaves.
 
+The tests of the lock no longer build a shell command from absolute paths where the code scanning reported it: the one with a relative folder starts its session as the others of its file do.
+
 Sixteen mutations each fail at least one test, among them: no removal by the holder, removal after a normal end as well, removal without a note, the note written after the start or for every stack, no wait for the processes that are left, fewer attempts, the removal in the session's process group or without the descriptor, and `console.error`. The new tests passed in 32 of 32 repetitions, three or four at a time on a loaded machine.
 
 ## Validation
 
-- `pnpm check`: 9,072 unit and component tests passed (2 skipped), and the 32 of the performance suite, with `origin/main` at `ee094f5` merged in.
+- `pnpm check`: 9,072 unit and component tests passed (2 skipped), and the 32 of the performance suite, with `origin/main` at `ee094f5` merged in. After it only how one test of `scripts/lib/stack-lock.test.mjs` starts its session changed; that file's 54 tests, the lint, and the types of the scripts passed again.
 - Trials with the stand-in for Docker and a lock in a temporary folder, with a trap: 54 sessions through pnpm without a terminal, interrupted once or twice by each signal; 12 by Ctrl-C and 30 by the closing of the terminal. In all of them the last removal was done before the next session started.
 - Real sessions of the smoke stack, 18 containers and 10 volumes each, Trilibre at `fd524bf` (`origin/main`), with a signal to every process group while a next run waited in line for the lock. `SIGTERM`: the trap removed the stack, the session looked after it, and the next run had the lock 6 seconds after the signal. `SIGHUP`: the trap never began, the session removed the stack itself, and the next run had the lock after 8 seconds. `SIGINT` twice, 4 seconds apart: the trap and the session, as at `SIGTERM`, and the next run had the lock within a second of the second signal. No container and no volume was left. The next run after the first two was a smoke job of CI, which started its own smoke stack and passed.
 - Not run: the smoke suite and the GUI suite, which the pull request's CI runs.
