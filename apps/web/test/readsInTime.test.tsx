@@ -150,7 +150,7 @@ interface Case {
   readonly told?: string;
 }
 /** Why a Paste is not made after a copy that failed: not the copy's own reason, which that one told. */
-const COPY_FAILED = 'was not done: the last copy or cut failed, so copy again first';
+const COPY_FAILED = 'was not done: the copy or cut before it failed, so copy again first';
 /** The gestures that the view shows at once, so that what is behind them is made on what they left. */
 const shownCases: readonly Omit<Case, 'label'>[] = [
   {
@@ -393,6 +393,40 @@ describe('a read that is not answered in time (#574)', () => {
         offset: { x: 0, y: 0 },
       });
     });
+    expect(notices()).toEqual([]);
+  });
+
+  it('Paste Special asks about the copy made last, and pastes that one', async () => {
+    const stored = await openView();
+    onTestFinished(clearCopy);
+    const [first, second] = [gate(), gate()];
+    server.use(
+      http.post(`*/api/models/:modelId/${VIEW}/snapshot`, async ({ request }) => {
+        const { components } = (await request.json()) as { components: string[] };
+        const isFirst = components.includes(SECOND);
+        await (isFirst ? first : second).passed;
+        return HttpResponse.json(isFirst ? { ...olderCopy, viewClass: 'SketchModel' } : olderCopy);
+      }),
+    );
+    click(SECOND);
+    press('c');
+    fireEvent.keyDown(host(), { key: 'V', ctrlKey: true, shiftKey: true });
+    click(THIRD);
+    press('c');
+    first.open();
+    await pause();
+    // The first copy cannot be pasted here, but it is not the one that the answer would paste.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    second.open();
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Paste Special' })).getByRole('button', {
+        name: 'Paste',
+      }),
+    );
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['paste']);
+    });
+    expect(stored.sent[0]).toMatchObject({ snapshot: olderCopy });
     expect(notices()).toEqual([]);
   });
 

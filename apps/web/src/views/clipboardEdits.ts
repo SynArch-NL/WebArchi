@@ -54,7 +54,7 @@ export interface ClipboardEdits {
   readonly cut: () => Promise<void>;
   /** Pastes the copy held, as Paste Special does with `special`. */
   readonly paste: (special?: 'reference' | 'duplicate') => Promise<void>;
-  /** Has Paste Special ask its question with `ask`, once the copy made last is held and can be pasted. */
+  /** Has Paste Special ask its question with `ask`, once the copy made last is read, if it can be pasted. */
   readonly pasteSpecial: (ask: () => void) => Promise<void>;
 }
 
@@ -99,7 +99,8 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
 
   /**
    * Why a paste is not made after a copy or a cut that failed. That one told its own reason, which is not the
-   * paste's: the copy may have failed long before, in another view or model.
+   * paste's: it may have failed long before, in another view or model. It need not be the last one, as a later
+   * copy may be read since the paste was asked for.
    */
   const copyFailed = () => new Error(t('editing.reasons.copyFailed'));
 
@@ -188,7 +189,13 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
       }
     },
     pasteSpecial: async (ask) => {
-      const copied = await copyToPaste();
+      // Its answer pastes the copy made last by then, so the question is about that one too.
+      let last = copyToPaste();
+      let copied = await last;
+      while (last !== copyToPaste()) {
+        last = copyToPaste();
+        copied = await last;
+      }
       if (copied === undefined) {
         // Not made, as a Paste would not be: there is nothing to ask about (#574).
         placeInOrder().fail(t('editing.labels.paste'), copyFailed());

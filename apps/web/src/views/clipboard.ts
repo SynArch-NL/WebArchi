@@ -133,9 +133,9 @@ export function holdCopy(snapshot: CopySnapshot): void {
 /**
  * Keeps the copy that the app-api reads, once it is read; a paste meanwhile waits for it, and takes it also
  * when a later copy or cut replaced it. When it cannot be read, a paste is not made until the next copy or
- * cut: the copy held before is not what the user copied last (#574). This page holds that one, so that a
- * paste can say why it is not made; the browser's storage does not, so that another tab, or this one after a
- * reload, does not paste it either.
+ * cut: the copy held before is not what the user copied last (#574). That one stays held, so that a paste can
+ * say why it is not made. Only this page knows: the browser keeps the copy held before until the next one is
+ * read, for another tab too.
  */
 export function holdCopyOf(reading: Promise<CopySnapshot>): Promise<void> {
   const mine = takeTurn();
@@ -147,12 +147,7 @@ export function holdCopyOf(reading: Promise<CopySnapshot>): Promise<void> {
     }
     return copyNotKept(session === sessionsEnded ? newCopy(snapshot) : undefined);
   });
-  copying = read.catch(() => {
-    if (mine === turn) {
-      removeStored('clipboard');
-    }
-    return undefined;
-  });
+  copying = read.catch(() => undefined);
   return read.then(() => undefined);
 }
 

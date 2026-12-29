@@ -601,7 +601,7 @@ describe("the touch shell's style, arrangement, and clipboard", () => {
       expect(notices()).toEqual([expect.stringContaining('Not now')]);
     });
     // The copy told its reason; the paste has its own, and says what to do.
-    const notMade = 'Paste was not done: the last copy or cut failed, so copy again first';
+    const notMade = 'Paste was not done: the copy or cut before it failed, so copy again first';
     for (const [index, name] of ['Paste Special…', 'Paste'].entries()) {
       rightClick(svg, { clientX: 1, clientY: 1 });
       await choose('The view', name);
