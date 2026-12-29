@@ -387,11 +387,12 @@ LOG_MAX_FILES=10
 
 - **A value that is no limit is refused:** 0, a negative number, a text, or a unit that is not listed. `up`, `update`, and `reset` then stop before they change a container, and name the setting and what it takes (`scripts/lib/container-limits.mjs`).
 - **The smoke stack has no settings.** It runs with the defaults, whatever the environment holds, so its suites also prove that the defaults are enough.
-- **A limit reserves nothing.** The memory limits of one stack add up to more than it ever takes at once. On a host with less memory than that, or one that runs production and the demo together, set lower ones for the stack that may fail first.
+- **A limit reserves nothing.** The memory limits of production's running services add up to 16.5 GiB, while the most measured of each adds up to some 5 GiB. On a host with less memory than the limits, or one that runs production and the demo together, set lower ones for the stack that may fail first.
+- **A rootless Docker** takes the limits of memory and processes only with cgroup v2 and systemd: `docker info` then shows `Cgroup Driver: systemd`, and `none` when it ignores them. `docker stats` shows the limit of memory that holds.
 
 **The logs.** Each container writes to Docker's driver `json-file`, 20 MB a file and five files, so at most 100 MB. `docker logs` shows what those files still hold, and the oldest lines are gone. The health checks alone write some 10 MB a day to the app-api's log and 7 MB to the CA's, so without use the app-api's reaches back about ten days. A new container starts a new log, as it did before. Trilibre's audit lines are in its log too: an installation that has to keep them longer raises the two settings, or copies the log elsewhere.
 
-**The memory.** A limit is firm: no swap comes beside it (`memswap_limit` has the same value). The page cache counts too, but the kernel gives that back before anything ends, so PostgreSQL may come close to its limit without harm.
+**The memory.** A limit is firm: no swap comes beside it (`memswap_limit` has the same value), so a container never uses the host's swap, and the host needs the memory that its stacks take. The page cache counts too, but the kernel gives that back before anything ends, so PostgreSQL may come close to its limit without harm.
 
 - **Node reads the limit itself.** It takes about half of it for its heap, and no more than 2.2 GiB below a limit of 15 GiB, so nothing here sets `--max-old-space-size` for the main processes. The app-api reads files and lays out views in processes of their own, with 1 GiB and 512 MiB of heap, and Trilibre validates in one with 2 GiB. The defaults leave room for all of a container's heaps at once.
 - **So a process that needs too much ends at its own heap first**, and says so in the log (`JavaScript heap out of memory`). With a limit of less than 4 GiB for the app-api, or 4.5 GiB for Trilibre, the kernel may end it before that, without a line in the log.
@@ -405,7 +406,7 @@ LOG_MAX_FILES=10
 | A service that runs once, such as the installer | The update stops with an error and can be run again. |
 | At the limit on processes | Nothing ends, but no new process starts: a health check may fail, and so does what needed one. |
 
-The smoke stack restarts nothing, so there a stopped container fails the suite. To see whether a container met its limit of memory since it started, and how often it was started again:
+The smoke stack restarts nothing, so there a stopped container fails the suite. To see whether a container met its limit of memory since it started, and how often it was started again (`OOMKilled` is also true when the kernel ended another process than the main one):
 
 ```bash
 docker exec webarchi-production-app-api-1 cat /sys/fs/cgroup/memory.events   # oom_kill: processes ended

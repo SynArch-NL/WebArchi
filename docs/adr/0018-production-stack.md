@@ -60,7 +60,7 @@ With these:
 - **The limit of memory is firm**, without swap beside it. A container that leaks then ends and starts again, where with Docker's default it would first fill as much swap again and slow the host down for everyone on it.
 - **Node's heap follows the limit by itself**, so there is no second number to keep in step. The defaults leave room for the heaps of all processes of a container at once, so that a process that needs too much ends at its own heap, with a line in the log, before the kernel ends it without one.
 
-What stays with the host: enough memory and disk for the sum of what its stacks take, limits below the defaults where it has less, the limits of its own reverse proxy and of Docker itself (images and the build cache are not limited here), and keeping a log for longer than the files hold. What follows of issue #319: the rights of the containers (capabilities, no new privileges, a read-only root), and the versions of the base images.
+What stays with the host: enough memory (its swap no longer helps these containers) and disk for the sum of what its stacks take, limits below the defaults where it has less, the limits of its own reverse proxy and of Docker itself (images and the build cache are not limited here), and keeping a log for longer than the files hold. What follows of issue #319: the rights of the containers (capabilities, no new privileges, a read-only root), and the versions of the base images.
 
 ## Consequences
 

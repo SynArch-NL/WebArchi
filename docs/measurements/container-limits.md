@@ -4,7 +4,7 @@ The measurement behind the default limits of the containers (#319, [ADR-0018](..
 
 ## Setup
 
-- **Stack:** a clean `webarchi-smoke` stack, Trilibre `main` `fd524bf`, WebArchi `main` `0719439d`, 2026-12-29, without any limit, on a machine with 16 processors and 46 GiB of memory, in a rootless Docker with cgroup v2.
+- **Stack:** a clean `webarchi-smoke` stack, Trilibre `main` `fd524bf`, WebArchi `main` `0719439d`, 2026-12-29, without any limit ("With the limits" below has the session with them), on a machine with 16 processors and 46 GiB of memory, in a rootless Docker with cgroup v2.
 - **At rest:** a preview that had run for hours to weeks with light use: its containers' own peaks since their start.
 - **What is read:** the kernel's own counters of each container's cgroup, four times a second from the host, so that the services that run once are caught too. `memory.peak` is the most that a container took, with the page cache; "held" is the part that the kernel could not give back (process memory, shared memory, and its own structures); `pids.peak` counts processes and threads.
 - **The load,** one step after the other: the smoke suite; then the largest generated model within the capacity budget (197,051 triples), imported; the audit of the whole dataset; the exports as `.archimate` and as the exchange format, validated; the validation of the model; four of those exchange exports at once; a generated view of the element with the most relationships, with every connection; an import into the large model, its undo, and its redo, which each replace the whole model; the import of a model of 593,000 triples, which is read and then refused, once and nine times at once; a dump of the database as production's backup makes it; and the delete of the large model.
@@ -64,3 +64,24 @@ The log files of the same preview, whose driver kept everything:
 | All others | at most 33 kB each | hours to 26 days | – |
 
 Both come from the health checks, which ask every five seconds. With five files of 20 MB the app-api's log reaches back some ten days without use, and the CA's two weeks.
+
+## With the limits
+
+The same session again, on a clean `webarchi-smoke` stack with the default limits (WebArchi `5824f922`, Trilibre `fd524bf`). All 174 smoke steps passed, every step of the load gave the same answers in about the same time (the import of the large model in 32.9 s, against 36.6 s before), and no container met a limit. The most that a container took, in MiB:
+
+| Service | `memory.peak` | Held | Limit |
+| --- | --- | --- | --- |
+| `app-api` | 1,958 | 1,926 | 5,120 |
+| `healthydata-api` (Trilibre) | 2,003 | 1,993 | 5,120 |
+| `healthydata-postgres` | 591 | 219 | 2,048 |
+| `semantic-install` | 162 | 160 | 1,024 |
+| Each of the others | at most 52 | at most 50 | 512 |
+
+Node allowed its heap 2,240 MiB in the app-api's container and 2,096 MiB in Trilibre's.
+
+After the load, the limits were met on purpose, in the web's container:
+
+- **Memory:** a second process that took all it could was ended by the kernel at 512 MiB. The web went on and answered, `memory.events` counted `oom_kill 1`, and `docker inspect` gave `OOMKilled` as true, although the container had not stopped.
+- **Processes:** at 512 the next one did not start (`can't fork: Resource temporarily unavailable`), and the web answered all the while.
+- **The log:** after 900,000 lines, some 230 MB, there were five files, four of 20 MB and the current one, and `docker logs` showed the last 351,000 lines, those of all five.
+- **Not measured:** a main process that the kernel ends, and Docker starting its container again. The smoke stack restarts nothing.
