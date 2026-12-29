@@ -52,7 +52,8 @@ Each of these changes makes at least one test fail: no limit at all; none on the
 ## Validation
 
 - `pnpm check` passes, on `main` at `d70b5544`: 8,938 unit and component tests (2 skipped) and the 32 of the performance suite.
-- The smoke suite and the GUI flows of what this touches: see the pull request; they run after the last change of the code.
+- The smoke suite passes with Trilibre `main` at `fd524bf`: 174 of 174 steps. So do the 39 GUI flows of ARM, the clipboard, the connections, the editing of a diagram, and the touch shell's connecting. A first run ended at 154 steps, as its stack was removed from outside while it ran; the second ran the same code on a new stack.
+- Not run: the rest of the GUI suite, which the pull request's CI runs, and a flow in a browser with a read that is not answered.
 
 ## Known limitations and follow-up
 
