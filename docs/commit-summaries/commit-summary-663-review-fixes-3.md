@@ -24,7 +24,7 @@ Nothing ported.
 
 ## Validation
 
-CHECKLINE3
+- `pnpm check` passes with `main` at `f77d1962` merged in: 9,419 unit and component tests (2 skipped) and the 32 of the performance suite.
 - The smoke suite and the GUI suite were not run here: they run in the pull request's CI, with Trilibre at its current `main`.
 
 ## Known limitations
