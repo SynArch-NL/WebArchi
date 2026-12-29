@@ -49,7 +49,10 @@ The Properties Manager goes by the key, the Specializations Manager by the ID, t
 
 ## Validation
 
-@@VALIDATION@@
+- An independent review found one P1, six P2, and one P3, all fixed.
+- `pnpm check` passes: 8,691 unit and component tests (2 skipped) and the 32 of the performance suite, with the changes of #602 and #570 as they were in their pull requests then.
+- The smoke suite passes with Trilibre `main` at `7ef01d0`: 174 of 174 steps. So do the GUI flows of what the change touches, `selection`, `tree`, `editing`, `properties`, `live-updates`, and the views of both shells: 48 passed.
+- Not run on the last state: the rest of the GUI suite, which the pull request's CI runs. No GUI flow makes the three cases themselves; the component tests hold them.
 
 ## Known limitations and follow-up
 
