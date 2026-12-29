@@ -390,9 +390,18 @@ interface Stale {
 const noStale = (): Record<ReadKind, number> =>
   Object.fromEntries(READ_KINDS.map((kind) => [kind, 0])) as Record<ReadKind, number>;
 
-/** The view an edit was made in, from its group (`view:<id>`), if any. */
+/**
+ * A group for the edits made in a view from when it opens until it closes. One that is opened again has
+ * another, so that a refusal of an edit from before drops none that was made in it (#599).
+ */
+export const viewGroup = (viewId: string): string =>
+  `view:${viewId}#${String(nextEventSequence())}`;
+
+/** The view an edit was made in, from its group (`viewGroup`), if any. */
 const viewOfGroup = (group: string | undefined): string | undefined =>
-  group?.startsWith('view:') === true ? group.slice('view:'.length) : undefined;
+  group?.startsWith('view:') === true
+    ? group.slice('view:'.length).replace(/#\d+$/, '')
+    : undefined;
 
 /**
  * How reads marked stale are read again: `read`, at once by what shows them, and every read of

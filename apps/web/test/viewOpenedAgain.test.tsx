@@ -3,9 +3,10 @@
 // A view that is closed and opened again, or that the other shell takes over, while its edits are under
 // way, wait, or are answered and not read yet (#587, #599): it is read until it has what they left, and
 // a gesture is made on that. So it is after an Undo and a Redo, of an open view or of a closed one. And
-// a view shows itself at once when nothing of it was answered since its last read. Each is held to what
-// the app-api stores (`storedView.ts`). A view that opens while an Undo waits behind the question of
-// another view is in `unseenQuestions.test.tsx`.
+// a view shows itself at once when nothing of it was answered since its last read, also while a gesture
+// that only adds objects to it still waits for what it adds. Each is held to what the app-api stores
+// (`storedView.ts`). A view that opens while an Undo waits behind the question of another view is in
+// `unseenQuestions.test.tsx`.
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { QueryClient } from '@tanstack/react-query';
@@ -17,7 +18,7 @@ import { App } from '../src/App.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { clearCopy } from '../src/views/clipboard.ts';
 import * as fixtures from './fixtures/archisurance.ts';
-import { gate } from './gate.ts';
+import { gate, type Gate } from './gate.ts';
 import {
   bringToFront,
   canvas,
@@ -26,6 +27,7 @@ import {
   deleteKeeping,
   drag,
   drawNote,
+  drop,
   editElsewhere,
   figure,
   FIRST,
@@ -33,9 +35,11 @@ import {
   loads,
   nextTask,
   openView,
+  OUTSIDE,
   point,
   pointIn,
   redo,
+  row,
   SECOND,
   startOpening,
   storedAndRead,
@@ -74,6 +78,20 @@ const staysLoading = async () => {
   await act(nextTask);
   expect(loads()).toBe(true);
 };
+/**
+ * Waits until the view shows, for a gesture on the first scene that it shows: what is held is let through
+ * only when the view does not show without it.
+ */
+const showsFirst = async (...held: readonly Gate[]) => {
+  await act(nextTask);
+  await act(nextTask);
+  if (figure(FIRST) === null) {
+    held.forEach((each) => {
+      each.open();
+    });
+  }
+  await isShown();
+};
 /** Drags an object a little in the view as it shows, and holds it to what is stored then. */
 const dragIsStored = async (stored: StoredView, id: string, container: string) => {
   const place = stored.placeOf(id);
@@ -85,6 +103,44 @@ const dragIsStored = async (stored: StoredView, id: string, container: string) =
   expect(stored.statuses.at(-1)).toBe(200);
   expect(stored.containerOf(id)).toBe(container);
   expect(stored.placeOf(id)).toEqual({ x: place.x + 8, y: place.y + 6 });
+};
+
+/** Copies an object and pastes at once: the paste waits for its copy, which `copied` answers or refuses. */
+const pasteBeforeCopy = () => {
+  const snapshot = gate();
+  let status = 200;
+  server.use(
+    http.post(`*/api/models/:modelId/views/${LAYERED}/snapshot`, async () => {
+      await snapshot.passed;
+      return status === 200
+        ? HttpResponse.json({
+            model: fixtures.MODEL_ID,
+            viewClass: 'ArchimateDiagramModel',
+            objects: [
+              {
+                eClass: 'DiagramModelNote',
+                id: 'copied-note',
+                content: 'A note',
+                bounds: { eClass: 'Bounds', x: 0, y: 0, width: 80, height: 60 },
+              },
+            ],
+            connections: [],
+            concepts: [],
+            profiles: [],
+          } satisfies CopySnapshot)
+        : new HttpResponse(null, { status });
+    }),
+  );
+  onTestFinished(clearCopy);
+  click(FIRST);
+  fireEvent.keyDown(host(), { key: 'c', ctrlKey: true });
+  fireEvent.keyDown(host(), { key: 'v', ctrlKey: true });
+  return {
+    copied: (answer = 200) => {
+      status = answer;
+      snapshot.open();
+    },
+  };
 };
 
 describe('a view opened again between an answer and its read (#599)', () => {
@@ -139,6 +195,30 @@ describe('a view opened again between an answer and its read (#599)', () => {
       await dragIsStored(stored, FIRST, SERVICES);
     },
   );
+
+  it('waits for a read under way that began after the answer, and starts no other', async () => {
+    const stored = await openView();
+    await storedAndRead(stored, () => {
+      drag(FIRST, ...OUT);
+    });
+    await closeView();
+    const reads = await storedUnread(stored, undo);
+    // The first click on the row selects the view, which the Properties read then.
+    fireEvent.click(row('Layered View'));
+    await act(nextTask);
+    let begun = 0;
+    onTestFinished(
+      stored.onRead(() => {
+        begun += 1;
+      }),
+    );
+    await startOpening();
+    await staysLoading();
+    reads.open();
+    await isShown();
+    expect(begun).toBe(0);
+    await dragIsStored(stored, FIRST, SERVICES);
+  });
 
   it('says so when it cannot be read, and starts from the next read', async () => {
     const stored = await openView();
@@ -201,20 +281,18 @@ describe('a view opened again while an edit of it is under way or waits (#587)',
     async (state) => {
       const stored = await openView();
       const nest = await nestFirst(stored);
-      const [store, reads] =
-        state === 'under way'
-          ? [stored.holdStore('reparentComponents'), undefined]
-          : [undefined, await storedUnread(stored, nest)];
-      if (store !== undefined) {
+      const underWay = state === 'under way';
+      const held = underWay
+        ? stored.holdStore('reparentComponents')
+        : await storedUnread(stored, nest);
+      if (underWay) {
         nest();
       }
       await closeView();
       await startOpening();
-      await staysLoading();
-      store?.open();
-      reads?.open();
-      await isShown();
+      await showsFirst(held);
       await deleteKeeping(SERVICES);
+      held.open();
       await answers(stored, 200, 200, 200);
       expect(stored.containerOf(SERVICES)).toBeUndefined();
       expect(stored.childrenOf(LAYERED)).toEqual(expect.arrayContaining([FIRST, SECOND, THIRD]));
@@ -235,53 +313,35 @@ describe('a view opened again while an edit of it is under way or waits (#587)',
     expect(types(stored)).toEqual(['reparentComponents', 'addComponents']);
     await closeView();
     await startOpening();
-    await staysLoading();
-    store.open();
-    await isShown();
-    expect(stored.statuses).toEqual([200, 200, 200, 200]);
+    await showsFirst(store);
     await deleteKeeping(SERVICES);
+    store.open();
     await answers(stored, 200, 200, 200, 200, 200);
     expect(stored.childrenOf(LAYERED)).toEqual(expect.arrayContaining([FIRST, SECOND, THIRD]));
   });
 
-  it('waits for a paste that waited for its copy as the view was closed', async () => {
-    const stored = await openView();
-    const snapshot = gate();
-    server.use(
-      http.post(`*/api/models/:modelId/views/${LAYERED}/snapshot`, async () => {
-        await snapshot.passed;
-        return HttpResponse.json({
-          model: fixtures.MODEL_ID,
-          viewClass: 'ArchimateDiagramModel',
-          objects: [
-            {
-              eClass: 'DiagramModelNote',
-              id: 'copied-note',
-              content: 'A note',
-              bounds: { eClass: 'Bounds', x: 0, y: 0, width: 80, height: 60 },
-            },
-          ],
-          connections: [],
-          concepts: [],
-          profiles: [],
-        } satisfies CopySnapshot);
-      }),
-    );
-    onTestFinished(clearCopy);
-    click(FIRST);
-    fireEvent.keyDown(host(), { key: 'c', ctrlKey: true });
-    fireEvent.keyDown(host(), { key: 'v', ctrlKey: true });
-    await closeView();
-    await startOpening();
-    await staysLoading();
-    expect(types(stored)).toEqual([]);
-    snapshot.open();
-    await isShown();
-    expect(types(stored)).toEqual(['paste']);
-    expect(figure(PASTED_NOTE)).not.toBeNull();
-  });
+  it.each([
+    ['is copied', 200, ['paste', 'reparentComponents']],
+    ['cannot be copied', 503, ['reparentComponents']],
+  ])(
+    'waits for a drag that waited behind a paste as the view was closed, once that %s',
+    async (_what, status, sent) => {
+      const stored = await openView();
+      const { copied } = pasteBeforeCopy();
+      drag(FIRST, ...OUT);
+      await closeView();
+      await startOpening();
+      await staysLoading();
+      expect(types(stored)).toEqual([]);
+      copied(status);
+      await isShown();
+      expect(types(stored)).toEqual(sent);
+      expect(figure(PASTED_NOTE) !== null).toBe(status === 200);
+      await dragIsStored(stored, FIRST, LAYERED);
+    },
+  );
 
-  it('adds no second connection when an object is taken out and nested again', async () => {
+  it('adds no second connection when an object is nested again, and taken out and nested again', async () => {
     const stored = await openView();
     // A composition between the elements of two objects of the group, which the view does not show.
     stored.relate('r1', '1202', '1214', 'CompositionRelationship');
@@ -299,17 +359,20 @@ describe('a view opened again while an edit of it is under way or waits (#587)',
     expect(connections()).toHaveLength(1);
     await closeView();
     await startOpening();
-    await staysLoading();
+    await showsFirst(reads);
+    /** Drags the child into the parent from where the view shows it, in it already or not. */
+    const nestAgain = () => {
+      const [shown, into] = [pointIn(child), pointIn(parent)];
+      drag(child, into.clientX - shown.clientX + 8, into.clientY - shown.clientY + 6);
+    };
+    nestAgain();
     reads.open();
-    await isShown();
+    await answers(stored, 200, 200);
+    await readsSettled();
     await storedAndRead(stored, () => {
       drag(child, ...OUT);
     });
-    const outside = pointIn(child);
-    const again = pointIn(parent);
-    await storedAndRead(stored, () => {
-      drag(child, again.clientX - outside.clientX, again.clientY - outside.clientY);
-    });
+    await storedAndRead(stored, nestAgain);
     expect(stored.containerOf(child)).toBe(parent);
     expect(connections()).toHaveLength(1);
   });
@@ -333,6 +396,75 @@ describe('a view opened again while an edit of it is under way or waits (#587)',
     await isShown();
     expect(stored.statuses).toEqual([status]);
     await dragIsStored(stored, FIRST, SERVICES);
+  });
+});
+
+describe('a view opened again while a gesture that only adds objects waits for what it adds (#587)', () => {
+  /** Opens the view again: it shows itself at once, and takes a gesture. */
+  const opensAtOnce = async (stored: StoredView) => {
+    await closeView();
+    await startOpening();
+    expect(figure(FIRST)).not.toBeNull();
+    expect(loads()).toBe(false);
+    await dragIsStored(stored, FIRST, SERVICES);
+  };
+
+  it.each([
+    ['cannot be copied', 503],
+    ['is copied', 200],
+  ])('shows itself at once, and what is pasted once it %s', async (_what, status) => {
+    const stored = await openView();
+    const { copied } = pasteBeforeCopy();
+    await opensAtOnce(stored);
+    copied(status);
+    if (status === 200) {
+      await waitFor(() => {
+        expect(figure(PASTED_NOTE)).not.toBeNull();
+      });
+    }
+    await readsSettled();
+    expect(types(stored)).toEqual(status === 200 ? ['setBounds', 'paste'] : ['setBounds']);
+    await dragIsStored(stored, FIRST, SERVICES);
+  });
+
+  it('shows itself at once, and what was dropped once its relationships are read', async () => {
+    const stored = await openView();
+    stored.relate('r1', '1202', '1214', 'AssociationRelationship');
+    const relations = stored.holdRelations();
+    drop('1202', OUTSIDE);
+    await opensAtOnce(stored);
+    expect(types(stored)).toEqual(['setBounds']);
+    relations.open();
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['setBounds', 'addComponents']);
+    });
+    const [added] = stored.sent.flatMap((each) =>
+      each.type === 'addComponents' ? each.components : [],
+    );
+    await waitFor(() => {
+      expect(figure(String(added?.object.id))).not.toBeNull();
+    });
+    await dragIsStored(stored, FIRST, SERVICES);
+  });
+
+  it('keeps an edit of its own when the paste of the closed view is refused', async () => {
+    const stored = await openView();
+    const { copied } = pasteBeforeCopy();
+    await closeView();
+    await startOpening();
+    await isShown();
+    const store = stored.holdStore('paste');
+    stored.refuse('paste');
+    copied();
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['paste']);
+    });
+    const place = stored.placeOf(FIRST);
+    drag(FIRST, 8, 6);
+    store.open();
+    await answers(stored, 409, 200);
+    expect(stored.placeOf(FIRST)).toEqual({ x: place.x + 8, y: place.y + 6 });
+    expect(screen.queryByText(/after it was not done either/)).toBeNull();
   });
 });
 
@@ -454,4 +586,33 @@ describe('in the touch shell, and from one shell to the other', () => {
     expect(stored.statuses).toEqual([200, 200]);
     expect(stored.placeOf(FIRST)).toEqual({ x: x + 2 * (moved.x - x), y });
   });
+
+  it.each([
+    ['classic', 'touch'],
+    ['touch', 'classic'],
+  ] as const)(
+    'is read, and says so, when moves by the keys go on as the %s shell gives way to the %s one',
+    async (from, to) => {
+      // Both shells are loaded, so that the other one takes over at once.
+      const stored = await show(to);
+      act(() => {
+        switchShell(from);
+      });
+      await isShown();
+      await readsSettled();
+      const { x, y } = stored.placeOf(FIRST);
+      const store = stored.holdStore('setBounds');
+      moveByKeys(FIRST);
+      expect(types(stored)).toEqual([]);
+      act(() => {
+        switchShell(to);
+      });
+      await isLoading();
+      expect(types(stored)).toEqual(['setBounds']);
+      store.open();
+      await isShown();
+      expect(stored.placeOf(FIRST).x).toBeGreaterThan(x);
+      expect(stored.placeOf(FIRST).y).toBe(y);
+    },
+  );
 });

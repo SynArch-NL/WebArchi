@@ -137,7 +137,7 @@ import {
 } from '../api/queries.ts';
 import { prepareDelete, runDelete, type DeleteQuestion } from '../editing/deletes.ts';
 import type { AskedEdit, Turn } from '../editing/askedOrder.ts';
-import { invalidateModel, type EditingActions } from '../editing/EditingContext.tsx';
+import { invalidateModel, viewGroup, type EditingActions } from '../editing/EditingContext.tsx';
 import type { HistoryStep, StepOnView } from '../editing/historySteps.ts';
 import { canEditWith } from '../model/access.ts';
 import { sinceNow, type WentOn } from '../model/wentOn.ts';
@@ -274,6 +274,11 @@ export interface Guard {
   readonly startedAt: number;
   handedOver: boolean;
   ended: boolean;
+  /**
+   * Whether it counts for the reads of the view (`ViewReads`): from the start, but when the view closes
+   * before it is handed over, one that adds objects does so only from then on (`letReadsGo`).
+   */
+  counts: boolean;
   /** Releases the hold on the reads after the edits that the guard keeps (phase C). */
   readonly release: () => void;
   /** The edit among all that was asked for, for the turn of an Undo or a Redo (`AskedOrder`). */
@@ -796,8 +801,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const readMissed = () => {
     readIfMissed(queries, modelId, viewId, reads);
   };
-  /** The group of this view's edits in the command stack, for dropping the ones that wait. */
-  const editGroup = `view:${viewId}`;
+  /** The group of the edits made here in the command stack, for dropping the ones that wait. */
+  const [editGroup] = useState(() => viewGroup(viewId));
   /**
    * Grows when the edits of the view that wait are dropped, after one was refused or its outcome
    * is not known: a preparation of an earlier generation does not hand its edit over.
@@ -818,8 +823,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * direct edit that takes a turn.
    */
   const [relating] = useState(() => new RelationshipEdits());
-  /** The holds on the reads of the guards that have not ended, released when the view closes. */
-  const guardHolds = useRef(new Set<() => void>());
+  /** The guards that have not ended, which let the reads go when the view closes (`letReadsGo`). */
+  const guards = useRef(new Set<Guard>());
   /**
    * Whether the engine went back already for the failure that is being handled, or must not, as the
    * outcome is not known. A gesture that could not read the view (`runOnChildren`) goes back only as it
@@ -982,6 +987,23 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       guard.handedOver = true;
       guard.asked.waitsNoMore();
       preparing.current -= 1;
+      if (!guard.counts) {
+        guard.counts = true;
+        reads.editStarted();
+      }
+    }
+  };
+  /**
+   * What a guard holds no longer once its view closes: the reads after the edits, as its preparation may
+   * wait for the user; and, when its edit adds objects, the reads of the view opened again, until it is
+   * handed over (#587). Such an edit may wait for a read that has no end of its own, and it changes
+   * nothing that the view shows.
+   */
+  const letReadsGo = (guard: Guard) => {
+    guard.release();
+    if (guard.adding?.objects === true && !guard.handedOver) {
+      guard.counts = false;
+      reads.editEnded('dropped');
     }
   };
   const endGuard = (guard: Guard, outcome: EditOutcome) => {
@@ -989,6 +1011,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       return;
     }
     guard.ended = true;
+    guards.current.delete(guard);
     guard.release();
     handOver(guard);
     // The answer came before the reads it set off began; a dropped edit has no answer.
@@ -1144,23 +1167,20 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * adds objects (#476).
    */
   const newGuard = (of: number, startedAt: number, asked: AskedEdit, adding?: Adding): Guard => {
-    const held = editing.hold(order);
-    const release = () => {
-      guardHolds.current.delete(release);
-      held();
-    };
-    guardHolds.current.add(release);
-    reads.editStarted();
-    preparing.current += 1;
-    return {
+    const guard: Guard = {
       generation: of,
       startedAt,
       handedOver: false,
       ended: false,
-      release,
+      counts: true,
+      release: editing.hold(order),
       asked,
       ...(adding === undefined ? {} : { adding }),
     };
+    guards.current.add(guard);
+    reads.editStarted();
+    preparing.current += 1;
+    return guard;
   };
   /** Takes the next place in the view's order for `task`, the preparation of an edit asked for now. */
   const enqueue = (task: () => Promise<void>) => {
@@ -2899,26 +2919,18 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   };
   const gesture = useRef(onGesture);
   gesture.current = onGesture;
-  useEffect(
-    () => () => {
+  const atClose = useRef(letReadsGo);
+  atClose.current = letReadsGo;
+  useEffect(() => {
+    const notEnded = guards.current;
+    return () => {
       gestureHold.current?.();
       gestureHold.current = undefined;
-      // A preparation still waiting for the user, such as ARM's question, holds no read any more.
-      for (const release of [...guardHolds.current]) {
-        release();
+      for (const guard of notEnded) {
+        atClose.current(guard);
       }
-      // A view that opens now counts what still waits here (#587): an edit under its guard does so by
-      // itself, and a gesture that reads before its edit is known, such as a paste, until its turn went by.
-      if (places.current.size > 0) {
-        reads.editStarted();
-        void order.current.then(() => {
-          reads.editEnded('dropped');
-          readIfMissed(queries, modelId, viewId, reads);
-        });
-      }
-    },
-    [queries, modelId, viewId, reads],
-  );
+    };
+  }, []);
   const createdShown = useRef(selectCreated);
   createdShown.current = selectCreated;
 
@@ -2951,6 +2963,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     if (reads.readArrived(viewReadStartOf(modelId, viewId, content.dataUpdatedAt)) === 'drop') {
       // Dropped with no edit under way: no read follows by itself, so one is asked for.
       readMissed();
+      if (current === undefined) {
+        // Nothing shows yet, so the view is still being read.
+        read.startLater();
+      }
       return;
     }
     readScene.current = scene;
