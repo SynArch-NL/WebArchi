@@ -179,13 +179,27 @@ export const specializationEdit =
         }
       : undefined;
 
-/** The specializations of a class, sorted by name, as SpecializationSection offers them. */
-export function specializationsOf<
-  Profile extends { readonly name: string; readonly conceptType: string },
->(profiles: readonly Profile[] | undefined, conceptType: string): Profile[] {
-  return (profiles ?? [])
-    .filter((each) => each.conceptType === conceptType)
-    .sort((a, b) => compareLabels(a.name, b.name));
+/** A specialization as a field offers it. */
+interface NamedProfile {
+  readonly id: string;
+  readonly name: string;
+}
+
+/**
+ * The specializations of a class, sorted by name, as SpecializationSection offers them. Without those of
+ * the model, which is read apart from the concept, they are the concept's `own`: its field would
+ * otherwise say that it has none (#562).
+ */
+export function specializationsOf(
+  profiles: readonly (NamedProfile & { readonly conceptType: string })[] | undefined,
+  conceptType: string,
+  own: readonly NamedProfile[],
+): readonly NamedProfile[] {
+  return profiles === undefined
+    ? own
+    : profiles
+        .filter((each) => each.conceptType === conceptType)
+        .sort((a, b) => compareLabels(a.name, b.name));
 }
 
 /** Archi's access types, in the order of its combo (AccessRelationshipSection). */
