@@ -34,7 +34,7 @@ No Archi source was ported. Archi's commands change the model at once, so a diag
 
 The tests of a nesting make their gesture on the first scene that the view shows, whatever that is. On the code from before, they fail at what is stored: the nested object is deleted, and the relationship has two connections.
 
-On that code, 22 of the 29 tests of the new file fail; the others hold what stays. Each of these changes makes at least one test fail: the reads kept by each editor again, Undo and Redo that do not count or count from when they are asked for, a view that does not follow a step that has not ended, a view that shows itself at once, one that never does, no read after one that was dropped or after an edit that ended, a read under way that is started again, a view that says nothing while it waits after all, a drop that counts while it reads or that never counts again, no waiting edit that counts, and one group for all openings of a view.
+On that code, 30 of the 37 tests of the new file fail; the others hold what stays. Each of these changes makes at least one test fail: the reads kept by each editor again, Undo and Redo that do not count or count from when they are asked for, a view that does not follow a step that has not ended, a view that shows itself at once, one that never does, no read after one that was dropped or after an edit that ended, a read under way that is started again, a view that says nothing while it waits after all, a drop that counts while it reads or that never counts again, no waiting edit that counts, one group for all openings of a view, a Cut that does not count from the close on or that never ends, and a paste that counts from when it gets its copy after the close.
 
 ## Validation
 
