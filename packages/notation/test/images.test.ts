@@ -1,3 +1,4 @@
+import { ELEMENT_TYPES } from '@webarchi/core';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -19,7 +20,16 @@ import {
   type ViewInput,
   type ViewNode,
 } from '../src/index.ts';
-import { fittedImageSize, imageShapes, withImage } from '../src/figure-parts.ts';
+import {
+  IMAGE_POSITION_FILL,
+  LINE_STYLE_NONE,
+  LINE_STYLE_SOLID,
+  fittedImageSize,
+  imageRect,
+  imageShapes,
+  outlineRect,
+  withImage,
+} from '../src/figure-parts.ts';
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 
@@ -81,6 +91,18 @@ describe('where an image goes (IconicDelegate)', () => {
       [50, 70],
       [90, 70],
     ]);
+  });
+
+  it('goes in the bounds less the line, on whole pixels, as Archi 5.12 draws at scale 1', () => {
+    const bounds = at(10, 20, 100, 60);
+    expect([1, 2, 3].map((lineWidth) => imageRect(bounds, lineWidth))).toEqual([
+      at(10, 20, 99, 59),
+      at(11, 21, 98, 58),
+      at(11, 21, 97, 57),
+    ]);
+    // The outline itself covers whole pixels with its middle on half ones.
+    expect(outlineRect(bounds, 3)).toEqual(at(11.5, 21.5, 97, 57));
+    expect(imageRect(bounds, 3, false)).toEqual(bounds);
   });
 
   it('moves by the offset of each side it lies against', () => {
@@ -261,6 +283,114 @@ describe('the image of a figure', () => {
           .shapes,
       )[0],
     ).toMatchObject({ x: 0, y: 14 });
+  });
+
+  describe('with a wide line, which moves the graphics that Archi draws it in', () => {
+    const bounds = at(10, 20, 120, 55);
+    const style = (lineWidth: number, lineStyle: number) => ({ lineWidth, lineStyle });
+    /** The bounds that clip the image of an object: what Archi draws it in. */
+    const clipOf = (input: FigureInput, lineWidth: number, lineStyle = LINE_STYLE_SOLID) => {
+      const figure = drawFigure(
+        { ...input, bounds, style: { ...input.style, ...style(lineWidth, lineStyle) } },
+        APPROXIMATE_MEASURE,
+      );
+      const { x, y, width, height } =
+        figure.shapes.find((shape) => shape.tag === 'svg')?.attributes ?? {};
+      return [x, y, width, height];
+    };
+    const elements = ELEMENT_TYPES.filter((each) => each !== 'Junction');
+    const layers = (...kinds: string[]) =>
+      ['Business', 'Application', 'Technology'].flatMap((layer) => kinds.map((k) => layer + k));
+    /** Archi's own figures that never call `applyLineWidthOffset`, and so move nothing. */
+    const still = new Set([
+      ...layers('Collaboration', 'Interface', 'Interaction'),
+      ...['BusinessActor', 'SystemSoftware', 'CommunicationNetwork', 'DistributionNetwork'],
+      ...['Path', 'Equipment', 'Material', 'Driver', 'Assessment', 'Goal', 'Outcome', 'Principle'],
+      ...['Meaning', 'CourseOfAction', 'WorkPackage', 'Plateau', 'Gap', 'Location'],
+    ]);
+    /** Those that draw their image in the rectangle of the outline, and not in their bounds. */
+    const inOutline = new Set(['BusinessObject', 'DataObject', 'Contract', 'Product']);
+    /** The boxes (figure 0) with their image in their whole bounds, or in an area of their own. */
+    const boxInBounds = new Set([
+      ...layers('Process', 'Function', 'Interaction', 'Event', 'Service'),
+      ...['ImplementationEvent', 'Capability', 'CourseOfAction', 'ValueStream', 'WorkPackage'],
+      ...['Stakeholder', 'Driver', 'Assessment', 'Goal', 'Outcome', 'Principle', 'Requirement'],
+      ...['Constraint', 'Meaning', 'Value', 'Grouping'],
+    ]);
+
+    it('lies a pixel right and down at a width of 3, in each figure that Archi moves', () => {
+      const own = elements.map((each) => [each, clipOf(element(each, 1, image(9)), 3)]);
+      expect(own).toEqual(
+        elements.map((each) => [
+          each,
+          still.has(each)
+            ? [10, 20, 120, 55]
+            : inOutline.has(each)
+              ? [11, 21, 117, 52]
+              : [11, 21, 120, 55],
+        ]),
+      );
+      const boxes = elements.map((each) => [each, clipOf(element(each, 0, image(9)), 3)]);
+      expect(boxes).toEqual(
+        elements.map((each) => [
+          each,
+          boxInBounds.has(each) ? [11, 21, 120, 55] : [11, 21, 117, 52],
+        ]),
+      );
+    });
+
+    it('stays in the bounds at a width of 1 or 2, and without an outline', () => {
+      const all = [
+        ...elements.filter((each) => !inOutline.has(each)).map((each) => [each, 1] as const),
+        ...[...boxInBounds].map((each) => [each, 0] as const),
+      ].map(([each, figureType]) => element(each, figureType, image(9)));
+      for (const lineWidth of [1, 2]) {
+        expect(new Set(all.map((each) => clipOf(each, lineWidth).join(' ')))).toEqual(
+          new Set(['10 20 120 55']),
+        );
+      }
+      // Only the boxes can lose their outline; an own figure draws it always.
+      expect(clipOf(element('BusinessProcess', 0, image(9)), 3, LINE_STYLE_NONE)).toEqual([
+        10, 20, 120, 55,
+      ]);
+      expect(clipOf(element('BusinessProcess', 1, image(9)), 3, LINE_STYLE_NONE)).toEqual([
+        11, 21, 120, 55,
+      ]);
+    });
+
+    it('moves with the bounds in every position, and in a group and a note', () => {
+      const place = (input: FigureInput, position: number, lineWidth: number) => {
+        const wide = { ...input.style, ...style(lineWidth, LINE_STYLE_SOLID) };
+        const { shapes } = drawFigure(
+          { ...input, bounds, style: wide, image: image(position) },
+          APPROXIMATE_MEASURE,
+        );
+        const [placed] = imagesIn(shapes);
+        return [placed?.x, placed?.y];
+      };
+      const other = (objectClass: string, borderType: number): FigureInput => ({
+        objectClass,
+        figureType: 0,
+        bounds,
+        borderType,
+        style: resolveStyle({ eClass: objectClass }, undefined, true),
+        text: 'A name',
+      });
+      const inputs = [
+        element('BusinessProcess', 0, image(0)),
+        element('Artifact', 1, image(0)),
+        // A group, in its two borders, and a note with its dog-ear.
+        ...[other('DiagramModelGroup', 0), other('DiagramModelGroup', 1)],
+        other('DiagramModelNote', 0),
+      ];
+      for (const input of inputs) {
+        for (let position = 0; position <= IMAGE_POSITION_FILL; position += 1) {
+          const [x, y] = place(input, position, 1);
+          expect(place(input, position, 3)).toEqual([Number(x) + 1, Number(y) + 1]);
+          expect(place(input, position, 2)).toEqual([x, y]);
+        }
+      }
+    });
   });
 
   it('shows none on a junction', () => {

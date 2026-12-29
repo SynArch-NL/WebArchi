@@ -16,7 +16,7 @@
   <g data-drawing="figure 2" transform="translate(140 0)">
     <rect x="0.5" y="0.5" width="85" height="18" fill="#ffffff" stroke="none" stroke-width="1" stroke-dasharray="8 4"/>
     <rect x="0.5" y="18.5" width="119" height="36" fill="#ffffff" stroke="#5c5c5c" stroke-width="1" stroke-dasharray="8 4"/>
-    <path d="M 0.5 18.5 L 0.5 0.5 L 84.5 0.5 L 84.5 18.5" fill="none" stroke="#5c5c5c" stroke-width="1" stroke-dasharray="8 4"/>
+    <rect x="0.5" y="0.5" width="85" height="18" fill="none" stroke="#5c5c5c" stroke-width="1" stroke-dasharray="8 4"/>
     <svg x="0" y="-2" width="120" height="55" overflow="hidden">
       <g transform="translate(0 2)">
         <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">

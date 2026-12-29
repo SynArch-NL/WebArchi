@@ -13,8 +13,8 @@
 //   - at an end (ConnectionEndpointLocator): the side of the figure at that end where the line
 //     leaves it decides; from a left or right side the label sits 14 along the line, past the
 //     point of the line there, and 4 below it; from a top or bottom side, the same with the axes
-//     swapped: 14 along and 4 to the right. Checked against Archi 5.5's images of the formatting
-//     model (iteration 13, workset 11).
+//     swapped: 14 along and 4 to the right. Checked against Archi's images of the formatting
+//     model (iteration 13, workset 11; again with those of Archi 5.12.1, #389).
 
 import { midpoint } from './anchors.ts';
 import type { Bounds, Point } from './geometry.ts';
