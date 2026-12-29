@@ -43,17 +43,18 @@ function errorBody(body: unknown): Partial<OperationErrorResponse> {
   return typeof body === 'object' && body !== null ? body : {};
 }
 
-/** Applies an operation to a model, or only checks it with `dryRun`. */
+/** Applies an operation to a model, or only checks it with `dryRun`, which `signal` may end. */
 export async function applyOperation(
   api: AppApi,
   modelId: string,
   operation: Operation,
-  options: { readonly dryRun?: boolean } = {},
+  options: { readonly dryRun?: boolean; readonly signal?: AbortSignal } = {},
 ): Promise<OperationResult> {
   const result = await postApiModelsByModelIdOperations({
     client: api,
     path: { modelId },
     body: { operation, ...(options.dryRun === true ? { dryRun: true } : {}) },
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
   const { data, error, response } = answered(result);
   if (data !== undefined && response.ok) {

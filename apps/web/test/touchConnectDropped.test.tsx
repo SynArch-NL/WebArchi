@@ -9,7 +9,8 @@
 // the questions of two gestures come one after the other, as do one of `⊕` and one of an edit before it,
 // such as ARM's (#619). And `⊕` goes by the relationships as an edit
 // just before it leaves them (#609), as the gestures of the classic shell do
-// (`relationshipsBefore.test.tsx`). And what it makes, or a note of `Add…`, is selected as it shows only
+// (`relationshipsBefore.test.tsx`), and gives up a read of them that is not answered in time (#574), as
+// those do (`readsInTime.test.tsx`). And what it makes, or a note of `Add…`, is selected as it shows only
 // when the user selected nothing since (#602), as in the classic shell (`newObjects.test.tsx`).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -25,6 +26,7 @@ import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { gate, type Gate } from './gate.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
+import { holdReadLimits } from './readLimits.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import type * as ConnectTargetsModule from '../src/touch/connectTargets.ts';
 import { storedView, type StoredView } from './storedView.ts';
@@ -618,6 +620,55 @@ describe("a drag while `⊕`'s gesture reads the relationships in the touch shel
     } finally {
       held.releaseRelations();
     }
+  });
+});
+
+describe("a read of `⊕`'s gesture that is not answered in time in the touch shell (#574)", () => {
+  /** Says that no connection was made, and that the drag behind it was sent. */
+  const connectsNothing = async (held: ReturnType<typeof heldRelations>) => {
+    await waitFor(() => {
+      expect(held.sent.map((each) => each.operation.type)).toEqual(['setBounds']);
+    });
+    expect(notices()).toEqual([
+      expect.stringContaining('Create Connection was not done: the App API did not answer in time'),
+    ]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  };
+
+  it('opens no picker without the relationships of its element, and sends the drag behind it', async () => {
+    const limits = holdReadLimits();
+    const held = heldRelations();
+    try {
+      await draggedBeforeRead(held);
+      await limits.pass(1);
+      await connectsNothing(held);
+    } finally {
+      held.releaseRelations();
+    }
+  });
+
+  it('connects no element chosen without the relationships of the two, and sends the drag behind it', async () => {
+    const limits = holdReadLimits();
+    const held = heldRelations();
+    await draggedWhileReading(held);
+    const picker = await screen.findByRole('dialog', { name: 'Connect from Client' });
+    server.use(
+      http.get(
+        '*/api/models/:modelId/concepts/:conceptId/relations',
+        () => new Promise<never>(() => undefined),
+      ),
+    );
+    fireEvent.change(within(picker).getByRole('searchbox'), {
+      target: { value: 'Archisurance' },
+    });
+    fireEvent.click(
+      await within(picker).findByRole('button', {
+        name: 'Archisurance, Business Actor, in this view',
+      }),
+    );
+    // After the relationships of Client for the picker, those of the two.
+    await limits.pass(3);
+    await connectsNothing(held);
   });
 });
 

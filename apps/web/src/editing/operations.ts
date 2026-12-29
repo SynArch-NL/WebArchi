@@ -20,11 +20,11 @@ import { api, modelQuery, readQuery } from '../api/queries.ts';
 
 export { OperationFailure, type Current, type Expected } from '@webarchi/editing';
 
-/** Applies an operation to a model, or only checks it with `dryRun`. */
+/** Applies an operation to a model, or only checks it with `dryRun`, which `signal` may end. */
 export function applyOperation(
   modelId: string,
   operation: Operation,
-  options: { readonly dryRun?: boolean } = {},
+  options: { readonly dryRun?: boolean; readonly signal?: AbortSignal } = {},
 ): Promise<OperationResult> {
   return apply(api, modelId, operation, options);
 }

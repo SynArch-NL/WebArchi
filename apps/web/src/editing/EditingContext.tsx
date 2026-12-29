@@ -88,6 +88,7 @@ import { useTranslation } from 'react-i18next';
 
 import { followModel, streamOf } from '../api/modelEvents.ts';
 import {
+  inTime,
   modelQuery,
   newImageVersion,
   nextEventSequence,
@@ -226,9 +227,13 @@ export interface EditingActions {
    * edit on at its turn (ADR-0014), so that the dry run meets a conflict only where the edit would
    * (#449). It changes nothing, keeps nothing for Undo, and rejects with the app-api's error;
    * refused, it reads the model again as a refused edit does, and `report` shows it with the notice
-   * of a dry run, which says that nothing was done (#455).
+   * of a dry run, which says that nothing was done (#455). With `limited`, it has the time limit of a
+   * read (`inTime`) once it is sent, for an edit that other edits of its view wait behind (#574).
    */
-  readonly dryRun: (operation: Operation) => Promise<OperationResult>;
+  readonly dryRun: (
+    operation: Operation,
+    options?: { readonly limited: boolean },
+  ) => Promise<OperationResult>;
   /**
    * How many edits of a group were dropped behind one that failed, since the last call: when an
    * edit of a group is refused, or its outcome is not known, the edits of the group that still
@@ -1115,11 +1120,13 @@ export function EditingProvider({
     // A dry run expects what the edit will expect at its turn: the versions after the own edits
     // before it, once they are answered. Refused, it reads again what the edit would (#455), and
     // its error is marked so that `report` shows the notice of a dry run (`failureText`).
-    const check = async (operation: Operation) => {
+    const check: EditingActions['dryRun'] = async (operation, options) => {
       await stack.settled();
       const sent = own.rebase(operation);
       try {
-        return await applyOperation(modelId, sent, { dryRun: true });
+        return options?.limited === true
+          ? await inTime((signal) => applyOperation(modelId, sent, { dryRun: true, signal }))
+          : await applyOperation(modelId, sent, { dryRun: true });
       } catch (error: unknown) {
         own.forget(conflictsOf(error, sent));
         if (rereadsAfter(error)) {
