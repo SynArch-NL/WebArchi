@@ -2,7 +2,7 @@
 // (WEBARCHI_CACHE_DIR) and a stand-in for `docker` on the PATH: what each action does with the
 // generated secrets of a stack (issue #321), which no test of the script's text can hold. The
 // stand-in answers `docker volume inspect` from a list, notes every call, the secrets it was
-// handed, and the memory of the app-api (#319), and fails every `compose up`, so that a start ends
+// handed, and the limits of the containers (#319), and fails every `compose up`, so that a start ends
 // where its CA would start; with a root
 // certificate to serve, the CA alone starts (and `docker ps` names its container), so that a start
 // ends after the check of its pin; with the switch `starts` as well, the start of the whole stack
@@ -44,6 +44,7 @@ import { dirname, join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { DEFAULT_CONTAINER_LIMITS } from './container-limits.mjs';
 import { COPIES_DIR, HEALTHYDATA_COPIES } from './healthydata-copies.mjs';
 import { postgresDataVolume } from './healthydata-database.mjs';
 import { CACHE_DIR_VARIABLE, REPO_ROOT, cacheDirectory } from './healthydata.mjs';
@@ -138,7 +139,7 @@ if [ "$1" = compose ]; then
     echo "WEBARCHI_SESSION_KEY=\${WEBARCHI_SESSION_KEY-<unset>}"
     echo "WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD=\${WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD-<unset>}"
   } > "$dir/handed"
-  echo "\${WEBARCHI_MEMORY_APP_API-<unset>}" > "$dir/memory-app-api"
+  env | grep -E '^WEBARCHI_(LOG_MAX|MAX_PROCESSES|MEMORY|HEAP)' > "$dir/limits"
   last=
   for argument in "$@"; do
     last=$argument
@@ -182,6 +183,18 @@ if [ "$1" = compose ]; then
   exit 0
 fi
 exit 97
+`;
+
+/**
+ * git as it is, but for a checkout that a test calls clean: production and the demo are built from
+ * a clean checkout only, which the one that the tests run in is not while someone works on it.
+ */
+const GIT = `#!/bin/sh
+dir=$(dirname "$0")
+if [ "$1" = status ] && [ -f "$dir/clean-checkout" ]; then
+  exit 0
+fi
+PATH=\${PATH#*:} exec git "$@"
 `;
 
 // The test root of scripts/lib/pki.test.mjs (EC P-256, valid until 2126), and its fingerprint.
@@ -263,6 +276,8 @@ describe.runIf(process.platform === 'linux')(
       bin = mkdtempSync(join(tmpdir(), 'webarchi-stack-bin-'));
       writeFileSync(join(bin, 'docker'), STAND_IN);
       chmodSync(join(bin, 'docker'), 0o755);
+      writeFileSync(join(bin, 'git'), GIT);
+      chmodSync(join(bin, 'git'), 0o755);
       // A HealthyData to clone: what the sync and the start read of it, and nothing else.
       healthyData = mkdtempSync(join(tmpdir(), 'webarchi-stack-healthydata-'));
       mkdirSync(join(healthyData, 'sql'));
@@ -291,6 +306,8 @@ describe.runIf(process.platform === 'linux')(
       for (const name of [
         'calls',
         'handed',
+        'limits',
+        'clean-checkout',
         'volumes',
         'root.pem',
         'volume-root.pem',
@@ -620,30 +637,71 @@ describe.runIf(process.platform === 'linux')(
           const result = stack(['preview', ...args]);
           expect(result.status).toBe(1);
           expect(result.stderr).toContain(
-            'The MEMORY_APP_API of the preview is no limit: it takes a whole number with m or g',
+            'The MEMORY_APP_API of the preview cannot be 0: it takes a whole number with m or g, from 1g to 128g',
           );
           expect(composeCalls()).toEqual([]);
         },
       );
 
-      it("hands the installation's limits to Compose, and not what the environment holds (#319)", () => {
-        const env = { WEBARCHI_MEMORY_APP_API: '1g' };
-        const handedMemory = () => readFileSync(join(bin, 'memory-app-api'), 'utf8').trim();
-        volumes('preview');
-        previewFiles();
-        generatedFiles('preview');
-        const settings = join(cache, 'preview-settings');
-        writeFileSync(settings, 'WEB_NAME=preview.example.org\nMEMORY_APP_API=6g\n');
-        stack(['preview', 'update'], { env });
-        expect(handedMemory()).toBe('6g');
-        // An action that starts nothing reads no setting, and the smoke stack has none.
-        for (const args of [
-          ['preview', 'stop'],
-          ['test', 'up'],
-        ]) {
-          stack(args, { env });
-          expect(handedMemory()).toBe('');
-        }
+      describe('and the limits of the containers (#319)', () => {
+        /** What a caller's environment may hold from elsewhere, which reaches no container. */
+        const env = {
+          WEBARCHI_LOG_MAX_SIZE: '30m',
+          WEBARCHI_MEMORY_APP_API: '1g',
+          WEBARCHI_HEAP_APP_API: '512',
+          WEBARCHI_MEMORY_OTHER: '1g',
+        };
+        /** The limits that Compose was handed with its last call. */
+        const limits = () =>
+          Object.fromEntries(
+            readFileSync(join(bin, 'limits'), 'utf8')
+              .trim()
+              .split('\n')
+              .map((line) => line.split('=')),
+          );
+
+        it.each([
+          ['preview', ['update']],
+          ['production', ['update', '--allow-unmerged']],
+          ['demo', ['update', '--allow-unmerged']],
+        ])('hands those that the settings of the %s give to Compose', (stackName, args) => {
+          writeFileSync(join(bin, 'clean-checkout'), '');
+          volumes(stackName);
+          generatedFiles(stackName);
+          if (stackName === 'preview') {
+            previewFiles();
+          } else {
+            writeFileSync(
+              join(cache, `${stackName}-mail-credentials`),
+              'ADMIN_EMAIL=admin@example.org\n',
+              { mode: 0o600 },
+            );
+          }
+          writeFileSync(
+            join(cache, `${stackName}-settings`),
+            'WEB_NAME=webarchi.example.org\nMEMORY_APP_API=6g\nLOG_MAX_FILES=10\n',
+          );
+          const result = stack([stackName, ...args], { lock: stackName === 'preview', env });
+          expect(result.stderr).toMatch(/docker compose up .* ca failed/);
+          expect(limits()).toEqual({
+            ...DEFAULT_CONTAINER_LIMITS,
+            WEBARCHI_MEMORY_APP_API: '6g',
+            WEBARCHI_HEAP_APP_API: '3584',
+            WEBARCHI_LOG_MAX_FILES: '10',
+          });
+        });
+
+        it('hands the defaults on for the smoke stack, and for an action that starts nothing', () => {
+          previewFiles();
+          for (const args of [
+            ['test', 'up'],
+            ['preview', 'stop'],
+          ]) {
+            rmSync(join(bin, 'limits'), { force: true });
+            stack(args, { env });
+            expect(limits(), args.join(' ')).toEqual(DEFAULT_CONTAINER_LIMITS);
+          }
+        });
       });
 
       it.each([['up'], ['update']])(
@@ -1445,8 +1503,7 @@ describe.runIf(process.platform === 'linux')(
         rmSync(changed, { recursive: true, force: true });
       });
 
-      // The production stack and the demo start through the same check (`prepareStart`); they
-      // are built from a clean checkout only, which a test cannot give them.
+      // The production stack and the demo start through the same check (`prepareStart`).
       it.each([
         ['preview', 'up'],
         ['preview', 'update'],

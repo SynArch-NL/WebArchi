@@ -20,7 +20,7 @@ No part of Archi is ported.
 - **With the limits:** the same session on a clean stack, with the same Trilibre commit: 174 of 174 smoke steps, and the whole load. No container met a limit; the app-api took 1,958 MiB of 5 GiB, and Trilibre 2,003 MiB of 5 GiB. After that the limits were met on purpose in the web's container: a process that takes all memory, too many processes, and a log beyond its size ("With the limits" in the measurement).
 - **`pnpm check`:** passed on the first commit of this branch, with 9,099 tests in 461 files and the 32 of the performance budgets. The commit after it changes documents alone and has `pnpm docs:check`.
 - **The tests themselves:** 14 changes that undo a part of this one, in a disposable copy, such as a service without the block, a default that differs in one file, no log options, swap beside the memory, a larger heap, 0 taken as a limit, or a script that does not hand the limits on. Each failed at least one test.
-- **Not run:** the GUI suite, which CI runs, and a start of the preview, production, or the demo with the new files. Nor was a main process ended by the kernel and started again by Docker: the smoke stack restarts nothing.
+- **Not run:** the GUI suite, which CI runs, and a start of the preview, production, or the demo with the new files. Nor was a main process ended by the kernel and started again by Docker: in the smoke stack Docker starts only the certificate sidecars again.
 
 ## Known limitations and follow-up
 

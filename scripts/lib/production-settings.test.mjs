@@ -106,7 +106,7 @@ describe("the production stack's own settings (issue #137)", () => {
     });
     write('WEB_NAME=webarchi.example.org\nMAX_PROCESSES=-1\n');
     expect(() => productionSettings({ cacheDir, required: true })).toThrow(
-      'The MAX_PROCESSES of the production stack is no limit',
+      'The MAX_PROCESSES of the production stack cannot be -1',
     );
   });
 

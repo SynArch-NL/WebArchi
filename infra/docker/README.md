@@ -365,48 +365,66 @@ The app-api gets two Compose secrets, `session_key` (`WEBARCHI_SESSION_KEY_FILE=
 
 ## What a container may take
 
-Every service of every stack has a limit on its log, its memory, and its processes (#319, [ADR-0018](../../docs/adr/0018-production-stack.md)). The compose files hold the defaults, once each, in `x-container`; [the measurement](../../docs/measurements/container-limits.md) is behind the numbers.
+Every service of every stack has a limit on its log, its memory, and its processes (#319, [ADR-0018](../../docs/adr/0018-production-stack.md)). The compose files hold the defaults: in the block `x-container`, and for the four services with a memory of their own at the service. [The measurement](../../docs/measurements/container-limits.md) is behind the numbers.
 
-An installation gives other values as lines of the settings file of its stack: `.cache/preview-settings`, `.cache/production-settings`, or `.cache/demo-settings`. A setting that is not there, or empty, leaves the default. The next `up` or `update` applies the change, by making the containers anew that it concerns; no volume is touched.
+An installation gives other values as lines of the settings file of its stack: `.cache/preview-settings`, `.cache/production-settings`, or `.cache/demo-settings`. A setting that is not there, or empty, leaves the default. The next `up` or `update` applies the change, by making the containers anew that it concerns; no volume is touched. A size is a whole number with `m` or `g`.
 
 | Setting | Default | Holds for | Takes |
 | --- | --- | --- | --- |
-| `LOG_MAX_SIZE` | `20m` | the size at which a log goes on in a new file, for each container | a whole number with `m` or `g` |
+| `LOG_MAX_SIZE` | `20m` | the size at which a log goes on in a new file, for each container | `1m` to `1g` |
 | `LOG_MAX_FILES` | `5` | the number of files that are kept, for each container | 1 to 100 |
 | `MAX_PROCESSES` | `512` | the processes and threads of each container | 100 to 100000 |
-| `MEMORY_APP_API` | `5g` | `app-api` | a whole number with `m` or `g`, at least `64m` |
-| `MEMORY_HEALTHYDATA_API` | `5g` | `healthydata-api`, which is Trilibre | the same |
-| `MEMORY_HEALTHYDATA_POSTGRES` | `2g` | `healthydata-postgres` | the same |
-| `MEMORY_SEMANTIC_INSTALL` | `1g` | `semantic-install` | the same |
-| `MEMORY_OTHER` | `512m` | each of the others: the CA, the certificate sidecars, the schema service, the web, and the stand-ins of the smoke stack | the same |
+| `MEMORY_APP_API` | `5g` | `app-api`, and the heap of its main process | `1g` to `128g` |
+| `MEMORY_HEALTHYDATA_API` | `6g` | `healthydata-api`, which is Trilibre, and the heap of its main process | `1g` to `128g` |
+| `MEMORY_HEALTHYDATA_POSTGRES` | `2g` | `healthydata-postgres` | `256m` to `128g` |
+| `MEMORY_SEMANTIC_INSTALL` | `1g` | `semantic-install` | `512m` to `128g` |
+| `MEMORY_OTHER` | `512m` | each of the others: the CA, the certificate sidecars, the schema service, the web, and the stand-ins of the smoke stack | `256m` to `128g` |
 
 ```text
-MEMORY_APP_API=6g
+MEMORY_APP_API=7g
 LOG_MAX_FILES=10
 ```
 
-- **A value that is no limit is refused:** 0, a negative number, a text, or a unit that is not listed. `up`, `update`, and `reset` then stop before they change a container, and name the setting and what it takes (`scripts/lib/container-limits.mjs`).
+- **A value outside the table is refused:** 0, a text, another unit, or a slip of the unit such as `5000g`. `up`, `update`, and `reset` then stop before they change a container, and name the setting, the value, and what it takes (`scripts/lib/container-limits.mjs`). The least memory is for starting, installing, and small models.
 - **The smoke stack has no settings.** It runs with the defaults, whatever the environment holds, so its suites also prove that the defaults are enough.
-- **A limit reserves nothing.** The memory limits of production's running services add up to 16.5 GiB, while the most measured of each adds up to some 5 GiB. On a host with less memory than the limits, or one that runs production and the demo together, set lower ones for the stack that may fail first.
+- **A limit reserves nothing.** The memory limits of production's running services add up to 17.5 GiB, while the most measured of each adds up to some 5 GiB. On a host with less memory than the limits, or one that runs production and the demo together, set lower ones for the stack that may fail first.
 - **A rootless Docker** takes the limits of memory and processes only with cgroup v2 and systemd: `docker info` then shows `Cgroup Driver: systemd`, and `none` when it ignores them. `docker stats` shows the limit of memory that holds.
 
-**The logs.** Each container writes to Docker's driver `json-file`, 20 MB a file and five files, so at most 100 MB. `docker logs` shows what those files still hold, and the oldest lines are gone. The health checks alone write some 10 MB a day to the app-api's log and 7 MB to the CA's, so without use the app-api's reaches back about ten days. A new container starts a new log, as it did before. Trilibre's audit lines are in its log too: an installation that has to keep them longer raises the two settings, or copies the log elsewhere.
+**The logs.** Each container writes to Docker's driver `json-file`, 20 MB a file and five files, so at most 100 MB. `docker logs` shows what those files still hold, and the oldest lines are gone. The health checks alone write some 10 MB a day to the app-api's log and 7 MB to the CA's, so without use the app-api's reaches back about ten days. A new container starts a new log, as it did before. Trilibre's audit lines are in its log too: an installation that has to keep them longer raises the two settings, or has a tool on the host collect the files (`docker inspect -f '{{.LogPath}}' <container>` names the current one).
+
+The compose files name the driver and its two options, so they take the place of the host's own defaults: a host whose Docker sends its logs to another driver, such as the system's journal, or keeps smaller files, does not do so for these containers. No setting changes the driver.
 
 **The memory.** A limit is firm: no swap comes beside it (`memswap_limit` has the same value), so a container never uses the host's swap, and the host needs the memory that its stacks take. The page cache counts too, but the kernel gives that back before anything ends, so PostgreSQL may come close to its limit without harm.
 
-- **Node reads the limit itself.** It takes about half of it for its heap, and no more than 2.2 GiB below a limit of 15 GiB, so nothing here sets `--max-old-space-size` for the main processes. The app-api reads files and lays out views in processes of their own, with 1 GiB and 512 MiB of heap, and Trilibre validates in one with 2 GiB. The defaults leave room for all of a container's heaps at once.
-- **So a process that needs too much ends at its own heap first**, and says so in the log (`JavaScript heap out of memory`). With a limit of less than 4 GiB for the app-api, or 4.5 GiB for Trilibre, the kernel may end it before that, without a line in the log.
+- **The app-api and Trilibre get the heap of their main process from the memory**, so more memory gives more heap and there is no second number to set. The scripts give it (`--max-old-space-size`): what the heaps of the container's other processes and 1 GiB for the memory outside the heaps leave of the limit, and at least half of it.
+
+  | | Heaps of the other processes | Heap of the main process at the default | With `8g` |
+  | --- | --- | --- | --- |
+  | `app-api` | the reading of files 1 GiB, the layout of views 512 MiB | 2.5 GiB | 5.5 GiB |
+  | `healthydata-api` | the validation 2 GiB | 3 GiB | 5 GiB |
+
+- **Before the containers had limits**, Node chose this heap by the memory of the host: 4 GiB on a host with 15 GiB or more, and 2 GiB on a smaller one with at least 4 GiB. `7g` for both services gives each main process 4 GiB or more again. With the largest model that a dataset holds they took at most 1.3 and 1.7 GiB.
+- **From the default up, a process that needs too much ends at its own heap first**, and the log says so. With less memory than the default, less than 1 GiB is left beside the heaps, and the kernel may end a process before that: a main process then without a line in the log.
+
+What the log says of a process that met its heap:
+
+| Process | In the log of its container |
+| --- | --- |
+| The main process of the app-api or of Trilibre | `JavaScript heap out of memory` |
+| The reading of a file, or the layout of a view | `request failed`, with the code `FileReadOutOfMemory` or `LayoutOutOfMemory` |
+| Trilibre's validation | `SHACL validation worker ran out of its heap of 2048 MiB` |
 
 **What happens at a limit:**
 
 | What ends | What follows |
 | --- | --- |
-| The main process of the app-api, Trilibre, the web, the CA, or a sidecar | The container stops and Docker starts it again (`restart: unless-stopped`), at once the first time, and after a wait that doubles up to a minute when it keeps happening. Users see errors for some seconds: `502` without the app-api, `503` without Trilibre. Nobody is signed out. |
+| The main process of the app-api, Trilibre, the web, the CA, or a sidecar | The container stops and Docker starts it again (`restart: unless-stopped`), at once the first time, and after a wait that doubles up to a minute when it keeps happening. Users see errors for some seconds: `502` without the app-api, `503` without Trilibre. Nobody is signed out. The app-api forgets the one-time codes that it mailed, so a user who has not entered one asks for another, and the counts of the limits on signing in. |
+| The main process of PostgreSQL | The container stops and starts again in the same way, and its certificate sidecar with it, which shares its processes. Users see `503` until PostgreSQL has recovered. |
 | Another process of a container: the reading of a file, a layout, a validation, or one session of PostgreSQL | The container goes on. That request fails, and the next one starts a new process. PostgreSQL ends its other sessions as well, recovers, and takes new ones. |
 | A service that runs once, such as the installer | The update stops with an error and can be run again. |
 | At the limit on processes | Nothing ends, but no new process starts: a health check may fail, and so does what needed one. |
 
-The smoke stack restarts nothing, so there a stopped container fails the suite. To see whether a container met its limit of memory since it started, and how often it was started again (`OOMKilled` is also true when the kernel ended another process than the main one):
+In the smoke stack Docker starts only the certificate sidecars again; any other service that stops there fails the suite. To see whether a container met its limit of memory since it started, and how often it was started again (`OOMKilled` is also true when the kernel ended another process than the main one):
 
 ```bash
 docker exec webarchi-production-app-api-1 cat /sys/fs/cgroup/memory.events   # oom_kill: processes ended

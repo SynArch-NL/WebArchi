@@ -22,7 +22,7 @@ In MiB. The defaults of the last column are what the measurement led to.
 | Service | At rest, `memory.peak` | Smoke suite, held | Whole load, held | Whole load, `memory.peak` | Default |
 | --- | --- | --- | --- | --- | --- |
 | `app-api` | 368 | 753 | 1,894 | 1,969 | 5 GiB, 2.6 times |
-| `healthydata-api` (Trilibre) | 144 | 1,135 | 2,130 | 2,149 | 5 GiB, 2.4 times |
+| `healthydata-api` (Trilibre) | 144 | 1,135 | 2,130 | 2,149 | 6 GiB, 2.9 times |
 | `healthydata-postgres` | 195 | 134 | 221 | 639 | 2 GiB, 3.2 times |
 | `semantic-install` (a first installation, with the demo model) | – | 219 | 219 | 220 | 1 GiB, 4.7 times |
 | `ca` | 88 | 107 | 116 | 121 | 512 MiB, 4.2 times |
@@ -40,14 +40,47 @@ In MiB. The defaults of the last column are what the measurement led to.
 
 ## Node's heap
 
-A container's limit that is lower than what Node allows its heap ends the process without a word. Node reads the limit itself, so no option has to follow it. Measured with Node 24.22 and 22.24 in a cgroup with the limit:
+A process ends when its own heap is full, however much memory its container has left. Node chooses the heap by the memory that it sees, the container's limit or else the host's. Measured with Node 24.24.0 and 22.24.0, the versions in the images of the app-api and of Trilibre, in a cgroup with the limit:
 
-| Limit | 512 MiB | 1 GiB | 2 GiB | 4 GiB | 8 GiB | 20 GiB | none, 46 GiB |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Heap that Node 24 allows (MiB) | 259 | 560 | 1,120 | 2,240 | 2,240 | 4,288 | 4,288 |
-| Heap that Node 22 allows (MiB) | 259 | 524 | 1,048 | 2,096 | – | – | 4,144 |
+| Limit | 512 MiB | 1 GiB | 2 GiB | 4, 5, 6, 8, and 14 GiB | 15, 16, and 20 GiB | none, 46 GiB |
+| --- | --- | --- | --- | --- | --- | --- |
+| Heap that Node 24 allows (MiB) | 259 | 560 | 1,120 | 2,240 | 4,288 | 4,288 |
+| Heap that Node 22 allows (MiB) | 259 | 524 | 1,048 | 2,096 | 4,144 | 4,144 |
 
-The other processes get their heap from the code or a setting: 1,024 MiB for the reading of files (`READ_MEMORY_MB`), 512 MiB for the layout of a view (`LAYOUT_MEMORY_MB`), and 2,048 MiB for Trilibre's validation (`SHACL_WORKER_MAX_OLD_GENERATION_MB`). Together with the main process that is 3,776 MiB in the app-api's container and at most 4,288 MiB in Trilibre's. A limit of 5 GiB holds each sum, so the process that needs too much ends at its own heap, which it says in the log.
+So by itself Node would give the main processes the same heap under every limit from 4 GiB to under 15 GiB, half of what it gave them on a host with more. The scripts therefore give the heap of the main process with the limit (`mainHeapMb` of `scripts/lib/container-limits.mjs`): what the heaps of the other processes and 1 GiB leave of the memory, and at least half of it. The other processes have their heap from the code or a setting: 1,024 MiB for the reading of files (`READ_MEMORY_MB`), 512 MiB for the layout of a view (`LAYOUT_MEMORY_MB`), and 2,048 MiB for Trilibre's validation (`SHACL_WORKER_MAX_OLD_GENERATION_MB`).
+
+| Memory | 1 GiB | 5 GiB | 6 GiB | 7 GiB | 8 GiB |
+| --- | --- | --- | --- | --- | --- |
+| Heap of the app-api's main process (MiB) | 512 | **2,560** | 3,584 | 4,608 | 5,632 |
+| Heap of Trilibre's main process (MiB) | 512 | 2,560 | **3,072** | 4,096 | 5,120 |
+
+The defaults are in bold. Each process against its own heap, with the most of the two sessions:
+
+| Process | Most measured, resident (MiB) | Heap (MiB) | Margin |
+| --- | --- | --- | --- |
+| The app-api's main process | 1,333 | 2,560 | 1.9 times |
+| The reading of files | 717 | 1,024 | 1.4 times |
+| The layout of views | 728 | 512 | none: the smoke suite fills it on purpose, to see it refused |
+| Trilibre's main process | 1,683 | 3,072 | 1.8 times |
+| Trilibre's validation | 988 | 2,048 | 2.1 times |
+
+- **The 1 GiB beside the heaps** is for what a process holds outside its heap, some 200 MiB for the layout above, and for the uploads that wait for their reading, up to some 850 MiB, of which some 500 MiB outside the heap (`READ_QUEUE_LENGTH`). No load was measured that fills every heap and all of this at once.
+- **The option reaches the main process alone.** It is in `NODE_OPTIONS`, which the processes that the app-api starts get too, but their own flag wins: with 2,560 there, a process started with 1,024 or 512 allowed 1,216 or 704 MiB, the same as without it. Trilibre starts its validation without `NODE_OPTIONS`, and with a flag of its own.
+- **What Node then allows** is the number above and its young generation: 2,752 MiB for the app-api and 3,120 MiB for Trilibre at the defaults.
+
+## The least that a setting takes
+
+What the services take to start and to install the demo model, held, in the first seconds of both sessions, and the least that their setting takes. That is for starting and small models, not for the load above.
+
+| Service | To start and install (MiB) | Least |
+| --- | --- | --- |
+| `app-api` | 335 | 1 GiB |
+| `healthydata-api` (Trilibre) | 477 | 1 GiB |
+| `healthydata-postgres` | 59, and later up to its 128 MiB of shared buffers | 256 MiB |
+| `semantic-install` | 219 | 512 MiB |
+| `ca`, the largest of the others | 116 under the whole load | 256 MiB |
+
+The app-api alone, without a Trilibre to read from, was also started in a cgroup, where it read the demo model three times and laid out a view of 100 objects. With 1 GiB it took at most 339 MiB, and with 512 MiB 292 MiB; with 256 MiB the kernel ended it.
 
 ## Processes and threads
 
@@ -67,7 +100,7 @@ Both come from the health checks, which ask every five seconds. With five files 
 
 ## With the limits
 
-The same session again, on a clean `webarchi-smoke` stack with the default limits (WebArchi `5824f922`, Trilibre `fd524bf`). All 174 smoke steps passed, every step of the load gave the same answers in about the same time (the import of the large model in 32.9 s, against 36.6 s before), and no container met a limit. The most that a container took, in MiB:
+The same session again, on a clean `webarchi-smoke` stack with limits (WebArchi `5824f922`, Trilibre `fd524bf`): the defaults, but 5 GiB for Trilibre, and with the heap that Node chose by itself. All 174 smoke steps passed, every step of the load gave the same answers in about the same time (the import of the large model in 32.9 s, against 36.6 s before), and no container met a limit. The most that a container took, in MiB:
 
 | Service | `memory.peak` | Held | Limit |
 | --- | --- | --- | --- |
@@ -77,11 +110,11 @@ The same session again, on a clean `webarchi-smoke` stack with the default limit
 | `semantic-install` | 162 | 160 | 1,024 |
 | Each of the others | at most 52 | at most 50 | 512 |
 
-Node allowed its heap 2,240 MiB in the app-api's container and 2,096 MiB in Trilibre's.
+Node allowed its heap 2,240 MiB in the app-api's container and 2,096 MiB in Trilibre's. The defaults since then allow more of both, 2,752 and 3,120 MiB; the load was not repeated for them.
 
 After the load, the limits were met on purpose, in the web's container:
 
 - **Memory:** a second process that took all it could was ended by the kernel at 512 MiB. The web went on and answered, `memory.events` counted `oom_kill 1`, and `docker inspect` gave `OOMKilled` as true, although the container had not stopped.
 - **Processes:** at 512 the next one did not start (`can't fork: Resource temporarily unavailable`), and the web answered all the while.
 - **The log:** after 900,000 lines, some 230 MB, there were five files, four of 20 MB and the current one, and `docker logs` showed the last 351,000 lines, those of all five.
-- **Not measured:** a main process that the kernel ends, and Docker starting its container again. The smoke stack restarts nothing.
+- **Not measured:** a main process that the kernel ends, and Docker starting its container again. In the smoke stack Docker starts only the certificate sidecars again.

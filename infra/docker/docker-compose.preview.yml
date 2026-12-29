@@ -338,7 +338,7 @@ services:
   # (uid:gid 1000:1000), without development dependencies, sources, or seed (#536).
   healthydata-api:
     <<: *container
-    mem_limit: &memory-healthydata-api ${WEBARCHI_MEMORY_HEALTHYDATA_API:-5g}
+    mem_limit: &memory-healthydata-api ${WEBARCHI_MEMORY_HEALTHYDATA_API:-6g}
     memswap_limit: *memory-healthydata-api
     image: webarchi-healthydata:${HEALTHYDATA_REVISION:?start via pnpm stack:preview:update}
     build:
@@ -369,6 +369,9 @@ services:
       # A full validation (the audit, the first write after a start, a change of the shapes) holds
       # the whole dataset in the worker; 512 MB ran out at about 160,000 triples.
       SHACL_WORKER_MAX_OLD_GENERATION_MB: 2048
+      # The heap of Trilibre's own process in MiB, which follows from the memory of the container
+      # (scripts/lib/container-limits.mjs, #319); its validation process has the one above.
+      NODE_OPTIONS: --max-old-space-size=${WEBARCHI_HEAP_HEALTHYDATA_API:-3072}
       # Trilibre's clients (ADR-0015, decision 6.1) with the CN of each one's client certificate
       # (certificateSubject, the client ID), issued by its sidecar; no client has a secret since W5d
       # (scripts/lib/healthydata-clients.mjs, whose authClients a unit test keeps this equal to).
@@ -509,6 +512,10 @@ services:
       app-api-cert:
         condition: service_healthy
     environment:
+      # The heap of the app-api's own process in MiB, which follows from the memory of the container
+      # (scripts/lib/container-limits.mjs, #319); the processes that it starts for the reading of
+      # files and the layout of views have a flag of their own, which wins (work-process.ts).
+      NODE_OPTIONS: --max-old-space-size=${WEBARCHI_HEAP_APP_API:-2560}
       WEBARCHI_APP_API_HOST: 0.0.0.0
       WEBARCHI_APP_API_PORT: 3200
       HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-preview.test:3000

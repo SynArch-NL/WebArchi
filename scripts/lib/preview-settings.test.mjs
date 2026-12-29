@@ -135,10 +135,11 @@ describe("the preview's own settings", () => {
     expect(settings().limits).toEqual({
       ...DEFAULT_CONTAINER_LIMITS,
       WEBARCHI_MEMORY_APP_API: '6g',
+      WEBARCHI_HEAP_APP_API: '3584',
       WEBARCHI_MAX_PROCESSES: '1000',
     });
     write('WEB_NAME=preview.example.org\nMEMORY_APP_API=0\n');
-    expect(() => settings()).toThrow('The MEMORY_APP_API of the preview is no limit');
+    expect(() => settings()).toThrow('The MEMORY_APP_API of the preview cannot be 0');
     expect(settings({}, false).limits).toEqual(DEFAULT_CONTAINER_LIMITS);
   });
 
