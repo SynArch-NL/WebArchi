@@ -116,7 +116,7 @@ openssl x509 -in .cache/pki/smoke/root_ca.crt -outform der | sha256sum
 docker compose -p webarchi-smoke -f infra/docker/docker-compose.test.yml exec -T ca step certificate fingerprint certs/root_ca.crt
 ```
 
-`pnpm stack:test:down`, `stack:preview:destroy` and `stack:preview:reset` forget the CA with its volume: they remove `.cache/pki/<stack>/` and, for the preview, the pin. The preview's password stays and initialises the next CA.
+`pnpm stack:test:down`, `stack:preview:destroy` and `stack:preview:reset`, which run in a session of the stack lock, forget the CA with its volume: they remove `.cache/pki/<stack>/` and, for the preview, the pin. The preview's password stays and initialises the next CA.
 
 ### A lost file of a stack
 
@@ -154,7 +154,7 @@ printf '%s\n' '\getenv password POSTGRES_PASSWORD' "ALTER ROLE onedb PASSWORD :'
 
 - `--new-secret <name>` is taken by `up` and `update` of the three stacks alone, for `session-key`, `admin-password`, and `postgres-password`. It replaces a missing or empty file; a file with a value is refused, not overwritten. The new file is written only once every refusal that comes before the stack changes has passed (another lost file, a missing setting or credential, a changed checkout), so an update that stops there has written nothing; the check of the pin comes later, with the CA running, so an update that stops at the pin has written the file, and the next update reads it; with two files lost, name both (`--new-secret session-key --new-secret admin-password`). Rotating the session key is therefore: remove the file, then update with `--new-secret session-key`.
 - A CA that was replaced deliberately (its volume removed by hand) gets its pin the same way: the update stops, names both fingerprints, and the new one is written into `.cache/<stack>-ca-fingerprint` by hand. Removing the pin no longer makes the next start pin whatever answers. The same step ends a first start that stopped between the CA's start and the pin.
-- Removing a stack whose file is lost: `pnpm stack:preview:destroy -- --confirm` goes on without the file, removes the volumes, and the next start is a first start. A `reset` checks first what the start after it needs, so it refuses a lost file before it removes anything, the demo's `reset` also for `demo-admin-password`, which it writes anew itself once OneDB's volume is gone: restore the file or write it anew with the update first, or, for the preview, use `destroy` and then `up`.
+- Removing a stack whose file is lost: `pnpm stack:session pnpm stack:preview:destroy -- --confirm` goes on without the file, removes the volumes, and the next start is a first start. A `reset` checks first what the start after it needs, so it refuses a lost file before it removes anything, the demo's `reset` also for `demo-admin-password`, which it writes anew itself once OneDB's volume is gone: restore the file or write it anew with the update first, or, for the preview, use `destroy` and then `up`.
 - A stack that gets a new generated file with a later version of the scripts has its volumes already; the change that adds the file says how it is first written.
 
 ### The sidecars
@@ -363,6 +363,74 @@ curl --cacert .cache/pki/smoke/root_ca.crt https://localhost:3011/health
 
 The app-api gets two Compose secrets, `session_key` (`WEBARCHI_SESSION_KEY_FILE=/run/secrets/session_key`) and `bootstrap_admin_password` (`WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE=/run/secrets/bootstrap_admin_password`), from the variables `WEBARCHI_SESSION_KEY` and `WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD` that `scripts/stack.mjs` sets (`scripts/lib/app-api-secrets.mjs`): fixed and not secret for the smoke stack (the key marked `not-secret:`, which the app-api takes only with `WEBARCHI_ALLOW_NOT_SECRET_KEYS=true`), generated once into `.cache/preview-session-key` and `.cache/preview-admin-password` for the preview, and never anew while OneDB's volume is there ("A lost file of a stack"). The cookie's name differs per stack (`WEBARCHI_SESSION_COOKIE_NAME`), and the smoke stack sets `WEBARCHI_BOOTSTRAP_ADMIN_MUST_CHANGE=false` for its suites. `WEBARCHI_BOOTSTRAP_ADMIN_RESET=true` in the environment of `pnpm stack:<stack>:update` passes through to the app-api for that start: the break-glass of `docs/testing.md`, "The app-api's end users".
 
+## What a container may take
+
+Every service of every stack has a limit on its log, its memory, and its processes (#319, [ADR-0018](../../docs/adr/0018-production-stack.md)). The compose files hold the defaults: in the block `x-container`, and for the four services with a memory of their own at the service. [The measurement](../../docs/measurements/container-limits.md) is behind the numbers.
+
+An installation gives other values as lines of the settings file of its stack: `.cache/preview-settings`, `.cache/production-settings`, or `.cache/demo-settings`. A setting that is not there, or empty, leaves the default. The next `up` or `update` applies the change, by making the containers anew that it concerns; no volume is touched. A size is a whole number with `m` or `g`.
+
+| Setting | Default | Holds for | Takes |
+| --- | --- | --- | --- |
+| `LOG_MAX_SIZE` | `20m` | the size at which a log goes on in a new file, for each container | `1m` to `1g` |
+| `LOG_MAX_FILES` | `5` | the number of files that are kept, for each container | 1 to 100 |
+| `MAX_PROCESSES` | `512` | the processes and threads of each container | 100 to 100000 |
+| `MEMORY_APP_API` | `5g` | `app-api`, and the heap of its main process | `1g` to `128g` |
+| `MEMORY_HEALTHYDATA_API` | `6g` | `healthydata-api`, which is Trilibre, and the heap of its main process | `1g` to `128g` |
+| `MEMORY_HEALTHYDATA_POSTGRES` | `2g` | `healthydata-postgres` | `256m` to `128g` |
+| `MEMORY_SEMANTIC_INSTALL` | `1g` | `semantic-install` | `512m` to `128g` |
+| `MEMORY_OTHER` | `512m` | each of the others: the CA, the certificate sidecars, the schema service, the web, and the stand-ins of the smoke stack | `256m` to `128g` |
+
+```text
+MEMORY_APP_API=7g
+LOG_MAX_FILES=10
+```
+
+- **A value outside the table is refused:** 0, a text, another unit, or a slip of the unit such as `5000g`. `up`, `update`, and `reset` then stop before they change a container, and name the setting, the value, and what it takes (`scripts/lib/container-limits.mjs`). The least memory is for starting, installing, and small models.
+- **The smoke stack has no settings.** It runs with the defaults, whatever the environment holds, so its suites also prove that the defaults are enough.
+- **A limit reserves nothing.** The memory limits of production's running services add up to 17.5 GiB, while the most measured of each adds up to some 5 GiB. On a host with less memory than the limits, or one that runs production and the demo together, set lower ones for the stack that may fail first.
+- **A rootless Docker** takes the limits of memory and processes only with cgroup v2 and systemd: `docker info` then shows `Cgroup Driver: systemd`, and `none` when it ignores them. `docker stats` shows the limit of memory that holds.
+
+**The logs.** Each container writes to Docker's driver `json-file`, 20 MB a file and five files, so at most 100 MB. `docker logs` shows what those files still hold, and the oldest lines are gone. The health checks alone write some 10 MB a day to the app-api's log and 7 MB to the CA's, so without use the app-api's reaches back about ten days. A new container starts a new log, as it did before. Trilibre's audit lines are in its log too: an installation that has to keep them longer raises the two settings, or has a tool on the host collect the files (`docker inspect -f '{{.LogPath}}' <container>` names the current one).
+
+The compose files name the driver and its two options, so they take the place of the host's own defaults: a host whose Docker sends its logs to another driver, such as the system's journal, or keeps smaller files, does not do so for these containers. No setting changes the driver.
+
+**The memory.** A limit is firm: no swap comes beside it (`memswap_limit` has the same value), so a container never uses the host's swap, and the host needs the memory that its stacks take. The page cache counts too, but the kernel gives that back before anything ends, so PostgreSQL may come close to its limit without harm.
+
+- **The app-api and Trilibre get the heap of their main process from the memory**, so more memory gives more heap and there is no second number to set. The scripts give it (`--max-old-space-size`): what the heaps of the container's other processes and 1 GiB for the memory outside the heaps leave of the limit, and at least half of it.
+
+  | | Heaps of the other processes | Heap of the main process at the default | With `8g` |
+  | --- | --- | --- | --- |
+  | `app-api` | the reading of files 1 GiB, the layout of views 512 MiB | 2.5 GiB | 5.5 GiB |
+  | `healthydata-api` | the validation 2 GiB | 3 GiB | 5 GiB |
+
+- **Before the containers had limits**, Node chose this heap by the memory of the host: 4 GiB on a host with 15 GiB or more, and 2 GiB on a smaller one with at least 4 GiB. `7g` for both services gives each main process 4 GiB or more again. With the largest model that a dataset holds they took at most 1.3 and 1.7 GiB.
+- **From the default up, a process that needs too much ends at its own heap first**, and the log says so. With less memory than the default, less than 1 GiB is left beside the heaps, and the kernel may end a process before that: a main process then without a line in the log.
+
+What the log says of a process that met its heap:
+
+| Process | In the log of its container |
+| --- | --- |
+| The main process of the app-api or of Trilibre | `JavaScript heap out of memory` |
+| The reading of a file, or the layout of a view | `request failed`, with the code `FileReadOutOfMemory` or `LayoutOutOfMemory` |
+| Trilibre's validation | `SHACL validation worker ran out of its heap of 2048 MiB` |
+
+**What happens at a limit:**
+
+| What ends | What follows |
+| --- | --- |
+| The main process of the app-api, Trilibre, the web, the CA, or a sidecar | The container stops and Docker starts it again (`restart: unless-stopped`), at once the first time, and after a wait that doubles up to a minute when it keeps happening. Users see errors for some seconds: `502` without the app-api, `503` without Trilibre. Nobody is signed out. The app-api forgets the one-time codes that it mailed, so a user who has not entered one asks for another, and the counts of the limits on signing in. |
+| The main process of PostgreSQL | The container stops and starts again in the same way, and its certificate sidecar with it, which shares its processes. Users see `503` until PostgreSQL has recovered. |
+| Another process of a container: the reading of a file, a layout, a validation, or one session of PostgreSQL | The container goes on. That request fails, and the next one starts a new process. PostgreSQL ends its other sessions as well, recovers, and takes new ones. |
+| A service that runs once, such as the installer | The update stops with an error and can be run again. |
+| At the limit on processes | Nothing ends, but no new process starts: a health check may fail, and so does what needed one. |
+
+In the smoke stack Docker starts only the certificate sidecars again; any other service that stops there fails the suite. To see whether a container met its limit of memory since it started, and how often it was started again (`OOMKilled` is also true when the kernel ended another process than the main one):
+
+```bash
+docker exec webarchi-production-app-api-1 cat /sys/fs/cgroup/memory.events   # oom_kill: processes ended
+docker inspect -f '{{.RestartCount}} {{.State.OOMKilled}}' webarchi-production-app-api-1
+```
+
 ## The production stack
 
 `webarchi-production` (issue #137, [ADR-0018](../../docs/adr/0018-production-stack.md)) is the installation that goes public, separate from the preview: its own data, `main` only, on a host of its own behind a reverse proxy there, which serves the public name over HTTPS on 443. Its commands, the files of the installation, the backup, and a rollout are in [docs/testing.md](../../docs/testing.md), "Production stack". It keeps the preview's layout, with its CA, its certificate sidecars, its database roles and its networks per hop, and differs where a development machine's needs end:
@@ -376,7 +444,7 @@ The app-api gets two Compose secrets, `session_key` (`WEBARCHI_SESSION_KEY_FILE=
 | Trusted proxy | the installation's `WEB_TRUSTED_PROXY` | `net-web`'s gateway, fixed | its own `net-web`'s gateway, fixed |
 | Sites that may show it in a frame, and the rate of the session routes ("The web") | the installation's `WEB_FRAME_ANCESTORS` and `WEB_SESSION_RATE` of `.cache/preview-settings`; none, and 10 a second | the same of `.cache/production-settings` | the same of `.cache/demo-settings` |
 | HSTS | a day | a year, as the plan sets for production (`docs/end-user-authentication-plan.md`, section 2.7) | a year, for its own public name |
-| Lock, removal | the repository's stack lock; `down`, `destroy`, `reset` | no lock on its host (the lock where `STACK_LOCK_DIR` is set); no `down`, `destroy` or `reset` | as production for the lock; `reset` without a confirmation, which removes OneDB's volume, writes a new first admin password, and keeps the CA's volume; no `down`, `destroy` or backup |
+| Lock, removal | the repository's stack lock, for `down`, `destroy` and `reset` as well | no lock on its host (the lock where `STACK_LOCK_DIR` is set); no `down`, `destroy` or `reset` | as production for the lock; `reset` without a confirmation, which removes OneDB's volume, writes a new first admin password, and keeps the CA's volume; no `down`, `destroy` or backup |
 | Subnets | `10.231.12.0/24` to `10.231.18.0/24` | `10.231.20.0/24` to `10.231.23.0/24`, so that a test run fits beside the development stacks | `10.231.24.0/24` to `10.231.27.0/24`, beside production's on its host and beside the development stacks |
 | Settings and generated files | `.cache/preview-*` | `.cache/production-*`, root in `.cache/pki/production/` | `.cache/demo-*`, root in `.cache/pki/demo/` |
 

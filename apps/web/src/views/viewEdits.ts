@@ -152,6 +152,7 @@ import type { HistoryStep, StepOnView } from '../editing/historySteps.ts';
 import type { AwaitedEdit } from '../editing/modelEdits.ts';
 import { canEditWith } from '../model/access.ts';
 import { sinceNow, type WentOn } from '../model/wentOn.ts';
+import { forAnEdit } from '../session/session.ts';
 import { useInSight } from '../shells/inSight.tsx';
 import { OperationFailure } from '../editing/operations.ts';
 import { RelationshipEdits, type GoesBy } from '../editing/relationshipEdits.ts';
@@ -1284,6 +1285,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   ): void => {
     if (reads.isBlocked()) {
       editing.notice(t('editing.viewFrozen'));
+      // One that read before it came here, as a Replace does, may find the user signing out.
+      editing.mayBeLost();
       if (adding !== undefined) {
         endAdding(adding, 'dropped');
       }
@@ -2799,7 +2802,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     };
     // From now on, as the edit may wait for the read of its version and for its turn (#663).
     const over = editing.ownTexts.asked(edit, text);
-    void edit.expected
+    // The read that the editor began counts as an edit only from here on: until then, nothing is entered.
+    void forAnEdit(queries, edit.expected)
       .then(
         (version) => runEdit(label, labelEditOperation(edit, text, version), undefined, dropped),
         (error: unknown) => {

@@ -24,7 +24,8 @@
 //   notice says that what was typed there was dropped, and what it was (decided by the owner on
 //   2026-12-28, `editing/droppedTyping.ts`): its object was deleted, the user may only read by now or
 //   not even that, or the app moved. When the screen failed, the session ended, or it is another user's,
-//   the notices go too, and nothing is told here.
+//   the notices go too, and nothing is told here. Of what was entered in a panel that waits (next), the
+//   sign-in screen says that it may not be stored, but not what it was (#612).
 // - Nothing applies in a panel that could not be read again (`KeptContent.tsx`, #596). It keeps its
 //   fields: one that still has the focus is typed in again after the next answer. What was left there
 //   (a blur, Enter, the choice of a picker) is done with once the panel is read again and no own edit is
@@ -173,7 +174,7 @@ export interface LeftField {
  * Answers what gives the field up, with that notice for what was left.
  */
 export function useLeaving(field: LeftField, of?: unknown): () => void {
-  const { leaving, dropTyping, mayEdit, atRest } = useEditingActions();
+  const { leaving, dropTyping, mayBeLost, mayEdit, atRest } = useEditingActions();
   const outer = useContext(PlacesContext);
   const kept = useKept();
   useEditingRest();
@@ -199,9 +200,13 @@ export function useLeaving(field: LeftField, of?: unknown): () => void {
         leaving(last.leave, typing);
       } else {
         dropTyping(typing);
+        if (last.left()) {
+          // Entered, and not only typed: at the end of the session, the sign-in screen tells (#612).
+          mayBeLost();
+        }
       }
     },
-    [leaving, dropTyping, of],
+    [leaving, dropTyping, mayBeLost, of],
   );
   useLayoutEffect(() => {
     drawn.current = { last: field, places: [...outer, { now, at: of }], kept };

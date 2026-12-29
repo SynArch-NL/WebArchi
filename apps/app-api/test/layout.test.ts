@@ -4,7 +4,7 @@
 import type { ChildProcess } from 'node:child_process';
 
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   LAYOUT_BUDGET_MS,
@@ -111,6 +111,10 @@ describe('the layout of a generated view', () => {
   // ELK runs in a process of its own, one layout at a time, within a budget of time and of
   // memory (#294).
   describe('within its limits', { timeout: 60_000 }, () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
     /** A layout of two objects, which takes milliseconds. */
     const small = (limits: Partial<LayoutLimits> = {}) =>
       layeredLayout(
@@ -321,6 +325,9 @@ describe('the layout of a generated view', () => {
 
     it('refuses a layout that takes more memory than it may, and makes the next one', async () => {
       const { nodes, edges } = slowGraph();
+      // The stacks give the app-api's own process its heap in NODE_OPTIONS, which the process of the
+      // layout gets too; the limit of the layout wins (#319).
+      vi.stubEnv('NODE_OPTIONS', '--max-old-space-size=4096');
       // With a quarter of what the slow graph takes, and the time to take it.
       await expect(
         layeredLayout(nodes, edges, { memoryMb: 64, budgetMs: 50_000 }),

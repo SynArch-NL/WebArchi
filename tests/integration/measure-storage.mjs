@@ -182,7 +182,7 @@ async function preconditions() {
   const others = models.items.filter((item) => item.id !== DEMO_MODEL_ID);
   if (others.length > 0) {
     throw new Error(
-      `The smoke stack holds ${others.length} other models; start from pnpm stack:test:down and up`,
+      `The smoke stack holds ${others.length} other models; start from pnpm stack:test:down and up in one session`,
     );
   }
   const { json: capabilities } = await scripts.read('/validation/capabilities');

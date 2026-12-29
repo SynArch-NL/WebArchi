@@ -10,6 +10,8 @@
 //   WEB_FRAME_ANCESTORS, WEB_SESSION_RATE
 //              the sites that may show the stack's web in a frame, and the calls of its session
 //              routes per client (scripts/lib/web-edge-settings.mjs)
+//   LOG_MAX_SIZE, LOG_MAX_FILES, MAX_PROCESSES, MEMORY_*
+//              what a container may take (scripts/lib/container-limits.mjs)
 //
 // The proxies in front of the web are no setting: the web publishes on the host's loopback
 // interface only, so every connection comes from a process on the host, through net-web's gateway,
@@ -20,6 +22,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import {
+  CONTAINER_LIMIT_KEYS,
+  DEFAULT_CONTAINER_LIMITS,
+  containerLimits,
+} from './container-limits.mjs';
 import { hostedStack } from './hosted-stacks.mjs';
 import { isDnsName } from './preview-settings.mjs';
 import { refuseRepeatedKey } from './secret-file.mjs';
@@ -29,7 +36,11 @@ import {
   webEdgeSettings,
 } from './web-edge-settings.mjs';
 
-export const PRODUCTION_SETTINGS_KEYS = Object.freeze(['WEB_NAME', ...WEB_EDGE_SETTINGS_KEYS]);
+export const PRODUCTION_SETTINGS_KEYS = Object.freeze([
+  'WEB_NAME',
+  ...WEB_EDGE_SETTINGS_KEYS,
+  ...CONTAINER_LIMIT_KEYS,
+]);
 
 /**
  * The name of an action that does not start the stack (stop) and has no name (RFC 6761):
@@ -85,7 +96,8 @@ export function parseProductionSettings(text, stackName = 'production') {
  * refuses without its public name; otherwise a missing or unreadable file gives `<stack>.invalid`,
  * so that `stop` still runs.
  * @param {{ cacheDir: string, required: boolean, stackName?: 'production' | 'demo' }} options
- * @returns {{ webName: string, frameAncestors: string, sessionRate: string }}
+ * @returns {{ webName: string, frameAncestors: string, sessionRate: string,
+ *   limits: Readonly<Record<string, string>> }}
  */
 export function productionSettings({ cacheDir, required, stackName = 'production' }) {
   const { label, section } = hostedStack(stackName);
@@ -95,6 +107,7 @@ export function productionSettings({ cacheDir, required, stackName = 'production
       ? parseProductionSettings(readFileSync(file, 'utf8'), stackName)
       : {};
     const edge = webEdgeSettings(values, label);
+    const limits = containerLimits(values, label);
     const webName = values.WEB_NAME ?? '';
     if (webName === '') {
       if (required) {
@@ -103,12 +116,12 @@ export function productionSettings({ cacheDir, required, stackName = 'production
             `public name> (docs/testing.md, "${section}"). Nothing has been changed.`,
         );
       }
-      return { webName: noWebName(stackName), ...edge };
+      return { webName: noWebName(stackName), ...edge, limits };
     }
     if (!isDnsName(webName)) {
       throw new Error(`The WEB_NAME of ${label} is no DNS name: ${webName}`);
     }
-    return { webName, ...edge };
+    return { webName, ...edge, limits };
   } catch (error) {
     if (required) {
       throw error;
@@ -117,6 +130,10 @@ export function productionSettings({ cacheDir, required, stackName = 'production
       `${file} could not be read (${error instanceof Error ? error.message : String(error)}); ` +
         `the settings of ${label} stay empty for this action`,
     );
-    return { webName: noWebName(stackName), ...NO_WEB_EDGE_SETTINGS };
+    return {
+      webName: noWebName(stackName),
+      ...NO_WEB_EDGE_SETTINGS,
+      limits: DEFAULT_CONTAINER_LIMITS,
+    };
   }
 }

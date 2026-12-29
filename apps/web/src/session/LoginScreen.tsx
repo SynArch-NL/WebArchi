@@ -82,7 +82,14 @@ function loginMessage(error: unknown, t: TFunction, provider: string): string {
 /** Why the code step shows: the user asked for a code, or the address needs its verification. */
 type CodeReason = 'asked' | 'unverified';
 
-export function LoginScreen({ ended }: { readonly ended: boolean }) {
+export function LoginScreen({
+  ended,
+  editLost,
+}: {
+  readonly ended: boolean;
+  /** Whether an edit of the session that ended may not be stored (`editMayBeLost`). */
+  readonly editLost: boolean;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const headingId = useId();
@@ -190,6 +197,12 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
   const provider = offered.provider?.name;
   const providerName = provider ?? t('session.login.providerFallback');
 
+  const lost = editLost ? (
+    <p role="alert" className={styles.error}>
+      {t('session.editLost')}
+    </p>
+  ) : null;
+
   if (step !== 'password') {
     const failure = verify.error ?? ask.error;
     return (
@@ -206,6 +219,7 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
           <h2 id={headingId} className={styles.heading}>
             {t('session.code.heading')}
           </h2>
+          {lost}
           <p role="status" className={styles.notice}>
             {step.reason === 'unverified'
               ? t('session.code.unverified', { email: email.trim() })
@@ -279,6 +293,7 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
           {t('session.expired')}
         </p>
       ) : null}
+      {lost}
       {reason === undefined || provider === undefined ? null : (
         <p role="alert" className={styles.error}>
           {t(`session.login.sso.${reason}`, { name: provider })}

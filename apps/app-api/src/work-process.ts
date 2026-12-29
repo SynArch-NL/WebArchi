@@ -149,9 +149,11 @@ class Runner<Job extends Serializable, Answer extends object, Value> {
   /** The process, which says when it is ready and answers each job. */
   #start(limits: ProcessLimits): ChildProcess {
     const { memoryMb } = limits;
-    // The memory limit is the only option of the engine: none of this process's own is passed
-    // on. What the process writes as errors is kept, its end only: the engine's report of a heap
-    // that is full, which is no error of the app-api, or the reason of another failure.
+    // The memory limit is the only option of the engine that it is started with: the flags of this
+    // process are not passed on. Its NODE_OPTIONS are, as the environment is, and a flag wins from
+    // the same option there: the stacks give the heap of this process there (#319). What the process
+    // writes as errors is kept, its end only: the engine's report of a heap that is full, which is no
+    // error of the app-api, or the reason of another failure.
     const started = fork(fileURLToPath(this.#options.module), [], {
       execArgv: [`--max-old-space-size=${String(memoryMb)}`],
       stdio: ['ignore', 'inherit', 'pipe', 'ipc'],

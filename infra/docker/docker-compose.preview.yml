@@ -1,7 +1,8 @@
 # webarchi-preview: manual GUI review and demos, with persistent data.
 # Always start and update via `pnpm stack:preview:update` (scripts/stack.mjs): it first moves
 # HealthyData to origin/main and keeps the PostgreSQL volume.
-# Preview data can only be deleted explicitly: `pnpm stack:preview:destroy -- --confirm`.
+# Preview data can only be deleted explicitly:
+# `pnpm stack:session pnpm stack:preview:destroy -- --confirm`.
 #
 # Laid out as if on separate hosts (infra/docker/README.md; HealthyData docs/operations/pki.md).
 # A host group is a process plus its certificate sidecars; its *_certs volume is mounted by nobody
@@ -29,6 +30,21 @@
 # database roles of HealthyData's phase 2, each by its client certificate alone (W6).
 name: webarchi-preview
 
+# What a container of this stack may take (#319, ADR-0018): its log goes on in a new file at a size
+# and keeps the last files, its memory has a limit with no swap beside it, and so has the number of
+# its processes and threads. Every service takes this block, and the four that hold the data take
+# more memory than it gives. The numbers come from docs/measurements/container-limits.md.
+# An installation sets others in .cache/preview-settings (scripts/lib/container-limits.mjs).
+x-container: &container
+  logging:
+    driver: json-file
+    options:
+      max-size: ${WEBARCHI_LOG_MAX_SIZE:-20m}
+      max-file: ${WEBARCHI_LOG_MAX_FILES:-5}
+  pids_limit: ${WEBARCHI_MAX_PROCESSES:-512}
+  mem_limit: &memory-other ${WEBARCHI_MEMORY_OTHER:-512m}
+  memswap_limit: *memory-other
+
 x-healthydata-db-env: &healthydata-db-env
   DB_HOST: postgres.webarchi-preview.test
   DB_PORT: 5432
@@ -49,6 +65,7 @@ x-healthydata-db-env: &healthydata-db-env
 # net-ca, issues a certificate on every start, renews it at two thirds of its lifetime, and exits
 # when it has expired anyway, so that its restart issues a new one.
 x-cert-sidecar: &cert-sidecar
+  <<: *container
   build:
     context: pki
     dockerfile: ../cert-sidecar.Dockerfile
@@ -81,6 +98,7 @@ services:
   # step-ca with HealthyData's entrypoint (pki/ca-entrypoint.sh): the image's initialisation of an
   # empty volume, then the certificate policy below in config/ca.json on every start, then step-ca.
   ca:
+    <<: *container
     build:
       context: pki
       dockerfile: ../ca.Dockerfile
@@ -135,6 +153,7 @@ services:
   # Reads the root's fingerprint inside the CA's host group and hands on only the fingerprint. The
   # sidecars fetch the root over net-ca and check it against this value.
   ca-fingerprint:
+    <<: *container
     image: smallstep/step-cli:0.31.0
     user: root
     depends_on:
@@ -161,6 +180,9 @@ services:
   # what the sidecar leaves behind, which PostgreSQL as PID 1 would take for a crashed backend and
   # restart every connection.
   healthydata-postgres:
+    <<: *container
+    mem_limit: &memory-healthydata-postgres ${WEBARCHI_MEMORY_HEALTHYDATA_POSTGRES:-2g}
+    memswap_limit: *memory-healthydata-postgres
     build:
       context: pki
       dockerfile: ../postgres.Dockerfile
@@ -265,6 +287,7 @@ services:
   # onedb_owner cannot create roles: the roles come from PostgreSQL's init script, which runs on a
   # new volume only; no volume of before W6 remains (infra/docker/README.md, "PostgreSQL").
   healthydata-schema:
+    <<: *container
     image: postgres:16-alpine
     depends_on:
       healthydata-postgres:
@@ -315,6 +338,9 @@ services:
   # Dockerfile and run as built: the build under NODE_ENV=production, as the unprivileged user node
   # (uid:gid 1000:1000), without development dependencies, sources, or seed (#536).
   healthydata-api:
+    <<: *container
+    mem_limit: &memory-healthydata-api ${WEBARCHI_MEMORY_HEALTHYDATA_API:-6g}
+    memswap_limit: *memory-healthydata-api
     image: webarchi-healthydata:${HEALTHYDATA_REVISION:?start via pnpm stack:preview:update}
     build:
       context: ../../.cache/healthydata
@@ -344,6 +370,9 @@ services:
       # A full validation (the audit, the first write after a start, a change of the shapes) holds
       # the whole dataset in the worker; 512 MB ran out at about 160,000 triples.
       SHACL_WORKER_MAX_OLD_GENERATION_MB: 2048
+      # The heap of Trilibre's own process in MiB, which follows from the memory of the container
+      # (scripts/lib/container-limits.mjs, #319); its validation process has the one above.
+      NODE_OPTIONS: --max-old-space-size=${WEBARCHI_HEAP_HEALTHYDATA_API:-3072}
       # Trilibre's clients (ADR-0015, decision 6.1) with the CN of each one's client certificate
       # (certificateSubject, the client ID), issued by its sidecar; no client has a secret since W5d
       # (scripts/lib/healthydata-clients.mjs, whose authClients a unit test keeps this equal to).
@@ -425,6 +454,9 @@ services:
   # Installs the semantic assets (vocabularies, rules, viewpoints, shapes) on every start;
   # a repeated installation changes nothing (packages/semantic-install).
   semantic-install:
+    <<: *container
+    mem_limit: &memory-semantic-install ${WEBARCHI_MEMORY_SEMANTIC_INSTALL:-1g}
+    memswap_limit: *memory-semantic-install
     build:
       context: ../..
       dockerfile: infra/docker/semantic-install.Dockerfile
@@ -467,6 +499,9 @@ services:
       - ca_fingerprint:/run/ca-fingerprint:ro
 
   app-api:
+    <<: *container
+    mem_limit: &memory-app-api ${WEBARCHI_MEMORY_APP_API:-5g}
+    memswap_limit: *memory-app-api
     build:
       context: ../..
       dockerfile: apps/app-api/Dockerfile
@@ -478,6 +513,10 @@ services:
       app-api-cert:
         condition: service_healthy
     environment:
+      # The heap of the app-api's own process in MiB, which follows from the memory of the container
+      # (scripts/lib/container-limits.mjs, #319); the processes that it starts for the reading of
+      # files and the layout of views have a flag of their own, which wins (work-process.ts).
+      NODE_OPTIONS: --max-old-space-size=${WEBARCHI_HEAP_APP_API:-2560}
       WEBARCHI_APP_API_HOST: 0.0.0.0
       WEBARCHI_APP_API_PORT: 3200
       HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-preview.test:3000
@@ -580,6 +619,7 @@ services:
   # nothing, as BusyBox's pkill cannot find nginx by name (its argv is rewritten). init: true reaps
   # the watcher's processes. HSTS for the preview's DNS name only, a day in the stacks.
   web:
+    <<: *container
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile
@@ -633,6 +673,7 @@ services:
   # deSEC over net-web, which is not internal. WEBARCHI_ACME_SERVER=staging rehearses against
   # Let's Encrypt's staging CA.
   web-acme:
+    <<: *container
     build:
       context: pki
       dockerfile: ../acme-sidecar.Dockerfile
