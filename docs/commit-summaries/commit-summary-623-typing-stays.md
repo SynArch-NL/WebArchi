@@ -62,10 +62,10 @@ The Properties Manager goes by the key, the Specializations Manager by the ID, t
 
 ## Validation
 
-- Four independent reviews, each later one of the state after the fixes of the one before: one P1, six P2, and one P3; one P1, six P2, and two P3; one P1, three P2, and three P3; and one P2. All are fixed here, but one P3, which is #649, and the last P2, which is the first limitation below.
-- `pnpm check` passes: 8,691 unit and component tests (2 skipped) and the 32 of the performance suite, with the changes of #602 and #570 as they were in their pull requests then.
-- The smoke suite passes with Trilibre `main` at `7ef01d0`: 174 of 174 steps. So do the GUI flows of what the change touches, `selection`, `tree`, `editing`, `properties`, `live-updates`, and the views of both shells: 48 passed.
-- Not run on the last state: the rest of the GUI suite, which the pull request's CI runs. No GUI flow makes the three cases themselves; the component tests hold them.
+- Four independent reviews, each later one of the state after the fixes of the one before: one P1, six P2, and one P3; one P1, six P2, and two P3; one P1, three P2, and three P3; and one P2. All are fixed here, but one P3, which is #649, and the last P2, which is the first limitation below. The two smaller points of the last review are fixed too.
+- `pnpm check` passes: 8,807 unit and component tests (2 skipped) and the 32 of the performance suite.
+- Before the fixes of the last three reviews, the smoke suite passed with Trilibre `main` at `7ef01d0`: 174 of 174 steps. So did the GUI flows of what the change touches, `selection`, `tree`, `editing`, `properties`, `live-updates`, and the views of both shells: 48 passed.
+- Not run on the last state: the smoke suite and the GUI suite, which the pull request's CI runs. No GUI flow makes the three cases themselves; the component tests hold them.
 
 ## Known limitations and follow-up
 
