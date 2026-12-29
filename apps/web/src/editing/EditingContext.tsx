@@ -1115,7 +1115,12 @@ export function EditingProvider({
         // one starts; the owner of the group hears how many (`takeDropped`).
         const answeredAt = nextEventSequence();
         modelEdits.answered(answeredAt);
-        ownTexts.notMade(gives);
+        // One whose outcome is not known may have been stored, as the reads take it (`HistorySteps`).
+        if (step !== 'run' && outcomeUnknown(error)) {
+          ownTexts.made(gives, answeredAt);
+        } else {
+          ownTexts.notMade(gives);
+        }
         if (group !== undefined) {
           answered.current.set(group, answeredAt);
           dropWaiting(group);

@@ -795,6 +795,37 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
       expect(stored()).toBe('Our customers');
     });
 
+    it('begins with the one before it after an Undo that was stored, but whose answer is lost', async () => {
+      await show(shell);
+      await edit(TYPED, FINGER, id);
+      const read = gate();
+      viewReads = read.passed;
+      tap(BACKGROUND);
+      await waitFor(() => {
+        expect(changes.size).toBe(1);
+      });
+      answer = () => {
+        answer = () => undefined;
+        // It has its version from before the edit again, which follows from what it holds.
+        changes.clear();
+        names.set(CONCEPT[CLIENT], 'Client');
+        noted = NOTED;
+        return refusal(503, 'StorageUnavailable');
+      };
+      steps('z');
+      await waitFor(() => {
+        expect(notices()).toHaveLength(1);
+      });
+      await editAgain(was);
+      await waitFor(() => {
+        expect(sent).toHaveLength(3);
+      });
+      read.open();
+      await expectSent(first, undone(first), third);
+      expect(notices()).toHaveLength(1);
+      expect(stored()).toBe('Our customers');
+    });
+
     it("does not go over someone else's text that the view does not show yet", async () => {
       await show(shell);
       await edit(TYPED, FINGER, id);
