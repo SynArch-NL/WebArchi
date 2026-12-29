@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_CONTAINER_LIMITS } from './container-limits.mjs';
 import {
   NO_PRODUCTION_WEB_NAME,
   noWebName,
@@ -12,8 +13,11 @@ import {
   productionSettingsFile,
 } from './production-settings.mjs';
 
-/** The settings of the web's edge when none is given: no site frames it, and its own rate. */
-const NO_EDGE = { frameAncestors: '', sessionRate: '' };
+/**
+ * The settings of the web's edge and the limits of the containers when none is given: no site frames
+ * the web, its own rate, and the compose file's defaults.
+ */
+const NO_EDGE = { frameAncestors: '', sessionRate: '', limits: DEFAULT_CONTAINER_LIMITS };
 
 describe("the production stack's own settings (issue #137)", () => {
   let cacheDir;
@@ -76,6 +80,7 @@ describe("the production stack's own settings (issue #137)", () => {
       webName: 'webarchi.example.org',
       frameAncestors: 'https://portal.example.org, https://intranet.example.org:8443',
       sessionRate: '25',
+      limits: DEFAULT_CONTAINER_LIMITS,
     });
     write('WEB_NAME=webarchi.example.org\nWEB_FRAME_ANCESTORS=*\n');
     expect(() => productionSettings({ cacheDir, required: true })).toThrow(
@@ -90,6 +95,19 @@ describe("the production stack's own settings (issue #137)", () => {
       webName: 'production.invalid',
       ...NO_EDGE,
     });
+  });
+
+  it('takes the limits of its containers, and refuses one that is none (#319)', () => {
+    write('WEB_NAME=webarchi.example.org\nMEMORY_HEALTHYDATA_POSTGRES=4g\nLOG_MAX_SIZE=50m\n');
+    expect(productionSettings({ cacheDir, required: true }).limits).toEqual({
+      ...DEFAULT_CONTAINER_LIMITS,
+      WEBARCHI_MEMORY_HEALTHYDATA_POSTGRES: '4g',
+      WEBARCHI_LOG_MAX_SIZE: '50m',
+    });
+    write('WEB_NAME=webarchi.example.org\nMAX_PROCESSES=-1\n');
+    expect(() => productionSettings({ cacheDir, required: true })).toThrow(
+      'The MAX_PROCESSES of the production stack is no limit',
+    );
   });
 
   it('refuses an unknown key, the preview proxy setting included, and a key given twice', () => {

@@ -30,6 +30,21 @@
 # HealthyData's phase 2, each by its client certificate alone (W6).
 name: webarchi-smoke
 
+# What a container of this stack may take (#319, ADR-0018): its log goes on in a new file at a size
+# and keeps the last files, its memory has a limit with no swap beside it, and so has the number of
+# its processes and threads. Every service takes this block, and the four that hold the data take
+# more memory than it gives. The numbers come from docs/measurements/container-limits.md.
+# The smoke stack takes no others (scripts/lib/container-limits.mjs): its suites prove these.
+x-container: &container
+  logging:
+    driver: json-file
+    options:
+      max-size: ${WEBARCHI_LOG_MAX_SIZE:-20m}
+      max-file: ${WEBARCHI_LOG_MAX_FILES:-5}
+  pids_limit: ${WEBARCHI_MAX_PROCESSES:-512}
+  mem_limit: &memory-other ${WEBARCHI_MEMORY_OTHER:-512m}
+  memswap_limit: *memory-other
+
 x-healthydata-db-env: &healthydata-db-env
   DB_HOST: postgres.webarchi-smoke.test
   DB_PORT: 5432
@@ -50,6 +65,7 @@ x-healthydata-db-env: &healthydata-db-env
 # net-ca, issues a certificate on every start, renews it at two thirds of its lifetime, and exits
 # when it has expired anyway, so that its restart issues a new one.
 x-cert-sidecar: &cert-sidecar
+  <<: *container
   build:
     context: pki
     dockerfile: ../cert-sidecar.Dockerfile
@@ -83,6 +99,7 @@ services:
   # step-ca with HealthyData's entrypoint (pki/ca-entrypoint.sh): the image's initialisation of an
   # empty volume, then the certificate policy below in config/ca.json on every start, then step-ca.
   ca:
+    <<: *container
     build:
       context: pki
       dockerfile: ../ca.Dockerfile
@@ -136,6 +153,7 @@ services:
   # Reads the root's fingerprint inside the CA's host group and hands on only the fingerprint. The
   # sidecars fetch the root over net-ca and check it against this value.
   ca-fingerprint:
+    <<: *container
     image: smallstep/step-cli:0.31.0
     user: root
     depends_on:
@@ -158,6 +176,9 @@ services:
   # the sidecar's files. The init is PID 1 of the shared namespace: it reaps what the sidecar leaves
   # behind, which PostgreSQL as PID 1 would take for a crashed backend and restart every connection.
   healthydata-postgres:
+    <<: *container
+    mem_limit: &memory-healthydata-postgres ${WEBARCHI_MEMORY_HEALTHYDATA_POSTGRES:-2g}
+    memswap_limit: *memory-healthydata-postgres
     build:
       context: pki
       dockerfile: ../postgres.Dockerfile
@@ -259,6 +280,7 @@ services:
   # come from PostgreSQL's init script, which runs on a new volume only; no volume of before W6
   # remains (infra/docker/README.md, "PostgreSQL").
   healthydata-schema:
+    <<: *container
     image: postgres:16-alpine
     depends_on:
       healthydata-postgres:
@@ -309,6 +331,9 @@ services:
   # Dockerfile and run as built: the build under NODE_ENV=production, as the unprivileged user node
   # (uid:gid 1000:1000), without development dependencies, sources, or seed (#536).
   healthydata-api:
+    <<: *container
+    mem_limit: &memory-healthydata-api ${WEBARCHI_MEMORY_HEALTHYDATA_API:-5g}
+    memswap_limit: *memory-healthydata-api
     image: webarchi-healthydata:${HEALTHYDATA_REVISION:?start via pnpm stack:test:up}
     build:
       context: ../../.cache/healthydata
@@ -422,6 +447,9 @@ services:
   # (packages/semantic-install). The installer and the app-api use the same default
   # WEBARCHI_SEMANTIC_BASE_IRI; set it on both or on neither.
   semantic-install:
+    <<: *container
+    mem_limit: &memory-semantic-install ${WEBARCHI_MEMORY_SEMANTIC_INSTALL:-1g}
+    memswap_limit: *memory-semantic-install
     build:
       context: ../..
       dockerfile: infra/docker/semantic-install.Dockerfile
@@ -462,6 +490,9 @@ services:
       - ca_fingerprint:/run/ca-fingerprint:ro
 
   app-api:
+    <<: *container
+    mem_limit: &memory-app-api ${WEBARCHI_MEMORY_APP_API:-5g}
+    memswap_limit: *memory-app-api
     build:
       context: ../..
       dockerfile: apps/app-api/Dockerfile
@@ -558,6 +589,7 @@ services:
   # in memory for the suites, which read them through its API; the development app-api may send to
   # its SMTP port. Both ports on the loopback interface only.
   mailpit:
+    <<: *container
     image: axllent/mailpit:v1.33.0
     environment:
       MP_MAX_MESSAGES: 5000
@@ -581,6 +613,7 @@ services:
   # life. Its client and secret are fixed and documented (scripts/lib/app-api-secrets.mjs). A test
   # double, never for an installation.
   oidc-mock:
+    <<: *container
     build:
       context: ../..
       dockerfile: infra/docker/oidc-mock/Dockerfile
@@ -640,6 +673,7 @@ services:
   # BusyBox's pkill cannot find nginx by name (its argv is rewritten). init: true reaps the
   # watcher's processes. No HSTS: the smoke web is localhost.
   web:
+    <<: *container
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile

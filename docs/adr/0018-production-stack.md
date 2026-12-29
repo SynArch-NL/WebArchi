@@ -52,6 +52,16 @@ With these:
 - A clean checkout holds no ignored file that an image's build would take: `git status` does not show ignored files, and the web's image copies its folder as it is. The root `.dockerignore` leaves out, at any depth, everything that `.gitignore` ignores, and `up`, `update`, and the demo's `reset` refuse an ignored path that it does not leave out.
 - Not changed: `up` and `update` stay one action under two names, the smoke stack keeps the command name `test`, and the modules named after the preview keep their names though they serve the hosted stacks too. Other tools and documents use these names.
 
+**What a container may take** (issue #319, 2026-12-29, the owner's choice of option 2: in the repository, with limits that an installation can set; the logs and the memory first). Until then no container of any stack had a limit: the logs grew until the disk was full unless the host limited them, and production and the demo shared a host with nothing between them. Decided, for every stack alike:
+
+- **Every service has a limit** on its log, its memory, and the number of its processes. The compose files hold the defaults, chosen with a wide margin above a [measurement](../measurements/container-limits.md) of the largest imports, exports, and validations that the capacity of a dataset allows. A unit test fails for a service without one of them, in any of the four files.
+- **An installation sets others** in the settings file that its stack has already: one value for all containers for the logs and the processes, and one per service for the memory of the four that work on the whole dataset, with one for the rest. A value that is no limit stops the start before a container changes. The settings and their defaults are in `infra/docker/README.md`, "What a container may take".
+- **The log driver is `json-file`, named in the compose files.** It is Docker's default, so every stack that ran on the default keeps its driver, and a tool on the host that reads those files goes on. Not chosen: `local`, which compresses the files it has turned, but in a form that only Docker reads.
+- **The limit of memory is firm**, without swap beside it. A container that leaks then ends and starts again, where with Docker's default it would first fill as much swap again and slow the host down for everyone on it.
+- **Node's heap follows the limit by itself**, so there is no second number to keep in step. The defaults leave room for the heaps of all processes of a container at once, so that a process that needs too much ends at its own heap, with a line in the log, before the kernel ends it without one.
+
+What stays with the host: enough memory and disk for the sum of what its stacks take, limits below the defaults where it has less, the limits of its own reverse proxy and of Docker itself (images and the build cache are not limited here), and keeping a log for longer than the files hold. What follows of issue #319: the rights of the containers (capabilities, no new privileges, a read-only root), and the versions of the base images.
+
 ## Consequences
 
 - The proxy's configuration names the exported root and the name `localhost`. A new CA (a lost `ca_data`) means a new root for the proxy, so the CA's volume and the `.cache/production-*` files go with the host's own backup. The database dump does not hold them.

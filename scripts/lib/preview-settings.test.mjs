@@ -8,6 +8,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { DEFAULT_CONTAINER_LIMITS } from './container-limits.mjs';
 import {
   NO_PREVIEW_WEB_NAME,
   parsePreviewSettings,
@@ -15,8 +16,11 @@ import {
   previewSettingsFile,
 } from './preview-settings.mjs';
 
-/** The settings of the web's edge when none is given: no site frames it, and its own rate. */
-const NO_EDGE = { frameAncestors: '', sessionRate: '' };
+/**
+ * The settings of the web's edge and the limits of the containers when none is given: no site frames
+ * the web, its own rate, and the compose file's defaults.
+ */
+const NO_EDGE = { frameAncestors: '', sessionRate: '', limits: DEFAULT_CONTAINER_LIMITS };
 
 describe("the preview's own settings", () => {
   /** @type {string} */
@@ -124,6 +128,18 @@ describe("the preview's own settings", () => {
     expect(() => settings({ WEBARCHI_WEB_SESSION_RATE: '0' })).toThrow(
       'The WEB_SESSION_RATE of the preview is no whole number',
     );
+  });
+
+  it('give the limits of the containers from the file, and refuse one that is none (#319)', () => {
+    write('WEB_NAME=preview.example.org\nMEMORY_APP_API=6g\nMAX_PROCESSES=1000\n');
+    expect(settings().limits).toEqual({
+      ...DEFAULT_CONTAINER_LIMITS,
+      WEBARCHI_MEMORY_APP_API: '6g',
+      WEBARCHI_MAX_PROCESSES: '1000',
+    });
+    write('WEB_NAME=preview.example.org\nMEMORY_APP_API=0\n');
+    expect(() => settings()).toThrow('The MEMORY_APP_API of the preview is no limit');
+    expect(settings({}, false).limits).toEqual(DEFAULT_CONTAINER_LIMITS);
   });
 
   it('stay out of the way of stop and down when the file is broken', () => {

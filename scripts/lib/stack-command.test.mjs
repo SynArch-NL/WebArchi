@@ -1,8 +1,9 @@
 // scripts/stack.mjs run as a command, with a temporary folder for the scripts' files
 // (WEBARCHI_CACHE_DIR) and a stand-in for `docker` on the PATH: what each action does with the
 // generated secrets of a stack (issue #321), which no test of the script's text can hold. The
-// stand-in answers `docker volume inspect` from a list, notes every call and the secrets it was
-// handed, and fails every `compose up`, so that a start ends where its CA would start; with a root
+// stand-in answers `docker volume inspect` from a list, notes every call, the secrets it was
+// handed, and the memory of the app-api (#319), and fails every `compose up`, so that a start ends
+// where its CA would start; with a root
 // certificate to serve, the CA alone starts (and `docker ps` names its container), so that a start
 // ends after the check of its pin; with the switch `starts` as well, the start of the whole stack
 // succeeds too, so that a start ends after it, at the export of the scripts' certificate, which
@@ -137,6 +138,7 @@ if [ "$1" = compose ]; then
     echo "WEBARCHI_SESSION_KEY=\${WEBARCHI_SESSION_KEY-<unset>}"
     echo "WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD=\${WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD-<unset>}"
   } > "$dir/handed"
+  echo "\${WEBARCHI_MEMORY_APP_API-<unset>}" > "$dir/memory-app-api"
   last=
   for argument in "$@"; do
     last=$argument
@@ -605,6 +607,43 @@ describe.runIf(process.platform === 'linux')(
         expect(result.status).toBe(1);
         expect(result.stderr).toContain(`${file('preview', 'session-key')} is missing`);
         expect(result.stderr).toContain(`${file('preview', 'ca-password')} is missing`);
+      });
+
+      it.each([['update'], ['reset', '--confirm']])(
+        '%s stops for a limit of a container that is none, before any change (#319)',
+        (...args) => {
+          volumes('preview');
+          previewFiles();
+          generatedFiles('preview');
+          const settings = join(cache, 'preview-settings');
+          writeFileSync(settings, 'WEB_NAME=preview.example.org\nMEMORY_APP_API=0\n');
+          const result = stack(['preview', ...args]);
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain(
+            'The MEMORY_APP_API of the preview is no limit: it takes a whole number with m or g',
+          );
+          expect(composeCalls()).toEqual([]);
+        },
+      );
+
+      it("hands the installation's limits to Compose, and not what the environment holds (#319)", () => {
+        const env = { WEBARCHI_MEMORY_APP_API: '1g' };
+        const handedMemory = () => readFileSync(join(bin, 'memory-app-api'), 'utf8').trim();
+        volumes('preview');
+        previewFiles();
+        generatedFiles('preview');
+        const settings = join(cache, 'preview-settings');
+        writeFileSync(settings, 'WEB_NAME=preview.example.org\nMEMORY_APP_API=6g\n');
+        stack(['preview', 'update'], { env });
+        expect(handedMemory()).toBe('6g');
+        // An action that starts nothing reads no setting, and the smoke stack has none.
+        for (const args of [
+          ['preview', 'stop'],
+          ['test', 'up'],
+        ]) {
+          stack(args, { env });
+          expect(handedMemory()).toBe('');
+        }
       });
 
       it.each([['up'], ['update']])(

@@ -34,6 +34,7 @@ import {
   bootstrapAdminPassword,
   sessionKey,
 } from './app-api-secrets.mjs';
+import { DEFAULT_CONTAINER_LIMITS } from './container-limits.mjs';
 import { postgresPassword } from './healthydata-database.mjs';
 import { hostedStack, isHostedStack } from './hosted-stacks.mjs';
 import { caProvisionerPassword, lostPinProblem } from './pki.mjs';
@@ -168,6 +169,8 @@ export function haltEnvironment(stackName, env) {
 export function haltVariables(stackName) {
   const common = {
     HEALTHYDATA_REVISION: UNKNOWN_HEALTHYDATA_REVISION,
+    // Compose reads the limits of the containers for these actions too, and refuses one that is none.
+    ...DEFAULT_CONTAINER_LIMITS,
     // No file is read for it: the cache folder is not used by this kind.
     ...generatedSecretsEnv({ cacheDir: '', stackName, kind: 'halt' }).values,
   };
