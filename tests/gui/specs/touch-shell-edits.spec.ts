@@ -304,11 +304,12 @@ test('a tap on a control that the action bar comes over presses that control, an
   const bar = page.getByRole('toolbar', { name: /^Actions of / });
   await expect(bar).toBeVisible();
 
-  // The view is moved until the bar below the figure lies over Fit, in the corner of the view.
+  // The view is moved until the bar below the figure lies over Fit, in the corner of the view, by a drag
+  // that begins beside the figure and above the bar.
   const fit = await boxOf(page.getByRole('button', { name: 'Fit', exact: true }));
   const onFit = { x: fit.x + fit.width / 2, y: fit.y + fit.height / 2 };
   const shown = await boxOf(bar);
-  const from = await onCanvas(page, 200, 160);
+  const from = await onCanvas(page, 230, 20);
   await drag(page, from, {
     x: from.x + fit.x + fit.width - shown.width / 2 - (await middleOf(page, 'Client')).x,
     y: from.y + onFit.y - (shown.y + shown.height / 2),
