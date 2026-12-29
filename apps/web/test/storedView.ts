@@ -12,6 +12,7 @@ import { waitFor } from '@testing-library/react';
 import type {
   LastChange,
   Operation,
+  OperationConflict,
   OperationRequest,
   OperationResult,
 } from '@webarchi/app-api-client';
@@ -31,6 +32,8 @@ export const SERVICES = '4073';
 const RELATIONS = '408ff6d3';
 /** The note that every import adds to that group. */
 export const IMPORTED_NOTE = 'imported-note';
+/** The note that every paste adds to the view, whatever was copied. */
+export const PASTED_NOTE = 'pasted-note';
 
 type Single = Exclude<Operation, { type: 'compound' }>;
 interface Bounds {
@@ -55,7 +58,15 @@ interface Related {
 }
 
 /** An answer that the app-api refuses an edit with. */
-class Refused extends Error {}
+class Refused extends Error {
+  /** The object that is not at the version that the edit expected, as the app-api names it. */
+  readonly conflicts: readonly OperationConflict[];
+
+  constructor(message: string, ...conflicts: OperationConflict[]) {
+    super(message);
+    this.conflicts = conflicts;
+  }
+}
 
 /** Reads of the view that are held until their gate is opened; `begun` tells whether one has begun. */
 export type HeldReads = Gate & { readonly begun: () => boolean };
@@ -284,8 +295,16 @@ export function storedView(): StoredView {
   };
   const expecting = (id: string, expected: string): StoredObject => {
     const object = objects.get(id);
-    if (object === undefined || versionOf(id) !== expected) {
+    if (object === undefined) {
       throw new Refused(`${id} is not as it was read`);
+    }
+    const version = versionOf(id);
+    if (version !== expected) {
+      throw new Refused(`${id} is not as it was read`, {
+        target: component(id),
+        expected,
+        version,
+      });
     }
     return object;
   };
@@ -333,8 +352,14 @@ export function storedView(): StoredView {
       }
       case 'restore': {
         for (const { container, object } of operation.objects) {
-          if (container.kind === 'folder' && 'type' in object) {
+          if (container.kind !== 'folder') {
+            continue;
+          }
+          if ('type' in object) {
             related.set(object.id as string, object as unknown as Related);
+          } else {
+            // An element is there again.
+            related.delete(object.id as string);
           }
         }
         const restored = operation.objects.filter(({ container }) => container.kind !== 'folder');
@@ -464,6 +489,12 @@ export function storedView(): StoredView {
           expected: '',
         } as unknown as Single;
       }
+      case 'paste':
+        addNote(PASTED_NOTE, LAYERED);
+        return {
+          type: 'delete',
+          targets: [{ target: component(PASTED_NOTE), expected: versionOf(PASTED_NOTE) }],
+        };
       default:
         throw new Error(`The stored view knows no ${operation.type}`);
     }
@@ -666,7 +697,7 @@ export function storedView(): StoredView {
         }
         statuses.push(409);
         return HttpResponse.json(
-          { ...recorded.conflictError, message: error.message },
+          { ...recorded.conflictError, message: error.message, conflicts: error.conflicts },
           { status: 409 },
         );
       }
@@ -688,7 +719,8 @@ export function storedView(): StoredView {
         at: new Date(Date.UTC(2026, 0, 1, 0, 0, statuses.length)).toISOString(),
         operation: operation.type,
       };
-      return HttpResponse.json({ ...answer, versions, inverse, lastChange });
+      const pasted = operation.type === 'paste' ? { pasted: [PASTED_NOTE] } : {};
+      return HttpResponse.json({ ...answer, ...pasted, versions, inverse, lastChange });
     }),
   );
   return {

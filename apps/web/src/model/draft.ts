@@ -9,8 +9,6 @@
 //   that was refused. It is no edit when the text is the stored one, nor when it is the one applied last
 //   and nothing was asked of the editing since.
 // - Leaving the field without a typing is never an edit, as Enter applied the text already.
-// What a field does with an edit is its own: the property list of the touch shell sends no text that its
-// row had as read, so there the text from before an edit that waits does not take that edit back.
 // A field that goes during a typing applies the text when the user went to something else, and drops it
 // with a notice otherwise (`model/leaving.ts`, #571). In the touch shell, back and Escape during a typing
 // end it without applying it (#220).

@@ -7,7 +7,7 @@
 
 import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { ConceptDetails, OperationRequest } from '@webarchi/app-api-client';
+import type { ConceptDetails, Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -141,7 +141,7 @@ describe('the Main tab', () => {
     });
   });
 
-  it("changes the model's ARM settings in its ARM tab, and a second change before the model is read again meets the conflict", async () => {
+  it("changes the model's ARM settings in its ARM tab, and a second change before the model is read again keeps the first (#570)", async () => {
     const sent = editingRoutes();
     // The app-api answers the model's new version, which this client's own edit made.
     server.use(
@@ -186,9 +186,8 @@ describe('the Main tab', () => {
       },
       expected: fixtures.model.version,
     });
-    // Before the model is read again, the next change is built from the settings as read,
-    // without Flow: it keeps the version of that read and meets the conflict, instead of being
-    // moved on to the version of the own edit and taking Flow away again.
+    // Before the model is read again, the next change is made on what the own edit left, with Flow, at
+    // the version after it, and not on the settings as read, which would take Flow away again.
     fireEvent.click(
       screen.getByRole('checkbox', {
         name: 'Enable implicit connections in Views for nested elements',
@@ -199,8 +198,11 @@ describe('the Main tab', () => {
     });
     expect(sent[1]?.operation).toEqual({
       type: 'setArmSettings',
-      settings: { ...fixtures.model.arm, useNestedConnections: false },
-      expected: fixtures.model.version,
+      settings: {
+        ...(sent[0]?.operation as Extract<Operation, { type: 'setArmSettings' }>).settings,
+        useNestedConnections: false,
+      },
+      expected: 'model-after',
     });
   });
 

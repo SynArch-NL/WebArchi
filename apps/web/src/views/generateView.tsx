@@ -18,6 +18,7 @@ import { readStoredJson, writeStoredJson } from '../browserStorage.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import styles from '../dialog/ConfirmDialog.module.css';
 import { useEditingActions } from '../editing/EditingContext.tsx';
+import { sinceNow } from '../model/wentOn.ts';
 
 /** An element that a view is generated for, with what the dialog shows of it. */
 export interface GenerateElement {
@@ -144,8 +145,15 @@ function GenerateViewDialog({ elements, onGenerate, onCancel }: DialogProps) {
 
 /** What Generate View For... does with the new view, as the shell gives it. */
 export interface GenerateViewInput {
-  /** Opens the generated view. */
-  readonly openView: (view: { readonly id: string; readonly label: string }) => void;
+  /**
+   * Opens the generated view; `inactive` when the user went on since (`model/wentOn.ts`): behind the
+   * active one, or not at all in a shell that shows one.
+   */
+  readonly openView: (view: {
+    readonly id: string;
+    readonly label: string;
+    readonly inactive?: boolean;
+  }) => void;
 }
 
 /**
@@ -178,6 +186,7 @@ export function useGenerateView(input: GenerateViewInput): {
           remember({ viewpoint, allConnections });
           setAsking(undefined);
           const id = createArchiId();
+          const wentOn = sinceNow();
           void run(t('editing.labels.generateView'), {
             type: 'generateView',
             id,
@@ -187,7 +196,7 @@ export function useGenerateView(input: GenerateViewInput): {
             allConnections,
           }).then((result) => {
             if (result !== undefined) {
-              openView({ id, label: name });
+              openView({ id, label: name, inactive: wentOn() });
             }
           });
         }}

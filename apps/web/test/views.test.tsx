@@ -7552,9 +7552,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await nextTask();
     route.release();
     await allMade(route, 2);
-    // The new note is shown, and selected with it.
     await waitFor(() => {
-      expect(heading()).toBe('Note');
+      expect(drawnAt(addedObject(route.sent[0]).id as string)).toBeDefined();
     });
     // Behind the first connection, once the Order is stored: a second one, whose relationships are
     // read later, and a format behind that.

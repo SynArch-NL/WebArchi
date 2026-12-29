@@ -10,11 +10,14 @@
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
 import {
   componentKindOf,
+  formatsOf,
   hasFormat,
+  readFormat,
   type ComponentKind,
   type FormatName,
   type Formats,
 } from '@webarchi/core';
+import { AS_READ, type Left } from '@webarchi/editing';
 import type { TFunction } from 'i18next';
 import { useCallback, useMemo, useRef } from 'react';
 
@@ -88,16 +91,23 @@ type SetFormat = Extract<Operation, { type: 'setFormat' }>;
 type SingleOperation = Extract<Operation, { type: 'compound' }>['operations'][number];
 
 /**
+ * Formats to set; or, for a control that changes a part of what is stored as a whole, such as one option of
+ * a legend, what makes them in the edit's turn from the formats of the shown component: as the control
+ * showed them, with what the own edits since changed (#570).
+ */
+export type FormatChange = Formats | ((now: Formats) => Formats);
+
+/**
  * Applies formats to every selected component that has them, under the command's label: one
  * `setFormat`, or a compound of them for several components. An edit of a draft (a typed number, a
- * colour, a font dialog) passes the versions that its controls showed when it began, so that a change by
- * someone else read meanwhile conflicts rather than being overwritten (`useFormatDraft`; a colour's are
+ * colour, a font dialog) passes the selection as its controls showed it when it began, so that a change by
+ * someone else read meanwhile conflicts rather than being overwritten (`useFormatDraft`; a colour's is
  * kept by its picker, `model/colourPicker.ts`).
  */
 export function useFormatEdit(selection: FormatSelection): (
   label: string,
-  formats: Formats,
-  versions?: FormatSelection['versions'],
+  change: FormatChange,
+  shown?: FormatSelection,
   /** Operations that come first in the same edit, such as the addImage of a new image. */
   first?: readonly SingleOperation[],
 ) => void {
@@ -105,60 +115,74 @@ export function useFormatEdit(selection: FormatSelection): (
   return useCallback(
     (
       label: string,
-      formats: Formats,
-      versions = selection.versions,
+      change: FormatChange,
+      shown = selection,
       first: readonly SingleOperation[] = [],
     ) => {
-      const names = Object.keys(formats) as FormatName[];
-      const operations = selection.components.flatMap(({ id, kind }): SetFormat[] => {
-        const own = Object.fromEntries(
-          names.filter((name) => hasFormat(kind, name)).map((name) => [name, formats[name]]),
+      const formatsLeft = (left: Left, { id, component, kind }: FormattedComponent) =>
+        left(
+          { kind: 'component', id },
+          shown.versions[id] ?? '',
+          Object.fromEntries(
+            formatsOf(kind).map((name) => [name, readFormat(component, kind, name)]),
+          ) as Formats,
         );
-        return Object.keys(own).length === 0
-          ? []
-          : [
-              {
-                type: 'setFormat',
-                target: { kind: 'component', id },
-                formats: own,
-                expected: versions[id] ?? '',
-              },
-            ];
-      });
-      const all = [...first, ...operations];
-      const [only] = all;
-      if (operations.length === 0) {
-        return;
-      }
-      if (all.length === 1 && only !== undefined) {
-        void run(label, only);
-      } else {
-        void run(label, { type: 'compound', operations: all });
+      const operationsOf = (left: Left) => {
+        const [control] = shown.components;
+        const formats =
+          typeof change !== 'function'
+            ? change
+            : change(control === undefined ? {} : formatsLeft(left, control).value);
+        return selection.components.flatMap((each): SetFormat[] => {
+          const own = Object.entries(formats).filter(([name]) =>
+            hasFormat(each.kind, name as FormatName),
+          );
+          return own.length === 0
+            ? []
+            : [
+                {
+                  type: 'setFormat',
+                  target: { kind: 'component', id: each.id },
+                  formats: Object.fromEntries(own),
+                  expected: formatsLeft(left, each).version,
+                },
+              ];
+        });
+      };
+      const edit = (left: Left): Operation => {
+        const operations = [...first, ...operationsOf(left)];
+        const [only] = operations;
+        return operations.length === 1 && only !== undefined
+          ? only
+          : { type: 'compound', operations };
+      };
+      if (operationsOf(AS_READ).length > 0) {
+        void run(label, typeof change === 'function' ? edit : edit(AS_READ));
       }
     },
     [selection, run],
   );
 }
 
-/** The versions of the selection when a draft began. */
+/** The selection as shown when a draft began. */
 export interface FormatDraft {
-  /** Takes them, as a typed number's first key or the opening of the font dialog does. */
+  /** Takes it, as a typed number's first key or the opening of the font dialog does. */
   readonly start: () => void;
-  /** Gives them to the edit. */
-  readonly versions: () => FormatSelection['versions'];
+  /** Gives it to the edit. */
+  readonly shown: () => FormatSelection;
 }
 
-/** The versions for the draft of one control: another control has its own, as each may wait. */
+/** The selection for the draft of one control: another control has its own, as each may wait. */
 export function useFormatDraft(selection: FormatSelection): FormatDraft {
-  const startedAt = useRef(selection.versions);
-  const latest = useRef(selection.versions);
-  latest.current = selection.versions;
+  const startedAt = useRef(selection);
+  const latest = useRef(selection);
+  latest.current = selection;
   return useMemo(
     () => ({
       start: () => {
         startedAt.current = latest.current;
       },
-      versions: () => startedAt.current,
+      shown: () => startedAt.current,
     }),
     [],
   );

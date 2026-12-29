@@ -166,9 +166,7 @@ export function ImageChooser({
             }}
             onChoose={(choice) => {
               setOpen(false);
-              if (choice.kind !== 'stored' || choice.path !== path) {
-                onImage(choice);
-              }
+              onImage(choice);
             }}
           />
         ) : null}
