@@ -833,7 +833,7 @@ describe('the bendpoints of a connection in a scene (ManualBendpointEditPolicy)'
 });
 
 describe("the fan of straight connections between the same ends (draw2d's FanRouter)", () => {
-  // Archi's images of this model are tests/gui/fixtures/archi-5.5/fan-router.
+  // Archi's images of this model are tests/gui/fixtures/archi-images/fan-router.
   const FAN_ROUTER = new URL('./fixtures/fan-router.archimate', import.meta.url);
   const { model } = loadArchimateFile(new Uint8Array(readFileSync(FAN_ROUTER)));
   const index = indexModel(model);

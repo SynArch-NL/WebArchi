@@ -1,6 +1,8 @@
 // The workflow .github/workflows/ci.yml. The collecting job `CI result`, the one check of it that
 // the ruleset of `main` requires: its shape, and its judgement run with bash for the cases that
 // matter; GitHub counts a job skipped by its `if:` as passed, so it must fail on anything but green.
+// The one job outside it, which announces how the daily run ended (#381): held as a whole, with its
+// runner and its setup, as it alone has a right to write.
 // The repository's lock of the jobs: in place, and taken by scripts/stack-lock.sh (its own tests).
 // And what guards the workflow's own skip rules (#320): the script that decides that a pull request
 // is documentation only, run against a temporary repository; every `if:`, every step, every
@@ -9,14 +11,14 @@
 // pointed elsewhere, or allowed to fail without a change of this file; and the actions, pinned by
 // commit.
 //
-// What this file deliberately does not hold, because it belongs to where the workflow runs and not
-// to the project, and must be changeable without an edit here:
+// What this file deliberately does not hold of the other jobs, because it belongs to where the
+// workflow runs and not to the project, and must be changeable without an edit here:
 // - the two steps of the lock, beyond what the project needs of them (one wait step per job, taken
 //   through scripts/stack-lock.sh, never allowed to fail, before the load of the job; one release
 //   step, after the stack is down): their wording, their conditions, and their keys are left out of
 //   every list below by their two names;
-// - `runs-on`, `permissions`, `concurrency`, and an `env` of the workflow or of a job: held out of
-//   the lists of keys by name, and not read;
+// - `runs-on`, `permissions` (but a right to write, which is held), `concurrency`, and an `env` of
+//   the workflow or of a job: held out of the lists of keys by name, and not read;
 // - the steps that set up Node and pnpm: which they are, how many, in which order, and what they
 //   are named (they are told by their action); only that the checkout is first and the
 //   installation precedes the commands;
@@ -38,10 +40,11 @@ import { REPO_ROOT } from './healthydata.mjs';
 /**
  * @typedef {{ name?: string, id?: string, if?: string, run?: string, uses?: string,
  *   with?: Record<string, unknown>, env?: Record<string, string> }} Step
- * @typedef {{ name: string, if?: string, needs?: string | string[],
+ * @typedef {string | Record<string, string>} Permissions
+ * @typedef {{ name: string, if?: string, needs?: string | string[], permissions?: Permissions,
  *   outputs?: Record<string, string>, steps: Step[] }} Job
  * @typedef {{ name: string, on: Record<string, { types?: string[] } | null | unknown[]>,
- *   jobs: Record<string, Job> }} Workflow
+ *   permissions?: Permissions, jobs: Record<string, Job> }} Workflow
  */
 
 const WORKFLOW_TEXT = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
@@ -128,6 +131,9 @@ function everyProjectStep() {
 }
 
 const job = jobOf('ci-result');
+
+/** The job that says how the daily run ended: it runs after CI result, so that one cannot need it. */
+const ANNOUNCE = 'announce-daily-run';
 
 /**
  * As GitHub runs a `run:` step on Linux: bash --noprofile --norc -eo pipefail.
@@ -250,10 +256,12 @@ describe('how the lists tell a setup step', () => {
 });
 
 describe('the job CI result', () => {
-  it('runs always, after every other job, under the name the ruleset requires', () => {
+  it('runs always, after every other job but the announcing one, under the name the ruleset requires', () => {
     expect(job.name).toBe('CI result');
     expect(job.if).toBe('always()');
-    const others = Object.keys(workflow.jobs).filter((name) => name !== 'ci-result');
+    const others = Object.keys(workflow.jobs).filter(
+      (name) => name !== 'ci-result' && name !== ANNOUNCE,
+    );
     expect([job.needs].flat().sort()).toEqual(others.sort());
     expect(job.steps).toHaveLength(1);
   });
@@ -362,6 +370,64 @@ describe('the job CI result', () => {
         audit: 'skipped',
       }),
     ).toBe(1);
+  });
+});
+
+describe('the job that announces how the daily run ended (#381)', () => {
+  const announce = jobOf(ANNOUNCE);
+
+  it('runs in the daily run alone, whatever the other jobs concluded, after all of them', () => {
+    // CI result cannot catch a skip of this job, as it does for every other; so the job checks
+    // nothing (its steps are below), and its condition and its place are held here.
+    expect(announce.if).toBe("always() && github.event_name == 'schedule'");
+    const others = Object.keys(workflow.jobs).filter((name) => name !== ANNOUNCE);
+    expect([announce.needs].flat().sort()).toEqual(others.sort());
+  });
+
+  it('runs the script of the repository on a GitHub-hosted runner, and has nothing else', () => {
+    // The whole job, so that no step, no input of a step, and no key can be added to it unseen; the
+    // jobs it needs are held above.
+    expect({ ...announce, needs: [] }).toEqual({
+      name: 'Announce the daily run',
+      if: "always() && github.event_name == 'schedule'",
+      needs: [],
+      permissions: { contents: 'read', issues: 'write' },
+      'runs-on': 'ubuntu-latest',
+      steps: [
+        {
+          uses: expect.stringMatching(/^actions\/checkout@/),
+          with: { 'persist-credentials': false },
+        },
+        {
+          uses: expect.stringMatching(/^actions\/setup-node@/),
+          with: { 'node-version-file': '.nvmrc' },
+        },
+        {
+          name: 'Open, update, or close the issue of the daily run',
+          env: { NEEDS: '${{ toJSON(needs) }}', GITHUB_TOKEN: '${{ github.token }}' },
+          run: 'node scripts/announce-daily-run.mjs',
+        },
+      ],
+    });
+  });
+
+  it('is the only one with a right to write', () => {
+    // Without a key, the workflow or a job would have what the settings of the repository give.
+    expect(workflow.permissions).toBeDefined();
+    /** @type {[string, Permissions | undefined][]} */
+    const others = [
+      ['the workflow', workflow.permissions],
+      ...Object.entries(workflow.jobs)
+        .filter(([name]) => name !== ANNOUNCE)
+        .map(
+          ([name, found]) =>
+            /** @type {[string, Permissions | undefined]} */ ([name, found.permissions]),
+        ),
+    ];
+    for (const [name, permissions] of others) {
+      // `write-all`, or a permission of its own.
+      expect(JSON.stringify(permissions ?? {}), name).not.toContain('write');
+    }
   });
 });
 
@@ -511,6 +577,7 @@ describe('what the jobs check', () => {
       'dependency-audit',
       'contributor-agreement',
       'ci-result',
+      ANNOUNCE,
     ]);
   });
 
@@ -646,6 +713,8 @@ describe('what the workflow, a job, and a step may hold', () => {
       'checks: actions/checkout': { submodules: true },
       'integration-smoke: actions/checkout': { submodules: true },
       'contributor-agreement: actions/checkout': { 'fetch-depth': 0 },
+      // The job that may write issues leaves no token in the checkout.
+      'announce-daily-run: actions/checkout': { 'persist-credentials': false },
       // HealthyData always follows the current main.
       'integration-smoke: Check out HealthyData main': {
         repository: 'SynArch-NL/Trilibre',
@@ -673,6 +742,8 @@ describe('what the workflow, a job, and a step may hold', () => {
       'integration-smoke: Collect container logs',
       // Held above, with the expressions.
       'ci-result: Judge the jobs',
+      // Held above, with the expressions.
+      'announce-daily-run: Open, update, or close the issue of the daily run',
     ]);
     const logs = jobOf('integration-smoke').steps.find(
       (step) => step.name === 'Collect container logs',
@@ -716,7 +787,8 @@ describe('what may be skipped or may fail', () => {
       // The jobs. A draft runs nothing; the checks run for code; the smoke suite after green
       // checks, and in the daily run whatever the checks concluded (it answers another question:
       // whether the newest HealthyData main still works); the audit on no pull request; the
-      // contributor licence agreement on all but a draft; CI result always.
+      // contributor licence agreement on all but a draft; CI result always; the announcement after
+      // the daily run, whatever it concluded.
       changes: 'github.event.pull_request.draft != true',
       checks: "needs.changes.outputs.code == 'true'",
       'integration-smoke':
@@ -724,6 +796,7 @@ describe('what may be skipped or may fail', () => {
       'dependency-audit': "github.event_name != 'pull_request'",
       'contributor-agreement': 'github.event.pull_request.draft != true',
       'ci-result': 'always()',
+      'announce-daily-run': "always() && github.event_name == 'schedule'",
       // The check of the documents, which runs here when the checks job does not.
       "changes: Check out the Archi submodule for the documents' paths": DOCS_ONLY,
       'changes: actions/setup-node': DOCS_ONLY,
