@@ -17,7 +17,8 @@
 // Nothing here reads again. A read that failed is made again as any read of the screens is: once
 // the session or the open model is answered after a failure (`answeredAgain.ts`), when the user
 // returns to the window, after an edit or a change by someone else that concerns it, and when it is
-// next shown. The note goes with the answer.
+// next shown; and when the user asks for it with the button of the note (#634). The note goes with the
+// answer.
 //
 // What stays may be old, so nothing can be changed in it until it is read again (`KeptContent.tsx`). An
 // edit that was made just before the read that fails is stored, but shows only with the next answer: till

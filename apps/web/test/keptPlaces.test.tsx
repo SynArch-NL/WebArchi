@@ -51,6 +51,7 @@ import {
   failReads,
   failures,
   notes,
+  pressReadAgain,
   pressEverything,
   readAgain,
   settled,
@@ -755,8 +756,11 @@ describe('what a place shows when a later read of it fails (#596)', () => {
     kept('The app-api is starting');
     await readAgain(client);
     kept('The app-api is starting');
+    await pressReadAgain();
+    kept('The app-api is starting');
     answer();
-    await readAgain(client);
+    // Its own button is enough, whatever the place read (#634).
+    await pressReadAgain();
     kept();
     if (gone === false) {
       return;

@@ -119,15 +119,30 @@ const nameOf = (control: HTMLElement): string => {
   return role === 'option' || role === 'tr' ? `${role} ${text}` : text;
 };
 
+/** The buttons of the notes, which have what failed read again (#634); the last one lies on top. */
+export const againButtons = (): HTMLElement[] =>
+  screen.queryAllByRole('button', { name: 'Read Again', hidden: true });
+
+/** Presses the button of the note that lies on top, and waits for the reads that it makes. */
+export async function pressReadAgain(): Promise<void> {
+  const button = againButtons().at(-1);
+  if (button === undefined) {
+    throw new Error('No button Read Again');
+  }
+  fireEvent.click(button);
+  await settled();
+}
+
 /**
  * Every control by its name, and the names of those that can be used now, each once; one of a list
- * begins with `option`, and a row that can be dragged with `tr`.
+ * begins with `option`, and a row that can be dragged with `tr`. The button of the note is none of
+ * them, as it comes and goes with the note.
  */
 export function usable(within: ParentNode = document): {
   readonly all: readonly string[];
   readonly now: readonly string[];
 } {
-  const all = controls(within);
+  const all = controls(within).filter((each) => !againButtons().includes(each));
   return {
     all: all.map(nameOf),
     now: [...new Set(all.filter((each) => !waits(each)).map(nameOf))],

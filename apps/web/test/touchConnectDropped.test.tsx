@@ -6,7 +6,8 @@
 // its place in the view's order from the moment it is made: a drag while it reads the
 // relationships is sent after its connection (#498). And its picker or question ends with the view
 // (#510): once nobody can answer it any more, the edits behind it go on without its connection; and
-// the questions of two gestures come one after the other. And `⊕` goes by the relationships as an edit
+// the questions of two gestures come one after the other, as do one of `⊕` and one of an edit before it,
+// such as ARM's (#619). And `⊕` goes by the relationships as an edit
 // just before it leaves them (#609), as the gestures of the classic shell do
 // (`relationshipsBefore.test.tsx`). And what it makes, or a note of `Add…`, is selected as it shows only
 // when the user selected nothing since (#602), as in the classic shell (`newObjects.test.tsx`).
@@ -22,23 +23,36 @@ import { clearCopy, holdCopy } from '../src/views/clipboard.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
+import { gate, type Gate } from './gate.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import type * as ConnectTargetsModule from '../src/touch/connectTargets.ts';
 import { storedView, type StoredView } from './storedView.ts';
+import { reconnects } from './viewQuestions.ts';
 
-/** Whether working out the targets of `⊕`'s picker throws, for a gesture that fails after its read. */
-const targetsThrow = vi.hoisted(() => ({ on: false }));
+/**
+ * The working out of the targets of `⊕`: whether it throws for the picker, for a gesture that fails after
+ * its read; what runs once it is done, before the picker shows; and whether one relationship is valid.
+ */
+const targets = vi.hoisted((): { throws: boolean; done?: () => void; one: boolean } => ({
+  throws: false,
+  one: false,
+}));
 vi.mock('../src/touch/connectTargets.ts', async (load) => {
   const actual = await load<typeof ConnectTargetsModule>();
   return {
     ...actual,
     connectTargets: (...args: Parameters<typeof actual.connectTargets>) => {
-      if (targetsThrow.on) {
+      if (targets.throws) {
         throw new Error('The targets cannot be worked out');
+      }
+      if (targets.done !== undefined) {
+        queueMicrotask(targets.done);
       }
       return actual.connectTargets(...args);
     },
+    optionsBetween: (...args: Parameters<typeof actual.optionsBetween>) =>
+      actual.optionsBetween(...args).slice(0, targets.one ? 1 : undefined),
   };
 });
 
@@ -58,7 +72,9 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   resetShell();
-  targetsThrow.on = false;
+  targets.throws = false;
+  targets.one = false;
+  delete targets.done;
 });
 
 /** Shows the Layered View in the touch shell to an editor, and answers with its engine's SVG. */
@@ -587,7 +603,7 @@ describe("a drag while `⊕`'s gesture reads the relationships in the touch shel
 
   it('sends the drag when the picker fails after the read, and says so', async () => {
     const held = heldRelations();
-    targetsThrow.on = true;
+    targets.throws = true;
     try {
       await draggedWhileReading(held);
       await waitFor(() => {
@@ -737,6 +753,273 @@ describe("the questions of two of `⊕`'s gestures in the touch shell (#510)", (
       held.releaseRelations();
     }
   });
+});
+
+describe('two questions of one view in the touch shell (#619)', () => {
+  /** A question by the name of its dialog, with the button that answers it. */
+  type Question = readonly [dialog: string, answer: string];
+  const ARM: Question = ['New Relationship', 'OK'];
+  const RECONNECT: Question = ['Reconnect', 'Yes'];
+  const EXISTING: Question = ['New Connection', 'New relationship'];
+  const PICKER: Question = ['Connect from Insurant', 'Archisurance, Business Actor, in this view'];
+  const ofPicker: Question = ['Connect Insurant to Archisurance', 'Associated to'];
+  const CONNECT: Question = ['Connect Client to Archisurance', 'Associated to'];
+
+  /** The point of the window in an object of the view. */
+  const inObject = (svg: SVGSVGElement, id: string, dx: number, dy: number) =>
+    windowPoint(svg, svg.querySelector(`[data-id="${id}"]`), dx, dy);
+  const connectOf = async (svg: SVGSVGElement, name: string) => {
+    fireEvent.click(within(await menuOf(svg, name)).getByRole('menuitem', { name: 'Connect…' }));
+  };
+  /** The gestures that bring a question. */
+  const gestures = {
+    /** One service into another. */
+    nesting: (svg: SVGSVGElement) => {
+      dragMouse(svg, inObject(svg, '4080', 12, 12), inObject(svg, '4079', 22, 16));
+    },
+    /** The end of a connection that ends at the role beside Client onto Client. */
+    reconnect: (svg: SVGSVGElement) => {
+      const points = (svg.querySelector('[data-id="4150"] polyline')?.getAttribute('points') ?? '')
+        .split(' ')
+        .map((pair) => pair.split(',').map(Number));
+      const [[x = 0, y = 0] = [], [toX = 0, toY = 0] = []] = points;
+      const middle = windowPoint(svg, undefined, (x + toX) / 2, (y + toY) / 2);
+      dragMouse(svg, middle, middle);
+      const [endX = 0, endY = 0] = points.at(-1) ?? [];
+      dragMouse(svg, windowPoint(svg, undefined, endX, endY), inObject(svg, '4071', 32, 20));
+    },
+    /** `⊕` of Client onto Archisurance. */
+    connect: async (svg: SVGSVGElement) => {
+      const client = onFigure(svg, 'Client');
+      dragMouse(svg, client, client);
+      await waitFor(() => {
+        expect(svg.querySelector('[data-connect-handle]')).not.toBeNull();
+      });
+      dragMouse(svg, onHandle(svg), onFigure(svg, 'Archisurance'));
+    },
+    /** `Connect…` of Insurant, and of Client. */
+    picker: async (svg: SVGSVGElement) => {
+      await connectOf(svg, 'Insurant');
+    },
+    'picker of Client': async (svg: SVGSVGElement) => {
+      await connectOf(svg, 'Client');
+    },
+    /** The picker of the view's own menu, which holds no place in its order. */
+    'Add…': async (svg: SVGSVGElement) => {
+      act(() => {
+        svg.dispatchEvent(
+          new MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+            clientX: 1,
+            clientY: 1,
+          }),
+        );
+      });
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
+      await screen.findByRole('dialog', { name: 'Add to View' });
+    },
+  } as const;
+  type Gesture = keyof typeof gestures;
+  /** The concepts whose relationships a gesture reads, which come once its question may. */
+  const readBy: Readonly<Record<Gesture, readonly string[]>> = {
+    nesting: ['1202', '1214'],
+    reconnect: [],
+    connect: ['1337', '275'],
+    picker: ['1368'],
+    'picker of Client': ['1337'],
+    'Add…': [],
+  };
+
+  const dialog = (name: string) => screen.queryByRole('dialog', { name });
+  const pause = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+  const answer = async ([name, choice]: Question) => {
+    const open = within(await screen.findByRole('dialog', { name }));
+    if (name === PICKER[0]) {
+      fireEvent.change(open.getByRole('searchbox'), { target: { value: 'Archisurance' } });
+    }
+    fireEvent.click(await open.findByRole('button', { name: choice }));
+  };
+
+  /**
+   * Makes gestures and a drag behind them; the question of `first` comes before those of the others may,
+   * which are let by `letOthers`.
+   */
+  const askAll = async (made: readonly Gesture[], first: Gesture, opens: Question) => {
+    const stored = storedView();
+    const gates: Partial<Record<Gesture, Gate>> = Object.fromEntries(
+      made.map((each) => [each, gate()]),
+    );
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', async ({ params }) => {
+        const conceptId = String(params.conceptId);
+        const by = made.find((each) => readBy[each].includes(conceptId));
+        await (by === undefined ? undefined : gates[by]?.passed);
+        // One exists between Client and Archisurance, for Archi's New Connection question.
+        const items =
+          conceptId === '1337' || conceptId === '275'
+            ? [associationOf('existing', { id: '275', name: 'Archisurance' }, conceptId)]
+            : [];
+        return HttpResponse.json({ items });
+      }),
+    );
+    const sent = reconnects(gates.reconnect ?? gate());
+    const svg = await showLayered();
+    for (const each of made) {
+      await gestures[each](svg);
+    }
+    await pause();
+    dragMouse(svg, inObject(svg, '4081', 12, 12), inObject(svg, '4081', 20, 18));
+    gates[first]?.open();
+    // The picker of `Add…` hides what lies outside it from the accessibility tree.
+    await screen.findByRole('dialog', { name: opens[0], hidden: true });
+    const letOthers = async (...others: readonly Gesture[]) => {
+      for (const each of others) {
+        gates[each]?.open();
+        await pause();
+      }
+    };
+    return { stored, sent, letOthers };
+  };
+
+  it.each<readonly [Gesture, Gesture, Gesture, readonly Question[], readonly string[]]>([
+    ['nesting', 'picker', 'nesting', [ARM, PICKER, ofPicker], ['compound', 'compound']],
+    ['nesting', 'picker', 'picker', [PICKER, ARM, ofPicker], ['compound', 'compound']],
+    ['nesting', 'connect', 'nesting', [ARM, CONNECT, EXISTING], ['compound', 'compound']],
+    ['nesting', 'connect', 'connect', [CONNECT, ARM, EXISTING], ['compound', 'compound']],
+    ['reconnect', 'picker', 'reconnect', [RECONNECT, PICKER, ofPicker], ['reconnect', 'compound']],
+    ['reconnect', 'picker', 'picker', [PICKER, RECONNECT, ofPicker], ['reconnect', 'compound']],
+    // One that is chosen looks for those that exist once the reconnect before it is made (#609).
+    [
+      'reconnect',
+      'connect',
+      'reconnect',
+      [RECONNECT, CONNECT, EXISTING],
+      ['reconnect', 'compound'],
+    ],
+    ['reconnect', 'connect', 'connect', [CONNECT, RECONNECT, EXISTING], ['reconnect', 'compound']],
+    [
+      'connect',
+      'picker',
+      'connect',
+      [CONNECT, PICKER, EXISTING, ofPicker],
+      ['compound', 'compound'],
+    ],
+    [
+      'connect',
+      'picker',
+      'picker',
+      [PICKER, CONNECT, ofPicker, EXISTING],
+      ['compound', 'compound'],
+    ],
+  ])(
+    'a %s and a %s, of which the %s asks first, are each answered and made',
+    async (earlier, later, first, questions, makes) => {
+      const [opens = ARM] = questions;
+      const { stored, sent, letOthers } = await askAll([earlier, later], first, opens);
+      await letOthers(first === earlier ? later : earlier);
+      for (const question of questions) {
+        await screen.findByRole('dialog', { name: question[0] });
+        await pause();
+        // One at a time.
+        for (const [other] of questions) {
+          expect(dialog(other) === null).toBe(other !== question[0]);
+        }
+        expect(sent).toEqual(sent.length === 0 ? [] : [makes[0]]);
+        await answer(question);
+      }
+      await waitFor(() => {
+        expect(sent).toEqual([...makes, 'setBounds']);
+      });
+      await waitFor(() => {
+        expect(stored.statuses).toEqual(stored.sent.map(() => 200));
+      });
+    },
+  );
+
+  it('a picker that waits comes also when that of `Add…` is closed meanwhile', async () => {
+    const { sent, letOthers } = await askAll(['nesting', 'picker', 'Add…'], 'nesting', ARM);
+    await letOthers('picker');
+    const add = await screen.findByRole('dialog', { name: 'Add to View' });
+    fireEvent.click(within(add).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(dialog('Add to View')).toBeNull();
+    });
+    await pause();
+    for (const question of [ARM, PICKER, ofPicker]) {
+      await answer(question);
+    }
+    // The canvas under the picker of `Add…` took no drag.
+    await waitFor(() => {
+      expect(sent).toEqual(['compound', 'compound']);
+    });
+  });
+
+  it('a picker whose turn comes as that of `Add…` closes shows', async () => {
+    const { sent, letOthers } = await askAll(['picker', 'Add…'], 'Add…', ['Add to View', 'Close']);
+    targets.done = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    };
+    await letOthers('picker');
+    expect(dialog('Add to View')).toBeNull();
+    await answer(PICKER);
+    await answer(ofPicker);
+    await waitFor(() => {
+      expect(sent).toEqual(['compound']);
+    });
+  });
+
+  it('a `⊕` for which one relationship is valid waits for no question', async () => {
+    targets.one = true;
+    const { sent, letOthers } = await askAll(['connect', 'picker'], 'picker', PICKER);
+    await letOthers('connect');
+    await waitFor(() => {
+      expect(sent).toEqual(['compound']);
+    });
+    const open = await screen.findByRole('dialog', { name: PICKER[0] });
+    fireEvent.click(within(open).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(sent).toEqual(['compound', 'setBounds']);
+    });
+  });
+
+  it.each([
+    ['is open is closed', 'picker', 'nesting', PICKER],
+    ['waits is not opened', 'nesting', 'picker', ARM],
+  ] as const)(
+    'a picker that %s when another one replaces it, and its turn is over',
+    async (_name, first, second, opens) => {
+      const { stored, sent, letOthers } = await askAll(
+        ['nesting', 'picker', 'picker of Client'],
+        first,
+        opens,
+      );
+      await letOthers(second, 'picker of Client');
+      // The question of the nesting comes before the second picker, and not over the first one.
+      expect(dialog(PICKER[0])).toBeNull();
+      expect(dialog('Connect from Client')).toBeNull();
+      // From here on, the first one does not come back, not for a moment either.
+      let cameBack = false;
+      const seen = new MutationObserver(() => {
+        cameBack ||= document.body.textContent.includes(PICKER[0]);
+      });
+      seen.observe(document.body, { childList: true, subtree: true });
+      await answer(ARM);
+      const other = await screen.findByRole('dialog', { name: 'Connect from Client' });
+      seen.disconnect();
+      expect(cameBack).toBe(false);
+      fireEvent.click(within(other).getByRole('button', { name: 'Close' }));
+      await waitFor(() => {
+        expect(sent).toEqual(['compound', 'setBounds']);
+      });
+      await pause();
+      expect(screen.queryAllByRole('dialog')).toEqual([]);
+      expect(stored.statuses).toEqual([200, 200]);
+    },
+  );
 });
 
 describe('`⊕` and the relationships of its two ends (#609)', () => {

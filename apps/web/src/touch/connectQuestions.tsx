@@ -17,8 +17,8 @@ import { ExistingChoice, RelationshipChoice } from './RelationshipChoice.tsx';
 
 export interface ConnectQuestions {
   /**
-   * Which relationship between two ends: the one option at once, or the user's choice of them;
-   * nothing when the question closes without one, also when `dropped` aborts.
+   * Which relationship between two ends, of the two or more that are valid; nothing when the
+   * question closes without one, also when `dropped` aborts.
    */
   readonly askRelationship: (
     source: string,
@@ -54,23 +54,14 @@ export function useConnectQuestions(): ConnectQuestions {
   }>();
   const [reconnect, setReconnect] = useState<{ readonly resolve: (go: boolean) => void }>();
 
-  const askRelationship: ConnectQuestions['askRelationship'] = (
-    source,
-    target,
-    options,
-    dropped,
-  ) => {
-    if (options.length <= 1) {
-      return Promise.resolve(options[0]);
-    }
-    return new Promise((resolve) => {
+  const askRelationship: ConnectQuestions['askRelationship'] = (source, target, options, dropped) =>
+    new Promise((resolve) => {
       setRelationship({ source, target, options, resolve });
       whenDropped(dropped, () => {
         setRelationship((open) => (open?.resolve === resolve ? undefined : open));
         resolve(undefined);
       });
     });
-  };
   const askExisting: ConnectQuestions['askExisting'] = (question, dropped) =>
     new Promise((resolve) => {
       setExisting({ question, resolve });

@@ -22,6 +22,7 @@ import {
   exportPassesTheChecker,
   figure,
   importArchisurance,
+  middleOf,
   notReadAgain,
   returnAfterAMinute,
   stopAnswering,
@@ -184,7 +185,9 @@ test('keeps a text that is typed while the relations cannot be read again, and a
   await expect(field).not.toBeEditable();
 
   await answerAgain();
-  await returnAfterAMinute(page);
+  // The button of the note (#634) leaves the focus in the field, and the sheet where it is. The tap goes
+  // to its place, as Playwright's own first scrolls what lies in the room that is kept for the note.
+  await tap(page, await middleOf(details.getByRole('button', { name: 'Read Again' })));
   await expect(notReadAgain(details)).toHaveCount(0);
   await goesOn();
   await expect(field).toBeEditable();
@@ -230,7 +233,9 @@ test('changes nothing while the concept cannot be read after an edit, hides no f
   await details.getByRole('textbox', { name: 'Name' }).focus();
   const focused = details.locator(':focus');
   let controls = 0;
-  while (controls < 100 && (await focused.count()) > 0) {
+  // The button of the note comes last (#634).
+  const again = details.getByRole('button', { name: 'Read Again' });
+  while (controls < 100 && !(await again.evaluate((each) => each === document.activeElement))) {
     controls += 1;
     const control = await boxOf(focused);
     // A field that is taller than its room shows its upper part.
@@ -240,8 +245,13 @@ test('changes nothing while the concept cannot be read after an edit, hides no f
   expect(controls).toBeGreaterThan(5);
 
   await answerAgain();
-  await returnAfterAMinute(page);
+  await page.keyboard.press('Enter');
   await expect(note).toHaveCount(0);
+  // The focus is at the place of the note, and on no control that another Enter would press.
+  await expect(details.getByRole('group', { name: 'This has been read again.' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Shift+Tab');
+  await expect(focused).toHaveCount(1);
   await expect(field).toHaveValue(`${stored} One.`);
   await expect(field).toBeEditable();
 
