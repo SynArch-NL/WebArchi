@@ -347,6 +347,10 @@ describe('an open model whose later read fails alone (#607)', () => {
     fireEvent.input(opacity, { target: { value: '100' } });
     fireEvent.change(opacity);
   };
+  /** The stream breaks, so that somebody else's change may come before an own edit, and none tells of it. */
+  const streamBreaks = () => {
+    FakeEventSource.opened.at(-1)?.fail(0);
+  };
   const told = (last = lastChange) => {
     act(() => {
       const change = { lastChange: last, operations: ['setBounds'] };
@@ -354,7 +358,17 @@ describe('an open model whose later read fails alone (#607)', () => {
     });
   };
   it.each([
-    { by: 'an own edit', shell: 'the workbench', open: opacityShown, change: edit, missed: true },
+    { by: 'an own edit', shell: 'the workbench', open: opacityShown, change: edit, missed: false },
+    {
+      by: 'an own edit while the stream is away',
+      shell: 'the workbench',
+      open: opacityShown,
+      change: () => {
+        streamBreaks();
+        edit();
+      },
+      missed: true,
+    },
     {
       by: 'a change over the event stream',
       shell: 'the workbench',
@@ -400,7 +414,7 @@ describe('an open model whose later read fails alone (#607)', () => {
     forget();
     await pass(READ_AGAIN_MS);
     expect(failures()).toEqual([]);
-    // The stream tells of every change. Before an own edit somebody else's may have been missed (#596).
+    // The stream tells of every change. While it is away, somebody else's may come before an own edit (#596).
     expect(reads.includes(VIEW_PATH)).toBe(each.missed);
     forget();
     await pass(READ_AGAIN_MS);
@@ -436,6 +450,7 @@ describe('an open model whose later read fails alone (#607)', () => {
     );
     const next = pass(READ_AGAIN_MS);
     await modelAskedFor(1);
+    streamBreaks();
     const opacity = screen.getByLabelText('Fill Opacity');
     fireEvent.input(opacity, { target: { value: '100' } });
     fireEvent.change(opacity);
@@ -448,12 +463,19 @@ describe('an open model whose later read fails alone (#607)', () => {
     expect(reads).toContain(`${MODEL_PATH}/tree`);
   });
 
-  it('still has everything read again when the stream tells of a change after an own edit', async () => {
+  it('has everything read again as the stream opens again after an own edit, and not at the answer too', async () => {
     await opacityShown();
     const pass = await failed();
     // Somebody else's change may have come before the edit, and the next one does not say.
+    streamBreaks();
     edit();
     await settled();
+    forget();
+    act(() => {
+      FakeEventSource.opened.at(-1)?.emit('hello', { stream: 'S2', lastChange });
+    });
+    await settled();
+    expect(reads).toContain(VIEW_PATH);
     const later = { ...lastChange, at: '2026-12-26T10:00:05.000Z' };
     told(later);
     await settled();
@@ -465,7 +487,7 @@ describe('an open model whose later read fails alone (#607)', () => {
     forget();
     await pass(READ_AGAIN_MS);
     expect(failures()).toEqual([]);
-    expect(reads).toContain(VIEW_PATH);
+    expect(reads.filter((path) => path !== MODEL_PATH)).toEqual([]);
   });
 
   it('has nothing else read as the stream connects again with the change that it told', async () => {
@@ -565,7 +587,11 @@ describe('what somebody else changed while the app-api did not answer (#580)', (
   it('is nothing when the last change is the one from before', async () => {
     const { client } = await classicView();
     lastChanged();
-    await readAlone(client, queryKeys.model(MODEL));
+    act(() => {
+      const change = { lastChange: LATER, operations: ['addComponents'] };
+      FakeEventSource.opened.at(-1)?.emit('change', change);
+    });
+    await settled();
     stopAnswering();
     await readAlone(client, queryKeys.model(MODEL));
     answerAgain();
