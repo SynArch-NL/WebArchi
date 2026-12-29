@@ -32,7 +32,7 @@ Nothing ported.
 
 ## Validation
 
-- CHECKLINE
+- `pnpm check` passes: 9,351 unit and component tests (2 skipped) and the 32 of the performance suite.
 - By themselves: `afterUndo.test.tsx` (101 tests) and `line.test.ts` (16), ESLint on the changed files, the types of the web and of the editing package, and `scripts/check-docs.mjs`.
 - The smoke suite was not run here after this change, which touches no code that runs: it runs in the pull request's CI, with Trilibre at its current `main`.
 
