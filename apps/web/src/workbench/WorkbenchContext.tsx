@@ -10,6 +10,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type ReactNode,
@@ -46,6 +47,12 @@ export interface ActiveView {
   readonly viewpoint: string | undefined;
 }
 
+/**
+ * Whether the user did not make a selection: the app did, as of a new object; or `linked`, when the model
+ * tree follows a view that told the workbench of its selection itself.
+ */
+export type Kept = boolean | 'linked';
+
 /** An item that the model tree opens its folders for, selects, and scrolls to. */
 export interface Revealed {
   readonly id: string;
@@ -55,8 +62,7 @@ export interface Revealed {
   readonly others?: readonly { readonly id: string; readonly path: readonly string[] }[];
   /** A new number for every request, so that the same item can be shown again. */
   readonly serial: number;
-  /** Whether the linked tree follows what the user selected elsewhere, as `select` has it. */
-  readonly kept?: boolean | undefined;
+  readonly kept?: Kept | undefined;
 }
 
 /**
@@ -99,10 +105,22 @@ export interface Workbench {
   readonly selected: Selected | undefined;
   /**
    * Selects objects, or none; `kept` when the user did not choose them: they are what is left of the
-   * user's selection, or takes its place, as when another tab deletes what is selected, or the linked
-   * tree follows a view that comes to the front.
+   * user's selection, or takes its place, as when another tab deletes what is selected, or a view comes
+   * to the front of the linked tree. `ofView` is the view whose own selection it is, for as long as that
+   * view is open: the view tells of what it loses, and the others leave it to it (#623).
    */
-  readonly select: (selection: Selected | readonly Selected[] | undefined, kept?: boolean) => void;
+  readonly select: (
+    selection: Selected | readonly Selected[] | undefined,
+    kept?: boolean,
+    ofView?: string,
+  ) => void;
+  /**
+   * The open view whose own selection the workbench has, as the last `select` left it. The figure of a
+   * row of the Validator is none, and nor is what the tree selected, also when a view shows it.
+   */
+  readonly ofView: () => string | undefined;
+  /** A view closes: what was selected in it stays, and is no view's own any more. */
+  readonly viewClosed: (viewId: string) => void;
   /** The key of the selection as the user made it, for the fields of the Properties panel. */
   readonly selectionMade: string;
   readonly activeView: ActiveView | undefined;
@@ -112,7 +130,7 @@ export interface Workbench {
     id: string,
     path: readonly string[],
     others?: readonly { readonly id: string; readonly path: readonly string[] }[],
-    kept?: boolean,
+    kept?: Kept,
   ) => void;
   /** Opens a view in the editor area, or brings its tab to the front. */
   readonly openView: (view: OpenView) => void;
@@ -173,8 +191,17 @@ export function WorkbenchProvider({
     made: selectionMade,
     select: setSelection,
   } = useUserSelection<Selected>(selectedKey);
+  // Known at once: a press selects in a view, and then makes it the active one before a render.
+  const ofViewNow = useRef<string | undefined>(undefined);
+  const ofView = useCallback(() => ofViewNow.current, []);
+  const viewClosed = useCallback((viewId: string) => {
+    if (ofViewNow.current === viewId) {
+      ofViewNow.current = undefined;
+    }
+  }, []);
   const select = useCallback(
-    (next: Selected | readonly Selected[] | undefined, kept?: boolean) => {
+    (next: Selected | readonly Selected[] | undefined, kept?: boolean, view?: string) => {
+      ofViewNow.current = view;
       setSelection(next === undefined ? [] : Array.isArray(next) ? next : [next as Selected], kept);
     },
     [setSelection],
@@ -191,7 +218,7 @@ export function WorkbenchProvider({
       id: string,
       path: readonly string[],
       others?: readonly { readonly id: string; readonly path: readonly string[] }[],
-      kept?: boolean,
+      kept?: Kept,
     ) => {
       setRevealed((previous) => ({
         id,
@@ -217,6 +244,8 @@ export function WorkbenchProvider({
       selection,
       selected,
       select,
+      ofView,
+      viewClosed,
       selectionMade,
       activeView,
       setActiveView,
@@ -238,6 +267,8 @@ export function WorkbenchProvider({
       selection,
       selected,
       select,
+      ofView,
+      viewClosed,
       selectionMade,
       activeView,
       revealed,

@@ -8,20 +8,25 @@
 // The rule itself is held by leaving.test.tsx.
 
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import type { Operation, OperationRequest } from '@webarchi/app-api-client';
+import type { Operation, OperationRequest, ValidationResponse } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { provideHandover, resetShell, switchShell } from '../src/shells/shell.ts';
+import { Workbench } from '../src/workbench/Workbench.tsx';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import {
   click,
+  closeView,
   drawNote,
+  drop,
   FIRST,
   figure,
   host,
   open,
   openView,
+  OUTSIDE,
   pointIn,
   point,
   row,
@@ -38,9 +43,10 @@ import {
 import { gate } from './gate.ts';
 import { dropped, notices } from './notices.ts';
 import * as recorded from './fixtures/operations.ts';
+import { validation } from './fixtures/validation.ts';
 import { readsSettled, renderWithProviders, server } from './render.tsx';
 import { answerNewId, giveNewId, Repair } from './repairId.tsx';
-import type { StoredView } from './storedView.ts';
+import { LAYERED, storedView, type StoredView } from './storedView.ts';
 
 useLayeredView();
 beforeEach(() => {
@@ -96,6 +102,46 @@ const link = () => {
 };
 /** The figure of Client in the view. */
 const CLIENTS = '4071';
+/** Brings a panel to the front by its tab. */
+const pressTab = (title: string) => {
+  const tab = [...document.querySelectorAll('.dv-default-tab')].find(
+    (each) => each.textContent === title,
+  );
+  for (const press of [fireEvent.pointerDown, fireEvent.mouseDown, fireEvent.click]) {
+    press(tab ?? document.body);
+  }
+};
+/** An issue of the Validator about the figure of Client in the view. */
+const CLIENTS_ISSUE: ValidationResponse['issues'][number] = {
+  check: 'nesting',
+  level: 'advice',
+  object: {
+    id: CLIENTS,
+    kind: 'component',
+    type: 'BusinessActor',
+    name: 'Client',
+    label: 'Client',
+    conceptId: '1337',
+  },
+  view: {
+    id: LAYERED,
+    kind: 'view',
+    type: 'ArchimateDiagramModel',
+    name: 'Layered View',
+    label: 'Layered View',
+  },
+};
+/** Chooses that issue in the Validator, as the only one. */
+async function chooseIssue() {
+  server.use(
+    http.get('*/api/models/:modelId/validation', () =>
+      HttpResponse.json({ ...validation, issues: [CLIENTS_ISSUE] }),
+    ),
+  );
+  fireEvent.keyDown(window, { code: 'Digit8', ctrlKey: true, shiftKey: true });
+  fireEvent.click(await screen.findByRole('row', { name: /Client/ }));
+  await readsSettled();
+}
 /** Presses the figure of Client, which the linked tree follows. */
 const followed = async (linked = true) => {
   click(CLIENTS);
@@ -355,6 +401,66 @@ describe('what is typed in the Properties while the selection changes by itself 
     expect(renames(stored)).toMatchObject([{ name: HALF, target: { id: '1226' } }]);
     expect(notices()).not.toEqual(expect.arrayContaining(TOLD));
   });
+
+  it('stays for the figure of the Validator when another figure leaves the view (#623)', async () => {
+    const stored = await openView();
+    await select(FIRST);
+    await chooseIssue();
+    pressTab('Properties');
+    const field = await typeName();
+    await takenOut(stored, FIRST);
+    goesOn(field);
+    expect(notices()).toEqual([]);
+  });
+
+  it.each([
+    { of: 'a figure', choose: () => click(FIRST), again: () => click(FIRST) },
+    {
+      of: 'the view that the tree selected',
+      choose: () => fireEvent.click(row('Layered View')),
+      again: () => {
+        point('pointerdown', OUTSIDE);
+        point('pointerup', OUTSIDE);
+      },
+    },
+  ])(
+    'applies at a press in the view on what shows already, whose fields stay: $of (#623)',
+    async (each) => {
+      const stored = await openView();
+      each.choose();
+      const field = await typeName();
+      // The press takes the focus out of the field.
+      each.again();
+      await readsSettled();
+      expect(field.isConnected).toBe(true);
+      expect(renames(stored)).toHaveLength(1);
+    },
+  );
+
+  it.each(['the model tree', 'the Properties'])(
+    'stays for the figure that is pressed in a linked view that is not in front, after %s (#623)',
+    async (from) => {
+      const stored = await openView();
+      await openActors();
+      link();
+      fireEvent.click(row('Customer'));
+      await readsSettled();
+      if (from === 'the model tree') {
+        row('Customer').focus();
+      } else {
+        (await screen.findByRole('textbox', { name: 'Name:' })).focus();
+      }
+      // The view comes to the front as the press moves the focus to it.
+      click(FIRST);
+      const field = await typeName(HALF, () => Promise.resolve());
+      await readsSettled();
+      goesOn(field);
+      expect(screen.getByRole('tab', { name: 'Appearance' })).toBeTruthy();
+      expect(row('Layered View').getAttribute('aria-selected')).toBe('false');
+      expect(stored.sent).toEqual([]);
+      expect(notices()).toEqual([]);
+    },
+  );
 
   it('stays when the view reads what an Undo brought back, after another took an object away', async () => {
     const stored = await openView();
@@ -655,6 +761,156 @@ describe('what the workbench has selected once what a view or the tree had selec
     expect(row('Client').getAttribute('aria-selected')).toBe('true');
   });
 
+  it('has what is selected in the linked view that comes to the front', async () => {
+    await openView();
+    await openActors();
+    link();
+    await followed();
+    fireEvent.click(row('Actors'));
+    row('Actors').focus();
+    await readsSettled();
+    await heading(/^Actors/);
+    // By the keys, or by its tab.
+    host().focus();
+    await readsSettled();
+    await heading(/^Client/);
+    expect(await screen.findByRole('tab', { name: 'Appearance' })).toBeTruthy();
+    expect(row('Layered View').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it.each([{ linked: false }, { linked: true }])(
+    'is the figure again at a press on it, after its concept in the tree (linked: $linked)',
+    async ({ linked }) => {
+      await openView();
+      await openActors();
+      if (linked) {
+        // The linked view selects the figure of what the tree selects.
+        link();
+      } else {
+        await followed(linked);
+      }
+      fireEvent.click(row('Client'));
+      await readsSettled();
+      await heading(/^Client/);
+      expect(handles()).toBe(HANDLES);
+      expect(screen.queryByRole('tab', { name: 'Appearance' })).toBeNull();
+      click(CLIENTS);
+      expect(await screen.findByRole('tab', { name: 'Appearance' })).toBeTruthy();
+    },
+  );
+
+  it('is the figure that a switch of the shell hands over, with the link on', async () => {
+    window.localStorage.setItem('webarchi.tree.linked', 'true');
+    const stop = provideHandover(() => ({
+      modelId: fixtures.MODEL_ID,
+      viewId: LAYERED,
+      selection: [CLIENTS],
+    }));
+    switchShell('classic');
+    stop();
+    storedView();
+    renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} viewId={LAYERED} />);
+    await heading(/^Client/);
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+    await readsSettled();
+    expect(handles()).toBe(HANDLES);
+    expect(screen.getByRole('tab', { name: 'Appearance' })).toBeTruthy();
+    expect(row('Layered View').getAttribute('aria-selected')).toBe('false');
+    resetShell();
+  });
+
+  it('is the view at a press beside every figure, after an object of the tree', async () => {
+    await openView();
+    await openActors();
+    fireEvent.click(row('Client'));
+    await heading(/^Client/);
+    point('pointerdown', OUTSIDE);
+    point('pointerup', OUTSIDE);
+    await heading('Layered View');
+  });
+
+  it.each([{ linked: false }, { linked: true }])(
+    'is the folder when the concept goes after the view of its figure closed (linked: $linked)',
+    async ({ linked }) => {
+      await openView();
+      await openActors();
+      if (linked) {
+        link();
+      } else {
+        fireEvent.click(row('Client'));
+      }
+      await followed(linked);
+      await closeView();
+      await heading(/^Client/);
+      server.use(
+        http.get(
+          '*/api/models/:modelId/concepts/1337',
+          () => new HttpResponse(null, { status: 404 }),
+        ),
+      );
+      deletedInTree('Client');
+      await heading('Actors');
+      await readsSettled();
+      expect(screen.queryByText(/could not be read/)).toBeNull();
+    },
+  );
+
+  it('is the view when the figure goes whose concept got its new ID before', async () => {
+    // Before the workbench, whose stream of events is then the last.
+    renderWithProviders(<Repair kind="concept" id="1337" />);
+    const stored = await openView();
+    const newId = answerNewId();
+    await followed(false);
+    giveNewId();
+    await waitFor(() => {
+      expect(newId.id()).not.toBe('');
+    });
+    await readsSettled();
+    await takenOut(stored, CLIENTS);
+    await heading('Layered View');
+  });
+
+  it('is in the linked view the figure that the Validator tells of', async () => {
+    await openView();
+    link();
+    await chooseIssue();
+    expect(handles()).toBe(HANDLES);
+  });
+
+  it.each([{ linked: false }, { linked: true }])(
+    'is one concept for an edit of two of its figures (linked: $linked)',
+    async ({ linked }) => {
+      const stored = await openView();
+      await openActors();
+      await storedAndRead(stored, () => {
+        drop('1337', { ...OUTSIDE, ctrlKey: true });
+      });
+      const [second = ''] = singles(stored).flatMap((each) =>
+        each.type === 'addComponents' ? each.components.map(({ object }) => String(object.id)) : [],
+      );
+      if (linked) {
+        link();
+      }
+      await followed(linked);
+      point('pointerdown', { ...pointIn(second), shiftKey: true });
+      point('pointerup', { ...pointIn(second), shiftKey: true });
+      await readsSettled();
+      await heading('(Multiple Selection)');
+      const field = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name:' });
+      type(field, 'Customer 2');
+      fireEvent.keyDown(field, { key: 'Enter' });
+      await waitFor(() => {
+        expect(stored.sent.at(-1)).toMatchObject({
+          type: 'rename',
+          name: 'Customer 2',
+          target: { id: '1337' },
+        });
+      });
+    },
+  );
+
   it('is the view, and not the folder, when another tab deletes the concept of the figure', async () => {
     const stored = await openView();
     await openActors();
@@ -730,10 +986,6 @@ describe('what the workbench has selected once what a view or the tree had selec
 });
 
 describe('what is typed in the Properties when another panel comes in front of them (#571, #573)', () => {
-  const tabOf = (title: string) =>
-    [...document.querySelectorAll<HTMLElement>('.dv-default-tab')].find(
-      (each) => each.textContent === title,
-    ) ?? document.body;
   /** Shows the Validator, a tab of the Properties' area, by its key: no press leaves the field first. */
   const validatorInFront = async (field: HTMLElement) => {
     fireEvent.keyDown(field, { code: 'Digit8', ctrlKey: true, shiftKey: true });
@@ -750,9 +1002,7 @@ describe('what is typed in the Properties when another panel comes in front of t
     const field = await screen.findByRole<HTMLInputElement>('spinbutton', { name: 'Fill Opacity' });
     type(field, '100');
     await validatorInFront(field);
-    fireEvent.pointerDown(tabOf('Properties'));
-    fireEvent.mouseDown(tabOf('Properties'));
-    fireEvent.click(tabOf('Properties'));
+    pressTab('Properties');
     await waitFor(() => {
       expect(field.isConnected).toBe(true);
     });

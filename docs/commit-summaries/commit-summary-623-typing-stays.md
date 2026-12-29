@@ -14,9 +14,15 @@ Now the field stays, with its text and its focus.
 
 ## Main changes
 
-- **A view** (`ViewEditor.tsx`) tells the workbench of a selection that changed by itself, as when a component left it, only while the workbench's selection is of components of that view. Before, one of the two ways to it asked nothing, and the other took the same concept, selected in the model tree, for the view's own selection.
-- **The model tree** (`TreeRows.tsx`) tells what is left of its selection only while the workbench shows an object that went, selected in the tree, in the filtered tree, or in the Validator, and not in a view.
-- **Link to Editor** follows the same rule, without a case of its own. The tree that follows a view tells the workbench nothing any more, as Archi's does not (`TreeSelectionSynchroniser`, `isSelecting`). Before, it put the concept alone in the place of the view's selection. So the Properties of a figure now keep its own tabs, such as Appearance, with the link as without it, and several selected figures stay selected.
+- **Whose selection it is** is known now (`WorkbenchContext.tsx`): what is selected in a view is that view's own for as long as the view is open. Before, each panel guessed it from the objects, which another panel may show too: the same concept in the model tree, or a figure of the view in the Validator.
+- **A view** (`ViewEditor.tsx`):
+  - It tells the workbench of a selection that changed by itself, as when a component left it, only while the selection is its own.
+  - A press on what is selected in it already, or beside every figure, takes the selection back from another panel, as the active editor of Archi has the selection of its workbench. Before, the Properties stayed on the object of the tree, and a name that was typed then went to that. The engine tells of such a press (`onChosenAgain` in `packages/diagram/src/dom.ts`).
+  - When it closes, what was selected in it stays and is no view's own any more.
+- **The model tree** (`TreeRows.tsx`) tells what is left of its selection only while the workbench shows an object that went, and not when that is a figure selected in an open view.
+- **Link to Editor:** the tree that follows a view tells the workbench nothing any more, as Archi's does not (`TreeSelectionSynchroniser`, `isSelecting`). Before, it put the concept alone in the place of the view's selection. So the Properties of a figure now keep its own tabs, such as Appearance, with the link as without it, and several selected figures stay selected.
+  - A view that comes to the front gives the workbench what is selected in it, and the tree shows the view, as Archi's `partActivated` has it. A press in the view that brings it to the front selects first, so then the tree shows what was pressed. Before, the view took its place a moment later, with what was typed for it.
+- **Two figures of one concept** are one object for an edit of its name, its documentation, or its properties (`propertyEdits.ts`, `owners.ts`, both shells). Before, the edit named the concept twice, which the app-api refuses. With the link on, the tree hid that.
 - **Delete from Model in a view** deletes the concepts of what is selected in that view, as its menu offers it and as Archi's `DeleteFromModelAction` does. Before, it took the selection of the workbench, which may be the tree's. Both shells find the concepts by one function (`conceptsOf` in `viewSelection.ts`).
 - **The list of properties** has its rule in one new module for both shells, `apps/web/src/model/propertyIds.ts`. A property has no ID, so the list gives each one its own, which it keeps from read to read.
   - The name and the value tell which property it is, and the order among equal ones; for several objects, the name.
@@ -32,16 +38,19 @@ No Archi source was ported. Deviation from Archi: none; Archi has one user per m
 
 ## Tests
 
-- `propertyIds.test.tsx` (new): the rule by itself; a value typed in both shells while someone else removes, replaces, adds, changes, or moves properties; two equal properties, both ways; the user's own edits that are read meanwhile, of the name and of both; the selected rows with Remove; Tab and a dragged row after the list changed; the touch shell's menu; and a cell of several objects. Its app-api keeps what is stored and refuses another version, so each test sees that no other property was changed.
+- `propertyIds.test.tsx` (new): the rule by itself; a value typed in both shells while someone else removes, replaces, adds, changes, or moves properties; two equal properties, both ways; the user's own edits that are read meanwhile, of the name and of both; the selected rows with Remove and with the arrow keys; Tab and a dragged row after the list changed; Remove, Move Up, and Move Down of the touch shell's open menu; and a cell of several objects. Its app-api keeps what is stored and refuses another version, so each test sees that no other property was changed.
 - `leavingWorkbench.test.tsx`:
   - the name of a concept of the tree, typed while a figure leaves the view: another figure, the figure of that concept, and that figure with the link on;
   - the name of a figure's concept, typed while that figure leaves the view, with the link and without it;
   - the tree's concept that goes while the name of a figure is typed;
-  - what is selected after a figure or its concept went: Delete from Model after Delete from View, a concept in a closed folder, a figure that Undo brought back, and a concept of the filtered tree.
+  - what is selected after a figure or its concept went: Delete from Model after Delete from View, a concept in a closed folder, a figure that Undo brought back, a concept of the filtered tree, and a concept whose view closed before;
+  - a figure that is pressed in a view that is not in front, one that is pressed again after its concept in the tree, a press beside every figure, a view that comes to the front, and a figure that a switch of the shell hands over;
+  - a figure that the Validator tells of, and one edit for two figures of one concept.
+- `packages/diagram/test/dom.test.ts`: the engine tells of a press on what is selected already.
 - `leaving.test.tsx`: the touch shell, whose sheet does not depend on the selection of the view behind it, does not have the first case.
 - `keptWaits.test.tsx`: a cell that was left in a panel that could not be read, when the property before it is gone by the answer. The case "is gone" of an existing test now takes away the property itself; before, it took away the one before it, which is the defect of this issue.
 
-Each condition of the change was taken out by itself, 17 in all, and each time at least one of these tests fails.
+Each condition of the change was taken out by itself, @@MUT@@ in all, and each time at least one of these tests fails.
 
 ## Compared
 
@@ -57,3 +66,4 @@ The Properties Manager goes by the key, the Specializations Manager by the ID, t
 ## Known limitations and follow-up
 
 - After a conflict the text is gone, as for every text (ADR-0014).
+- The Properties show a failed read, for a moment or until the next selection, where an object that they show is deleted and neither a view nor the model tree tells what is left: [#649](https://github.com/SynArch-NL/WebArchi/issues/649).

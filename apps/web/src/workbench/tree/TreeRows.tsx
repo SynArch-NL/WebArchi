@@ -38,7 +38,7 @@ import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon, MenuIcon } from '../../icons.tsx';
 import { GoesOn, useKept } from '../../KeptContent.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
-import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
+import { useWorkbench, type Kept, type Selected } from '../WorkbenchContext.tsx';
 import { openFindReplace } from '../../model/findReplace.ts';
 import {
   openCsvExport,
@@ -134,8 +134,8 @@ export interface TreeState {
   readonly focus: string | null;
   readonly selected: readonly string[];
   readonly serial: number;
-  /** Whether the user did not make the last change of the selection, as `select` has it. */
-  readonly kept?: boolean | undefined;
+  /** Whether the user did not make the last change of the selection. */
+  readonly kept?: Kept | undefined;
   /** The items that left the model, when that is what is left without them. */
   readonly gone?: ReadonlySet<string>;
 }
@@ -188,7 +188,7 @@ export function useTreeState(initial: string | null, selectInitial: boolean) {
     }
   }, []);
   /** Selects and focuses one item, as a reveal and a right click on an unselected item do. */
-  const selectOnly = useCallback((id: string, kept?: boolean) => {
+  const selectOnly = useCallback((id: string, kept?: Kept) => {
     setState((current) => ({ focus: id, selected: [id], serial: current.serial + 1, kept }));
   }, []);
   /**
@@ -265,16 +265,17 @@ function inTreeOrder(tree: TreeInstance<TreeItem>, ids: readonly string[]): stri
  * (#602).
  *
  * A selection of a view stays the view's (#623), as the user may be typing for it. The linked tree that
- * follows it does not tell the workbench that it did (Archi: TreeSelectionSynchroniser's `isSelecting`).
- * What is left once items left the model the tree tells only while the workbench shows one of those, by
- * whatever panel, and not in a view, which tells that itself.
+ * follows a view does not tell the workbench that it did (Archi: TreeSelectionSynchroniser's
+ * `isSelecting`). What is left once items left the model the tree tells only while the workbench shows one
+ * of those, by whatever panel; for a figure only when it is not selected in an open view, which tells that
+ * itself.
  */
 export function useSelection(
   tree: TreeInstance<TreeItem>,
   state: TreeState,
   onSelect?: (item: TreeItem) => void,
 ): void {
-  const { select, selection: ofWorkbench } = useWorkbench();
+  const { select, selection: ofWorkbench, ofView } = useWorkbench();
   const handled = useRef(0);
   const data = inTreeOrder(tree, state.selected).map((id) =>
     tree.getItemInstance(id).getItemData(),
@@ -305,15 +306,15 @@ export function useSelection(
     if (kept === true && waited.current?.serial === serial && waited.current.wentOn()) {
       return;
     }
-    const followed = selection.every(({ id }) =>
-      ofWorkbench.some((each) => each.component !== undefined && each.id === id),
-    );
+    const byView = ofView() !== undefined;
     if (
       gone === undefined
-        ? kept !== true || !followed
-        : ofWorkbench.some(({ id, component }) => component === undefined && gone.has(id))
+        ? kept !== 'linked'
+        : ofWorkbench.some(
+            ({ id, component }) => gone.has(id) && (component === undefined || !byView),
+          )
     ) {
-      select(selection, kept);
+      select(selection, kept === true);
     }
     const [first] = data;
     if (first !== undefined) {
@@ -407,7 +408,7 @@ export function useReveal(
     readonly inSight: boolean;
     readonly holds: (id: string) => boolean;
     readonly setExpandedItems: Dispatch<SetStateAction<string[]>>;
-    readonly selectOnly: (id: string, kept?: boolean) => void;
+    readonly selectOnly: (id: string, kept?: Kept) => void;
     /** Selects several items, the first in focus; a reveal of more than one item takes it. */
     readonly selectItems?: (ids: readonly string[]) => void;
     readonly virtualizer: RefObject<RowVirtualizer | undefined>;

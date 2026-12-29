@@ -7,6 +7,7 @@ import { queryOptions, useQueries, type UseQueryOptions } from '@tanstack/react-
 import { componentIn, targetOf, type Owner } from '@webarchi/editing';
 import { useRef } from 'react';
 
+import { distinctObjects } from '../editing/deletes.ts';
 import { panelReads } from '../api/panelReads.ts';
 import { conceptQuery, folderQuery, modelQuery, viewQuery } from '../api/queries.ts';
 import { sameTarget } from './propertyEdits.ts';
@@ -99,13 +100,14 @@ export type Owners =
     };
 
 /**
- * The objects of the selection whose properties the table shows, as they were read. Several are read
+ * The objects of the selection whose properties the table shows, as they were read, each once: two figures
+ * of one concept have its properties, and no edit names an object twice. Several are read
  * again one after the other: until the last of them is, the table stays as it was, and does not show
  * between them what they have in common for a moment, as without a name that an edit gave them all (#623).
  */
 export function useOwners(input: OwnersInput): Owners {
   const { modelId, selection } = input;
-  const objects = selection.filter((each) => targetOf(each) !== undefined);
+  const objects = distinctObjects(selection.filter((each) => targetOf(each) !== undefined));
   const results = useQueries({ queries: objects.map((each) => ownerQuery(modelId, each)) });
   const together = useRef<readonly Owner[]>([]);
   const { failed, unanswered } = panelReads(...results);

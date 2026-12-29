@@ -333,6 +333,14 @@ function ViewEditor({
               apply.current(chosen);
             }
           },
+          // Something in another panel may be selected since, which a press here leaves, as the active
+          // editor of Archi has the selection of its workbench (#623). The view itself may be too.
+          onChosenAgain: (chosen) => {
+            const { ofView, selected: shown } = latest.current.workbench;
+            if (ofView() !== viewId && (chosen.ids.length > 0 || shown?.id !== viewId)) {
+              apply.current(chosen);
+            }
+          },
           // A move, a resize, and bendpoints; the scene shown; a gesture under way; and `readOnly`
           // for a reader, whose engine keeps the selection tool and changes nothing (#300).
           ...viewEdits,
@@ -533,18 +541,14 @@ function ViewEditor({
    * The workbench's selection for the engine's: the concept of each object or connection that
    * shows one, the component itself otherwise, and the view when nothing is selected. `kept` when the
    * user did not make it: components left it, their concepts are known by now, or a new one shows.
+   * Answers the first concept of it.
    */
-  const applySelection = (chosenIds: Selection, kept = false) => {
+  const tellSelection = (chosenIds: Selection, kept = false): Selected | undefined => {
     const current = diagram.current;
     if (current === undefined) {
-      return;
+      return undefined;
     }
-    const {
-      workbench: now,
-      revealInTree: showInTree,
-      concepts: known,
-      viewSelection: own,
-    } = latest.current;
+    const { workbench: now, concepts: known, viewSelection: own } = latest.current;
     const figure = current.scene();
     for (const id of chosenIds.ids) {
       const selectedConnection = figure.connections.find((each) => each.id === id);
@@ -586,12 +590,19 @@ function ViewEditor({
     const [first] = chosen;
     if (first === undefined) {
       if (own !== undefined) {
-        now.select(own, kept);
+        now.select(own, kept, viewId);
       }
-      return;
+      return undefined;
     }
-    now.select(chosen.length === 1 ? first : chosen, kept);
-    const concept = chosen.find((each) => each.kind !== 'component');
+    now.select(chosen.length === 1 ? first : chosen, kept, viewId);
+    return chosen.find((each) => each.kind !== 'component');
+  };
+  const tell = useRef(tellSelection);
+  tell.current = tellSelection;
+  /** The same, which the linked tree follows. */
+  const applySelection = (chosenIds: Selection, kept = false) => {
+    const concept = tellSelection(chosenIds, kept);
+    const { workbench: now, revealInTree: showInTree } = latest.current;
     if (now.linked && concept !== undefined) {
       void showInTree(concept.id, true).catch(() => undefined);
     }
@@ -600,12 +611,12 @@ function ViewEditor({
   apply.current = applySelection;
   /**
    * The same for a selection that changed by itself: components left it, or are known by their concepts by
-   * now. Only while the workbench's is of components of this view, also when the linked tree followed it:
-   * the user may have selected something in another panel since, the same concept in the model tree too, and
-   * be typing there (#623).
+   * now. Only while the workbench's is the one of this view, also when the linked tree followed it: the
+   * user may have selected something in another panel since, the same concept in the model tree or a figure
+   * of this view in the Validator too, and be typing there (#623).
    */
   const applyKept = (chosen: Selection) => {
-    if (latest.current.workbench.selected?.component?.viewId === viewId) {
+    if (latest.current.workbench.ofView() === viewId) {
       apply.current(chosen, true);
     }
   };
@@ -1034,7 +1045,13 @@ function ViewEditor({
       const { workbench: now, revealInTree: showInTree } = latest.current;
       now.setActiveView({ id: viewId, viewpoint });
       now.diagrams.setActive(controller);
-      if (now.linked) {
+      // With the link, what is selected in the view that comes to the front is the workbench's selection
+      // too, and the tree shows the view (TreeSelectionSynchroniser's `partActivated`). A press in the
+      // view may have selected in it before it became the active one (#623).
+      if (now.linked && now.ofView() !== viewId) {
+        if (diagram.current !== undefined) {
+          tell.current(diagram.current.selection(), true);
+        }
         void showInTree(viewId, true).catch(() => undefined);
       }
     };
@@ -1071,11 +1088,20 @@ function ViewEditor({
     // The view's identity and viewpoint decide; the rest is read through `latest`.
   }, [shown, viewId, viewpoint, panel]);
 
+  // What was selected here stays when the view closes, and is no view's own then.
+  const { ofView, viewClosed } = workbench;
+  useEffect(
+    () => () => {
+      viewClosed(viewId);
+    },
+    [viewClosed, viewId],
+  );
+
   // A selection elsewhere, not one of this view, selects the figures of its concepts here, when the tree
   // is linked (TreeSelectionSynchroniser selects the figures of every selected concept).
   useEffect(() => {
     const current = diagram.current;
-    if (current === undefined || !linked || selected?.component?.viewId === viewId) {
+    if (current === undefined || !linked || ofView() === viewId) {
       return;
     }
     const concepts = selection.filter(
@@ -1088,7 +1114,7 @@ function ViewEditor({
         current.reveal(figures[0]);
       }
     }
-  }, [selection, selected, linked, viewId]);
+  }, [selection, selected, linked, ofView, viewId]);
 
   const zoomStep = (direction: 1 | -1) => {
     const current = diagram.current;

@@ -163,14 +163,10 @@ function appApi(first: Readonly<Record<string, readonly Property[]>>) {
     sent: [] as Operation[],
     /** What the reads of a concept to come wait for. */
     reads: new Map<string, Gate>(),
-    /** Someone else changes the properties of a concept, or deletes it, which its reads bring. */
-    byAnother: async (change: Readonly<Record<string, readonly Property[] | undefined>>) => {
+    /** Someone else changes the properties of concepts, which their reads bring. */
+    byAnother: async (change: Readonly<Record<string, readonly Property[]>>) => {
       for (const [id, properties] of Object.entries(change)) {
-        if (properties === undefined) {
-          stored.delete(id);
-        } else {
-          stored.set(id, properties);
-        }
+        stored.set(id, properties);
       }
       act(() => {
         FakeEventSource.opened.at(-1)?.emit('change', {
@@ -516,6 +512,21 @@ describe('what else the user has under hand in the list of properties (#623)', (
     });
   });
 
+  it('the arrow keys go on from where the row is by then', async () => {
+    const api = appApi({ [CLIENT]: BEFORE });
+    await classic(CLIENT);
+    fireEvent.click(classicRow(/^Phase/));
+    await api.byAnother({ [CLIENT]: NOW });
+    fireEvent.keyDown(classicRow(/^Phase/), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(classicRow(/^Status/));
+    expect(classicRow(/^Status/).getAttribute('aria-selected')).toBe('true');
+    expect(classicRow(/^Phase/).getAttribute('aria-selected')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => {
+      expect(api.of(CLIENT)).toEqual(list('Phase=Draft'));
+    });
+  });
+
   it('the table has a row for the keys once the selected one is gone', async () => {
     const api = appApi({ [CLIENT]: BEFORE });
     await classic(CLIENT);
@@ -524,6 +535,27 @@ describe('what else the user has under hand in the list of properties (#623)', (
     expect(classicRow(/^Phase/).getAttribute('aria-selected')).toBe('false');
     expect(classicRow(/^Phase/).tabIndex).toBe(0);
   });
+
+  it.each([
+    { what: 'Move Up', now: ['Status=Open', 'Cost=1', 'Phase=Draft', 'Owner=Sales'], place: 1 },
+    { what: 'Move Down', now: ['Phase=Draft', 'Status=Open', 'Owner=Sales', 'Cost=1'], place: 1 },
+  ])(
+    '$what of an open menu of the touch shell moves its property from where it is by then',
+    async ({ what, now, place }) => {
+      const api = appApi({ [CLIENT]: BEFORE });
+      await touch(CLIENT);
+      fireEvent.click(screen.getByRole('button', { name: 'Actions of Phase' }));
+      await api.byAnother({ [CLIENT]: list(...now) });
+      fireEvent.click(await screen.findByRole('menuitem', { name: what }));
+      await waitFor(() => {
+        expect(api.sent).toHaveLength(1);
+      });
+      await readsSettled();
+      expect(api.of(CLIENT).findIndex(({ key }) => key === 'Phase')).toBe(place);
+      const others = (of: readonly Property[]) => of.filter(({ key }) => key !== 'Phase');
+      expect(others(api.of(CLIENT))).toEqual(others(list(...now)));
+    },
+  );
 
   it('an open menu of the touch shell stays with its property, and closes when that goes', async () => {
     const api = appApi({ [CLIENT]: BEFORE });
@@ -563,6 +595,19 @@ describe('a cell of several objects in the classic shell (#623)', () => {
     expect(field.closest('tr')?.querySelectorAll('td')[1]?.textContent).toBe(name);
     expect(notices()).toEqual([]);
   };
+
+  it('is one of one object when they are two figures of one concept', async () => {
+    const api = appApi(both());
+    await classic(CLIENT, CLIENT);
+    fireEvent.doubleClick(screen.getByRole('cell', { name: 'Draft' }));
+    const field = screen.getByRole<HTMLInputElement>('combobox', { name: 'Property value' });
+    type(field, 'Fin');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => {
+      expect(api.sent.map(({ type: of }) => of)).toEqual(['setProperty']);
+    });
+    expect(api.of(CLIENT)).toEqual(list('Phase=Fin', 'Status=Open'));
+  });
 
   it('stays with its name when one of them loses another property', async () => {
     const { api, field } = await typed('Owner=Sales');
