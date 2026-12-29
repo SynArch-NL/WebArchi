@@ -25,6 +25,8 @@ Refs #567: the first of three pull requests. The second lets the web take its pl
 - **A step whose edit is not made. Chosen:** it does nothing, without a notice of its own: a refused edit has one. **Not chosen:** undoing the edit before it. The user meant the last one, and would lose an older one.
 - **A second Undo while the first is refused and stays in the history to be tried again (#487). Chosen:** it does nothing, as its own edit lies under one that is still there. **Not chosen:** letting it try the first one again, as before: it was asked for another edit.
 - **A Redo right after a new edit that comes to nothing. Chosen:** it does nothing, and what there was to redo is still there for the next one. **Not chosen:** binding it to what would be left then, a second rule for one key.
+- **An Undo of an edit whose answer is lost,** which may be stored. **Chosen:** it does nothing. The user has the message that it is not known whether the edit was done, and the next read shows what is stored; an edit that is there after all is changed back by hand. **Not chosen:** undoing the edit before it, as before, which the user did not mean.
+- **A Redo right behind an Undo that is refused, or an Undo right behind a refused Redo. Chosen:** it does nothing, as the two are of one edit. **Not chosen:** making an older undone edit again, or undoing an older one, as before.
 
 ## Archi
 

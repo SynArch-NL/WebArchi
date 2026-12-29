@@ -386,6 +386,32 @@ describe('the edit that an undo or redo is bound to (#567)', () => {
     expect(sent.slice(3)).toEqual(['undo b', 'undo a']);
   });
 
+  it.each([
+    ['undo', 'redo', 'b', { undo: 'a', redo: 'c' }],
+    ['redo', 'undo', 'c', { undo: 'b', redo: 'd' }],
+  ] as const)(
+    'is that of the %s right before the %s: when that is refused and leaves the history, neither does anything',
+    async (first, second, edit, left) => {
+      const { stack, sent, nameOf, run, answerAll } = held({ [`${first} ${edit}`]: 'refused' });
+      const { told, turn } = telling(nameOf);
+      for (const name of ['a', 'b', 'c', 'd']) {
+        run(name);
+      }
+      void stack.undo();
+      void stack.undo();
+      await answerAll();
+      const refused = stack[first](turn).catch((error: unknown) => error);
+      const nothing = stack[second](turn);
+      await answerAll();
+      expect(await refused).toBeInstanceOf(HistoryStepFailed);
+      expect(await nothing).toBeUndefined();
+      expect(told).toEqual([edit, 'nothing']);
+      expect(sent.slice(6)).toEqual([`${first} ${edit}`]);
+      // The next step of either kind is of what was there before.
+      expect(stack.getState()).toMatchObject(left);
+    },
+  );
+
   it('is told before what comes after the step goes on, also when there is nothing to do', async () => {
     const { stack, sent, run, answerAll } = held({ a: 'refused' });
     let goOn: () => void = () => undefined;

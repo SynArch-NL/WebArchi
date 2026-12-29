@@ -22,7 +22,8 @@
 // place up. Whoever holds a place waits only for what is before it, so two never wait for each other.
 // An undo or redo is bound, when it is asked for, to the edit that is last then in the history and the
 // line together (`next`), so that a view can show at once what it leaves (#566). When that edit was not
-// made, or changed nothing, the step does nothing: it is never of another edit than the user meant.
+// made, changed nothing, or lost its answer, the step does nothing: it is never of another edit than the
+// user meant.
 //
 // An edit may name a group, such as the view it was made in: when an edit of a group is refused, the
 // edits of that group that still wait were made on a state that never existed, and the owner drops them

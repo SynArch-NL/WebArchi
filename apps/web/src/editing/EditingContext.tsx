@@ -259,8 +259,11 @@ export interface EditingActions {
   readonly modelEdits: ModelEdits;
   /**
    * Undoes the edit asked for last that is not undone yet: at once when the command stack has it, and
-   * in its turn behind it while it still waits in a view (`AskedOrder`). It does nothing when that edit is
-   * not made after all, or changes nothing (#567). `redo` redoes the last undone edit in the same way.
+   * in its turn behind it while it still waits in a view (`AskedOrder`). It is bound to that edit
+   * once the command stack gets it: it does nothing when the edit is not made after all, changes nothing,
+   * or loses its answer (#567). While it waits in a view it is not bound yet, so when the edit that it
+   * waits for is dropped there, it undoes the one before, a known limitation of ADR-0014. `redo` redoes
+   * the last undone edit in the same way.
    */
   readonly undo: () => Promise<void>;
   readonly redo: () => Promise<void>;
