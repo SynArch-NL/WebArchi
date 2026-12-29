@@ -23,12 +23,15 @@ import {
   drag,
   drawNote,
   drawnAt,
+  drop,
+  editElsewhere,
   figure,
   FIRST,
   host,
   nextTask,
   open,
   openView,
+  OUTSIDE,
   pointIn,
   row,
   SECOND,
@@ -68,7 +71,11 @@ const element = (id: string, concept: string, x: number) => ({
   bounds: { eClass: 'Bounds', x, y: 240, width: 120, height: 55 },
 });
 /** Answers the second view, and the relationships of every concept once the gate is opened. */
-const secondView = (relations: Gate, ofClient: readonly unknown[] = []) => {
+const secondView = (
+  relations: Gate,
+  ofClient: readonly unknown[] = [],
+  groupName = 'Other group',
+) => {
   const layered = fixtures.views['4056'];
   server.use(
     http.get(`*/api/models/:modelId/views/${OTHER}`, () =>
@@ -82,7 +89,7 @@ const secondView = (relations: Gate, ofClient: readonly unknown[] = []) => {
             {
               eClass: 'DiagramModelGroup',
               id: 'other-group',
-              name: 'Other group',
+              name: groupName,
               bounds: { eClass: 'Bounds', x: 40, y: 40, width: 400, height: 140 },
             },
             element('other-client', '1337', 40),
@@ -99,6 +106,31 @@ const secondView = (relations: Gate, ofClient: readonly unknown[] = []) => {
       return HttpResponse.json({ items: params.conceptId === '1337' ? ofClient : [] });
     }),
   );
+};
+/** Answers the edits of the second view, as the stored view knows the Layered View alone; gives them. */
+const answerOther = (): readonly Operation[] => {
+  const sent: Operation[] = [];
+  server.use(
+    http.post('*/api/models/:modelId/operations', async ({ request }) => {
+      const { operation } = (await request.clone().json()) as OperationRequest;
+      if (
+        !JSON.stringify(operation).includes(`"${OTHER}"`) &&
+        !JSON.stringify(operation).includes('"other-')
+      ) {
+        return undefined;
+      }
+      sent.push(operation);
+      return HttpResponse.json({
+        dryRun: false,
+        changed: true,
+        valid: true,
+        violations: [],
+        versions: [],
+        inverse: operation,
+      } satisfies OperationResult);
+    }),
+  );
+  return sent;
 };
 const otherCanvas = () => document.querySelector(`[data-view="${OTHER}"] svg`);
 /** Presses, moves, and releases the pointer in the second view. */
@@ -287,6 +319,179 @@ describe('a question of a view behind another tab (#573)', () => {
     await answerNone(stored, 2);
   });
 
+  it('holds an Undo that a view opened meanwhile follows, which shows itself at once (#599)', async () => {
+    const { stored } = await askBehindTab(ARM);
+    closeTab(OTHER_NAME);
+    await waitFor(() => {
+      expect(tabs()).not.toContain(OTHER_NAME);
+    });
+    undo();
+    // The Undo waits for the answer in the Layered View, and nothing of it is stored yet.
+    await open(OTHER_NAME);
+    await waitFor(() => {
+      expect(otherCanvas()).not.toBeNull();
+    });
+    dragOther();
+    await waitFor(() => {
+      expect(messages()).toContainEqual(
+        expect.stringContaining('an Undo or a Redo before it waits for your answer to a question'),
+      );
+    });
+    expect(stored.sent).toEqual([]);
+    // It reads what someone else changes meanwhile.
+    const relations = gate();
+    relations.open();
+    secondView(relations, [], 'Renamed');
+    tellChange('setAttributes');
+    await waitFor(() => {
+      expect(otherCanvas()?.textContent).toContain('Renamed');
+    });
+    // The nesting, and the Undo of it that waited.
+    await answerNone(stored, 2);
+    // It follows the Undo to its end, and takes changes again.
+    await showOther();
+    dragOther();
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['reparentComponents', 'reparentComponents', 'setBounds']);
+    });
+  });
+
+  it('holds a view that opens only until the question is asked (#587)', async () => {
+    const reads = gate();
+    const stored = await openBoth(reads, [association]);
+    closeTab(OTHER_NAME);
+    await waitFor(() => {
+      expect(tabs()).not.toContain(OTHER_NAME);
+    });
+    ARM.ask();
+    await open(OTHER_NAME);
+    // The nesting is under way, and nobody is asked anything yet.
+    await screen.findByText('Reading the view…', { selector: '[role="status"]' });
+    await act(nextTask);
+    expect(otherCanvas()).toBeNull();
+    reads.open();
+    await found(LAYERED_NAME);
+    await waitFor(() => {
+      expect(otherCanvas()).not.toBeNull();
+    });
+    expect(stored.sent).toEqual([]);
+    await answerNone(stored, 1);
+  });
+
+  it('holds no view that opens for an edit that waits behind it (#587)', async () => {
+    const { stored } = await askBehindTab(ARM);
+    closeTab(OTHER_NAME);
+    await waitFor(() => {
+      expect(tabs()).not.toContain(OTHER_NAME);
+    });
+    // The Undo waits for the nesting, and the edit for the Undo.
+    undo();
+    editElsewhere({
+      type: 'createElement',
+      folder: 'a-folder',
+      elementType: 'BusinessActor',
+      id: 'elsewhere',
+    });
+    await open(OTHER_NAME);
+    await waitFor(() => {
+      expect(otherCanvas()).not.toBeNull();
+    });
+    expect(stored.sent).toEqual([]);
+    await showLayered();
+    const question = await screen.findByRole('dialog', { name: 'New Relationship' });
+    fireEvent.click(within(question).getByRole('button', { name: 'None' }));
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200, 200, 200]);
+    });
+    expect(types(stored)).toEqual(['reparentComponents', 'reparentComponents', 'createElement']);
+  });
+
+  it('holds a view that opens for a gesture of that view that waits behind it by way of an edit elsewhere (#587)', async () => {
+    const [reads, ofDropped] = [gate(), gate()];
+    const stored = await openBoth(reads);
+    const ofOther = answerOther();
+    server.use(
+      http.get('*/api/models/:modelId/concepts/1202/relations', async () => {
+        await ofDropped.passed;
+        return HttpResponse.json({ items: [] });
+      }),
+    );
+    drop('521', pointIn(CLIENT));
+    await showOther();
+    reads.open();
+    await found(LAYERED_NAME);
+    // A drop of the other view reads, so that the edit elsewhere waits in both views, and the drag of
+    // the other view waits for that edit.
+    drop('1202', OUTSIDE, otherCanvas()?.parentElement ?? document.body);
+    editElsewhere({
+      type: 'createElement',
+      folder: 'a-folder',
+      elementType: 'BusinessActor',
+      id: 'elsewhere',
+    });
+    dragOther();
+    closeTab(OTHER_NAME);
+    await waitFor(() => {
+      expect(tabs()).not.toContain(OTHER_NAME);
+    });
+    ofDropped.open();
+    await waitFor(() => {
+      expect(ofOther.map(({ type }) => type)).toEqual(['addComponents']);
+    });
+    await open(OTHER_NAME);
+    await screen.findByText('Reading the view…', { selector: '[role="status"]' });
+    await settle();
+    // Without the drag, a second one here would be stored first, and the first over it.
+    expect(otherCanvas()).toBeNull();
+    expect(stored.sent).toEqual([]);
+    await showLayered();
+    const question = await screen.findByRole('dialog', { name: 'New Relationship' });
+    fireEvent.click(within(question).getByRole('button', { name: 'None' }));
+    await waitFor(() => {
+      expect(ofOther.map(({ type }) => type)).toEqual(['addComponents', 'setBounds']);
+    });
+    expect(types(stored)).toEqual(['addComponents', 'createElement']);
+    await showOther();
+  });
+
+  it('holds a view that opens for an edit that waited behind it and is under way (#587)', async () => {
+    const reads = gate();
+    const stored = await openBoth(reads, [association]);
+    const store = stored.holdStore('createElement');
+    // The edit elsewhere waits for the drop alone, and the connection drawn asks while it is under way.
+    drop('1202', OUTSIDE);
+    editElsewhere({
+      type: 'createElement',
+      folder: 'a-folder',
+      elementType: 'BusinessActor',
+      id: 'elsewhere',
+    });
+    NEW_CONNECTION.ask();
+    closeTab(OTHER_NAME);
+    await waitFor(() => {
+      expect(tabs()).not.toContain(OTHER_NAME);
+    });
+    await open(OTHER_NAME);
+    reads.open();
+    await found(LAYERED_NAME);
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['addComponents', 'createElement']);
+    });
+    await act(nextTask);
+    await act(nextTask);
+    expect(otherCanvas()).toBeNull();
+    store.open();
+    await waitFor(() => {
+      expect(otherCanvas()).not.toBeNull();
+    });
+    await showLayered();
+    const question = await screen.findByRole('dialog', { name: NEW_CONNECTION.title });
+    fireEvent.click(within(question).getByRole('button', { name: 'New' }));
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200, 200, 200]);
+    });
+  });
+
   it('is not named as what an Undo waits for that waits for something else', async () => {
     const reads = gate();
     const stored = await openBoth(reads);
@@ -454,25 +659,7 @@ describe('what is made while a view asks behind another tab (#573)', () => {
   it('shows in the view in front, and the question is answered on what its own view shows', async () => {
     const reads = gate();
     const stored = await openBoth(reads);
-    // The stored view knows the Layered View alone; the edits of the other one are answered here.
-    const ofOther: Operation[] = [];
-    server.use(
-      http.post('*/api/models/:modelId/operations', async ({ request }) => {
-        const { operation } = (await request.clone().json()) as OperationRequest;
-        if (!JSON.stringify(operation).includes('"other-')) {
-          return undefined;
-        }
-        ofOther.push(operation);
-        return HttpResponse.json({
-          dryRun: false,
-          changed: true,
-          valid: true,
-          violations: [],
-          versions: [],
-          inverse: operation,
-        } satisfies OperationResult);
-      }),
-    );
+    const ofOther = answerOther();
     await showOther();
     nestOther();
     // An edit of the view behind it, which waits for the answer and holds the reads as well.
