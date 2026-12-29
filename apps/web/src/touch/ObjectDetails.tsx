@@ -199,7 +199,7 @@ interface ConceptRead {
   readonly type: string;
   readonly documentation: string;
   readonly version: string;
-  readonly specializations: readonly { readonly id: string }[];
+  readonly specializations: readonly { readonly id: string; readonly name: string }[];
   readonly accessType?: string;
   readonly directed?: boolean;
   readonly strength?: string;
@@ -222,7 +222,7 @@ function ConceptFields({
   const { edit, rename } = useObjectEdits(modelId, object, canEdit);
   const model = useModel(modelId);
   const { version } = concept;
-  const profiles = specializationsOf(model.data?.profiles, concept.type);
+  const profiles = specializationsOf(model.data?.profiles, concept.type, concept.specializations);
   return (
     <>
       <TextInput

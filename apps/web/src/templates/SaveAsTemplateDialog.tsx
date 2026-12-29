@@ -12,7 +12,7 @@
 // template is stored in the dataset; the views are listed and numbered in the order of the model
 // tree, where Archi numbers them in the order of the model's contents.
 
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -20,6 +20,7 @@ import { folderQuery, readQuery, treeQuery, useModel } from '../api/queries.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import { base64OfFile } from '../exchange/importModel.ts';
 import styles from '../exchange/ExchangeDialogs.module.css';
+import { UntilRead } from '../UntilRead.tsx';
 import own from './TemplateDialogs.module.css';
 import { saveAsTemplate, templateKeys } from './templatesApi.ts';
 import { thumbnailNumbers, thumbnailPng, viewScene } from './thumbnails.ts';
@@ -69,30 +70,22 @@ export function SaveAsTemplateDialog({
   const model = useModel(modelId);
   const [name, setName] = useState<string | undefined>(undefined);
   const [description, setDescription] = useState<string | undefined>(undefined);
-  const [views, setViews] = useState<ViewEntry[] | undefined>(undefined);
+  // Read as the dialog opens, and not again while it is open: the thumbnails are numbered by them. No edit
+  // marks this list as stale, so it goes with the dialog; and what `readQuery` reads for it is tried once
+  // more already, as every read is.
+  const read = useQuery({
+    queryKey: ['template-views', modelId],
+    queryFn: () => viewsOf(client, modelId),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+  const views = read.data;
   const [include, setInclude] = useState(true);
-  const [key, setKey] = useState<string | undefined>(undefined);
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
+  const key = chosen ?? views?.[0]?.id;
   const [preview, setPreview] = useState<string | undefined>(undefined);
   const [phase, setPhase] = useState<Phase>({ kind: 'edit' });
-
-  useEffect(() => {
-    let active = true;
-    void viewsOf(client, modelId)
-      .then((found) => {
-        if (active) {
-          setViews(found);
-          setKey((current) => current ?? found[0]?.id);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setViews([]);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [client, modelId]);
 
   // The preview of the key view, drawn as its thumbnail (createThumbnailPreviewImage).
   useEffect(() => {
@@ -229,6 +222,11 @@ export function SaveAsTemplateDialog({
         <span className={hasViews ? undefined : own.disabled}>
           {t('templates.save.keyThumbnail')}
         </span>
+        <UntilRead
+          read={read}
+          reading={t('touch.views.loading')}
+          failed={(message) => t('touch.views.failed', { message })}
+        />
         <div className={own.keyThumbnail}>
           <ul className={own.views} role="listbox" aria-label={t('templates.save.keyThumbnail')}>
             {(views ?? []).map((view) => (
@@ -243,13 +241,13 @@ export function SaveAsTemplateDialog({
                 style={{ paddingLeft: 8 + view.depth * 12 }}
                 onClick={() => {
                   if (thumbnails) {
-                    setKey(view.id);
+                    setChosen(view.id);
                   }
                 }}
                 onKeyDown={(event) => {
                   if (thumbnails && (event.key === ' ' || event.key === 'Enter')) {
                     event.preventDefault();
-                    setKey(view.id);
+                    setChosen(view.id);
                   }
                 }}
               >

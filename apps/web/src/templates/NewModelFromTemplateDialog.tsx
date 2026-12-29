@@ -18,6 +18,7 @@ import { useId, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { laterFailures, panelReads } from '../api/panelReads.ts';
+import { messageOf } from '../api/queries.ts';
 import styles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
 import { NotReadAgain, useKept } from '../KeptContent.tsx';
@@ -166,7 +167,7 @@ export function NewModelFromTemplateDialog({
           {templates.isPending ? (
             <p>{t('templates.newModel.loading')}</p>
           ) : failed !== undefined ? (
-            <p role="alert">{t('templates.newModel.failed')}</p>
+            <p role="alert">{t('templates.newModel.failed', { message: messageOf(failed) })}</p>
           ) : items.length === 0 ? (
             <p>{t('templates.newModel.none')}</p>
           ) : (
