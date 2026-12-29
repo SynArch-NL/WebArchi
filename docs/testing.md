@@ -1013,9 +1013,10 @@ Of the way that a view takes in the product, it leaves out:
 
 For every text, once it is laid out, the comparison asks the browser which face it used, and ends with an error (`tests/gui/compare/fonts.ts`):
 
-- when that is not the face that stands in for the font and the style of the text, or when the repository has none for them: add the face, and draw Archi's images again;
+- when that is not the face that stands in for the font and the style of the text;
+- when that file names no face for them: a model uses a style anew. Add the line there, and when the face is not in `tests/gui/fixtures/fonts/liberation/` yet, a file of its name, whatever it holds, which `pnpm make:archi-images` replaces by the face that Archi's images are drawn in. Selawik has no italic faces, so its upright ones stand in;
 - when the browser names no face for a text that is not empty;
-- when the face lacks a character of the text, which the browser draws as an empty box or as nothing and does not tell. One text has such a character, the check mark in a note of the kitchen sink's Appearance view, which Archi's image has from another font. It is listed there by name, and its difference is in the tolerance of the view.
+- when the face lacks a character of the text, which the browser draws as an empty box or as nothing and does not tell. One text has such a character, the check mark in a note of the kitchen sink's Appearance view. The note beside it covers it in both images, but in Archi's its line lies about 2 pixels lower. The view is listed there with it, and its tolerance has that difference.
 
 It ends so on Windows and macOS, where a browser does not read such a file.
 

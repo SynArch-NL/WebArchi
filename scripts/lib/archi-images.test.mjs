@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   archiReleaseOf,
   buildFiles,
+  facesToReplace,
   IMAGES_FOLDER,
   imagesNow,
   imagesOf,
@@ -22,7 +23,6 @@ import {
   RECORD_FILE,
   REFERENCE_MODELS,
   replaceImages,
-  replacePackagedFonts,
   sourcesNow,
 } from './archi-images.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
@@ -131,17 +131,17 @@ describe('drawing the images again', () => {
     expect(stored()).toEqual(before);
   });
 
-  it('takes over the faces that the images were drawn in, and names what changed', () => {
+  it('names the faces that the images were drawn in and the repository has otherwise', () => {
     write({
       ...{ 'stored/LICENSE.txt': 'text', 'stored/a.ttf': 'a', 'stored/b.ttf': 'b' },
       ...{ 'package/a.ttf': 'a', 'package/b.ttf': 'B', 'package/c.ttf': 'c' },
     });
-    const take = () => replacePackagedFonts(join(folder, 'package'), join(folder, 'stored'));
-    expect(take()).toEqual(['b.ttf']);
-    expect(stored()).toEqual({ 'LICENSE.txt': 'text', 'a.ttf': 'a', 'b.ttf': 'B' });
-    write({ 'stored/a.ttf': 'older', 'stored/d.ttf': 'd' });
-    expect(take).toThrow('The package of the build has no d.ttf');
-    expect(stored()['a.ttf']).toBe('older');
+    const faces = () => facesToReplace(join(folder, 'package'), join(folder, 'stored'));
+    expect(faces()).toEqual([
+      { face: 'b.ttf', from: join(folder, 'package/b.ttf'), to: join(folder, 'stored/b.ttf') },
+    ]);
+    write({ 'stored/d.ttf': 'd' });
+    expect(faces).toThrow('The package of the build has no d.ttf');
   });
 
   it('gives the build the files that the record names, but the fonts that it takes from a package', () => {

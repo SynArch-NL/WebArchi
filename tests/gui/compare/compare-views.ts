@@ -69,9 +69,7 @@ async function checkFonts(page: Page, browser: CDPSession, view: ReferenceView):
       view.key,
     );
     if (wrong !== undefined) {
-      throw new Error(
-        `${view.key}: ${wrong}. The browser has to use the fonts of tests/gui/compare/fonts.conf, which it does on Linux only.`,
-      );
+      throw new Error(`${view.key}: ${wrong}.`);
     }
   }
 }

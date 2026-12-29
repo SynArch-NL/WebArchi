@@ -24,7 +24,7 @@ const RECIPE_FOLDER = 'scripts/archi-images';
 const FONT_FOLDER = 'tests/gui/fixtures/fonts/selawik';
 /**
  * The faces that stand in for Arial and Times New Roman. The build does not get these files: it draws
- * in those of Ubuntu's package, and the command takes them over from there (`replacePackagedFonts`).
+ * in those of Ubuntu's package, and the command takes them over from there (`facesToReplace`).
  * They are for the browser that draws WebArchi's side (#388).
  */
 const PACKAGED_FONT_FOLDER = 'tests/gui/fixtures/fonts/liberation';
@@ -165,25 +165,23 @@ export function replaceImages(drawn, stored, expected) {
 }
 
 /**
- * Puts the faces of the package that the images were drawn in in the place of the repository's, which
- * the browser draws in, and names those that changed. When the package lacks one, it changes none.
+ * The faces of the package that the images were drawn in that are not the same as the repository's, in
+ * which the browser draws. It fails when the package lacks one that the repository has, so ask it
+ * before anything is replaced.
  * @param {string} drawnIn the folder with the faces of the package
  * @param {string} stored the folder with the faces that the repository has of it
- * @returns {string[]} the faces that were not the same
+ * @returns {{ face: string, from: string, to: string }[]} each with its file in the package and in the
+ *   repository
  */
-export function replacePackagedFonts(drawnIn, stored = join(REPO_ROOT, PACKAGED_FONT_FOLDER)) {
+export function facesToReplace(drawnIn, stored = join(REPO_ROOT, PACKAGED_FONT_FOLDER)) {
   const faces = readdirSync(stored).filter((file) => file.endsWith('.ttf'));
   const lacking = faces.filter((face) => !existsSync(join(drawnIn, face)));
   if (lacking.length > 0) {
     throw new Error(`The package of the build has no ${lacking.join(', ')}`);
   }
-  const changed = faces.filter(
-    (face) => !readFileSync(join(stored, face)).equals(readFileSync(join(drawnIn, face))),
-  );
-  for (const face of changed) {
-    cpSync(join(drawnIn, face), join(stored, face));
-  }
-  return changed;
+  return faces
+    .map((face) => ({ face, from: join(drawnIn, face), to: join(stored, face) }))
+    .filter(({ from, to }) => !readFileSync(from).equals(readFileSync(to)));
 }
 
 /**

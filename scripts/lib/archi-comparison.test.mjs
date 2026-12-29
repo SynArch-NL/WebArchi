@@ -169,7 +169,7 @@ describe('the fonts that the texts are drawn in', () => {
     expect(wrongFont({ ...text, style: 'bold' }, ['Selawik-Bold'])).toBeUndefined();
     expect(wrongFont(italic, ['LiberationSans-Italic'])).toBeUndefined();
     expect(wrongFont(text, ['LiberationSans'])).toBe(
-      '"Client" is in Segoe UI regular, for which Selawik-Regular stands in, and is drawn in LiberationSans',
+      '"Client" is in Segoe UI regular, for which Selawik-Regular stands in, and is drawn in LiberationSans. The browser has to use the fonts of tests/gui/compare/fonts.conf, which it does on Linux only',
     );
     // The browser slants the regular face when it has no italic one.
     expect(wrongFont(italic, ['LiberationSans'])).toContain('is drawn in LiberationSans');
@@ -179,12 +179,12 @@ describe('the fonts that the texts are drawn in', () => {
     );
   });
 
-  it('are in the repository, for the font and for the style', () => {
+  it('are known for the font and for the style', () => {
     expect(wrongFont({ ...text, font: 'Verdana' }, ['Selawik-Regular'])).toBe(
-      '"Client" is in Verdana regular, for which no font of tests/gui/fixtures/fonts/ stands in',
+      '"Client" is in Verdana regular, for which tests/gui/compare/fonts.ts names no face that stands in',
     );
     expect(wrongFont({ ...text, font: 'Times New Roman' }, ['LiberationSerif'])).toContain(
-      'is in Times New Roman regular, for which no font',
+      'is in Times New Roman regular, for which',
     );
   });
 
@@ -192,6 +192,8 @@ describe('the fonts that the texts are drawn in', () => {
     const drawn = (/** @type {string} */ shown, view = 'model/view') =>
       wrongFont({ ...text, text: shown }, ['Selawik-Regular'], view);
     expect(drawn('Line one with & < > " \' and é ü € … “quoted”')).toBeUndefined();
+    // The browser takes the space for it, as this face has none.
+    expect(drawn('a\u00a0b')).toBeUndefined();
     expect(drawn('日本, 日本 and 𝔸')).toBe(
       '"日本, 日本 and 𝔸" has "日本𝔸", which Selawik-Regular lacks, so it is not drawn',
     );

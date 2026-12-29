@@ -16,7 +16,11 @@ interface Face {
   readonly file: string;
 }
 
-/** What stands in for each font that the reference models name, as fonts.conf gives it, by its style. */
+/**
+ * What stands in for each font that the reference models name, as fonts.conf gives it, by its style. A
+ * style that a model uses anew needs its line here, and its file when the repository lacks it
+ * (docs/testing.md, "Pixel comparison with Archi").
+ */
 const STAND_INS: Readonly<Record<string, Readonly<Record<string, Face>>>> = {
   'Segoe UI': {
     regular: { name: 'Selawik-Regular', file: 'selawik/selawk.ttf' },
@@ -38,9 +42,9 @@ const STAND_INS: Readonly<Record<string, Readonly<Record<string, Face>>>> = {
 };
 
 /**
- * The characters of a reference view that its face lacks, by the key of the view: the check mark in a
- * note. The note is drawn without it, and Archi's image has it from another font, so the tolerance of
- * the view has that difference.
+ * The characters of a reference view that its face lacks, by the key of the view: the check mark at the
+ * end of a line in a note. The note beside it covers it in both images, but in Archi's the whole line
+ * lies about 2 pixels lower, and the tolerance of the view has that difference.
  */
 const KNOWN_TO_LACK: Readonly<Record<string, string>> = {
   'kitchen-sink/id-view-appearance': '✓',
@@ -102,11 +106,16 @@ function glyphsOf(file: string): (character: string) => boolean {
   };
 }
 
-/** The characters of a text that a face lacks, each once. */
+/**
+ * The characters of a text that a face lacks, each once. For a no-break space the browser takes the
+ * space of a face that has none.
+ */
 function lacking(text: string, { file }: Face): string {
   const has = known.get(file) ?? glyphsOf(file);
   known.set(file, has);
-  return [...new Set(text)].filter((character) => !has(character)).join('');
+  return [...new Set(text.replaceAll('\u00a0', ' '))]
+    .filter((character) => !has(character))
+    .join('');
 }
 
 /**
@@ -125,11 +134,11 @@ export function wrongFont(
   }
   const face = STAND_INS[font]?.[style];
   if (face === undefined) {
-    return `"${text}" is in ${font} ${style}, for which no font of tests/gui/fixtures/fonts/ stands in`;
+    return `"${text}" is in ${font} ${style}, for which tests/gui/compare/fonts.ts names no face that stands in`;
   }
   if (drawnIn.length === 0 || drawnIn.some((name) => name !== face.name)) {
     const used = drawnIn.length === 0 ? 'no font that the browser names' : drawnIn.join(' and ');
-    return `"${text}" is in ${font} ${style}, for which ${face.name} stands in, and is drawn in ${used}`;
+    return `"${text}" is in ${font} ${style}, for which ${face.name} stands in, and is drawn in ${used}. The browser has to use the fonts of tests/gui/compare/fonts.conf, which it does on Linux only`;
   }
   const lacks = lacking(text, face);
   return lacks === '' || lacks === KNOWN_TO_LACK[view ?? '']

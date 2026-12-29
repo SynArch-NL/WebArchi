@@ -6,16 +6,19 @@
 //
 // The images are frozen fixtures: draw them again only deliberately, for a newer release of Archi
 // (with the pinned source, ADR-0001) or a changed reference model, and look at every one that
-// changes. A build that draws no image of a view, or one too many, changes no fixture. Last, it
-// writes what it drew them from (drawn-from.json), which archi-images.test.mjs holds the files to.
+// changes. A build that draws no image of a view, or one too many, or that lacks a face of Liberation
+// that the repository has, changes no fixture. Beside the images, it takes over those faces from the
+// build, for the browser that draws WebArchi's side. Last, it writes what it drew the images from
+// (drawn-from.json), which archi-images.test.mjs holds the files to.
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
   allImages,
+  facesToReplace,
   hashesOf,
   IMAGES_FOLDER,
   imagesNow,
@@ -23,7 +26,6 @@ import {
   packagedFonts,
   RECORD_FILE,
   replaceImages,
-  replacePackagedFonts,
   sourcesNow,
 } from './lib/archi-images.mjs';
 
@@ -51,8 +53,11 @@ try {
     throw new Error(`docker build failed: ${build.error?.message ?? `exit ${build.status}`}`);
   }
 
+  const faces = facesToReplace(join(drawn, 'liberation'));
   const changed = replaceImages(join(drawn, 'images'), IMAGES_FOLDER, expected);
-  const faces = replacePackagedFonts(join(drawn, 'liberation'));
+  for (const { from, to } of faces) {
+    cpSync(from, to);
+  }
   // The faces that it took over are those that the images were drawn in.
   const files = { ...sources.files, ...hashesOf(packagedFonts()) };
   const record = { ...sources, files, images: imagesNow() };
@@ -61,7 +66,7 @@ try {
     console.log(`Changed: ${image}`);
   }
   console.log(`${changed.length} images changed in ${IMAGES_FOLDER}`);
-  for (const face of faces) {
+  for (const { face } of faces) {
     console.log(`Changed, from the package that the images were drawn in: ${face}`);
   }
 } catch (error) {
