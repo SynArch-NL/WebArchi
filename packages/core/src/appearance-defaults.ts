@@ -142,8 +142,10 @@ export function appearanceDefaultsProblem(defaults: AppearanceDefaults): string 
 
 /**
  * The features of a model with its appearance defaults: those at Archi's defaults leave the model,
- * the others are added after the model's other features, in a fixed order; the model's other
- * features stay as they are. Colours are written in lower case.
+ * the others replace their feature, once each; the model's other features stay as they are. One that
+ * has none yet comes among the others in a fixed order, or at the end without another. So the same
+ * defaults again change nothing, and an Undo of one that left gives the model the version that it
+ * had, for the Undo before that (#570). Colours are written in lower case.
  */
 export function withAppearanceDefaults<
   Feature extends { readonly name: string; readonly value: string },
@@ -176,10 +178,24 @@ export function withAppearanceDefaults<
       values.push([APPEARANCE_FEATURES.figure(className), '1']);
     }
   }
-  return [
-    ...features.filter((feature) => !feature.name.startsWith(PREFIX)),
-    ...values.map(([name, value]) => create(name, value)),
-  ];
+  const left = new Map(values);
+  const result = features.flatMap((feature) => {
+    if (!feature.name.startsWith(PREFIX)) {
+      return [feature];
+    }
+    const value = left.get(feature.name);
+    left.delete(feature.name);
+    return value === undefined ? [] : [create(feature.name, value)];
+  });
+  const order = new Map(values.map(([name], index) => [name, index]));
+  for (const [name, value] of left) {
+    const own = order.get(name) ?? 0;
+    const next = result.findIndex((feature) => (order.get(feature.name) ?? -1) > own);
+    const last = result.findLastIndex((feature) => order.has(feature.name));
+    const place = next >= 0 ? next : last >= 0 ? last + 1 : result.length;
+    result.splice(place, 0, create(name, value));
+  }
+  return result;
 }
 
 /**

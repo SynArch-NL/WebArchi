@@ -68,13 +68,15 @@ export function ImageGalleryDialog({
       );
     }
   };
+  // A list that failed shows none, whatever was read before.
+  const items = failed === undefined ? (images.data?.items ?? []) : [];
+  const selected = items.find((item) => item.path === chosen);
+  /** OK takes a thumbnail that shows, as Archi's does: a model can lack the image of its object. */
   const confirm = () => {
-    if (chosen !== null) {
-      choose(chosen);
+    if (selected !== undefined) {
+      choose(selected.path);
     }
   };
-  const items = images.data?.items ?? [];
-  const selected = items.find((item) => item.path === chosen);
   // The open model first, then the library's other models by name.
   const others = (models.data?.items ?? [])
     .filter((other) => other.id !== modelId)
@@ -254,7 +256,7 @@ export function ImageGalleryDialog({
         <button
           type="button"
           className={styles.button}
-          disabled={kept || chosen === null}
+          disabled={kept || selected === undefined}
           onClick={confirm}
         >
           {c('ok')}

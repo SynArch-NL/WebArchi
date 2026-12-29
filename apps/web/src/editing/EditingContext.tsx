@@ -52,6 +52,7 @@ import {
   EVERYTHING_READ,
   historyKeeps,
   HistoryStepFailed,
+  expectations,
   mayBringObjects,
   OwnVersions,
   outcomeOf,
@@ -59,7 +60,9 @@ import {
   readsChangedBy,
   readsChangedByTypes,
   relationshipsChangedBy,
+  type EditInTurn,
   type Executor,
+  type Expectation,
   type HistoryEntry,
   type ReadKind,
   type ReadsChanged,
@@ -181,11 +184,12 @@ export interface EditingActions {
   readonly atRest: () => boolean;
   /**
    * Applies an edit under its label (Archi's command label) and keeps it for Undo. A refused edit
-   * shows its reason as a notice and resolves to nothing.
+   * shows its reason as a notice and resolves to nothing. An edit of a part of a value that is stored as
+   * a whole is made when its turn comes, on what the own edits before it left (`EditInTurn`, #570).
    */
   readonly run: (
     label: string,
-    operation: Operation,
+    operation: Operation | EditInTurn,
     hooks?: EditHooks,
     /** Handles a refusal itself; when it answers true, no notice shows. */
     refused?: (error: unknown) => boolean,
@@ -507,6 +511,18 @@ function isMissing(error: unknown): boolean {
  */
 function needsRereading(error: unknown): boolean {
   return (error instanceof AppApiError && error.status === 409) || isMissing(error);
+}
+
+/**
+ * The versions that a refused operation expected of objects that no longer have them: those of the
+ * objects that the answer names, or all of them when it names none. Another refusal is about no version,
+ * also a 409 such as `ObjectExists`.
+ */
+function conflictsOf(error: unknown, sent: Operation): readonly Omit<Expectation, 'type'>[] {
+  if (!(error instanceof OperationFailure) || error.code !== 'ConflictingChange') {
+    return [];
+  }
+  return error.conflicts.length > 0 ? error.conflicts : expectations(sent);
 }
 
 /**
@@ -996,11 +1012,21 @@ export function EditingProvider({
     // The screens of a session go with it, and this provider with them. An edit that still waits for
     // its turn, or for a read of what it needs, comes here after that.
     const session = sessionNow();
-    const execute: Executor<Operation, OperationResult> = async (operation, step, group, edit) => {
+    const execute: Executor<Operation, OperationResult, Operation | EditInTurn> = async (
+      operation,
+      step,
+      group,
+      edit,
+    ) => {
       if (sessionNow() !== session) {
         throw new DroppedEdit(step);
       }
-      const sent = step === 'run' ? own.rebase(operation) : operation;
+      const sent =
+        typeof operation === 'function'
+          ? operation(own.left)
+          : step === 'run'
+            ? own.rebase(operation)
+            : operation;
       // The children of the containers as the views show them may be others until they are read again:
       // after an edit that adds objects, and after every Undo and Redo, whatever it did (#585).
       const others = step !== 'run' || addsObjects(sent);
@@ -1039,9 +1065,9 @@ export function EditingProvider({
         // change it (ADR-0016), reads the model and its `access` again; so does an edit whose
         // outcome is not known, which may have been stored (`rereadsAfter`).
         unread ||= outcomeUnknown(error);
-        if (step !== 'run' && outcomeUnknown(error)) {
-          own.forgetNamed(sent);
-        }
+        own.forget(
+          step !== 'run' && outcomeUnknown(error) ? expectations(sent) : conflictsOf(error, sent),
+        );
         if (others && outcomeUnknown(error)) {
           objects.changed();
         }
@@ -1052,15 +1078,20 @@ export function EditingProvider({
       }
     };
     // An undo or redo refused for a reason that passes stays in the history (#487).
-    const stack = new CommandStack(execute, historyKeeps);
+    const stack = new CommandStack<Operation, OperationResult, Operation | EditInTurn>(
+      execute,
+      historyKeeps,
+    );
     // A dry run expects what the edit will expect at its turn: the versions after the own edits
     // before it, once they are answered. Refused, it reads again what the edit would (#455), and
     // its error is marked so that `report` shows the notice of a dry run (`failureText`).
     const check = async (operation: Operation) => {
       await stack.settled();
+      const sent = own.rebase(operation);
       try {
-        return await applyOperation(modelId, own.rebase(operation), { dryRun: true });
+        return await applyOperation(modelId, sent, { dryRun: true });
       } catch (error: unknown) {
+        own.forget(conflictsOf(error, sent));
         if (rereadsAfter(error)) {
           reread();
         }
@@ -1279,7 +1310,7 @@ export function EditingProvider({
   const run = useCallback(
     async (
       label: string,
-      operation: Operation,
+      operation: Operation | EditInTurn,
       hooks?: EditHooks,
       refused?: (error: unknown) => boolean,
       group?: string,
@@ -1303,20 +1334,27 @@ export function EditingProvider({
         shownEdits.keep(edit, shown);
       }
       let ended: (() => void) | undefined;
+      /** The operation, once it is made: none that is made in its turn adds objects or relationships. */
+      let made = typeof operation === 'function' ? undefined : operation;
       try {
         // The view that made it counts its new objects itself, but not once it is closed and opened
         // again (#506).
         const start = () => {
           edit.waitsNoMore();
-          ended = life.relationshipEdits.add(relationshipsChangedBy(operation));
-          const made = stack.run(
+          ended = life.relationshipEdits.add(
+            made === undefined ? [] : relationshipsChangedBy(made),
+          );
+          const adds = made !== undefined && addsObjects(made);
+          const inItsTurn: Operation | EditInTurn =
+            typeof operation === 'function' ? (left) => (made = operation(left)) : operation;
+          const run = stack.run(
             label,
-            operation,
+            inItsTurn,
             { ...hooks, redone: () => hooks?.redone?.(wentOnSinceStep.current) },
             group,
             edit,
           );
-          return addsObjects(operation) ? objects.during(made) : made;
+          return adds ? objects.during(run) : run;
         };
         return await inTurn(start, behind);
       } catch (error: unknown) {
@@ -1324,7 +1362,7 @@ export function EditingProvider({
           return undefined;
         }
         // Of several objects, the others did not get the edit either, which the message then says.
-        if (goes !== undefined && operation.type !== 'compound' && isMissing(error)) {
+        if (goes !== undefined && made?.type !== 'compound' && isMissing(error)) {
           dropTyping(goes);
         } else {
           notify(failureText(label, error, translate.current));

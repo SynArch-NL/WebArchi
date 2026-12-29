@@ -6,8 +6,8 @@
 // - the relationship types offered from the parent to the child and the other way round, which
 //   need an offer;
 // - the types that a nesting hides, which need the first setting.
-// Each change is one setArmSettings with the model's version as read. The settings, their edit,
-// and the rule of which can be changed are shared with the touch shell (armSettings.ts).
+// Each change is one setArmSettings. The settings, their edit, and the rule of which can be changed
+// are shared with the touch shell (armSettings.ts).
 
 import {
   ARM_RELATIONSHIP_ORDER,
@@ -22,22 +22,17 @@ import { useKept } from '../../KeptContent.tsx';
 import {
   ARM_OFFERS,
   armEnabled,
-  armSettingsEdit,
+  useArmSettingsEdit,
   withArmType,
   type ArmFlag,
   type ArmTypeList,
 } from '../../model/armSettings.ts';
-import { useEditSelection } from '../../model/propertyEdits.ts';
-import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
 
 export function ArmSettingsTab({ settings, version }: { settings: ArmSettings; version: string }) {
   const { t } = useTranslation();
-  const edit = useEditSelection(useWorkbench());
+  const change = useArmSettingsEdit(settings, version);
   const kept = useKept();
-  const change = (next: ArmSettings) => {
-    edit(t('editing.labels.setArmSettings'), version, armSettingsEdit(next));
-  };
 
   const flag = (name: ArmFlag) => (
     <label className={styles.armFlag}>
@@ -46,7 +41,8 @@ export function ArmSettingsTab({ settings, version }: { settings: ArmSettings; v
         checked={settings[name]}
         disabled={kept || !armEnabled(settings, name)}
         onChange={(event) => {
-          change({ ...settings, [name]: event.currentTarget.checked });
+          const { checked } = event.currentTarget;
+          change((now) => ({ ...now, [name]: checked }));
         }}
       />
       {t(`properties.arm.${name}`)}
@@ -63,7 +59,8 @@ export function ArmSettingsTab({ settings, version }: { settings: ArmSettings; v
               type="checkbox"
               checked={chosen.has(type)}
               onChange={(event) => {
-                change(withArmType(settings, name, type, event.currentTarget.checked));
+                const { checked } = event.currentTarget;
+                change((now) => withArmType(now, name, type, checked));
               }}
             />
             <ClassIcon type={type} />
