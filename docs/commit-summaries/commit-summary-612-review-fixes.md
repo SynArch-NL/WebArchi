@@ -41,13 +41,15 @@ No Archi source is ported.
   - the message in the step that asks for a code.
 - `figureImage.test.tsx`: an image from a file and from another model counts until it is sent, and is told of when it cannot be read (4 tests).
 - `changesUnderWay.test.ts`: 3 tests, as the count of a single read is gone.
-- Three tests of the first round went with what they held: an edit from outside after a dry run, and what the reads and the dry run of `operations.ts` counted by themselves.
+- The tests of the first round for an edit made after a dry run, and for the reads and the dry run of `operations.ts` that counted by themselves, went with that counting.
 
-MUTATIONS
+Each of these changes makes at least one test fail: any of the nine flows that `forAnEdit` counts, without it; a flow that fails and does not tell, or that is never over; a frozen view that does not tell; a `report` that tells again, or a delete that counts before its question; and the step of the code without the message. The changes that the first summary lists were tried again, but those of the counting that is gone.
 
 ## Validation
 
-VALIDATION
+- `pnpm check` passes: 9,112 unit and component tests (2 skipped) and the 32 of the performance suite, with `main` merged in.
+- No smoke run and no GUI run after these fixes: the smoke suite and the GUI suite run in the pull request's CI. So no Trilibre commit was tested here; its `main` is at `fd524bf`, as in the run of the first summary. No request, contract, or fixture of those suites changes, and the flow of #612 in `session.spec.ts` is as it was.
+- The preview gets the change once the pull request is merged.
 
 ## Known limitations
 
