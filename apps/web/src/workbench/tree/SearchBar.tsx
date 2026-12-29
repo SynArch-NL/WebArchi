@@ -14,6 +14,7 @@ import {
   useSpecializationOptions,
   type FilterOption,
   type FilterProps,
+  type ReadOptions,
 } from '../../model/searchFilter.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './TreePanel.module.css';
@@ -138,18 +139,7 @@ function PropertyKeys(props: FilterProps) {
         setOpened(true);
       }}
     >
-      {error === undefined ? null : (
-        <p role="alert" className={styles.empty}>
-          {error}
-        </p>
-      )}
-      {options !== undefined && options.length > 0 ? (
-        <Checks options={options} />
-      ) : error === undefined ? (
-        <p className={styles.empty}>
-          {t(options === undefined ? 'workbench.tree.loading' : 'workbench.search.noProperties')}
-        </p>
-      ) : null}
+      <OfModel options={options} error={error} none={t('workbench.search.noProperties')} />
     </Group>
   );
 }
@@ -158,15 +148,30 @@ function PropertyKeys(props: FilterProps) {
 function Specializations(props: FilterProps) {
   const { t } = useTranslation();
   const { modelId } = useWorkbench();
-  const options = useSpecializationOptions(modelId, props);
+  const { options, error } = useSpecializationOptions(modelId, props);
   return (
     <Group title={t('workbench.search.specializations')}>
-      {options.length === 0 ? (
-        <p className={styles.empty}>{t('workbench.search.noSpecializations')}</p>
-      ) : (
-        <Checks options={options} />
-      )}
+      <OfModel options={options} error={error} none={t('workbench.search.noSpecializations')} />
     </Group>
+  );
+}
+
+/** What the model has as options, why they could not be read, that it has none, or that it is read. */
+function OfModel({ options, error, none }: ReadOptions & { none: string }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {error === undefined ? null : (
+        <p role="alert" className={styles.empty}>
+          {error}
+        </p>
+      )}
+      {options !== undefined && options.length > 0 ? (
+        <Checks options={options} />
+      ) : error === undefined ? (
+        <p className={styles.empty}>{options === undefined ? t('workbench.tree.loading') : none}</p>
+      ) : null}
+    </>
   );
 }
 

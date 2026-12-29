@@ -280,6 +280,7 @@ function OpenDialog({ screen }: { screen: UsersScreen }) {
       return (
         <LinkAttemptDialog
           attempt={dialog.attempt}
+          read={screen.users}
           // Those who may sign in.
           users={screen.items.filter(
             (user) => user.deletedAt === undefined && user.enabled !== false,
