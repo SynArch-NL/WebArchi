@@ -41,7 +41,7 @@ import {
 import { refused } from './mocks/handlers.ts';
 import { server } from './render.tsx';
 import { LAYERED, type StoredView } from './storedView.ts';
-import { ARM, holdClient, MAGIC, NEW_CONNECTION } from './viewQuestions.ts';
+import { ARM, CLIENT, holdClient, MAGIC, NEW_CONNECTION } from './viewQuestions.ts';
 
 const USER_KEY = 'webarchi.session.user';
 
@@ -285,22 +285,19 @@ const replaceIn = async (part: HTMLElement, button: string) => {
   fireEvent.change(dialog.getByLabelText('Replace With:'), { target: { value: 'Another' } });
   fireEvent.click(dialog.getByRole('button', { name: button }));
 };
-const typeName = (field: Element | null | undefined) => {
-  if (!(field instanceof HTMLInputElement)) {
-    throw new Error('No name is edited');
-  }
+const typeName = (field: HTMLElement) => {
   fireEvent.change(field, { target: { value: 'Another name' } });
   fireEvent.keyDown(field, { key: 'Enter' });
 };
-/** Opens the editor of a label over the view, whose concept it reads. */
-const editLabel = async () => {
-  click(FIRST);
+/** Opens the editor of Client's name over the view, which reads the element. */
+const editLabel = async (answer?: () => Response) => {
+  click(CLIENT);
   await settled();
-  const reads = holdReads('concepts/:conceptId');
+  const reads = holdReads('concepts/:conceptId', answer);
   fireEvent.keyDown(host(), { key: 'F2' });
+  await settled();
   return reads;
 };
-const labelField = () => host().querySelector('input');
 
 /** What the user asks for as an edit and what reads first: `ask` holds a read of it, answered by `answer`. */
 const FLOWS: readonly {
@@ -320,7 +317,7 @@ const FLOWS: readonly {
   {
     what: 'a Replace in the view',
     ask: async (answer) => {
-      click('4071');
+      click(CLIENT);
       await settled();
       const reads = holdReads(`views/${LAYERED}`, answer);
       await replaceIn(host(), 'Replace');
@@ -353,11 +350,8 @@ const FLOWS: readonly {
   {
     what: 'a rename in place',
     ask: async (answer) => {
-      const reads = await editLabel();
-      if (answer !== undefined) {
-        holdReads('concepts/:conceptId', answer);
-      }
-      typeName(labelField());
+      const reads = await editLabel(answer);
+      typeName(screen.getByRole('textbox', { name: 'Label' }));
       return reads;
     },
     stores: 'rename',
@@ -430,7 +424,7 @@ describe('what the user has not entered or confirmed is no edit (#612)', () => {
   it('a name that is not changed holds no sign-out, although its editor reads the concept', async () => {
     const { got } = await signedIn();
     const reads = await editLabel();
-    expect(labelField()).not.toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Label' })).toBeTruthy();
     await choose();
     expect(got).toEqual(['end']);
     expect(signInShows()).toBe(true);
@@ -468,7 +462,10 @@ describe('what the user has not entered or confirmed is no edit (#612)', () => {
   });
 
   it.each([
-    { what: 'answered', answer: () => undefined },
+    {
+      what: 'answered',
+      answer: () => HttpResponse.json({ dryRun: true, changed: true, valid: true, versions: [] }),
+    },
     { what: 'refused', answer: unavailable },
   ])('nor is a delete whose dry run is $what after the end', async ({ answer }) => {
     const { got } = await signedIn();
