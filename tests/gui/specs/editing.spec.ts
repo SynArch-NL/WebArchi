@@ -1,7 +1,7 @@
 // Editing in the model tree and the properties (iteration 10), on a copy of Archisurance that
 // each test imports and deletes again: never on the demo model.
 
-import { expect, test } from '../test.ts';
+import { expect, test, type Locator } from '../test.ts';
 
 import {
   deleteModel,
@@ -68,6 +68,37 @@ test('cancels a rename with Escape, and keeps the name of a top-level folder', a
   await page.keyboard.press('Escape');
   await expect(treeRow(page, 'Layered View', 3)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+});
+
+test('leaves Enter and Escape to a letter that is being composed (#621)', async ({ page }) => {
+  // An accent alone, as a dead key composes it, and the keys as the browser sends those that the
+  // input method takes.
+  const cdp = await page.context().newCDPSession(page);
+  const composes = async (field: Locator, keys: readonly string[]) => {
+    await field.fill('Caf');
+    await cdp.send('Input.imeSetComposition', { text: '´', selectionStart: 1, selectionEnd: 1 });
+    for (const key of keys) {
+      const taken = { key, code: key, windowsVirtualKeyCode: 229 };
+      await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...taken });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...taken });
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue('Caf´');
+    }
+    // The letter ends the composition.
+    await cdp.send('Input.insertText', { text: 'é' });
+    await expect(field).toHaveValue('Café');
+  };
+  await openFolders(page, ['Business', 2], ['Actors', 3]);
+  await treeRow(page, 'Client', 4).click();
+  await page.keyboard.press('F2');
+  await composes(page.getByRole('textbox', { name: 'New name' }), ['Enter', 'Escape']);
+  // The next Enter is the field's.
+  await page.keyboard.press('Enter');
+  await expect(treeRow(page, 'Café', 4)).toBeVisible();
+
+  // The browser itself empties a search field at an Escape.
+  await page.getByRole('button', { name: 'Search' }).click();
+  await composes(page.getByRole('searchbox', { name: 'Filter the model tree' }), ['Escape']);
 });
 
 test('creates an element and a view from New ▸, renames them in place, and undoes and redoes', async ({
