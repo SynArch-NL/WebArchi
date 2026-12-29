@@ -22,7 +22,7 @@ Nothing ported.
 
 ## Validation
 
-CHECKLINE
+- `pnpm check` passes with `main` at `72754e9e` merged in: 9,368 unit and component tests (2 skipped) and the 32 of the performance budgets.
 - The end of the maintenance of Node 24 and PostgreSQL 16 was read in the schedules of their projects on 2026-12-29.
 - The smoke suite was not run again: no image, compose file, or script of a stack changed. It runs in the pull request's CI.
 - Not run: the documented commands for a `REINDEX` and for the CA's password; of the latter only the part that reads the image's name.
