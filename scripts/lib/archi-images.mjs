@@ -2,9 +2,9 @@
 // the views each has, the recipe that draws them, and the release of Archi it takes, which is the
 // release of the pinned source (ADR-0001). `scripts/make-archi-images.mjs` draws them and records
 // what it drew them from beside them (`RECORD_FILE`): the release, and a SHA-256 of every file that
-// the build got and of every image. `archi-images.test.mjs` compares that with the files as they
-// are, so a changed model, recipe, or font without new images fails, and so does an image that is
-// not the one that was drawn.
+// the build got, of the fonts that it took from elsewhere and the repository has too, and of every
+// image. `archi-images.test.mjs` compares that with the files as they are, so a changed model,
+// recipe, or font without new images fails, and so does an image that is not the one that was drawn.
 
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -22,12 +22,18 @@ export const RECORD_FILE = join(IMAGES_FOLDER, 'drawn-from.json');
 const RECIPE_FOLDER = 'scripts/archi-images';
 /** The font that stands in for Segoe UI. */
 const FONT_FOLDER = 'tests/gui/fixtures/fonts/selawik';
+/**
+ * The fonts that stand in for Arial and Times New Roman. The build does not get these files: it takes
+ * the same ones from Ubuntu's package. They are for the browser that draws WebArchi's side (#388), so
+ * they change only together with the images.
+ */
+const PACKAGED_FONT_FOLDER = 'tests/gui/fixtures/fonts/liberation';
 
 /**
  * @typedef {object} DrawnFrom
  * @property {string} archi the release of Archi that drew the images
- * @property {Record<string, string>} files the SHA-256 of every file of the build, by its path in
- *   the repository
+ * @property {Record<string, string>} files the SHA-256 of every file of the build, and of the fonts
+ *   that it took from a package, by its path in the repository
  * @property {Record<string, string>} images the SHA-256 of every image, by `<model>/<view ID>.png`
  */
 
@@ -66,6 +72,9 @@ export function allImages() {
   return Object.fromEntries(Object.keys(REFERENCE_MODELS).map((name) => [name, imagesOf(name)]));
 }
 
+/** @param {string} folder a folder of the repository */
+const filesOf = (folder) => readdirSync(join(REPO_ROOT, folder)).sort();
+
 /**
  * The files that the build gets, by their path in the build context, each with its path in the
  * repository: the recipe, the font, and the models. The build gets nothing else, so what is not
@@ -73,8 +82,6 @@ export function allImages() {
  * @returns {Record<string, string>}
  */
 export function buildFiles() {
-  /** @param {string} folder */
-  const filesOf = (folder) => readdirSync(join(REPO_ROOT, folder)).sort();
   return Object.fromEntries([
     ...filesOf(RECIPE_FOLDER).map((file) => [file, `${RECIPE_FOLDER}/${file}`]),
     ...filesOf(FONT_FOLDER).map((file) => [`fonts/${file}`, `${FONT_FOLDER}/${file}`]),
@@ -85,8 +92,12 @@ export function buildFiles() {
 /** @param {string} file */
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
+/** The files of the fonts that the build takes from a package, by their path in the repository. */
+export const packagedFonts = () =>
+  filesOf(PACKAGED_FONT_FOLDER).map((file) => `${PACKAGED_FONT_FOLDER}/${file}`);
+
 /**
- * The release of Archi that draws the images, and the files that the build gets, as they are now.
+ * The release of Archi that draws the images, and the files that they are drawn from, as they are now.
  * The hashes are the same on every system: `.gitattributes` gives a text file LF everywhere, as Git
  * stores it.
  * @returns {Pick<DrawnFrom, 'archi' | 'files'>}
@@ -95,7 +106,10 @@ export function sourcesNow() {
   return {
     archi: archiReleaseOf(readFileSync(join(REPO_ROOT, RECIPE_FOLDER, 'Dockerfile'), 'utf8')),
     files: Object.fromEntries(
-      Object.values(buildFiles()).map((file) => [file, sha256(join(REPO_ROOT, file))]),
+      [...Object.values(buildFiles()), ...packagedFonts()].map((file) => [
+        file,
+        sha256(join(REPO_ROOT, file)),
+      ]),
     ),
   };
 }

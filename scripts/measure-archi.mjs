@@ -7,7 +7,7 @@
 
 import { writeFileSync } from 'node:fs';
 
-import { compareViews, REPORT_FILE } from '../tests/gui/compare/compare-views.ts';
+import { compareViews, WHERE_THE_IMAGES_ARE } from '../tests/gui/compare/compare-views.ts';
 import {
   failuresOf,
   readTolerances,
@@ -17,10 +17,13 @@ import {
 import { referenceViews } from './lib/reference-views.mjs';
 
 const before = readTolerances();
-const comparisons = await compareViews(referenceViews());
-for (const change of failuresOf(comparisons, before)) {
+const comparisons = await compareViews(referenceViews(), before);
+const changes = failuresOf(comparisons, before);
+for (const change of changes) {
   console.log(change);
 }
-const measured = tolerancesOf(comparisons, before.margin);
-writeFileSync(TOLERANCES_FILE, `${JSON.stringify(measured, null, 2)}\n`);
-console.log(`Written: ${TOLERANCES_FILE}; the images are beside ${REPORT_FILE}`);
+writeFileSync(TOLERANCES_FILE, `${JSON.stringify(tolerancesOf(comparisons), null, 2)}\n`);
+console.log(`Written: ${TOLERANCES_FILE}`);
+if (changes.length > 0) {
+  console.log(`${WHERE_THE_IMAGES_ARE}.`);
+}

@@ -490,11 +490,22 @@ describe('what the jobs check', () => {
     // Behind the installation: the commands of `pnpm check`, the build, and the comparison with
     // Archi's images (#388), each a step that is its command and nothing else, and before the last
     // the browser that it needs. Compared as whole steps, so that a step that only carries the name
-    // of a command, or a command with a key beside it, is not one of them.
+    // of a command, or a command with a key beside it, is not one of them. Last, the evidence of a
+    // comparison that failed: the images of the views that it named, whose folder the comparison says.
     expect(after).toEqual([
       ...[...commands, 'pnpm build'].map((run) => ({ run })),
       { name: 'Install the browser of the comparison with Archi', run: INSTALL_BROWSER },
       { run: 'pnpm compare:archi' },
+      {
+        name: "Keep the images of the views that differ from Archi's",
+        if: 'failure()',
+        uses: expect.stringMatching(/^actions\/upload-artifact@/),
+        with: {
+          name: 'archi-comparison',
+          path: 'test-results/archi-images/',
+          'if-no-files-found': 'ignore',
+        },
+      },
     ]);
     for (const command of [...commands, 'pnpm build', 'pnpm compare:archi']) {
       expect(scripts[command.replace(/^pnpm /, '')], command).toBeDefined();
@@ -726,6 +737,12 @@ describe('what the workflow, a job, and a step may hold', () => {
         ref: 'main',
         path: '.cache/healthydata',
       },
+      // The images of the comparison with Archi's that failed, and nothing else.
+      "checks: Keep the images of the views that differ from Archi's": {
+        name: 'archi-comparison',
+        path: 'test-results/archi-images/',
+        'if-no-files-found': 'ignore',
+      },
       'integration-smoke: Keep smoke evidence': {
         name: 'smoke-evidence',
         path: 'test-results/',
@@ -807,6 +824,7 @@ describe('what may be skipped or may fail', () => {
       'changes: actions/setup-node': DOCS_ONLY,
       'changes: Check the paths in the documents': DOCS_ONLY,
       // What ends a job: the evidence and the stack. No step that checks anything.
+      "checks: Keep the images of the views that differ from Archi's": 'failure()',
       'integration-smoke: Collect container logs': 'failure()',
       'integration-smoke: Keep smoke evidence': 'always()',
       'integration-smoke: Stop smoke stack':

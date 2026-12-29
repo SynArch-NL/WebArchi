@@ -1,9 +1,11 @@
 // The comparison of the views with Archi's images (#388, tests/gui/compare/), as far as it needs no
-// browser: how a differing pixel is told, what a view's tolerance lets through, and that every view
-// has one. `pnpm compare:archi` compares the views themselves.
+// browser: how a differing pixel is told, what a view's tolerance lets through, that every view has
+// one, and which fonts and language a text may be drawn in. `pnpm compare:archi` compares the views
+// themselves.
 
 import { describe, expect, it } from 'vitest';
 
+import { browserEnvironment, wrongFont } from '../../tests/gui/compare/fonts.ts';
 import { difference } from '../../tests/gui/compare/pixels.ts';
 import { failuresOf, readTolerances, tolerancesOf } from '../../tests/gui/compare/tolerances.ts';
 import { allImages } from './archi-images.mjs';
@@ -86,7 +88,7 @@ describe('the tolerances of the views', () => {
     ...{ key, name: 'A View', differing, drawn: 1000 },
     ...{ archi: { width: 40, height: 25 }, ours: { width: 40, height: 25 } },
   });
-  const tolerances = tolerancesOf([view(100)], 5);
+  const tolerances = tolerancesOf([view(100)]);
 
   it('are those of every view that Archi drew, and of no other', () => {
     const images = Object.entries(allImages()).flatMap(([model, files]) =>
@@ -97,12 +99,12 @@ describe('the tolerances of the views', () => {
 
   it('are what was measured, with its share of the drawing', () => {
     expect(tolerances).toEqual({
-      margin: 5,
       views: { 'model/view': { name: 'A View', differing: 100, share: '10.00%' } },
     });
   });
 
-  it('let a view through that is the margin away, and none that is further, either way', () => {
+  it('let a view through that is 5 pixels away, and none that is further, either way', () => {
+    // The margin is a decision (docs/adr/README.md): a larger one lets missing connections through.
     for (const differing of [95, 100, 105]) {
       expect(failuresOf([view(differing)], tolerances)).toEqual([]);
     }
@@ -121,5 +123,40 @@ describe('the tolerances of the views', () => {
     expect(failuresOf([], tolerances)).toEqual([
       'model/view has a tolerance, and no such view was compared',
     ]);
+  });
+});
+
+describe('the fonts that the texts are drawn in', () => {
+  const text = { text: 'Client', font: 'Segoe UI' };
+
+  it('are the one that stands in for the font of the text, and no other beside it', () => {
+    expect(wrongFont(text, ['Selawik'])).toBeUndefined();
+    expect(wrongFont({ text: 'Client', font: 'Arial' }, ['Liberation Sans'])).toBeUndefined();
+    expect(wrongFont(text, ['Liberation Sans'])).toBe(
+      '"Client" is in Segoe UI, for which Selawik stands in, and is drawn in Liberation Sans',
+    );
+    // A character that the font lacks is drawn in another one.
+    expect(wrongFont(text, ['Selawik', 'Liberation Sans'])).toContain(
+      'is drawn in Selawik and Liberation Sans',
+    );
+    expect(wrongFont({ text: 'Client', font: 'Verdana' }, ['Selawik'])).toContain(
+      'is in Verdana, for which no font stands in',
+    );
+  });
+
+  it('are named by the browser for every text but an empty one', () => {
+    expect(wrongFont(text, [])).toContain('is drawn in no font that the browser names');
+    expect(wrongFont({ text: '', font: 'Segoe UI' }, [])).toBeUndefined();
+  });
+
+  it('are given to the browser with a language, whatever the machine has', () => {
+    const turkish = { LANG: 'tr_TR.UTF-8', LC_ALL: 'tr_TR.UTF-8', LANGUAGE: 'tr', HOME: '/home' };
+    expect(browserEnvironment({ ...turkish, FONTCONFIG_FILE: '/etc/fonts/fonts.conf' })).toEqual({
+      LANG: 'tr_TR.UTF-8',
+      LC_ALL: 'en_US.UTF-8',
+      LANGUAGE: '',
+      HOME: '/home',
+      FONTCONFIG_FILE: expect.stringMatching(/compare[\\/]fonts\.conf$/),
+    });
   });
 });

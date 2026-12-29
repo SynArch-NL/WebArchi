@@ -2,28 +2,16 @@
 // it): a view drawn as the web draws and exports it, and the pixels in which its image differs from
 // Archi's.
 
-import {
-  buildScene,
-  sceneConceptsOf,
-  sceneResourcesOf,
-  sceneSvgDocument,
-  type Scene,
-} from '@webarchi/notation';
+import { sceneSvgDocument, type Scene } from '@webarchi/notation';
 
+import { drawnScene } from '../../../apps/web/src/views/drawnScene.ts';
 import { pngOf } from '../../../apps/web/src/views/exportView.ts';
-import { textMeasure } from '../../../apps/web/src/views/textMeasure.ts';
 import { difference, type Pixels } from './pixels.ts';
 import type { PageFunctions, ReferenceView } from './types.ts';
 
-/** The scene of a view, as the web builds it from the same answers of the app-api. */
-export function sceneOf({ view, content, model, images }: ReferenceView): Scene {
-  return buildScene(
-    view,
-    sceneConceptsOf(content),
-    textMeasure(),
-    sceneResourcesOf(content, model, new Map(images)),
-  );
-}
+/** The scene of a view, built by the web from the same answers of the app-api. */
+const sceneOf = ({ view, content, model, images }: ReferenceView): Scene =>
+  drawnScene({ ...content, view }, model, new Map(images));
 
 export const compareView: PageFunctions['compareView'] = async (view, archiPng) => {
   const ours = await pngOf(sceneOf(view), 1);
@@ -47,10 +35,15 @@ export const compareView: PageFunctions['compareView'] = async (view, archiPng) 
 
 export const showView: PageFunctions['showView'] = (view) => {
   document.body.innerHTML = sceneSvgDocument(sceneOf(view)).markup;
-  return [...document.querySelectorAll('text')].map((element) => ({
-    text: element.textContent,
-    font: (getComputedStyle(element).fontFamily.split(',')[0] ?? '').replaceAll('"', ''),
-  }));
+  return [...document.querySelectorAll('text')].map((element) => {
+    // Asking for its length has the browser lay the text out now. It names no font of one that it
+    // has not laid out yet.
+    element.getComputedTextLength();
+    return {
+      text: element.textContent,
+      font: (getComputedStyle(element).fontFamily.split(',')[0] ?? '').replaceAll('"', ''),
+    };
+  });
 };
 
 function canvasOf(width: number, height: number) {

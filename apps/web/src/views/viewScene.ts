@@ -1,7 +1,7 @@
 // The scene of a view as both shells draw it (ADR-0012, ADR-0020): the view's read model with its
 // concepts, the views that it refers to, the images that it shows, the labels that the app-api
-// rendered, and the model's ARM settings and colours, built by the notation's `buildScene` with
-// the browser's measure of text. The scene waits for the images and the ARM settings, so that
+// rendered, and the model's ARM settings and colours, built as every drawing of the web is
+// (`drawnScene`). The scene waits for the images and the ARM settings, so that
 // nothing shows for a moment that the next render takes back: a hidden connection, or a figure
 // without its image. For the same reason the scene of a view that opens waits for what the edits
 // of the model before it left (`useStarted`). Building it is timed (`webarchi:scene`), for the measurement of
@@ -11,12 +11,11 @@ import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-q
 import type { ViewContent } from '@webarchi/app-api-client';
 import { DEFAULT_ARM_SETTINGS, type ArmSettings } from '@webarchi/core';
 import {
-  buildScene,
   viewImagePaths,
+  type ModelReadModel,
   type Scene,
   type SceneConcept,
   type SceneImage,
-  type SceneResources,
   type SceneView,
   type ViewInput,
 } from '@webarchi/notation';
@@ -32,8 +31,8 @@ import {
   viewReadUnderWay,
 } from '../api/queries.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
+import { drawnScene } from './drawnScene.ts';
 import { sceneKeeper } from './keepScene.ts';
-import { textMeasure } from './textMeasure.ts';
 import { measuredSince } from './timeline.ts';
 
 /** A concept that a view shows, as its read model gives it. */
@@ -53,6 +52,8 @@ export function timed<T>(name: string, step: () => T): T {
 }
 
 const NO_IMAGES: ReadonlyMap<string, SceneImage> = new Map();
+/** The appearance of a model that could not be read: Archi's colours. */
+const NO_APPEARANCE: ModelReadModel['appearance'] = {};
 
 /** The concepts that a view shows, by ID. */
 const conceptsOf = (content: ViewContent | undefined) =>
@@ -64,17 +65,6 @@ const viewsOf = (content: ViewContent | undefined) =>
     content?.views.map((each) => [each.id, { type: each.type, name: each.name }]),
   );
 
-/** The scene of a view as read. */
-const sceneWith = (
-  content: ViewContent,
-  concepts: ReadonlyMap<string, ViewConcept>,
-  resources: Omit<SceneResources, 'labels'>,
-): Scene =>
-  buildScene(content.view, concepts, textMeasure(), {
-    ...resources,
-    labels: new Map(Object.entries(content.labels)),
-  });
-
 /**
  * The scene of a view as read, for an edit that is made on what the model stores and not on what the
  * screen shows (#510): the objects in their containers and their order, at their places. It is not
@@ -82,11 +72,11 @@ const sceneWith = (
  * hide (`arm`), Archi's defaults without them.
  */
 export const storedScene = (content: ViewContent, arm?: ArmSettings): Scene =>
-  sceneWith(content, conceptsOf(content), {
-    images: NO_IMAGES,
-    views: viewsOf(content),
-    ...(arm === undefined ? {} : { arm }),
-  });
+  drawnScene(
+    content,
+    arm === undefined ? undefined : { arm, appearance: NO_APPEARANCE },
+    NO_IMAGES,
+  );
 
 /**
  * Whether a view that opens has a read to start from (ADR-0014, #587, #599): one that shows all that the
@@ -158,7 +148,8 @@ export function useViewScene(modelId: string, viewId: string) {
   // The model's ARM settings decide the nested connections that the view hides; the scene waits
   // for them, so that a hidden connection does not show for a moment; without them, Archi's defaults.
   const arm = model.data?.arm ?? (model.isError ? DEFAULT_ARM_SETTINGS : undefined);
-  const fillColours = model.data?.appearance.fillColours;
+  // A legend with the colour scheme User shows the model's colours.
+  const appearance = model.data?.appearance ?? NO_APPEARANCE;
   // What did not change keeps its objects, so that the engine leaves their nodes alone (D1).
   const [keepScene] = useState(sceneKeeper);
   const scene = useMemo(
@@ -166,17 +157,9 @@ export function useViewScene(modelId: string, viewId: string) {
       content.data === undefined || images === undefined || arm === undefined || !started
         ? undefined
         : timed('webarchi:scene', () =>
-            keepScene(
-              sceneWith(content.data, concepts, {
-                images,
-                views,
-                arm,
-                // A legend with the colour scheme User shows the model's colours.
-                ...(fillColours === undefined ? {} : { fillColours }),
-              }),
-            ),
+            keepScene(drawnScene(content.data, { arm, appearance }, images, concepts)),
           ),
-    [content.data, concepts, images, views, arm, fillColours, started, keepScene],
+    [content.data, concepts, images, arm, appearance, started, keepScene],
   );
   return { content, started, startLater, model, concepts, views, scene };
 }

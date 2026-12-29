@@ -5,19 +5,11 @@
 // the scene of the view, as the export of a view as an image does.
 
 import type { QueryClient } from '@tanstack/react-query';
-import {
-  buildScene,
-  sceneConceptsOf,
-  sceneResourcesOf,
-  sceneSvgDocument,
-  viewImagePaths,
-  type Scene,
-  type ViewInput,
-} from '@webarchi/notation';
+import { sceneConceptsOf, sceneSvgDocument, viewImagePaths, type Scene } from '@webarchi/notation';
 
 import { modelQuery, readQuery, readView, viewImagesQuery } from '../api/queries.ts';
+import { drawnScene } from '../views/drawnScene.ts';
 import { inlineImages } from '../views/exportView.ts';
-import { textMeasure } from '../views/textMeasure.ts';
 
 /** The largest width and height of a thumbnail (TemplateManager.THUMBNAIL_WIDTH and _HEIGHT). */
 export const THUMBNAIL_SIZE = 512;
@@ -33,12 +25,10 @@ export async function viewScene(
     readView(modelId, viewId),
     readQuery(client, modelQuery(modelId)).catch(() => undefined),
   ]);
-  const concepts = sceneConceptsOf(content);
-  const view = content.view as unknown as ViewInput;
-  const paths = viewImagePaths(view, concepts);
+  const paths = viewImagePaths(content.view, sceneConceptsOf(content));
   const images =
     paths.length === 0 ? new Map() : await readQuery(client, viewImagesQuery(modelId, paths));
-  return buildScene(view, concepts, textMeasure(), sceneResourcesOf(content, model, images));
+  return drawnScene(content, model, images);
 }
 
 /** The scale that fits the image into `size` by `size` without making it larger. */

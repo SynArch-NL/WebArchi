@@ -42,8 +42,8 @@ export interface PageFunctions {
   ): Promise<Comparison & { readonly oursPng: string; readonly differencePng: string }>;
   /**
    * Draws a view in the page itself, so that the browser can say in which font it draws each text
-   * (for an image it does not), and answers the texts with the font that each names, in the order
-   * of the document.
+   * (for an image it does not), and answers the texts, laid out, with the font that each names, in
+   * the order of the document.
    */
   showView(view: ReferenceView): readonly { readonly text: string; readonly font: string }[];
 }

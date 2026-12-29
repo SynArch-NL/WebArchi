@@ -252,11 +252,6 @@
       "count": 1
     }
   },
-  "apps/web/src/templates/thumbnails.ts": {
-    "webarchi/no-unknown-cast": {
-      "count": 1
-    }
-  },
   "apps/web/src/touch/AddPicker.tsx": {
     "max-lines-per-function": {
       "count": 1

@@ -10,7 +10,11 @@
     "packages/semantic-install/assets/generated/Archisurance.archimate": "ef1bdbbd52204b28d7e9b008af17da18babd2a017321e975b13aea2c8d2fcdbb",
     "packages/archimate-io/test/fixtures/kitchen-sink/kitchen-sink.saved.archimate": "2e3d1ca2b2a9208b75a5e8af0527fa92d8c8968e97210c1132f21a457bd6a5a0",
     "packages/notation/test/fixtures/fan-router.archimate": "bba422cd0dad1d8a2c132cb4c7168837487923fd1eb4d79e8094159640d8d6f3",
-    "packages/notation/test/fixtures/formatting/formatting.archimate": "32783d7b2f82c8e0a89c2159d7b3f914225e3d41afaf3c6876de7a9f3d42595a"
+    "packages/notation/test/fixtures/formatting/formatting.archimate": "32783d7b2f82c8e0a89c2159d7b3f914225e3d41afaf3c6876de7a9f3d42595a",
+    "tests/gui/fixtures/fonts/liberation/LICENSE.txt": "a0c060f758d33ee59a674cd7b45914a560d0a5935968af5e87b0c6981fd89ddc",
+    "tests/gui/fixtures/fonts/liberation/LiberationSans-Bold.ttf": "3973aa5054fb467dd5627245d3dc82e37bf16fe075756156a570455871351582",
+    "tests/gui/fixtures/fonts/liberation/LiberationSans-Regular.ttf": "4659bc0c58c5028dd488ec928d41d9265db43d9b669fc14ca8b0832daca7b144",
+    "tests/gui/fixtures/fonts/liberation/LiberationSerif-BoldItalic.ttf": "379010e87421a883f7bbfa7936d23dfe0257a54ce850819b74556e9f2c615a8a"
   },
   "images": {
     "archisurance/16fe3cf9.png": "d59c9091ab628da1cee798113eeebfbd26ca971325149b177fb2ca97c6ecf21a",
