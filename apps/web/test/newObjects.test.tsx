@@ -13,6 +13,7 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import { clearCopy, holdCopy } from '../src/views/clipboard.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import {
+  canvas,
   click,
   drawNote,
   drop,
@@ -23,6 +24,7 @@ import {
   openView,
   OUTSIDE,
   point,
+  pointIn,
   redo,
   row,
   SECOND,
@@ -69,6 +71,10 @@ const added = (stored: StoredView): string[] => {
   );
 };
 
+const paste = () => {
+  fireEvent.keyDown(host(), { key: 'v', ctrlKey: true });
+};
+
 /** Each way in which a view gets a new object, with the heading of the Properties once it is selected. */
 const WAYS: readonly {
   readonly way: string;
@@ -111,9 +117,7 @@ const WAYS: readonly {
   },
   {
     way: 'a paste',
-    make: () => {
-      fireEvent.keyDown(host(), { key: 'v', ctrlKey: true });
-    },
+    make: paste,
     shows: 'A note',
   },
 ];
@@ -343,9 +347,30 @@ describe('a new object in a view (#602)', () => {
     expect(types(stored)).toEqual(['addComponents']);
   });
 
-  it('is left alone from the Redo on, and not from its answer', async () => {
+  it('is not selected under a menu that is open on what is selected still', async () => {
     const stored = await opened();
-    await storedAndRead(stored, drawNote);
+    const onScreen = await storedUnread(stored, drawNote);
+    fireEvent.contextMenu(canvas() ?? host(), pointIn(THIRD));
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    const before = heading();
+    onScreen.open();
+    await readsSettled();
+    expect(added(stored).filter((id) => figure(id) === null)).toEqual([]);
+    expect(heading()).toBe(before);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /^Delete from View/ }));
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200, 200]);
+    });
+    expect(figure(THIRD)).toBeNull();
+    expect(added(stored)).toEqual([]);
+  });
+
+  it.each([
+    { what: 'a note', make: drawNote },
+    { what: 'a paste', make: paste },
+  ])('of $what is left alone from the Redo on, and not from its answer', async (each) => {
+    const stored = await opened();
+    await storedAndRead(stored, each.make);
     await storedAndRead(stored, undo);
     const answer = stored.holdAnswer('restore');
     act(redo);

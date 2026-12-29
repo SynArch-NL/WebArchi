@@ -5,7 +5,7 @@
 
 import { expect, it, onTestFinished } from 'vitest';
 
-import { movedSinceNow, sinceNow, userWentOn } from '../src/model/wentOn.ts';
+import { movedSinceNow, sheetOpened, sinceNow, userWentOn } from '../src/model/wentOn.ts';
 
 const onPage = <K extends keyof HTMLElementTagNameMap>(name: K): HTMLElementTagNameMap[K] => {
   const element = document.createElement(name);
@@ -38,5 +38,17 @@ it('is an open dialog, whatever has the focus', () => {
   dialog.setAttribute('open', '');
   expect(wentOn()).toBe(true);
   dialog.removeAttribute('open');
+  expect(wentOn()).toBe(false);
+});
+
+it('is a sheet that opened since and is open still, and not one that was open before', () => {
+  const closesFirst = sheetOpened();
+  const [wentOn, moved] = [sinceNow(), movedSinceNow()];
+  expect(wentOn()).toBe(false);
+  const closesSecond = sheetOpened();
+  expect([wentOn(), moved(), sinceNow()()]).toEqual([true, false, false]);
+  closesFirst();
+  expect(wentOn()).toBe(true);
+  closesSecond();
   expect(wentOn()).toBe(false);
 });

@@ -283,7 +283,6 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           return;
         }
         setPicking(false);
-        setNewViewOpen(false);
         navigate({ screen: 'workbench', modelId, viewId: view.id }, true);
       },
       [modelId],

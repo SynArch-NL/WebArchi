@@ -14,10 +14,11 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
+import { clearCopy, holdCopy } from '../src/views/clipboard.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
@@ -839,6 +840,8 @@ describe('`⊕` and the relationships of its two ends (#609)', () => {
 
 describe('a new object in a view of the touch shell (#602)', () => {
   const HALF = 'Half a na';
+  /** A spot far outside the drawing. */
+  const EMPTY = { clientX: -5000, clientY: -5000 };
   /** What the details name Insurant, whose own name the stored view does not know. */
   const INSURANT = '1368 (Business Service)';
   const fromClient = async (svg: SVGSVGElement) => {
@@ -876,6 +879,17 @@ describe('a new object in a view of the touch shell (#602)', () => {
       },
     },
   ];
+  /** Answers the search of the picker with the business actors, and any concept without more. */
+  const answerSearch = () => {
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+      http.get('*/api/models/:modelId/concepts/:conceptId/:list', () =>
+        HttpResponse.json({ items: [] }),
+      ),
+    );
+  };
   const edited = (stored: StoredView, edits: number) =>
     waitFor(() => {
       expect(stored.statuses).toEqual(Array.from({ length: edits }, () => 200));
@@ -885,6 +899,13 @@ describe('a new object in a view of the touch shell (#602)', () => {
   };
   const heading = () =>
     screen.getByRole('complementary', { name: 'Details' }).querySelector('h2')?.textContent;
+  /** Until what closed gave the focus back, which it does in the frame after. */
+  const focusGivenBack = () =>
+    act(async () => {
+      for (let frame = 0; frame < 2; frame += 1) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+    });
   /** Selects Insurant. */
   const goOn = async (svg: SVGSVGElement, named = INSURANT) => {
     dragMouse(svg, onFigure(svg, 'Insurant'), onFigure(svg, 'Insurant'));
@@ -896,14 +917,7 @@ describe('a new object in a view of the touch shell (#602)', () => {
   it.each(WAYS)(
     'of $way is selected only when they went on to nothing',
     async ({ make, shows }) => {
-      server.use(
-        http.get('*/api/models/:modelId/search', () =>
-          HttpResponse.json(fixtures.searches['types=BusinessActor']),
-        ),
-        http.get('*/api/models/:modelId/concepts/:conceptId/:list', () =>
-          HttpResponse.json({ items: [] }),
-        ),
-      );
+      answerSearch();
       const stored = storedView();
       stored.relate('r0', '1368', '1337', 'AssociationRelationship');
       const svg = await showLayered();
@@ -939,6 +953,95 @@ describe('a new object in a view of the touch shell (#602)', () => {
       expect(document.activeElement).toBe(field);
       expect(field.value).toBe(HALF);
       expect(notices()).toEqual([]);
+    },
+  );
+
+  it.each(WAYS)('of $way is left alone when they went on before it shows', async ({ make }) => {
+    answerSearch();
+    const stored = storedView();
+    const svg = await showLayered();
+    const reads = stored.holdReads();
+    await make(svg);
+    stored.addConcept('402', 'element', 'BusinessActor');
+    await edited(stored, 1);
+    await goOn(svg, 'Insurant (Business Role)');
+    reads.open();
+    await readsSettled();
+    expect(heading()).toBe('Insurant (Business Role)');
+    expect(screen.queryByRole('textbox', { name: 'Label' })).toBeNull();
+  });
+
+  // Each gesture begins with a press that leaves the selection as it is.
+  it.each([
+    {
+      way: 'a paste from the menu',
+      shows: 'A note',
+      make: async (svg: SVGSVGElement) => {
+        fireEvent.contextMenu(svg, { clientX: 1, clientY: 1 });
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Paste' }));
+      },
+    },
+    {
+      way: 'a note after a double click beside every figure',
+      ofView: true,
+      shows: 'Note',
+      make: async (svg: SVGSVGElement) => {
+        dragMouse(svg, EMPTY, EMPTY);
+        fireEvent.doubleClick(svg, EMPTY);
+        const picker = within(await screen.findByRole('dialog', { name: 'Add to View' }));
+        fireEvent.click(await picker.findByRole('button', { name: 'Note' }));
+      },
+    },
+    {
+      way: 'a connection of `⊕`',
+      shows: /Association relation/,
+      make: async (svg: SVGSVGElement) => {
+        dragMouse(svg, onHandle(svg), onFigure(svg, 'Archisurance'));
+        await associated('Connect Insurant to Archisurance');
+      },
+    },
+  ])(
+    'of $way is selected when a field of the details had the focus before',
+    async ({ make, shows, ofView }) => {
+      answerSearch();
+      const stored = storedView();
+      stored.relate('r0', '1368', '1337', 'AssociationRelationship');
+      onTestFinished(clearCopy);
+      const bounds = { eClass: 'Bounds', x: 0, y: 0, width: 80, height: 60 };
+      holdCopy({
+        model: MODEL,
+        viewClass: 'ArchimateDiagramModel',
+        objects: [{ eClass: 'DiagramModelNote', id: 'copied', content: 'A note', bounds }],
+        connections: [],
+        concepts: [],
+        profiles: [],
+      });
+      const svg = await showLayered();
+      await goOn(svg);
+      fireEvent.click(
+        within(screen.getByRole('toolbar', { name: /^Actions of/ })).getByRole('button', {
+          name: 'Details',
+        }),
+      );
+      if (ofView === true) {
+        dragMouse(svg, EMPTY, EMPTY);
+        await waitFor(() => {
+          expect(heading()).toBe('Layered View');
+        });
+      }
+      const sheet = within(screen.getByRole('complementary', { name: 'Details' }));
+      const field = await sheet.findByLabelText('Name');
+      field.focus();
+      // The object shows only after the menu or the picker closed and gave the focus back.
+      const reads = stored.holdReads();
+      await make(svg);
+      await edited(stored, 1);
+      await focusGivenBack();
+      expect(document.querySelector('[role="menu"], [role="dialog"]')).toBeNull();
+      reads.open();
+      await waitFor(() => {
+        expect(heading()).toMatch(shows);
+      });
     },
   );
 
