@@ -1,9 +1,8 @@
 // Whether the children of the containers of an open view may be others than the view shows, by another
 // way than the view's own edits (ADR-0014, #506, #585): new objects, objects of the view that are nested
 // in another container, and, after an Undo or a Redo, also objects that left, moved, or changed. The
-// ways are an Undo or a Redo, which run in the command stack, an import into the model, an edit that
-// adds objects and that the view handed over before it was closed and opened again (its nestings do not
-// count then, #587), and another tab's change that brings objects. A gesture that depends on every
+// ways are an Undo or a Redo, which run in the command stack, an import into the model or another edit
+// that adds objects, and another tab's change that brings objects. A gesture that depends on every
 // child of a container (Order ▸, Delete from View (keep children)), and a nesting or a drop from the
 // model tree, which add the connections that the view lacks (#603), ask here whether they have to read
 // the view themselves. The view itself counts the new objects of its own edits, from when they are asked for

@@ -55,6 +55,7 @@ import {
   expectations,
   mayBringObjects,
   OwnVersions,
+  MadeOfView,
   outcomeOf,
   READ_KINDS,
   readsChangedBy,
@@ -240,6 +241,12 @@ export interface EditingActions {
    */
   readonly lastAnswerAt: (group: string) => number | undefined;
   /**
+   * What was made of a view, with the Undos and Redos of the model: the same for every editor of the view
+   * while the model is open, in either shell, so that one that opens starts from what the edits of the one
+   * before leave (#587, #599).
+   */
+  readonly madeOfView: (viewId: string) => MadeOfView;
+  /**
    * Undoes the edit asked for last that is not undone yet: at once when the command stack has it, and
    * in its turn behind it while it still waits in a view (`AskedOrder`). `redo` redoes the last undone
    * edit in the same way.
@@ -290,7 +297,7 @@ export interface EditingActions {
   readonly relationshipsStored: (...by: GoesBy) => Promise<boolean>;
   /**
    * A view is open, and follows every Undo and Redo asked for from now on, to show at once what it
-   * leaves (#566); the answer ends that.
+   * leaves (#566), and those that have not ended; the answer ends that.
    */
   readonly followHistory: (view: HistoryView) => () => void;
   /**
@@ -387,9 +394,18 @@ interface Stale {
 const noStale = (): Record<ReadKind, number> =>
   Object.fromEntries(READ_KINDS.map((kind) => [kind, 0])) as Record<ReadKind, number>;
 
-/** The view an edit was made in, from its group (`view:<id>`), if any. */
+/**
+ * A group for the edits made in a view from when it opens until it closes. One that is opened again has
+ * another, so that a refusal of an edit from before drops none that was made in it (#599).
+ */
+export const viewGroup = (viewId: string): string =>
+  `view:${viewId}#${String(nextEventSequence())}`;
+
+/** The view an edit was made in, from its group (`viewGroup`), if any. */
 const viewOfGroup = (group: string | undefined): string | undefined =>
-  group?.startsWith('view:') === true ? group.slice('view:'.length) : undefined;
+  group?.startsWith('view:') === true
+    ? group.slice('view:'.length).replace(/#\d+$/, '')
+    : undefined;
 
 /**
  * How reads marked stale are read again: `read`, at once by what shows them, and every read of
@@ -950,8 +966,16 @@ export function EditingProvider({
         dropped.current.set(group, (dropped.current.get(group) ?? 0) + count);
       }
     };
+    /** What counts for the reads of every view: the Undos and Redos. */
+    const everyView = new MadeOfView(nextEventSequence);
+    const madeOfViews = new Map<string, MadeOfView>();
+    const madeOfView = (viewId: string): MadeOfView => {
+      const made = madeOfViews.get(viewId) ?? new MadeOfView(nextEventSequence, everyView);
+      madeOfViews.set(viewId, made);
+      return made;
+    };
     /** The Undos and Redos, as the open views follow them (#566). */
-    const steps = new HistorySteps(dropWaiting);
+    const steps = new HistorySteps(dropWaiting, everyView);
     /** An Undo or a Redo is asked for: every open view follows it. */
     const askStep = () => {
       const asked = steps.asked();
@@ -992,6 +1016,7 @@ export function EditingProvider({
       rest,
       queue,
       askStep,
+      madeOfView,
       follow: (view: HistoryView) => steps.open(view),
       stepUnread: () => stepped,
       versionsRead,
@@ -1343,8 +1368,8 @@ export function EditingProvider({
       /** The operation, once it is made: none that is made in its turn adds objects or relationships. */
       let made = typeof operation === 'function' ? undefined : operation;
       try {
-        // The view that made it counts its new objects itself, but not once it is closed and opened
-        // again (#506).
+        // One that adds objects counts for every view: an import (#506), and a view's own for a drop
+        // after it, which connects to them (#603).
         const start = () => {
           edit.waitsNoMore();
           ended = life.relationshipEdits.add(
@@ -1472,6 +1497,7 @@ export function EditingProvider({
       dryRun: check,
       takeDropped,
       lastAnswerAt,
+      madeOfView: life.madeOfView,
       undo,
       redo,
       queueBehind,

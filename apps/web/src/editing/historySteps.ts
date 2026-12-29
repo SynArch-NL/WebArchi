@@ -5,9 +5,13 @@
 // edit that it is expected to apply to, when its turn comes, with the edit that it does apply to, and
 // when it ended. What a view shows of an edit is kept with the edit (`ShownEdits`), for the steps of it
 // that follow, for as long as the history has the edit.
+//
+// From when a step is handed over to the stack, it counts for the reads of every view, open or not
+// (`MadeOfView`), so that a view that opens meanwhile starts from what the step left (#599). While it waits
+// for its turn before that, nothing of it is stored: a view that opens shows itself, and follows it too.
 
 import type { Operation } from '@webarchi/app-api-client';
-import type { EditKey, EditOutcome } from '@webarchi/editing';
+import type { EditKey, EditOutcome, MadeOfView } from '@webarchi/editing';
 
 import type { ShownChange } from '../views/sceneChange.ts';
 
@@ -87,17 +91,31 @@ export interface HistoryView {
 export class HistorySteps {
   private readonly views = new Set<HistoryView>();
   private readonly drop: (group: string) => void;
+  /** What counts for the reads of every view (`MadeOfView`). */
+  private readonly reads: MadeOfView;
+  /** How a view that opens follows each step that has not ended. */
+  private readonly joins = new Set<(view: HistoryView) => void>();
   /** The step whose turn it is in the command stack, for the answer to it. */
   private current: StepOnView | undefined;
 
-  /** `drop` drops the edits of a group that wait in the command stack. */
-  constructor(drop: (group: string) => void) {
+  /**
+   * `drop` drops the edits of a group that wait in the command stack; `reads` is what the reads of
+   * every view share.
+   */
+  constructor(drop: (group: string) => void, reads: MadeOfView) {
     this.drop = drop;
+    this.reads = reads;
   }
 
-  /** A view is open, and follows every step asked for from now on; the answer ends that. */
+  /**
+   * A view is open, and follows every step asked for from now on, and those that have not ended; the
+   * answer ends that for the steps asked for after it.
+   */
   open(view: HistoryView): () => void {
     this.views.add(view);
+    for (const join of this.joins) {
+      join(view);
+    }
     return () => {
       this.views.delete(view);
     };
@@ -105,14 +123,22 @@ export class HistorySteps {
 
   /** An Undo or a Redo is asked for: every open view follows it, as one. */
   asked(): StepOnView {
-    const steps = [...this.views].map((view) =>
-      view.follow(() => {
-        this.drop(view.group);
-      }),
-    );
+    const steps: StepOnView[] = [];
+    const join = (view: HistoryView) => {
+      steps.push(
+        view.follow(() => {
+          this.drop(view.group);
+        }),
+      );
+    };
+    this.views.forEach(join);
+    this.joins.add(join);
+    let handedOver = false;
     let ended = false;
     const asked: StepOnView = {
       expect: (step) => {
+        handedOver = true;
+        this.reads.editStarted();
         steps.forEach((each) => {
           each.expect(step);
         });
@@ -127,6 +153,13 @@ export class HistorySteps {
           return;
         }
         ended = true;
+        this.joins.delete(join);
+        if (handedOver) {
+          // A step that may have been stored is stored for the reads: only the view that showed it is
+          // to take no change when that is not known. A refused one left what was read before it.
+          const mayBeStored = outcome === 'stored' || outcome === 'unknown';
+          this.reads.editEnded(mayBeStored ? 'stored' : 'dropped', answeredAt);
+        }
         steps.forEach((each) => {
           each.end(outcome, answeredAt, error);
         });

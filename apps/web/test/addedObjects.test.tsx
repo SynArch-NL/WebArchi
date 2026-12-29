@@ -25,6 +25,7 @@ import {
   BEFORE,
   bringToFront,
   click,
+  closeView,
   deleteKeeping,
   drag,
   drawnAt,
@@ -40,10 +41,10 @@ import {
   openView,
   PROCESSES,
   redo,
-  reopenView,
   row,
   SECOND,
   select,
+  startOpening,
   storedAndRead,
   tellChange,
   THIRD,
@@ -498,11 +499,16 @@ describe('a gesture right after objects came into the view by another way than i
       await waitFor(() => {
         expect(types(stored)).toEqual(['addComponents']);
       });
-      await reopenView();
-      await (order ? bringToFront(FIRST) : deleteKeeping(SERVICES));
+      await closeView();
+      await startOpening();
       await nextTask();
-      expect(types(stored)).toEqual(['addComponents']);
+      // The view waits for the edit, so the gesture is made on the view with the note (#587).
+      expect(figure(FIRST)).toBeNull();
       store.open();
+      await waitFor(() => {
+        expect(figure(FIRST)).not.toBeNull();
+      });
+      await (order ? bringToFront(FIRST) : deleteKeeping(SERVICES));
       await waitFor(() => {
         expect(stored.statuses).toEqual([200, 200]);
       });
