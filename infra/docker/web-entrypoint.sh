@@ -27,7 +27,11 @@ case "$interval" in
   '' | *[!0-9]* | 0) echo "web-entrypoint: WEBARCHI_WEB_RELOAD_INTERVAL is no number above 0: $interval" >&2; exit 2 ;;
 esac
 
-/bin/sh /pki/web-config.sh /etc/nginx
+# The root file system is read-only (#319): what the container writes itself is in /run, a tmpfs that
+# is empty at every start, and nginx's temporary files are in the cache volume.
+SETTINGS=/run/webarchi
+mkdir -p "$SETTINGS"
+/bin/sh /pki/web-config.sh "$SETTINGS"
 
 # Reloads nginx when the certificate file changes. Started before nginx (it waits for the files as
 # well), as a child of this shell, which becomes nginx's master through the exec chain below.
@@ -60,10 +64,8 @@ watch_certificate &
 # the exec below opens it as nginx's standard error; nginx then opens /var/log/nginx/error.log, the
 # image's link to /dev/stderr, which is the pipe, also at every reload. That open waits while the
 # pipe has no reader, so the filter's shell stays its reader for its whole life and starts awk anew
-# should awk end with an error (web-error-log.sh). The pipe is made anew at every start, as a
-# restarted container keeps its files.
+# should awk end with an error (web-error-log.sh).
 ERROR_LOG_PIPE=/run/web-error-log
-rm -f "$ERROR_LOG_PIPE"
 mkfifo -m 600 "$ERROR_LOG_PIPE"
 /bin/sh /pki/web-error-log.sh < "$ERROR_LOG_PIPE" >&2 &
 

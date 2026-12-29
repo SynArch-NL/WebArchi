@@ -43,6 +43,17 @@ x-container: &container
   pids_limit: ${WEBARCHI_MAX_PROCESSES:-512}
   mem_limit: &memory-other ${WEBARCHI_MEMORY_OTHER:-512m}
   memswap_limit: *memory-other
+  # What it may do (infra/docker/README.md, "What a container may do"): nothing with root's rights,
+  # no way to gain any, and no writing outside its volumes. A service that needs more says why, and
+  # scripts/lib/container-rights.test.mjs lists it.
+  security_opt: ['no-new-privileges:true']
+  cap_drop: [ALL]
+  read_only: true
+
+# What a certificate sidecar needs to hand its files to another user (CERT_OWNER): it gives them
+# away (CHOWN), and a renewal reads the key, writes the certificate (DAC_OVERRIDE), and sets its mode
+# (FOWNER) when they are root's no longer.
+x-cert-owner-capabilities: &cert-owner-capabilities [CHOWN, DAC_OVERRIDE, FOWNER]
 
 x-healthydata-db-env: &healthydata-db-env
   DB_HOST: postgres.webarchi-production.test
@@ -68,7 +79,10 @@ x-cert-sidecar: &cert-sidecar
   build:
     context: pki
     dockerfile: ../cert-sidecar.Dockerfile
+  # Root owns the certificate volumes.
   user: root
+  # Compose copies a secret from a variable into the container, which a read-only one refuses.
+  read_only: false
   restart: unless-stopped
   depends_on:
     ca-fingerprint:
@@ -92,6 +106,9 @@ x-cert-env: &cert-env
   CA_FINGERPRINT: ${WEBARCHI_CA_FINGERPRINT:-}
   CA_FINGERPRINT_FILE: /run/ca-fingerprint/root_ca.fingerprint
   CA_PROVISIONER: webarchi
+  # The step CLI's own files. The image's folder for them is its user's, where root without
+  # capabilities may not write.
+  STEPPATH: /tmp/step
 
 services:
   # step-ca with HealthyData's entrypoint (pki/ca-entrypoint.sh): the image's initialisation of an
@@ -101,6 +118,13 @@ services:
     build:
       context: pki
       dockerfile: ../ca.Dockerfile
+    # The image's user step.
+    user: '1000:1000'
+    # The image's step-ca is a file with this capability, and does not start where nobody may have
+    # it. The process itself, which is not root's, never gets it.
+    cap_add: [NET_BIND_SERVICE]
+    # Writable for its secret, as the certificate sidecars.
+    read_only: false
     entrypoint: ['/bin/bash', '/pki/ca-entrypoint.sh']
     environment:
       DOCKER_STEPCA_INIT_NAME: WebArchi production CA
@@ -156,7 +180,10 @@ services:
   ca-fingerprint:
     <<: *container
     image: smallstep/step-cli:0.31.0
+    # Root owns the volume that it writes; the CA's files, which it reads, are open to the CA's own
+    # user alone (DAC_OVERRIDE).
     user: root
+    cap_add: [DAC_OVERRIDE]
     depends_on:
       ca:
         condition: service_healthy
@@ -187,6 +214,12 @@ services:
     build:
       context: pki
       dockerfile: ../postgres.Dockerfile
+    # The image's user postgres, which owns the data volume. Started as root, its entrypoint would
+    # need five capabilities to become this user.
+    user: '70:70'
+    tmpfs:
+      # Its local socket.
+      - /run/postgresql:uid=70,gid=70,mode=3775
     environment:
       POSTGRES_DB: onedb
       # The bootstrap superuser: it runs the init scripts and `docker exec … psql` over the local
@@ -270,6 +303,9 @@ services:
       # The postgres user of the image; PostgreSQL refuses a key that others can read.
       CERT_OWNER: '70:70'
       RELOAD_PROCESS: postgres
+    # KILL: the signal goes to a process of another user. Without it the sidecar's log says that it
+    # sent the signal all the same, and PostgreSQL keeps the old certificate until that expires.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL]
     volumes:
       - healthydata_postgres_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro
@@ -290,6 +326,8 @@ services:
   healthydata-schema:
     <<: *container
     image: postgres:16-alpine
+    # Root, as its sidecar's key is.
+    user: root
     depends_on:
       healthydata-postgres:
         condition: service_healthy
@@ -426,6 +464,7 @@ services:
       CERT_SANS: healthydata.webarchi-production.test,healthydata-api
       # The user of HealthyData's image reads the key (mode 0600).
       CERT_OWNER: '1000:1000'
+    cap_add: *cert-owner-capabilities
     volumes:
       - healthydata_api_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro
@@ -445,6 +484,7 @@ services:
       CERT_NAME: db-client
       # The user of HealthyData's image reads the key (mode 0600).
       CERT_OWNER: '1000:1000'
+    cap_add: *cert-owner-capabilities
     volumes:
       - healthydata_api_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro
@@ -458,6 +498,8 @@ services:
     build:
       context: ../..
       dockerfile: infra/docker/semantic-install.Dockerfile
+    # The image's user node.
+    user: '1000:1000'
     depends_on:
       healthydata-api:
         condition: service_healthy
@@ -492,6 +534,7 @@ services:
       CERT_SANS: webarchi-installer.webarchi-production.test
       # The node user of the installer's image.
       CERT_OWNER: '1000:1000'
+    cap_add: *cert-owner-capabilities
     volumes:
       - semantic_install_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro
@@ -503,6 +546,11 @@ services:
     build:
       context: ../..
       dockerfile: apps/app-api/Dockerfile
+    # The image's user node.
+    user: '1000:1000'
+    # Writable for its secrets, as the certificate sidecars. The files of the image are root's, so
+    # the app-api can change none of them.
+    read_only: false
     depends_on:
       healthydata-api:
         condition: service_healthy
@@ -592,6 +640,7 @@ services:
       CERT_SANS: webarchi-app-api.webarchi-production.test
       # The node user of the app-api's image.
       CERT_OWNER: '1000:1000'
+    cap_add: *cert-owner-capabilities
     volumes:
       - app_api_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro
@@ -607,6 +656,15 @@ services:
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile
+    # nginx's master is root, so that it alone reads the file of the certificate's key. It gives the
+    # workers their user (SETGID, SETUID) and their folders in a new cache volume (CHOWN). It
+    # listens on 443 and 80 without a capability, as Docker opens every port to every user within
+    # a container that has a network of its own.
+    user: root
+    cap_add: [CHOWN, SETGID, SETUID]
+    tmpfs:
+      # nginx's PID file, its settings, and the pipe of its error log (web-entrypoint.sh).
+      - /run
     init: true
     depends_on:
       app-api:
@@ -632,6 +690,9 @@ services:
       WEBARCHI_WEB_SESSION_RATE: ${WEBARCHI_WEB_SESSION_RATE:-}
     volumes:
       - web_certs:/certs:ro
+      # The bodies and answers that nginx puts aside, on the disk: a tmpfs would count them to the
+      # memory of the container.
+      - web_cache:/var/cache/nginx
     networks:
       net-web:
         # The address the app-api trusts as its proxy (WEBARCHI_APP_API_TRUST_PROXY).
@@ -721,3 +782,4 @@ volumes:
   semantic_install_certs:
   app_api_certs:
   web_certs:
+  web_cache:

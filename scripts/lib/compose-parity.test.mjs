@@ -5,9 +5,10 @@
 // change, where a reviewer sees it. A listed difference that is gone is taken off. At a listed path
 // the stack keeps its own value, so production's values there are held by a digest: a change of
 // one fails until someone has looked at the stacks and written the new digest. The list is of
-// differences on purpose, not of violations: it shrinks where #319 decides that production's
-// containers and the others' agree, and a new stand-in of the smoke stack adds to it. The demo's
-// file is held to production's by scripts/lib/demo-stack.test.mjs.
+// differences on purpose, not of violations: a new stand-in of the smoke stack adds to it. What a
+// container may do is no such difference: it is the same in every stack
+// (scripts/lib/container-rights.test.mjs, #319). The demo's file is held to production's by
+// scripts/lib/demo-stack.test.mjs.
 
 import { describe, expect, it } from 'vitest';
 
@@ -24,8 +25,7 @@ import {
  * that one of the two lacks, a service or a volume included, is one path. The preview has its
  * certificate from Let's Encrypt (web-acme) and publishes its ports for a look from the machine;
  * the smoke stack has the mail and sign-in stand-ins, a site that may show its web in a frame,
- * short certificates, and no restarts. What production's containers may do that the others may not
- * is decided in #319.
+ * short certificates, and no restarts.
  * @type {Readonly<Record<keyof typeof COMPOSE_STACKS, readonly string[]>>}
  */
 const LISTED = {
@@ -117,7 +117,7 @@ const LISTED = {
  * @type {Readonly<Record<keyof typeof COMPOSE_STACKS, string>>}
  */
 const PRODUCTION_AT_LISTED = {
-  preview: 'c24f641cd154bc57',
+  preview: '6167e37e622cee67',
   smoke: 'a78427166fdbfd7e',
 };
 
