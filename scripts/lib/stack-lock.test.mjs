@@ -143,11 +143,16 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', { timeout:
     '-c',
     commands,
   ];
+  /**
+   * A command that says itself that it runs: a signal that comes while bash still starts a command
+   * can miss it.
+   */
+  const RUNNING = 'sh -c "echo ready; exec sleep 60"';
   /** A session as the documents show it, with a teardown that says what it finds. */
   const WITH_TEARDOWN =
     `teardown() { ${CHECK} && echo "check passed"; sleep 0.5; ` +
     'flock -n "$STACK_LOCK_DIR/webarchi.lock" true || echo "still held"; echo "taken down"; }; ' +
-    'trap teardown EXIT; echo ready; sleep 60';
+    `trap teardown EXIT; ${RUNNING}`;
 
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), 'stack-lock-'));
@@ -250,6 +255,18 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', { timeout:
     }
   });
 
+  it('takes the lock when the process that it was handed lives, but does not hold it', () => {
+    writeFileSync(file, '');
+    // As when the ID of a holder that has ended went to another process.
+    const result = run(['bash', '-c', `flock -n "${file}" true; echo "free=$?"; ${CHECK}`], {
+      STACK_LOCK_DIR: directory,
+      STACK_LOCK_HELD: STACK_LOCK_NAME,
+      STACK_LOCK_PID: `${process.pid}`,
+    });
+    expect(result.stdout).toContain('free=1');
+    expect(result.status).toBe(0);
+  });
+
   it('a session inside a session does not wait for itself', () => {
     writeFileSync(file, '');
     const result = run(['bash', SCRIPT, 'echo', 'nested'], { STACK_LOCK_DIR: directory });
@@ -342,11 +359,84 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', { timeout:
       await expect.poll(free, { timeout: 2000 }).toBe(true);
     });
 
-    it('says again and again that the lock is held while its teardown hangs', async () => {
+    /** The teardown or the command of a session goes on after its bash has ended. */
+    const inTeardown = (/** @type {string} */ slow) => `trap '${slow}' EXIT; true`;
+    const asCommand = (/** @type {string} */ slow) => `trap true EXIT; ${slow}`;
+    /** @typedef {(interrupted: ReturnType<typeof start>, bash: number) => unknown} Interrupt */
+    /** @type {[string, string[], typeof inTeardown, Interrupt][]} */
+    const outlived = [
+      [
+        'SIGTERM during the teardown',
+        ['bash', SCRIPT],
+        inTeardown,
+        (held) => held.interrupt('SIGTERM'),
+      ],
+      [
+        'SIGHUP during the teardown',
+        ['bash', SCRIPT],
+        inTeardown,
+        (held) => held.interrupt('SIGHUP'),
+      ],
+      [
+        'a second SIGINT, at which pnpm ends its bash',
+        ['pnpm', 'stack:session'],
+        inTeardown,
+        async (held) => {
+          held.interrupt('SIGINT');
+          await held.says('the lock stays held until');
+          held.interrupt('SIGINT');
+        },
+      ],
+      [
+        'a signal to its bash alone',
+        ['bash', SCRIPT],
+        inTeardown,
+        (_, bash) => process.kill(bash, 'SIGTERM'),
+      ],
+      [
+        'SIGTERM during a command that is slow to stop',
+        ['bash', SCRIPT],
+        asCommand,
+        (held) => held.interrupt('SIGTERM'),
+      ],
+    ];
+    it.each(outlived)(
+      'by %s keeps the next one waiting until its last process has ended',
+      async (_, by, commands, interrupt) => {
+        writeFileSync(file, '');
+        const slow = join(directory, 'slow');
+        const go = join(directory, 'go');
+        const order = join(directory, 'order');
+        // It does not stop at a signal, and ends when this test says so or has failed.
+        writeFileSync(
+          slow,
+          'trap "" INT TERM HUP; echo "slow begun"; ' +
+            `while [ -e "${file}" ] && [ ! -e "${go}" ]; do sleep 0.05; done; ` +
+            `echo "slow ended" >>"${order}"`,
+        );
+        // In a process group of its own, as pnpm starts a script where it has no terminal.
+        const first = `echo "bash=$$"; ${commands(`setsid bash "${slow}"`)}`;
+        const interrupted = start([...by, 'bash', '-c', first]);
+        await interrupted.says('\nslow begun\n');
+        const next = start(session(`echo "next started" >>"${order}"`));
+        await next.says('Waiting for the lock');
+        const bash = Number(/^bash=(\d+)$/m.exec(interrupted.output())?.[1]);
+        await interrupt(interrupted, bash);
+        await expect.poll(() => existsSync(`/proc/${bash}`), { timeout: 10_000 }).toBe(false);
+        // Time for the next one to start, which it must not.
+        await sleep(500);
+        writeFileSync(go, '');
+        expect(await next.ended).toBe(0);
+        expect(readFileSync(order, 'utf8')).toBe('slow ended\nnext started\n');
+      },
+    );
+
+    it('says again and again what still runs while its teardown hangs, also without its bash', async () => {
       writeFileSync(file, '');
+      const commands = `trap "(trap '' TERM; exec sleep 50)" EXIT; ${RUNNING}`;
       const holder =
         `import { runSession } from '${join(REPO_ROOT, 'scripts/lib/stack-session.mjs')}'; ` +
-        `runSession(['bash', '-c', 'trap "sleep 60" EXIT; echo ready; sleep 60'], { everyMs: 50 });`;
+        `runSession(['bash', '-c', ${JSON.stringify(commands)}], { everyMs: 50 });`;
       const hanging = start([
         'bash',
         '-c',
@@ -358,11 +448,17 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', { timeout:
       ]);
       await hanging.says('ready');
       expect(hanging.output()).not.toContain('still held');
+      const lastWords = () => hanging.output().trimEnd().split('\n').at(-1);
       hanging.interrupt('SIGTERM');
       await expect
-        .poll(() => hanging.output().match(/the lock is still held/g)?.length, { timeout: 10_000 })
-        .toBeGreaterThan(2);
-      expect(hanging.output()).toContain('pnpm stack:session pnpm stack:test:down');
+        .poll(lastWords, { timeout: 10_000 })
+        .toMatch(/still held, .* still run: \d+ \(bash -c .*\), \d+ \(sleep 50\)\. If /);
+      // bash ends at a signal during its trap, and what the trap started goes on.
+      hanging.interrupt('SIGTERM');
+      await expect
+        .poll(lastWords, { timeout: 10_000 })
+        .toMatch(/still held, .* still run: \d+ \(sleep 50\)\. If /);
+      expect(lastWords()).toContain('pnpm stack:session pnpm stack:test:down');
       expect(free()).toBe(false);
     });
   });

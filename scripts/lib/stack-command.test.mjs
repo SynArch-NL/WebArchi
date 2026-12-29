@@ -463,6 +463,21 @@ describe.runIf(process.platform === 'linux')(
           timeout: 60_000,
         });
       const synced = () => existsSync(join(cache, 'healthydata'));
+      /** The process group of the session that a test started, which a failed test leaves running. */
+      let group = 0;
+
+      beforeEach(() => {
+        group = 0;
+      });
+      afterEach(() => {
+        try {
+          if (group > 0) {
+            process.kill(-group, 'SIGKILL');
+          }
+        } catch {
+          // The group has ended, as it should.
+        }
+      });
 
       it.each([
         ['preview', 'up'],
@@ -523,17 +538,19 @@ describe.runIf(process.platform === 'linux')(
               join(REPO_ROOT, 'scripts/stack-lock.sh'),
               'bash',
               '-c',
-              `trap '${down}' EXIT; echo ready; sleep 60`,
+              // The command says itself that it runs, as a signal can miss one that bash still starts.
+              `trap '${down}' EXIT; sh -c "echo ready; exec sleep 60"`,
             ],
             { env: environment({ STACK_LOCK_DIR: cache }), detached: true },
           );
+          group = session.pid;
           let output = '';
           session.stdout.on('data', (text) => (output += text));
           session.stderr.on('data', (text) => (output += text));
           const ended = new Promise((resolve) => session.on('close', resolve));
           await expect.poll(() => output, { timeout: 20_000 }).toContain('ready');
           expect(composeCalls()).toEqual([]);
-          process.kill(-session.pid, signal);
+          process.kill(-group, signal);
           await ended;
           expect(output).not.toContain('Run it as');
           expect(composeCalls()).toHaveLength(1);

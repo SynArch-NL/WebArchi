@@ -40,6 +40,6 @@ Seventeen mutations each fail at least one test, among them: the signals ending 
 
 ## Known limitations and follow-up
 
-- A second interruption during the teardown makes pnpm end the whole session, a terminal window that is closed sends `SIGHUP` more than once, and `SIGKILL` cannot be caught: each may leave the stack standing with the lock free, as before.
+- An interruption during the teardown can cut it off, a terminal window that is closed can send `SIGHUP` more than once, and `SIGKILL` cannot be caught: each may leave the stack standing, as before. In this commit each also frees the lock, with what the teardown started perhaps still running; `commit-summary-369-review-fixes.md` changes that for all but `SIGKILL`.
 - A checkout that moves to this version while a session of the earlier version runs in it refuses that session's teardown. `pnpm stack:session pnpm stack:test:down` then removes the stack.
 - An interrupted session of an earlier version still frees the lock before its teardown is done.
