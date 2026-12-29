@@ -1,10 +1,13 @@
 // The stack lock: the check of scripts/lib/stack-lock.mjs, the script scripts/stack-lock.sh, and the
-// holder of a session, scripts/lib/stack-session.mjs. Every lock here is a file of the test's own.
+// holder of a session, scripts/lib/stack-session.mjs. Every lock here is a file of the test's own, and
+// no test may reach a real Docker, as the holder removes the smoke stack of an interrupted session: a
+// stand-in is first on the PATH, and no test here makes the holder call it.
 
 import { spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -78,10 +81,21 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', { timeout:
   /** @type {number[]} */
   let started = [];
   const free = () => spawnSync('flock', ['-n', file, 'true']).status === 0;
+  /** The stand-in for docker, no daemon behind it, and a `.cache` of the test's own. */
+  const withoutDocker = () => ({
+    PATH: `${join(directory, 'bin')}:${process.env.PATH}`,
+    DOCKER_HOST: 'unix:///nonexistent/webarchi-stack-lock-test.sock',
+    WEBARCHI_CACHE_DIR: join(directory, 'cache'),
+  });
+  /** What the stand-in for docker was called with, a line per call. */
+  const dockerCalls = () => {
+    const calls = join(directory, 'docker-calls');
+    return existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [];
+  };
   /** The environment of a command that is not itself in a session, whatever runs these tests. */
   const outside = () => {
     /** @type {NodeJS.ProcessEnv} */
-    const env = { ...process.env, STACK_LOCK_DIR: directory };
+    const env = { ...process.env, ...withoutDocker(), STACK_LOCK_DIR: directory };
     delete env.STACK_LOCK_HELD;
     delete env.STACK_LOCK_PID;
     return env;
@@ -89,7 +103,7 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', { timeout:
   const run = (/** @type {string[]} */ args, env = {}, cwd = process.cwd()) =>
     spawnSync('bash', [SCRIPT, ...args], {
       cwd,
-      env: { PATH: process.env.PATH, ...env },
+      env: { ...withoutDocker(), ...env },
       encoding: 'utf8',
       timeout: 10_000,
     });
@@ -159,6 +173,12 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', { timeout:
     directory = mkdtempSync(join(tmpdir(), 'stack-lock-'));
     file = join(directory, STACK_LOCK_NAME);
     started = [];
+    mkdirSync(join(directory, 'bin'));
+    writeFileSync(
+      join(directory, 'bin', 'docker'),
+      `#!/bin/sh\necho "$*" >>'${join(directory, 'docker-calls')}'\nexit 1\n`,
+      { mode: 0o755 },
+    );
   });
   afterEach(() => {
     for (const pid of started) {
@@ -168,7 +188,22 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', { timeout:
         // The group has ended, as it should.
       }
     }
+    const calls = dockerCalls();
     rmSync(directory, { recursive: true, force: true });
+    expect(calls, 'what called docker').toEqual([]);
+  });
+
+  it.each([
+    ['a session', () => run(['docker', 'version'], { STACK_LOCK_DIR: directory })],
+    [
+      'a process that is started',
+      () => spawnSync('docker', ['version'], { env: outside(), encoding: 'utf8' }),
+    ],
+  ])('%s has the stand-in for docker', (_, call) => {
+    writeFileSync(file, '');
+    expect(call().status).toBe(1);
+    expect(dockerCalls()).toEqual(['version']);
+    rmSync(join(directory, 'docker-calls'));
   });
 
   it('a CI step holds the lock after it ends, until its holder is ended', async () => {
