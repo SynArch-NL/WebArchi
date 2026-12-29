@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { editAsked, editsOver, forAnEdit } from '../src/api/changesUnderWay.ts';
+import { editAsked, editsOver } from '../src/api/changesUnderWay.ts';
 
 /** Whether a wait is over by now, a few tasks later. */
 const isOver = async (wait: Promise<unknown> | undefined) => {
@@ -39,37 +39,19 @@ describe('the edits that a sign-out waits for (#612)', () => {
   });
 
   it('are the one that is asked for within the task in which what it waited for ended', async () => {
-    let answer: () => void = () => undefined;
-    const read = forAnEdit(
-      new Promise<void>((resolve) => {
-        answer = resolve;
-      }),
-    );
+    const first = editAsked();
+    const wait = editsOver();
     let end: () => void = () => undefined;
-    void read.then(async () => {
+    const second = async () => {
       for (let step = 0; step < 20; step += 1) {
         await Promise.resolve();
       }
       end = editAsked();
-    });
-    const wait = editsOver();
-    answer();
+    };
+    first();
+    void second();
     expect(await isOver(wait)).toBe(false);
     end();
-    expect(await isOver(wait)).toBe(true);
-  });
-
-  it('are not over sooner, nor later, for a read that fails', async () => {
-    let fail: (error: Error) => void = () => undefined;
-    const read = forAnEdit(
-      new Promise<void>((_, reject) => {
-        fail = reject;
-      }),
-    );
-    const wait = editsOver();
-    expect(await isOver(wait)).toBe(false);
-    fail(new Error('No answer'));
-    await expect(read).rejects.toThrow('No answer');
     expect(await isOver(wait)).toBe(true);
   });
 });

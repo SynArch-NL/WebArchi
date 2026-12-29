@@ -2,40 +2,37 @@
 
 // The edits that wait on the page when the user signs out (#612; ADR-0016, "A sign-out holds once the
 // app-api has answered it"): behind another one in the command stack or in the order of their view, or
-// for what they read first or their dry run. The session ends after them, and fifteen seconds after the click at the
+// for what they read first. The session ends after them, and fifteen seconds after the click at the
 // latest. The app-api here refuses an edit that comes after the end. When one is not stored, or not known
-// to be, the sign-in screen says so, as the screens of the edit are gone. What a field holds that the
-// sign-out leaves, and what is typed for several objects, is in `leaving.test.tsx`.
+// to be, the sign-in screen says so, as the screens of the edit are gone. What the user has not entered or
+// confirmed is no edit. What a field holds that the sign-out leaves, and what is typed for several objects,
+// is in `leaving.test.tsx`, and an image that is chosen in `figureImage.test.tsx`.
 
-import { QueryClient } from '@tanstack/react-query';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import { editsOver } from '../src/api/changesUnderWay.ts';
-import {
-  applyOperation,
-  readCurrent,
-  readExpected,
-  readVersions,
-} from '../src/editing/operations.ts';
+import { changesOver, editsOver } from '../src/api/changesUnderWay.ts';
+import { closeFindReplace } from '../src/model/findReplace.ts';
 import { ASK_AGAIN_MS } from '../src/session/Leaving.tsx';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import { useBrowserDialogs } from './browserDialogs.ts';
-import { MODEL_ID } from './fixtures/archisurance.ts';
 import { ADMIN_PASSWORD, session } from './fixtures/session.ts';
-import { gate } from './gate.ts';
+import { gate, openGates } from './gate.ts';
 import { useHeldTimers } from './heldTimers.ts';
 import {
+  click,
   drag,
   drop,
-  editAfterDryRun,
   editElsewhere,
   FIRST,
+  host,
   nextTask,
+  open,
   openView,
   pointIn,
+  row,
   SECOND,
   THIRD,
   undo,
@@ -43,13 +40,22 @@ import {
 } from './layeredView.tsx';
 import { refused } from './mocks/handlers.ts';
 import { server } from './render.tsx';
-import type { StoredView } from './storedView.ts';
+import { LAYERED, type StoredView } from './storedView.ts';
 import { ARM, holdClient, MAGIC, NEW_CONNECTION } from './viewQuestions.ts';
 
 const USER_KEY = 'webarchi.session.user';
 
 useLayeredView();
 useBrowserDialogs();
+// What a test that failed leaves is over before the next one, which else waits for it.
+afterEach(async () => {
+  act(closeFindReplace);
+  cleanup();
+  openGates();
+  await waitFor(() => {
+    expect([editsOver(), changesOver()]).toEqual([undefined, undefined]);
+  });
+});
 /** The fifteen seconds of the wait for the edits, of a try, and between two tries. */
 const { timers, pass } = useHeldTimers(ASK_AGAIN_MS);
 
@@ -101,17 +107,21 @@ const tells = () =>
     'Your last changes may not all be stored. Check them after you sign in again.',
   ) !== null;
 
-/** Holds the relationships of every concept, which a drop and a nesting read first. */
-const holdRelationships = () => {
+/** Holds the reads of a path of the model, which `answer` then answers, or whatever else does. */
+const holdReads = (path: string, answer?: () => Response) => {
   const reads = gate();
   server.use(
-    http.get('*/api/models/:modelId/concepts/:conceptId/relations', async () => {
+    http.get(`*/api/models/:modelId/${path}`, async () => {
       await reads.passed;
-      return HttpResponse.json({ items: [] });
+      return answer?.();
     }),
   );
   return reads;
 };
+/** Holds the relationships of every concept, which a drop and a nesting read first. */
+const holdRelationships = (answer: () => Response = () => HttpResponse.json({ items: [] })) =>
+  holdReads('concepts/:conceptId/relations', answer);
+const unavailable = () => refused(503, 'Unavailable', 'It starts');
 const fillOf = (stored: StoredView, id: string): Operation => {
   const { target, expected } = stored.boundsAsStored(id);
   return { type: 'setFormat', target, formats: { fillColor: '#ff0000' }, expected };
@@ -119,30 +129,6 @@ const fillOf = (stored: StoredView, id: string): Operation => {
 /** Fills an object by an edit from outside the view, as the Properties make it. */
 const fill = (stored: StoredView, id: string) => {
   editElsewhere(fillOf(stored, id));
-};
-/** Fills an object once the dry run is answered, by `answer` when it is let go. */
-const fillAfterDryRun = (stored: StoredView, answer?: () => Response) => {
-  const held = gate();
-  server.use(
-    http.post('*/api/models/:modelId/operations', async ({ request }) => {
-      if (((await request.clone().json()) as OperationRequest).dryRun !== true) {
-        return undefined;
-      }
-      await held.passed;
-      return (
-        answer?.() ??
-        HttpResponse.json({
-          dryRun: true,
-          changed: true,
-          valid: true,
-          violations: [],
-          versions: [],
-        })
-      );
-    }),
-  );
-  editAfterDryRun(fillOf(stored, FIRST));
-  return held;
 };
 /** Drags an object, whose answer is held, and fills another one, which waits for it. */
 const fillBehindDrag = async (stored: StoredView) => {
@@ -195,11 +181,6 @@ describe('an edit that waits when the user signs out goes out before the session
           return reads;
         },
         stores: ['addComponents', 'delete'],
-      },
-      {
-        what: 'one that is asked for once its dry run is answered',
-        ask: (stored: StoredView) => fillAfterDryRun(stored),
-        stores: ['setFormat'],
       },
     ])('$what', async ({ ask, stores }) => {
       const { stored, got } = await signedIn();
@@ -259,9 +240,7 @@ describe('an edit that waits when the user signs out goes out before the session
   it('once: a sign-out that fails after it is asked for again without another wait', async () => {
     const { stored, got } = await signedIn();
     const answer = await fillBehindDrag(stored);
-    server.use(
-      http.delete('*/api/session', () => refused(503, 'Unavailable', 'It starts'), { once: true }),
-    );
+    server.use(http.delete('*/api/session', unavailable, { once: true }));
     await choose();
     pass();
     await screen.findByRole('heading', { name: 'You are still signed in' });
@@ -290,25 +269,232 @@ describe('an edit that waits when the user signs out goes out before the session
   });
 });
 
-describe('what an edit needs before it is asked for holds a sign-out until it is answered (#612)', () => {
-  const objects = [{ kind: 'element', id: '1337' }] as const;
-  it.each([
-    { what: 'the versions', ask: () => readVersions(MODEL_ID, ['1337']) },
-    {
-      what: 'what it expects',
-      ask: () => readExpected(MODEL_ID, new QueryClient(), objects),
+/** The Layered View as the find of the model tree and the versions of what a replace renames give it. */
+const VIEW = { id: LAYERED, kind: 'view', name: 'Layered View', text: 'Layered View', path: [] };
+const versions = () =>
+  HttpResponse.json({
+    items: [{ target: { kind: 'view', id: LAYERED }, version: 'v', name: VIEW.name }],
+    missing: [],
+  });
+/** Replaces "Layered", or "Client" in the view, by a button of the dialog, opened on the tree or the view. */
+const replaceIn = async (part: HTMLElement, button: string) => {
+  fireEvent.keyDown(part, { key: 'f', ctrlKey: true });
+  const dialog = within(await screen.findByRole('dialog', { name: 'Find/Replace' }));
+  const find = part === host() ? 'Client' : 'Layered';
+  fireEvent.change(dialog.getByLabelText('Find:'), { target: { value: find } });
+  fireEvent.change(dialog.getByLabelText('Replace With:'), { target: { value: 'Another' } });
+  fireEvent.click(dialog.getByRole('button', { name: button }));
+};
+const typeName = (field: Element | null | undefined) => {
+  if (!(field instanceof HTMLInputElement)) {
+    throw new Error('No name is edited');
+  }
+  fireEvent.change(field, { target: { value: 'Another name' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+};
+/** Opens the editor of a label over the view, whose concept it reads. */
+const editLabel = async () => {
+  click(FIRST);
+  await settled();
+  const reads = holdReads('concepts/:conceptId');
+  fireEvent.keyDown(host(), { key: 'F2' });
+  return reads;
+};
+const labelField = () => host().querySelector('input');
+
+/** What the user asks for as an edit and what reads first: `ask` holds a read of it, answered by `answer`. */
+const FLOWS: readonly {
+  readonly what: string;
+  readonly ask: (answer?: () => Response) => Promise<{ readonly open: () => void }>;
+  readonly stores: Operation['type'];
+}[] = [
+  {
+    what: 'a Replace All in the view',
+    ask: async (answer) => {
+      const reads = holdReads(`views/${LAYERED}`, answer);
+      await replaceIn(host(), 'Replace All');
+      return reads;
     },
-    { what: 'the names', ask: () => readCurrent(MODEL_ID, new QueryClient(), objects) },
-    {
-      what: 'its dry run',
-      ask: () => applyOperation(MODEL_ID, { type: 'compound', operations: [] }, { dryRun: true }),
+    stores: 'rename',
+  },
+  {
+    what: 'a Replace in the view',
+    ask: async (answer) => {
+      click('4071');
+      await settled();
+      const reads = holdReads(`views/${LAYERED}`, answer);
+      await replaceIn(host(), 'Replace');
+      return reads;
     },
-  ])('$what', async ({ ask }) => {
-    const answer = ask();
-    expect(editsOver()).toBeDefined();
-    await answer.catch(() => undefined);
+    stores: 'rename',
+  },
+  {
+    what: 'a Replace All in the model tree, which finds first',
+    ask: async (answer) => {
+      holdReads('versions', versions).open();
+      const reads = holdReads(
+        'find',
+        answer ?? (() => HttpResponse.json({ matches: [VIEW], total: 1 })),
+      );
+      await replaceIn(row('Layered View'), 'Replace All');
+      return reads;
+    },
+    stores: 'rename',
+  },
+  {
+    what: 'a Replace in the model tree',
+    ask: async (answer = versions) => {
+      const reads = holdReads('versions', answer);
+      await replaceIn(row('Layered View'), 'Replace');
+      return reads;
+    },
+    stores: 'rename',
+  },
+  {
+    what: 'a rename in place',
+    ask: async (answer) => {
+      const reads = await editLabel();
+      if (answer !== undefined) {
+        holdReads('concepts/:conceptId', answer);
+      }
+      typeName(labelField());
+      return reads;
+    },
+    stores: 'rename',
+  },
+  {
+    what: 'a rename in the model tree',
+    ask: async (answer = versions) => {
+      const reads = holdReads('versions', answer);
+      fireEvent.keyDown(row('Layered View'), { key: 'F2' });
+      typeName(await screen.findByRole('textbox', { name: 'New name' }));
+      return reads;
+    },
+    stores: 'rename',
+  },
+  {
+    what: 'a move in the model tree',
+    ask: async (answer) => {
+      for (const folder of ['Business', 'Actors']) {
+        await open(folder);
+      }
+      await waitFor(() => {
+        expect(row('Client')).toBeTruthy();
+      });
+      const press = (name: string, key: string) => {
+        fireEvent.click(row(name));
+        for (const type of ['keyDown', 'keyUp'] as const) {
+          fireEvent[type](row(name), { key, code: `Key${key.toUpperCase()}`, ctrlKey: true });
+        }
+      };
+      press('Client', 'x');
+      const reads = holdReads('versions', answer);
+      press('Functions', 'v');
+      return reads;
+    },
+    stores: 'move',
+  },
+];
+
+describe('what an edit reads first holds a sign-out from the word of the user on (#612)', () => {
+  it.each(FLOWS)('$what is stored', async ({ ask, stores }) => {
+    const { stored, got } = await signedIn();
+    const reads = await ask();
     await settled();
-    expect(editsOver()).toBeUndefined();
+    await choose();
+    expect(got).toEqual([]);
+    expect(waitsForChange()).toBe(true);
+    reads.open();
+    await signInScreen();
+    await settled();
+    expect(got).toEqual([stores, 'end']);
+    expect(stored.statuses).toEqual([200]);
+    expect(tells()).toBe(false);
+  });
+
+  it.each(FLOWS)('$what is told when what it reads is refused', async ({ ask }) => {
+    const { got } = await signedIn();
+    const reads = await ask(unavailable);
+    await settled();
+    await choose();
+    expect(got).toEqual([]);
+    reads.open();
+    await signInScreen();
+    await settled();
+    expect(got).toEqual(['end']);
+    expect(tells()).toBe(true);
+  });
+});
+
+describe('what the user has not entered or confirmed is no edit (#612)', () => {
+  it('a name that is not changed holds no sign-out, although its editor reads the concept', async () => {
+    const { got } = await signedIn();
+    const reads = await editLabel();
+    expect(labelField()).not.toBeNull();
+    await choose();
+    expect(got).toEqual(['end']);
+    expect(signInShows()).toBe(true);
+    reads.open();
+    await settled();
+    expect(tells()).toBe(false);
+  });
+
+  it.each([
+    {
+      from: 'the view',
+      ask: () => {
+        click(THIRD);
+        fireEvent.keyDown(host(), { key: 'Delete', shiftKey: true });
+      },
+    },
+    {
+      from: 'the model tree',
+      ask: () => {
+        fireEvent.click(row('Layered View'));
+        fireEvent.keyDown(row('Layered View'), { key: 'Delete' });
+      },
+    },
+  ])('a delete from $from before its question', async ({ ask }) => {
+    const { got } = await signedIn();
+    const reads = holdReads('versions', unavailable);
+    ask();
+    await settled();
+    await choose();
+    expect(got).toEqual(['end']);
+    expect(signInShows()).toBe(true);
+    reads.open();
+    await settled();
+    expect(tells()).toBe(false);
+  });
+
+  it.each([
+    { what: 'answered', answer: () => undefined },
+    { what: 'refused', answer: unavailable },
+  ])('nor is a delete whose dry run is $what after the end', async ({ answer }) => {
+    const { got } = await signedIn();
+    const held = gate();
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { dryRun } = (await request.clone().json()) as OperationRequest;
+        if (dryRun !== true) {
+          return undefined;
+        }
+        await held.passed;
+        return answer();
+      }),
+    );
+    click(THIRD);
+    fireEvent.keyDown(host(), { key: 'Delete', shiftKey: true });
+    await settled();
+    await choose();
+    // The session ends at once. The sign-in screen comes after the dry run, a call that may renew the cookie.
+    expect(got).toEqual(['end']);
+    expect(signInShows()).toBe(false);
+    held.open();
+    await signInScreen();
+    await settled();
+    expect(got).toEqual(['end', 'end']);
+    expect(tells()).toBe(false);
   });
 });
 
@@ -379,17 +565,6 @@ describe('the sign-in screen tells of an edit that is not stored (#612)', () => 
     expect(tells()).toBe(true);
   });
 
-  it('when its dry run is refused', async () => {
-    const { stored, got } = await signedIn();
-    const answer = fillAfterDryRun(stored, () => refused(503, 'Unavailable', 'It starts'));
-    await settled();
-    await choose();
-    answer.open();
-    await signInScreen();
-    expect(got).toEqual(['end']);
-    expect(tells()).toBe(true);
-  });
-
   it('when it is an Undo that gets no answer', async () => {
     const { stored } = await signedIn();
     const answer = stored.holdAnswer('setBounds');
@@ -406,13 +581,7 @@ describe('the sign-in screen tells of an edit that is not stored (#612)', () => 
 
   it('when what it reads first is refused', async () => {
     const { got } = await signedIn();
-    const reads = gate();
-    server.use(
-      http.get('*/api/models/:modelId/concepts/:conceptId/relations', async () => {
-        await reads.passed;
-        return refused(503, 'Unavailable', 'It starts');
-      }),
-    );
+    const reads = holdRelationships(unavailable);
     dropOnService();
     await choose();
     reads.open();
@@ -452,6 +621,21 @@ describe('the sign-in screen tells of an edit that is not stored (#612)', () => 
     await choose();
     await signInScreen();
     expect(tells()).toBe(false);
+  });
+
+  it('also while the user signs in with a code', async () => {
+    const { stored } = await signedIn();
+    const answer = await fillBehindDrag(stored);
+    stored.refuse('setFormat');
+    await choose();
+    answer.open();
+    await signInScreen();
+    fireEvent.change(screen.getByLabelText('E-mail address'), {
+      target: { value: session.user.email },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'E-mail Me a Code Instead' }));
+    await screen.findByRole('heading', { name: 'Enter your code' });
+    expect(tells()).toBe(true);
   });
 
   it('nor to another user who signed in in another tab meanwhile', async () => {

@@ -24,7 +24,10 @@ export function changesOver(): Promise<unknown> | undefined {
 /** The edits of this page that are not over, of whatever model. */
 const edits = new Set<Promise<void>>();
 
-/** An edit is asked for: from here on it is under way or waits, until the answer is called. */
+/**
+ * An edit is asked for: from here on it is under way or waits, until the answer is called. One that reads
+ * before it is handed over counts from the user's word on (`forAnEdit` in session/session.ts).
+ */
 export function editAsked(): () => void {
   let end: () => void = () => undefined;
   const edit = new Promise<void>((resolve) => {
@@ -37,19 +40,12 @@ export function editAsked(): () => void {
   };
 }
 
-/** Counts what an edit waits for before it is asked for as an edit, until it is answered or fails. */
-export function forAnEdit<T>(answer: Promise<T>): Promise<T> {
-  const over = editAsked();
-  answer.then(over, over);
-  return answer;
-}
-
 /** When every edit is over, and each that waited for one of them; nothing when there is none now. */
 export function editsOver(): Promise<void> | undefined {
   const over = async () => {
     while (edits.size > 0) {
       await Promise.all(edits);
-      // What waited for them is asked for within this task: the edit that was read for, or an Undo.
+      // What waited for them is asked for within this task, such as an Undo.
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   };

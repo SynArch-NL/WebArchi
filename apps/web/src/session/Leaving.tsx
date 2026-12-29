@@ -56,7 +56,7 @@ export function Leaving({ everywhere }: { readonly everywhere: boolean }) {
     let next: ReturnType<typeof setTimeout> | undefined;
     const call = new AbortController();
     let limit: ReturnType<typeof setTimeout> | undefined;
-    /** Every call for the end has the limit; no wait for the changes of the page does (`askForTheEnd`). */
+    /** For a call for the end. A wait for the changes of the page has a limit of its own, or none (`askForTheEnd`). */
     const limited = () => {
       limit = setTimeout(() => {
         call.abort(new Error(t('session.leaving.noAnswer')));

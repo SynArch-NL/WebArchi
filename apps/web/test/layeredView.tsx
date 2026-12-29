@@ -182,17 +182,6 @@ const Editing = () => {
 export const editElsewhere = (operation: Operation, group?: string) => {
   void editing.run('An edit', operation, undefined, undefined, group);
 };
-/** Makes an edit from another place once its dry run is answered, as one that adds an image does. */
-export const editAfterDryRun = (operation: Operation) => {
-  editing.dryRun(operation).then(
-    () => {
-      editElsewhere(operation);
-    },
-    (error: unknown) => {
-      editing.report('An edit', error);
-    },
-  );
-};
 /** The workbench with the Layered View open, over the view as stored; `around` gives what it stands in. */
 export async function openView(
   around: (workbench: ReactElement) => ReactElement = (workbench) => workbench,

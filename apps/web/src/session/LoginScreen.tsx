@@ -197,6 +197,12 @@ export function LoginScreen({
   const provider = offered.provider?.name;
   const providerName = provider ?? t('session.login.providerFallback');
 
+  const lost = editLost ? (
+    <p role="alert" className={styles.error}>
+      {t('session.editLost')}
+    </p>
+  ) : null;
+
   if (step !== 'password') {
     const failure = verify.error ?? ask.error;
     return (
@@ -213,6 +219,7 @@ export function LoginScreen({
           <h2 id={headingId} className={styles.heading}>
             {t('session.code.heading')}
           </h2>
+          {lost}
           <p role="status" className={styles.notice}>
             {step.reason === 'unverified'
               ? t('session.code.unverified', { email: email.trim() })
@@ -286,11 +293,7 @@ export function LoginScreen({
           {t('session.expired')}
         </p>
       ) : null}
-      {editLost ? (
-        <p role="alert" className={styles.error}>
-          {t('session.editLost')}
-        </p>
-      ) : null}
+      {lost}
       {reason === undefined || provider === undefined ? null : (
         <p role="alert" className={styles.error}>
           {t(`session.login.sso.${reason}`, { name: provider })}

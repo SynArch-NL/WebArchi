@@ -142,6 +142,7 @@ import type { HistoryStep, StepOnView } from '../editing/historySteps.ts';
 import type { AwaitedEdit } from '../editing/modelEdits.ts';
 import { canEditWith } from '../model/access.ts';
 import { sinceNow, type WentOn } from '../model/wentOn.ts';
+import { forAnEdit } from '../session/session.ts';
 import { useInSight } from '../shells/inSight.tsx';
 import { OperationFailure } from '../editing/operations.ts';
 import { RelationshipEdits, type GoesBy } from '../editing/relationshipEdits.ts';
@@ -2727,7 +2728,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const label = t(
       edit.field === 'content' ? 'editing.labels.setContent' : 'editing.labels.rename',
     );
-    edit.expected.then(
+    // The read that the editor began counts as an edit only from here on: until then, nothing is entered.
+    forAnEdit(queries, edit.expected).then(
       (version) => {
         void runEdit(label, labelEditOperation(edit, text, version));
       },

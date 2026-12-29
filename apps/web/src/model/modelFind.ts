@@ -22,6 +22,7 @@ import {
   type FindParameters,
   type FindProvider,
 } from './findReplace.ts';
+import { forAnEdit } from '../session/session.ts';
 
 /** A match of the find read. */
 export type FindMatch = Awaited<ReturnType<typeof findInModel>>['matches'][number];
@@ -96,6 +97,28 @@ export function useModelFind(owner: string, input: ModelFindInput): void {
     }
   };
 
+  const replaceAll = async (parameters: FindParameters) => {
+    const { matches, total } = await findInModel(modelId, parameters, null);
+    if (matches.length === 0) {
+      return false;
+    }
+    if (total > MAX_REPLACE_ALL || total > matches.length) {
+      throw new Error(t('findReplace.tooMany', { limit: MAX_REPLACE_ALL, total }));
+    }
+    const { operations } = await renames(
+      parameters,
+      matches.map((match) => ({
+        id: match.id,
+        kind: match.kind,
+        name: match.name,
+        ...(match.folderType === undefined ? {} : { folderType: match.folderType }),
+      })),
+    );
+    await renameAll(operations);
+    show(matches);
+    return true;
+  };
+
   const provider: FindProvider = {
     scope: 'tree',
     find: async (parameters) => {
@@ -121,7 +144,7 @@ export function useModelFind(owner: string, input: ModelFindInput): void {
       ) {
         return provider.find(parameters);
       }
-      const { operations, matching } = await renames(parameters, [candidate]);
+      const { operations, matching } = await forAnEdit(client, renames(parameters, [candidate]));
       if (matching === 0) {
         // Its name no longer matches, as someone else changed it: on to the next match.
         return provider.find(parameters);
@@ -129,27 +152,7 @@ export function useModelFind(owner: string, input: ModelFindInput): void {
       await renameAll(operations);
       return true;
     },
-    replaceAll: async (parameters) => {
-      const { matches, total } = await findInModel(modelId, parameters, null);
-      if (matches.length === 0) {
-        return false;
-      }
-      if (total > MAX_REPLACE_ALL || total > matches.length) {
-        throw new Error(t('findReplace.tooMany', { limit: MAX_REPLACE_ALL, total }));
-      }
-      const { operations } = await renames(
-        parameters,
-        matches.map((match) => ({
-          id: match.id,
-          kind: match.kind,
-          name: match.name,
-          ...(match.folderType === undefined ? {} : { folderType: match.folderType }),
-        })),
-      );
-      await renameAll(operations);
-      show(matches);
-      return true;
-    },
+    replaceAll: (parameters) => forAnEdit(client, replaceAll(parameters)),
   };
   const latest = useRef(provider);
   latest.current = provider;

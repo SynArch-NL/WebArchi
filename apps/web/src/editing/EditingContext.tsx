@@ -1480,10 +1480,9 @@ export function EditingProvider({
       if (origin === 'before' && rereadsBefore(error)) {
         reread();
       }
-      editMayBeLost(client);
       notify(failureText(label, error, translate.current, origin));
     },
-    [client, notify, reread],
+    [notify, reread],
   );
   const childrenMayDiffer = useCallback(
     (began: number | undefined) => objects.changedSince(began),

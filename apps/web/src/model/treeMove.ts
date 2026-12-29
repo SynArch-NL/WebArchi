@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { readExpected } from '../editing/operations.ts';
+import { forAnEdit } from '../session/session.ts';
 import type { TreeItem } from './treeItems.ts';
 
 /** An item of the tree where it is: its data, and the folders above it, top-level first. */
@@ -103,11 +104,8 @@ export function useMove(input: MoveInput) {
           : only.item.kind === 'folder'
             ? t('editing.labels.moveFolder')
             : t('editing.labels.move');
-      readExpected(
-        modelId,
-        client,
-        moving.map((placed) => placed.item),
-      ).then(
+      const items = moving.map((placed) => placed.item);
+      forAnEdit(client, readExpected(modelId, client, items)).then(
         (expected) => {
           void run(label, {
             type: 'move',
