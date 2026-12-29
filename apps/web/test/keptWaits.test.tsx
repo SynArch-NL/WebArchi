@@ -565,10 +565,20 @@ describe('what has no control of its own in a panel that could not be read again
     expect(notices()).toEqual([]);
   });
 
+  it('applies a cell that was left to its property, when the one before that is gone by the answer (#623)', async () => {
+    const { sent, cell, answer } = await leftCell();
+    propertiesNow('v2', ['owner', 'noor']);
+    await answer();
+    expect(cell.isConnected).toBe(false);
+    // Its place at the version that it was typed on: the app-api takes it as a conflict by now.
+    expect(sent).toMatchObject([applied]);
+    expect(notices()).toEqual([]);
+  });
+
   it.each([
     { what: 'has another value', rows: [['site', 'x'] as const, ['owner', 'theirs'] as const] },
     { what: 'is another property', rows: [['site', 'x'] as const, ['team', 'noor'] as const] },
-    { what: 'is gone', rows: [['owner', 'noor'] as const] },
+    { what: 'is gone', rows: [['site', 'x'] as const] },
   ])('drops a cell that was left when its row $what by the answer', async ({ rows }) => {
     const { sent, cell, answer } = await leftCell();
     propertiesNow('v2', ...rows);

@@ -1297,8 +1297,13 @@ describe('the own engine, editing: the selection', () => {
     const selections: Selection[] = [];
     /** Of each, whether it is what is left of the selection before. */
     const kept: boolean[] = [];
+    /** What was chosen again while it was selected already. */
+    const again: Selection[] = [];
     mounted = mountDiagram(host, scene, {
       ...options,
+      onChosenAgain: (selection) => {
+        again.push(selection);
+      },
       onSelectionChange: (selection, left) => {
         selections.push(selection);
         kept.push(left);
@@ -1313,6 +1318,7 @@ describe('the own engine, editing: the selection', () => {
       selection: layers[3],
       selections,
       kept,
+      again,
       host,
     };
   }
@@ -1342,6 +1348,40 @@ describe('the own engine, editing: the selection', () => {
     expect(diagram.selection()).toEqual({ ids: [], primary: undefined });
     expect(selections.at(-1)).toEqual({ ids: [], primary: undefined });
     expect(selection?.children).toHaveLength(0);
+  });
+
+  it('tells of a press on what is selected already, and on the background when nothing is (#623)', () => {
+    const { diagram, selections, again } = mountEditing();
+    diagram.select(['r2']);
+    click(diagram.svg, 560, 60);
+    expect(selections).toEqual([]);
+    expect(again).toEqual([{ ids: ['r2'], primary: 'r2' }]);
+    diagram.select([]);
+    click(diagram.svg, 700, 500);
+    expect(again.slice(1)).toEqual([{ ids: [], primary: undefined }]);
+    // Another choice is no choice again, and neither is a scene that lacks nothing of the selection.
+    click(diagram.svg, 560, 60);
+    diagram.update(scene);
+    expect(selections).toEqual([{ ids: ['r2'], primary: 'r2' }]);
+    expect(again).toHaveLength(2);
+  });
+
+  it('tells so too of a marquee, of a press while it is frozen, and of a press on a handle (#623)', () => {
+    const { diagram, selections, again } = mountEditing({ onChange: () => undefined });
+    const r2 = { ids: ['r2'], primary: 'r2' };
+    diagram.select(['r2']);
+    fireWith(diagram.svg, 'pointerdown', 480, 20);
+    fireWith(diagram.svg, 'pointermove', 650, 120);
+    fireWith(diagram.svg, 'pointerup', 650, 120);
+    expect(again).toEqual([r2]);
+    diagram.setFrozen(true);
+    click(diagram.svg, 560, 60);
+    expect(again).toEqual([r2, r2]);
+    diagram.setFrozen(false);
+    const { x, y } = scene.objects.find(({ id }) => id === 'r2')?.bounds ?? { x: 0, y: 0 };
+    click(diagram.svg, x, y);
+    expect(again).toEqual([r2, r2, r2]);
+    expect(selections).toEqual([]);
   });
 
   it('draws a marquee on the background that selects the objects within it, with the tool the connections too', () => {

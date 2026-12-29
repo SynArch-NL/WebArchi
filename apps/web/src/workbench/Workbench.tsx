@@ -392,7 +392,7 @@ function IdChanges({
 }: {
   replaceView: (from: string, to: string, selected: readonly string[]) => void;
 }) {
-  const { modelId, selection, select } = useWorkbench();
+  const { modelId, selection, select, ofView } = useWorkbench();
   useIdChanges(modelId, (change) => {
     if (change.kind === 'view') {
       replaceView(
@@ -405,7 +405,7 @@ function IdChanges({
     }
     const renamed = selection.map((each) => withChangedId(each, change));
     if (renamed.some((each, index) => each !== selection[index])) {
-      select(renamed, true);
+      select(renamed, true, ofView());
     }
   });
   return null;
