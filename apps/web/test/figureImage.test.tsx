@@ -14,7 +14,9 @@ import { MAX_IMAGE_BYTES } from '@webarchi/core';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
+import { editsOver } from '../src/api/changesUnderWay.ts';
 import { Notices } from '../src/editing/EditingControls.tsx';
+import { editLostOptions } from '../src/session/session.ts';
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
 import {
   useWorkbench,
@@ -23,6 +25,7 @@ import {
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
+import { gate } from './gate.ts';
 import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
@@ -116,7 +119,7 @@ function Choose({ selection }: { selection: readonly Selected[] }) {
 }
 
 async function openTab(chosen: readonly Selected[], tab: string) {
-  renderWithProviders(
+  const { client: queries } = renderWithProviders(
     <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
       <Choose selection={chosen} />
       <PropertiesPanel />
@@ -127,6 +130,7 @@ async function openTab(chosen: readonly Selected[], tab: string) {
     fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
   });
   fireEvent.click(await screen.findByRole('tab', { name: tab }));
+  return queries;
 }
 
 async function lastSent(sent: OperationRequest[], count = 1) {
@@ -434,6 +438,73 @@ describe('a new image (iteration 15)', () => {
       expect(sent).toHaveLength(2);
     });
     expect(sent[1]?.operation.type).toBe('compound');
+  });
+
+  // An image is an edit from the choice of the user on: a sign-out waits for what it reads first, and the
+  // sign-in screen tells when that fails (#612). Nobody is signed in here, as after a sign-out.
+  const CHOICES = [
+    {
+      of: 'a file',
+      choose: (bytes: Promise<ArrayBuffer>) => {
+        const file = imageFile(PNG, 'Logo.png');
+        Object.defineProperty(file, 'arrayBuffer', { value: () => bytes });
+        fireEvent.drop(screen.getByTestId('image-preview'), {
+          dataTransfer: { files: [file], types: ['Files'] },
+        });
+        return Promise.resolve();
+      },
+    },
+    {
+      of: 'another model',
+      choose: async (bytes: Promise<ArrayBuffer>) => {
+        fireEvent.click(await screen.findByRole('button', { name: 'Choose an image' }));
+        const gallery = await screen.findByRole('dialog', { name: 'My Images' });
+        fireEvent.click(await within(gallery).findByRole('option', { name: 'Another model' }));
+        const image = await within(gallery).findByRole('option', { name: 'images/other.png' });
+        server.use(
+          http.get('*/api/models/other-model/image', async () =>
+            bytes.then(
+              (all) => HttpResponse.arrayBuffer(all, { headers: { 'content-type': 'image/png' } }),
+              () => new HttpResponse(null, { status: 503 }),
+            ),
+          ),
+        );
+        fireEvent.doubleClick(image);
+      },
+    },
+  ];
+
+  it.each(CHOICES)('of $of counts as an edit until it is sent (#612)', async ({ choose }) => {
+    const sent = uploads();
+    withOwnImage();
+    const queries = await openTab([client], 'Image');
+    await screen.findByTestId('image-preview');
+    expect(editsOver()).toBeUndefined();
+    const read = gate();
+    await choose(read.passed.then(() => PNG.slice().buffer));
+    expect(editsOver()).toBeDefined();
+    expect(sent).toHaveLength(0);
+    const over = editsOver();
+    read.open();
+    await over;
+    // The wait ends with the edit handed over, not with its dry run before it.
+    expect(sent.map((each) => each.dryRun === true)).toEqual([true, false]);
+    expect(queries.getQueryData(editLostOptions().queryKey)).toBeUndefined();
+  });
+
+  it.each(CHOICES)('of $of that cannot be read is told of (#612)', async ({ choose }) => {
+    const sent = uploads();
+    withOwnImage();
+    const queries = await openTab([client], 'Image');
+    await screen.findByTestId('image-preview');
+    const read = gate();
+    await choose(read.passed.then(() => Promise.reject(new Error('It cannot be read'))));
+    read.open();
+    await waitFor(() => {
+      expect(editsOver()).toBeUndefined();
+    });
+    expect(queries.getQueryData(editLostOptions().queryKey)).toBe(true);
+    expect(sent).toHaveLength(0);
   });
 
   it('deletes an image that no object shows, and only such an image', async () => {

@@ -418,6 +418,26 @@ describe('what an edit reads first holds a sign-out from the word of the user on
     expect(got).toEqual(['end']);
     expect(tells()).toBe(true);
   });
+
+  it('a Replace All in the view is told when the view has frozen before it read all', async () => {
+    const { stored, got } = await signedIn();
+    // The drag gets no answer, and the read of the view that would tell what it left is held.
+    stored.loseAnswer('setBounds');
+    const again = holdReads(`views/${LAYERED}`);
+    drag(THIRD, 10, 5);
+    await settled();
+    const reads = holdReads('versions');
+    await replaceIn(host(), 'Replace All');
+    await settled();
+    await choose();
+    expect(got).toEqual(['setBounds']);
+    reads.open();
+    again.open();
+    await signInScreen();
+    await settled();
+    expect(got).toEqual(['setBounds', 'end']);
+    expect(tells()).toBe(true);
+  });
 });
 
 describe('what the user has not entered or confirmed is no edit (#612)', () => {
