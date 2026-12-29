@@ -241,7 +241,7 @@ function ViewEditor({
   const generate = useGenerateView({ openView: workbench.openView });
   // The view and its scene, as both shells read and draw them (viewScene.ts).
   const read = useViewScene(modelId, viewId);
-  const { content, model, concepts, views, scene } = read;
+  const { content, started, model, concepts, views, scene } = read;
   // The top-level folders, for the folder of a new element, and the model's specializations.
   const tree = useQuery(treeQuery(modelId));
   const profiles: readonly MenuProfile[] = menuProfiles(modelId, model.data?.profiles);
@@ -1553,7 +1553,7 @@ function ViewEditor({
             ? t('views.failed', { message: content.error.message })
             : t('views.unaddressable')}
         </p>
-      ) : content.isPending ? (
+      ) : content.isPending || !started ? (
         <p role="status" className={styles.message}>
           {t('views.loading')}
         </p>

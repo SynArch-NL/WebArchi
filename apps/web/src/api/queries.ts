@@ -570,6 +570,8 @@ interface ViewRead {
 /** The last completed reads of each view (ADR-0008); more than a few never matter. */
 const viewReads = new Map<string, ViewRead[]>();
 const VIEW_READS_KEPT = 16;
+/** When the read of each view that was asked for last began, in the order of events. */
+const viewReadsBegan = new Map<string, number>();
 
 /**
  * When the read of a view that gave the answer updated at `updatedAt` (the query's
@@ -592,16 +594,27 @@ export const viewReadStartOf = (
   return found?.started;
 };
 
+/** When the read of a view that is under way began, in the order of events; nothing without one. */
+export const viewReadUnderWay = (
+  client: QueryClient,
+  modelId: string,
+  viewId: string,
+): number | undefined =>
+  client.isFetching({ queryKey: queryKeys.view(modelId, viewId), exact: true }) > 0
+    ? viewReadsBegan.get(`${modelId}\n${viewId}`)
+    : undefined;
+
 export const viewQuery = (modelId: string, viewId: string) =>
   queryOptions({
     queryKey: queryKeys.view(modelId, viewId),
     queryFn: async ({ signal }) => {
+      const key = `${modelId}\n${viewId}`;
       const started = nextEventSequence();
+      viewReadsBegan.set(key, started);
       const answer = await expectData(
         getApiModelsByModelIdViewsByViewId({ client: api, path: { modelId, viewId }, signal }),
       );
       // Kept before the query records the answer's time, which is at or after this moment.
-      const key = `${modelId}\n${viewId}`;
       const reads = viewReads.get(key) ?? [];
       reads.push({ started, ended: Date.now() });
       viewReads.set(key, reads.slice(-VIEW_READS_KEPT));

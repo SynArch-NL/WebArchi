@@ -7,8 +7,7 @@
 // turned round just before, while what was read of it is still fresh. Each gesture is stored with what the
 // model has then, as in Archi, whose commands change the model at once. Its question waits for that edit
 // and for no other. The app-api of the tests (`storedView.ts`) refuses a connection of a relationship that
-// is gone or that runs otherwise. A view that is closed and opened again knows nothing of its edits before,
-// so it stands here for one beside another view, which made the relationship.
+// is gone or that runs otherwise.
 
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
@@ -24,6 +23,7 @@ import {
   drawnAt,
   drawNote,
   drop,
+  editElsewhere,
   figure,
   open,
   openView,
@@ -32,7 +32,6 @@ import {
   pointIn,
   redo,
   relationsRead,
-  reopenView,
   row,
   select,
   storedAndRead,
@@ -143,6 +142,20 @@ const connected = (stored: StoredView) =>
     eClass === 'DiagramModelArchimateConnection' ? [[source, target]] : [],
   );
 const TOGETHER = [[PARENT, CHILD]];
+/** Makes a relationship from the parent's service in another view, which draws it there alone. */
+const makeElsewhere = (id: string, target: string, relationshipType: string) => {
+  editElsewhere(
+    {
+      type: 'createRelationship',
+      folder: 'a-folder',
+      relationshipType,
+      source: PARENT_SERVICE,
+      target,
+      id,
+    },
+    'view:another',
+  );
+};
 
 /** The view with a composition from the parent to the child, `given` or not, and what is read fresh. */
 const related = async (given = true) => {
@@ -168,6 +181,12 @@ const BEFORE = {
     const held = stored.holdStore('compound');
     await draw();
     return { stored, held, edit: 'compound' };
+  },
+  'made in another view': async () => {
+    const stored = await related(false);
+    const held = stored.holdStore('createRelationship');
+    makeElsewhere('r1', CHILD_SERVICE, 'CompositionRelationship');
+    return { stored, held, edit: 'createRelationship' };
   },
   'turned round': async () => {
     const stored = await related();
@@ -231,20 +250,12 @@ describe('a nesting right after its relationship was changed', () => {
 describe('a new element in an element, right after a relationship to a connection there was changed', () => {
   it.each([
     ['adds no connection of the one that is deleted', 'deleted', []],
-    // The one that the other view made, and its own.
-    [
-      'connects the one that is made in another view',
-      'made',
-      [
-        [PARENT, 'c2'],
-        [PARENT, 'c2'],
-      ],
-    ],
+    ['connects the one that is made in another view', 'made in another view', [[PARENT, 'c2']]],
     ['adds none beside the one that is turned round', 'turned round', []],
   ])('%s', async (_name, how, connections) => {
     const stored = await related(false);
     stored.relate('r2', CHILD_SERVICE, SIBLING_SERVICE, ASSOCIATION);
-    if (how !== 'made') {
+    if (how !== 'made in another view') {
       stored.relate('r3', PARENT_SERVICE, 'r2', ASSOCIATION);
     }
     stored.byAnother.place(CHILD, { x: 40, y: 5, width: 50, height: 20 }, PARENT);
@@ -254,15 +265,13 @@ describe('a new element in an element, right after a relationship to a connectio
     }
     await relationsRead(PARENT_SERVICE);
     const held = stored.holdStore(
-      ({ deleted: 'delete', made: 'compound' } as const)[how] ?? 'invertRelationships',
+      ({ deleted: 'delete', 'made in another view': 'createRelationship' } as const)[how] ??
+        'invertRelationships',
     );
-    await (how === 'deleted'
-      ? deleteInTree('r3')
-      : how === 'made'
-        ? draw('Association relation', () => clickLine('c2'))
-        : turn('c3'));
-    if (how === 'made') {
-      await reopenView();
+    if (how === 'made in another view') {
+      makeElsewhere('r3', 'r2', ASSOCIATION);
+    } else {
+      await (how === 'deleted' ? deleteInTree('r3') : turn('c3'));
     }
     fireEvent.click(tool('Business Service'));
     click(PARENT);
@@ -429,11 +438,7 @@ describe('a drop from the model tree right after a relationship of its element w
   it.each(['deleted', 'made', 'made in another view', 'turned round'] as const)(
     'connects it as the model is once it is %s',
     async (how) => {
-      const elsewhere = how === 'made in another view';
-      const { stored, held, edit } = await BEFORE[elsewhere ? 'made' : how]();
-      if (elsewhere) {
-        await reopenView();
-      }
+      const { stored, held, edit } = await BEFORE[how]();
       drop(CHILD_SERVICE, OUTSIDE);
       held.open();
       await stores(stored, edit, 'addComponents');
@@ -441,7 +446,7 @@ describe('a drop from the model tree right after a relationship of its element w
       const connections = {
         deleted: [],
         made: [...TOGETHER, [PARENT, id]],
-        'made in another view': [...TOGETHER, [PARENT, id]],
+        'made in another view': [[PARENT, id]],
         'turned round': [[id, PARENT]],
       };
       expect(connected(stored)).toEqual(connections[how]);
