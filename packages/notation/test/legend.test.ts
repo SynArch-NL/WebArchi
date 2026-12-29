@@ -84,6 +84,15 @@ describe('the entries of a legend (LegendGraphics.update)', () => {
     ]);
   });
 
+  it('puts a material with the physical elements, after those of the technology layer', () => {
+    // Since Archi 5.11 a material is no technology element (its TechnologyObject is gone).
+    const entries = legendEntries(
+      [{ type: 'Equipment' }, { type: 'Material' }, { type: 'Node' }, { type: 'Artifact' }],
+      options(),
+    );
+    expect(labels(entries)).toEqual(['Artifact', 'Node', 'Equipment', 'Material']);
+  });
+
   it('sorts the elements by name alone with the sort method Name', () => {
     const entries = legendEntries(
       [serving, goal, component, actor, capability],

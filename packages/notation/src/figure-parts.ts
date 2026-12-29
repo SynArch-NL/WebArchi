@@ -235,17 +235,21 @@ export function outlineRect(bounds: Bounds, lineWidth: number, outline = true): 
 }
 
 /**
- * The rectangle of `applyLineWidthOffset` as Archi draws an image in it, in SVG terms: for a line
- * width of 1, the bounds less a pixel at the right and the bottom; for a wider line, the outline
- * rectangle, which Archi translates by half the line width.
+ * The rectangle of `applyLineWidthOffset` as Archi draws an image in it, in SVG terms: the bounds
+ * less the line width, translated by half of it, rounded down to a whole pixel, as Archi does at
+ * scale 1 (for a line width of 3 since 5.12).
  */
 export function imageRect(bounds: Bounds, lineWidth: number, outline = true): Bounds {
   if (!outline || bounds.width < 5 || bounds.height < 5) {
     return bounds;
   }
-  return lineWidth === 1
-    ? { ...bounds, width: bounds.width - 1, height: bounds.height - 1 }
-    : outlineRect(bounds, lineWidth);
+  const offset = Math.floor(lineWidth / 2);
+  return {
+    x: bounds.x + offset,
+    y: bounds.y + offset,
+    width: bounds.width - lineWidth,
+    height: bounds.height - lineWidth,
+  };
 }
 
 /**

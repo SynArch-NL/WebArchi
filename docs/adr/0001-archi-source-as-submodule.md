@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-10-06
+- Amended: 2026-12-29 (issue #389): the pin is a release of Archi, and the reference images are of the same release ("The version")
 - Resolves: open decision J from [development-agreements.md](../development-agreements.md) §12
 
 ## Context
@@ -18,12 +19,18 @@ The source was delivered as a zip download (`archi-master/`, 2,857 files, ±50 M
 
 ## Decision
 
-Option 3. `archi-master/` is a shallow submodule of `https://github.com/archimatetool/archi.git`, pinned at `fbfa4474c414477ce88257c956999fb9efdf9e69`. The folder name stays `archi-master`, so all references in the documentation remain valid.
+Option 3. `archi-master/` is a shallow submodule of `https://github.com/archimatetool/archi.git`, pinned at a commit; until 2026-12-29 at `fbfa4474c414477ce88257c956999fb9efdf9e69`, since then at the one below. The folder name stays `archi-master`, so all references in the documentation remain valid.
+
+## The version
+
+The pin is the newest release of Archi at the time (the owner, 2026-12-29): `2e3c4235acce74aeeedba8026b7c721d16b0cf84`, the tag `release_5.12.1` of 2026-12-08. Before, it was a commit between two releases, while the reference images (`tests/gui/fixtures/archi-images/`) were drawn by Archi 5.5. Archi changed several figures between the two, so a drawing that followed the source differed from the image, and which one was right was open.
+
+The source and the reference images are of one release. A newer release is taken up by an issue of its own, which moves both in one change.
 
 ## Consequences
 
 - A new clone uses `git clone --recurse-submodules`, or `git submodule update --init` afterwards.
-- Choosing a different Archi version is a deliberate change: update the submodule commit, rerun the generators, and list the differences in the commit summary.
+- Choosing a different Archi version is a deliberate change: update the submodule commit, rerun the generators, draw the reference images again (`pnpm make:archi-images`), go through what changed in the source since the earlier commit, and list the differences in the commit summary. `scripts/lib/archi-images.test.mjs` fails when the images and the source are not of the same release.
 - The Archi code is never changed inside the submodule. dependency-cruiser forbids imports from `archi-master/`.
 - CI jobs that need Archi source files (from iteration 2) check the submodule out as well.
 - The original zip copy is no longer needed; its content is identical to the submodule.

@@ -1,16 +1,16 @@
 // The pixel comparison with Archi: every view of Archisurance, the kitchen sink, the fan router's
 // model (straight connections between the same ends), and the formatting model (formatted through
-// WebArchi's operations, iteration 13), exported as PNG
-// at 100% by the workbench, against the image that Archi 5.5 made of it (fixtures/archi-5.5). It
-// writes a report with the share of differing pixels per view and an image of the differences,
-// and fails for a view above the tolerance that the user agreed on 2026-10-11: 10% of its drawing.
+// WebArchi's operations, iteration 13), exported as PNG at 100% by the workbench, against the image
+// that Archi made of it (fixtures/archi-images, whose README names the version and the fonts). It
+// writes a report with the share of differing pixels per view and an image of the differences, and
+// fails for a view above the tolerance that the user agreed on 2026-10-11: 10% of its drawing.
 // The sketch view is left out of the tolerance until its figures come (iteration 19).
 // WEBARCHI_PIXEL_TOLERANCE sets another tolerance for a run.
 //
 //   pnpm stack:test:up && pnpm compare:archi
 //
 // The comparison forgives a shift of the whole image by a few pixels, and a pixel that matches a
-// neighbour: Archi draws text with GDI and the browser with its own anti-aliasing.
+// neighbour: Archi and the browser each smooth text and edges their own way.
 
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 
@@ -18,7 +18,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { MUTATION_HEADERS, DEMO_MODEL } from '../support.ts';
 
-const FIXTURES = new URL('../fixtures/archi-5.5/', import.meta.url);
+const FIXTURES = new URL('../fixtures/archi-images/', import.meta.url);
 const OUTPUT = new URL('../../../test-results/archi-images/', import.meta.url);
 const KITCHEN_SINK = new URL(
   '../../../packages/archimate-io/test/fixtures/kitchen-sink/kitchen-sink.saved.archimate',
@@ -319,7 +319,7 @@ test.afterAll(() => {
   }
   const percent = (value: number) => `${(value * 100).toFixed(2)}%`;
   const lines = [
-    '# The pixel comparison with Archi 5.5',
+    '# The pixel comparison with Archi',
     '',
     '| Model | View | Archi | Ours | Shift | Differing share of the drawing |',
     '| --- | --- | --- | --- | --- | --- |',

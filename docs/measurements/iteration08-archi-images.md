@@ -4,7 +4,7 @@ Every view of the reference models, as the workbench exports it as PNG at 100%, 
 
 ## Setup
 
-- **Archi's images:** `tests/gui/fixtures/archi-5.5/`, made with Archi 5.5.0's command line (`--html.createReport`), at scale 1 with a margin of 10; see its README.
+- **Archi's images:** `tests/gui/fixtures/archi-images/`, made with Archi's command line (`--html.createReport`), at scale 1 with a margin of 10; see its README. Every measurement up to iteration 13 is against the images of Archi 5.5.0, drawn on Windows; Archi 5.12.1 drew them again on 2026-12-29 (#389), at the end of this file.
 - **Ours:** the export of workset 2, made by the workbench of the smoke stack in Chromium (`pnpm compare:archi`, `tests/gui/compare/archi-images.spec.ts`). Each view opens by its link, `#/models/<model>/views/<view>`.
 - **The machine:** the development machine, Windows with Segoe UI, the font that Archi draws views with. On another system the text differs.
 - **The measure:** the share of the drawing that differs.
@@ -457,3 +457,22 @@ Median 3.80%, largest 12.63% (the sketch view, outside the tolerance).
 | formatting | Figures (`id-view-figures`) | 0, 0 | 6.09% |
 | formatting | Labels (`id-view-labels`) | 0, 0 | 5.20% |
 | formatting | Objects (`id-view-objects`) | 0, 0 | 4.36% |
+
+### The images of Archi 5.12.1 (2026-12-29, issue #389)
+
+The reference images are drawn again by the release of Archi that the pinned source is, 5.12.1, on Linux, with Selawik in place of Segoe UI. What the notation draws is now compared with what the same source draws.
+
+This was not a run of `pnpm compare:archi`. Headless Chromium drew every view from its scene, outside the workbench and without a stack, with the same Selawik under the name Segoe UI, and the function of the comparison counted the differences. So the shares are an indication, and the tolerance of 10% stays as it was agreed; which tolerance holds with the new images, and where the comparison runs, is #388.
+
+Median 3.47%, largest 12.35% (the sketch view, outside the tolerance); all others are below 10%, and no image is shifted. The five largest after the sketch view:
+
+| Model | View | Shift | Differing share |
+| --- | --- | --- | ---: |
+| kitchen-sink | Connection appearance (`id-view-connections`) | 0, 0 | 9.03% |
+| kitchen-sink | Appearance (`id-view-appearance`) | 0, 0 | 8.27% |
+| archisurance | Information Structure View (`3821`) | 0, 0 | 7.89% |
+| kitchen-sink | Relationships (`id-view-relationships`) | 0, 0 | 7.30% |
+| formatting | Connections (`id-view-connections`) | 0, 0 | 7.25% |
+
+- **What the images of Archi 5.5 could not settle:** the legend of the Appearance view is drawn by Archi too, with the same entries at the same places; and the realization of the Relationships view whose bendpoint lies inside its source starts at the source's corner, as WebArchi draws it.
+- **What is left** is mostly text: the browser sets the same font a little wider than Archi, so that some labels break into other lines. Beside it, three things differ in the views with formats and relationships, none of which came with the new release: the arrow head of a wide connection is outlined at the width of the connection here and at one pixel by Archi; the strength of an influence, which Archi adds to its label, is missing here; and a line of two pixels lies half a pixel lower here.

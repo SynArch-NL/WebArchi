@@ -3,7 +3,7 @@
 // smoke stack, formats every view through the operations that the properties panel sends
 // (setFormat and setLabelExpression, as one compound per view), exports the model, writes it as
 // formatting.archimate beside the base, and deletes it again. Archi's command line then draws its
-// views (tests/gui/fixtures/archi-5.5/README.md), and `pnpm compare:archi` compares them.
+// views (tests/gui/fixtures/archi-images/README.md), and `pnpm compare:archi` compares them.
 //
 //   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm make:formatting-model'
 //
@@ -71,7 +71,8 @@ const FORMATS = {
     'k-triggering': { font: ARIAL_BOLD_10, fontColor: '#0000ff' },
     'k-flow': { textPosition: 0 },
     'k-access': { textPosition: 2 },
-    // No label offset (textRelativePosition): Archi 5.5, which draws the reference images, has none.
+    // No label offset (textRelativePosition): Archi 5.5, which drew the first images of this model,
+    // had none, and the model has stayed as it was.
     'k-assignment': { nameVisible: false },
     'k-realization': { lineWidth: 3, lineColor: '#808080' },
     'k-junction': { hideJunctionArrows: true },

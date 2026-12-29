@@ -106,8 +106,6 @@ export interface ApplicationElementBase extends ArchimateElementBase {}
 
 export interface TechnologyElementBase extends ArchimateElementBase {}
 
-export interface TechnologyObjectBase extends TechnologyElementBase, PassiveStructureElementBase {}
-
 export interface PhysicalElementBase extends ArchimateElementBase {}
 
 export interface MotivationElementBase extends ArchimateElementBase {}
@@ -117,8 +115,6 @@ export interface ImplementationMigrationElementBase extends ArchimateElementBase
 export interface CompositeElementBase extends ArchimateElementBase {}
 
 export interface BehaviorElementBase extends ArchimateElementBase {}
-
-export interface StrategyBehaviorElementBase extends BehaviorElementBase, StrategyElementBase {}
 
 export interface StructureElementBase extends ArchimateElementBase {}
 
@@ -181,7 +177,7 @@ export interface ApplicationService extends ApplicationElementBase, BehaviorElem
   readonly eClass: 'ApplicationService';
 }
 
-export interface Artifact extends TechnologyObjectBase {
+export interface Artifact extends TechnologyElementBase, PassiveStructureElementBase {
   readonly eClass: 'Artifact';
 }
 
@@ -231,7 +227,7 @@ export interface BusinessService extends BusinessElementBase, BehaviorElementBas
   readonly eClass: 'BusinessService';
 }
 
-export interface Capability extends StrategyBehaviorElementBase {
+export interface Capability extends StrategyElementBase, BehaviorElementBase {
   readonly eClass: 'Capability';
 }
 
@@ -300,7 +296,7 @@ export interface Location extends CompositeElementBase {
   readonly eClass: 'Location';
 }
 
-export interface Material extends PhysicalElementBase, TechnologyObjectBase {
+export interface Material extends PhysicalElementBase, PassiveStructureElementBase {
   readonly eClass: 'Material';
 }
 
@@ -384,7 +380,7 @@ export interface Value extends MotivationElementBase {
   readonly eClass: 'Value';
 }
 
-export interface ValueStream extends StrategyBehaviorElementBase {
+export interface ValueStream extends StrategyElementBase, BehaviorElementBase {
   readonly eClass: 'ValueStream';
 }
 
@@ -1598,7 +1594,6 @@ export type AnyTechnologyElement =
   | Artifact
   | CommunicationNetwork
   | Device
-  | Material
   | Node
   | Path
   | SystemSoftware
@@ -1609,9 +1604,6 @@ export type AnyTechnologyElement =
   | TechnologyInteraction
   | TechnologyProcess
   | TechnologyService;
-
-/** Every concrete class that is or extends `TechnologyObject`. */
-export type AnyTechnologyObject = Artifact | Material;
 
 /** Every concrete class that is or extends `PhysicalElement`. */
 export type AnyPhysicalElement = DistributionNetwork | Equipment | Facility | Material;
@@ -1657,9 +1649,6 @@ export type AnyBehaviorElement =
   | TechnologyService
   | ValueStream
   | WorkPackage;
-
-/** Every concrete class that is or extends `StrategyBehaviorElement`. */
-export type AnyStrategyBehaviorElement = Capability | ValueStream;
 
 /** Every concrete class that is or extends `StructureElement`. */
 export type AnyStructureElement =

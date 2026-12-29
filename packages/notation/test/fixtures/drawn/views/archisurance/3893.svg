@@ -60,7 +60,7 @@
   <g transform="translate(570 210)">
     <rect x="0.5" y="0.5" width="184" height="18" fill="#c4e4b6" stroke="none" stroke-width="1"/>
     <rect x="0.5" y="18.5" width="369" height="111" fill="#dafecb" stroke="#98b18e" stroke-width="1"/>
-    <path d="M 0.5 18.5 L 0.5 0.5 L 183.5 0.5 L 183.5 18.5" fill="none" stroke="#98b18e" stroke-width="1"/>
+    <rect x="0.5" y="0.5" width="184" height="18" fill="none" stroke="#98b18e" stroke-width="1"/>
     <svg x="0" y="-2" width="370" height="130" overflow="hidden">
       <g transform="translate(0 2)">
         <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
@@ -114,7 +114,7 @@
   <g transform="translate(10 90)">
     <rect x="0.5" y="0.5" width="224" height="18" fill="#c4e4b6" stroke="none" stroke-width="1"/>
     <rect x="0.5" y="18.5" width="449" height="401" fill="#dafecb" stroke="#98b18e" stroke-width="1"/>
-    <path d="M 0.5 18.5 L 0.5 0.5 L 223.5 0.5 L 223.5 18.5" fill="none" stroke="#98b18e" stroke-width="1"/>
+    <rect x="0.5" y="0.5" width="224" height="18" fill="none" stroke="#98b18e" stroke-width="1"/>
     <svg x="0" y="-2" width="450" height="420" overflow="hidden">
       <g transform="translate(0 2)">
         <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">

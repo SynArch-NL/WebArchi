@@ -1,5 +1,5 @@
 // Legends: a note with the feature `legend` that lists the concepts of its view. Ported from
-// Archi 5.10 (MIT, THIRD_PARTY_NOTICES.md), com.archimatetool.editor/…/diagram/figures/diagram/:
+// Archi (MIT, THIRD_PARTY_NOTICES.md), com.archimatetool.editor/…/diagram/figures/diagram/:
 //   LegendGraphics.java   update (the entries, their colours, and their order), drawLegend (the
 //                         rows and columns, with their margins), getDefaultSize, drawIcon (the
 //                         origin of each class's icon), and drawSpecializationIcon

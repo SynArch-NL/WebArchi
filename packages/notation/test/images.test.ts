@@ -19,7 +19,13 @@ import {
   type ViewInput,
   type ViewNode,
 } from '../src/index.ts';
-import { fittedImageSize, imageShapes, withImage } from '../src/figure-parts.ts';
+import {
+  fittedImageSize,
+  imageRect,
+  imageShapes,
+  outlineRect,
+  withImage,
+} from '../src/figure-parts.ts';
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 
@@ -81,6 +87,18 @@ describe('where an image goes (IconicDelegate)', () => {
       [50, 70],
       [90, 70],
     ]);
+  });
+
+  it('goes in the bounds less the line, on whole pixels, as Archi 5.12 draws at scale 1', () => {
+    const bounds = at(10, 20, 100, 60);
+    expect([1, 2, 3].map((lineWidth) => imageRect(bounds, lineWidth))).toEqual([
+      at(10, 20, 99, 59),
+      at(11, 21, 98, 58),
+      at(11, 21, 97, 57),
+    ]);
+    // The outline itself covers whole pixels with its middle on half ones.
+    expect(outlineRect(bounds, 3)).toEqual(at(11.5, 21.5, 97, 57));
+    expect(imageRect(bounds, 3, false)).toEqual(bounds);
   });
 
   it('moves by the offset of each side it lies against', () => {

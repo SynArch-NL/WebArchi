@@ -390,43 +390,38 @@ function groupFigure(input: FigureInput, measure: TextMeasure): Figure {
     tabWidth = Math.min(Math.max(tabWidth, textWidth + 8), rect.width);
     tabHeight = Math.max(GROUP_TOPBAR_HEIGHT, lineHeight);
   }
-  const { x, y, width, height } = rect;
   return {
-    shapes: [
-      rectShape(
-        { x, y, width: tabWidth, height: tabHeight },
-        {
-          ...paint(style, darkerColour(style.fillColour)),
-          stroke: 'none',
-        },
-      ),
-      rectShape(
-        { x, y: y + tabHeight, width, height: height - tabHeight },
-        paint(style, style.fillColour),
-      ),
-      pathShape(
-        [
-          'M',
-          x,
-          y + tabHeight,
-          'L',
-          x,
-          y,
-          'L',
-          x + tabWidth - 1,
-          y,
-          'L',
-          x + tabWidth - 1,
-          y + tabHeight,
-        ],
-        paint(style, 'none'),
-      ),
-    ],
+    shapes: tabbedShapes(
+      rect,
+      { width: tabWidth, height: tabHeight },
+      style,
+      darkerColour(style.fillColour),
+    ),
     anchor: { kind: 'orthogonal', corner: NO_CORNER },
     label,
     fidelity: 'archi',
     image: tabImage(bounds, tabHeight),
   };
+}
+
+/**
+ * The shapes of a figure with a tab: the fill of the tab, the box below it, and the outline of the
+ * tab, a rectangle of its own as wide as its fill (since Archi 5.12; before, three of its lines, a
+ * pixel short on the right).
+ */
+function tabbedShapes(
+  rect: Bounds,
+  tab: { readonly width: number; readonly height: number },
+  style: FigureStyle,
+  tabFill = style.fillColour,
+): SvgElement[] {
+  const top = { x: rect.x, y: rect.y, ...tab };
+  const box = { ...rect, y: rect.y + tab.height, height: rect.height - tab.height };
+  return [
+    rectShape(top, { ...paint(style, tabFill), stroke: 'none' }),
+    rectShape(box, paint(style, style.fillColour)),
+    rectShape(top, paint(style, 'none')),
+  ];
 }
 
 /** The image of a figure with a tab: in its bounds, below the tab, after both fills. */
@@ -455,35 +450,8 @@ function groupingFigure(input: FigureInput, measure: TextMeasure): Figure {
     tabWidth = Math.min(Math.max(tabWidth, textWidth + 8), rect.width);
     tabHeight = Math.max(GROUP_TOPBAR_HEIGHT, measure.lineHeight(style.font));
   }
-  const { x, y, width, height } = rect;
   return {
-    shapes: [
-      rectShape(
-        { x, y, width: tabWidth, height: tabHeight },
-        { ...paint(style, style.fillColour), stroke: 'none' },
-      ),
-      rectShape(
-        { x, y: y + tabHeight, width, height: height - tabHeight },
-        paint(style, style.fillColour),
-      ),
-      pathShape(
-        [
-          'M',
-          x,
-          y + tabHeight,
-          'L',
-          x,
-          y,
-          'L',
-          x + tabWidth - 1,
-          y,
-          'L',
-          x + tabWidth - 1,
-          y + tabHeight,
-        ],
-        paint(style, 'none'),
-      ),
-    ],
+    shapes: tabbedShapes(rect, { width: tabWidth, height: tabHeight }, style),
     anchor: { kind: 'orthogonal', corner: NO_CORNER },
     label: groupingTextBox(input, 0),
     fidelity: 'archi',

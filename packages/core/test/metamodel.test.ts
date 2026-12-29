@@ -101,7 +101,10 @@ describe('metamodel classes from archimate.ecore', () => {
     expect(isSubtypeOf('Contract', 'BusinessObject')).toBe(true);
     expect(isSubtypeOf('Contract', 'PassiveStructureElement')).toBe(true);
     expect(isSubtypeOf('Material', 'PhysicalElement')).toBe(true);
-    expect(isSubtypeOf('Material', 'TechnologyObject')).toBe(true);
+    expect(isSubtypeOf('Material', 'PassiveStructureElement')).toBe(true);
+    // Physical alone since Archi 5.11, which dropped TechnologyObject.
+    expect(isSubtypeOf('Material', 'TechnologyElement')).toBe(false);
+    expect(isSubtypeOf('Artifact', 'TechnologyElement')).toBe(true);
     expect(isSubtypeOf('AccessRelationship', 'DependendencyRelationship')).toBe(true);
     expect(isSubtypeOf('Capability', 'BehaviorElement')).toBe(true);
     expect(isSubtypeOf('BusinessActor', 'BusinessActor')).toBe(true);

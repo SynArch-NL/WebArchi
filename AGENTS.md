@@ -235,7 +235,7 @@ Trilibre changes must stay generic and broadly reusable; do not add WebArchi- or
 
 When fixing an issue or bug, always investigate whether the underlying cause also occurs in other parts of the application, mutation paths, read models, import/export paths, or interfaces. Apply the fix application-wide where needed and add targeted regression tests. A local symptom fix is only sufficient once the comparable paths have demonstrably been checked. The scope of a bug's issue therefore names the comparable places that have to change too: a pull request does no more than its issue says.
 
-For every change, check whether it affects existing smoke tests, round-trip tests, GUI tests, the frozen drawings, or the comparison of the views with Archi's images. If so, adjust those tests so they keep working after the intended code change, without reducing their function or coverage. Frozen fixtures and Archi's reference images (`tests/gui/fixtures/archi-5.5/`) are only updated deliberately and reviewably.
+For every change, check whether it affects existing smoke tests, round-trip tests, GUI tests, the frozen drawings, or the comparison of the views with Archi's images. If so, adjust those tests so they keep working after the intended code change, without reducing their function or coverage. Frozen fixtures and Archi's reference images (`tests/gui/fixtures/archi-images/`) are only updated deliberately and reviewably.
 
 What a view draws is compared in these places, and in no other (`docs/testing.md`):
 
