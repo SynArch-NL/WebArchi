@@ -24,8 +24,8 @@
 #   bash scripts/stack-lock.sh --ci            a CI step: the lock is held until the job frees it
 #
 # The holder of a session is scripts/stack-session.mjs, which this script becomes: an interrupted
-# session holds the lock until its command, with the teardown in its EXIT trap, has ended, and every
-# process that they started.
+# session holds the lock until every process that it started has ended and it has removed the smoke
+# stack that it started.
 #
 # STACK_LOCK_DIR names the folder with the lock file. `none` means no lock: nothing else uses these
 # ports. Without a value the script stops, unless the job has a GitHub-hosted runner to itself.

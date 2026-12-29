@@ -17,11 +17,13 @@
 // `installer` with `installer-started` when that is there (the installer started in this start),
 // makes `inspect-fails` from `inspect-fails-after`, and is killed with the signal that `interrupt`
 // names (`TERM`, `INT`), as an update that is interrupted; `compose down` removes the installer's
-// container (issue #401). The switch `app-api` has `docker ps` name a container of the app-api,
-// whose environment holds what the switch `admin-reset` holds for the break-glass, and which
-// `docker restart` restarts with the switch `restarts` only (issue #296). As Compose does for every
-// command, it refuses a `compose` call while a variable that the compose file it is given requires
-// (written `${NAME:?...}`) is unset or empty; Compose itself is never run here.
+// container (issue #401), after the shell script `in-down` when that is there (a removal that hangs,
+// waits, or fails, as the script does), and notes in `order` that it removed the stack (issue #369).
+// The switch `app-api` has `docker ps` name a container of the app-api, whose environment holds what
+// the switch `admin-reset` holds for the break-glass, and which `docker restart` restarts with the
+// switch `restarts` only (issue #296). As Compose does for every command, it refuses a `compose` call
+// while a variable that the compose file it is given requires (written `${NAME:?...}`) is unset or
+// empty; Compose itself is never run here.
 //
 // No test here may reach a real Docker: the stand-in is first on the PATH and is asked before
 // anything runs, and DOCKER_HOST names a socket that does not exist.
@@ -40,6 +42,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -170,7 +173,11 @@ if [ "$1" = compose ]; then
       exit 1
     fi
     if [ "$argument" = down ]; then
+      if [ -f "$dir/in-down" ]; then
+        sh "$dir/in-down" || exit 1
+      fi
       rm -f "$dir/installer"
+      echo removed >> "$dir/order"
       exit 0
     fi
     if [ "$argument" = exec ] && [ -f "$dir/root.pem" ]; then
@@ -302,6 +309,8 @@ describe.runIf(process.platform === 'linux')(
         'installs',
         'nested-down',
         'nested-out',
+        'in-down',
+        'order',
         'app-api',
         'admin-reset',
         'restarts',
@@ -463,22 +472,6 @@ describe.runIf(process.platform === 'linux')(
           timeout: 60_000,
         });
       const synced = () => existsSync(join(cache, 'healthydata'));
-      /** The process group of the session that a test started, which a failed test leaves running. */
-      let group = 0;
-
-      beforeEach(() => {
-        group = 0;
-      });
-      afterEach(() => {
-        try {
-          if (group > 0) {
-            process.kill(-group, 'SIGKILL');
-          }
-        } catch {
-          // The group has ended, as it should.
-        }
-      });
-
       it.each([
         ['preview', 'up'],
         ['preview', 'update'],
@@ -527,36 +520,238 @@ describe.runIf(process.platform === 'linux')(
         expect(synced()).toBe(true);
       });
 
-      it.each(/** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP']))(
-        'a session that %s interrupts takes the smoke stack down',
-        async (signal) => {
+      describe('an interrupted session', () => {
+        // The shell commands below name no path: `stack` runs scripts/stack.mjs, and the others are
+        // in the environment (LOCK, ORDER, and GO, for which a script of the stand-in waits).
+        const LOCK = join(REPO_ROOT, 'scripts/stack-lock.sh');
+        /** The command line of a session: by the script itself, or as it is used, by pnpm. */
+        const session = (commands) => ['bash', LOCK, 'bash', '-c', commands];
+        const byPnpm = (commands) => ['pnpm', 'stack:session', 'bash', '-c', commands];
+        /** The command says itself that it runs, as a signal can miss one that bash still starts. */
+        const RUNNING = 'sh -c "echo ready; exec sleep 60"';
+        const TRAP = 'trap "stack test down" EXIT';
+        const WAIT_FOR_GO = 'until [ -e "$GO" ]; do sleep 0.05; done';
+        /** What happened, in its order: the removals that succeeded, and what a test adds. */
+        const order = () =>
+          existsSync(join(bin, 'order')) ? readFileSync(join(bin, 'order'), 'utf8') : '';
+        /** The removals of the smoke stack that began, whatever became of them. */
+        const removals = () =>
+          composeCalls().filter((call) => /webarchi-smoke .* down --volumes/.test(call)).length;
+        const go = () => writeFileSync(join(cache, 'go'), '');
+
+        beforeEach(() => {
+          expect(safe).toBe(true);
           writeFileSync(join(cache, STACK_LOCK_NAME), '');
-          const down = `"${process.execPath}" "${join(REPO_ROOT, 'scripts/stack.mjs')}" test down`;
-          const session = spawn(
-            'bash',
-            [
-              join(REPO_ROOT, 'scripts/stack-lock.sh'),
-              'bash',
-              '-c',
-              // The command says itself that it runs, as a signal can miss one that bash still starts.
-              `trap '${down}' EXIT; sh -c "echo ready; exec sleep 60"`,
-            ],
-            { env: environment({ STACK_LOCK_DIR: cache }), detached: true },
+          // Both starts of `test up` succeed, and it stops after them.
+          writeFileSync(join(bin, 'root.pem'), ROOT_PEM);
+          writeFileSync(join(bin, 'starts'), '');
+          writeFileSync(
+            join(bin, 'stack'),
+            `#!/bin/sh\nexec '${process.execPath}' '${join(REPO_ROOT, 'scripts/stack.mjs')}' "$@"\n`,
+            { mode: 0o755 },
           );
-          group = session.pid;
+        });
+        afterEach(() => {
+          // What a failed test leaves running: only its own processes name its folder.
+          for (const id of readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+            try {
+              if (readFileSync(`/proc/${id}/environ`, 'utf8').includes(cache)) {
+                process.kill(Number(id), 'SIGKILL');
+              }
+            } catch {
+              // It has ended, or is another user's.
+            }
+          }
+        });
+
+        /** Starts a command in a process group of its own, without waiting for it. */
+        const start = ([command, ...args]) => {
+          const child = spawn(command, args, {
+            cwd: REPO_ROOT,
+            env: environment({
+              STACK_LOCK_DIR: cache,
+              TMPDIR: cache,
+              LOCK,
+              ORDER: join(bin, 'order'),
+              GO: join(cache, 'go'),
+            }),
+            detached: true,
+          });
           let output = '';
-          session.stdout.on('data', (text) => (output += text));
-          session.stderr.on('data', (text) => (output += text));
-          const ended = new Promise((resolve) => session.on('close', resolve));
-          await expect.poll(() => output, { timeout: 20_000 }).toContain('ready');
-          expect(composeCalls()).toEqual([]);
-          process.kill(-group, signal);
-          await ended;
-          expect(output).not.toContain('Run it as');
-          expect(composeCalls()).toHaveLength(1);
-          expect(composeCalls()[0]).toMatch(/ down --volumes --remove-orphans$/);
-        },
-      );
+          child.stdout.on('data', (text) => (output += text));
+          child.stderr.on('data', (text) => (output += text));
+          return {
+            pid: child.pid,
+            output: () => output,
+            says: (text) => expect.poll(() => output, { timeout: 20_000 }).toContain(text),
+            ended: new Promise((resolve) => child.on('close', resolve)),
+          };
+        };
+        /** Starts the session that is the next to get the lock, and waits until it is in line. */
+        const nextInLine = async () => {
+          const next = start(session('echo next >> "$ORDER"'));
+          await next.says('Waiting for the lock');
+          return next;
+        };
+        /**
+         * Sends the signal once to every process group of the session, as a tool or a supervisor
+         * does that stops a job by its tree. A script of pnpm gets it twice then, as pnpm passes it
+         * on as well.
+         */
+        const interrupt = ({ pid }, signal) => {
+          const processes = execFileSync('ps', ['-e', '-o', 'pid=,ppid=,pgid='], {
+            encoding: 'utf8',
+          })
+            .trim()
+            .split('\n')
+            .map((line) => line.trim().split(/\s+/).map(Number));
+          const tree = new Set([pid]);
+          for (let size = 0; size < tree.size;) {
+            size = tree.size;
+            for (const [id, parent] of processes) {
+              if (tree.has(parent)) {
+                tree.add(id);
+              }
+            }
+          }
+          for (const group of new Set(processes.filter(([id]) => tree.has(id)).map((p) => p[2]))) {
+            try {
+              process.kill(-group, signal);
+            } catch {
+              // It ended at the signal to another one.
+            }
+          }
+        };
+
+        /** Waits until what happened is this, and nothing else. */
+        const happens = (text) => expect.poll(order, { timeout: 20_000 }).toBe(text);
+
+        const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+        it.each(signals)('by %s removes the smoke stack that it started, once', async (signal) => {
+          const held = start(byPnpm(`stack test up; ${RUNNING}`));
+          await held.says('\nready\n');
+          expect(removals()).toBe(0);
+          const next = await nextInLine();
+          interrupt(held, signal);
+          expect(await next.ended).toBe(0);
+          expect(order()).toBe('removed\nnext\n');
+          expect(removals()).toBe(1);
+        });
+
+        it.each(signals)(
+          'by %s removes it whatever becomes of the teardown in its trap',
+          async (signal) => {
+            const held = start(byPnpm(`${TRAP}; stack test up; ${RUNNING}`));
+            await held.says('\nready\n');
+            const next = await nextInLine();
+            interrupt(held, signal);
+            expect(await next.ended).toBe(0);
+            // The trap's own removal may be done, cut off, or never begun.
+            expect(order()).toMatch(/^(removed\n){1,2}next\n$/);
+          },
+        );
+
+        it.each(signals)('by %s during its teardown finishes it', async (signal) => {
+          writeFileSync(join(bin, 'in-down'), 'rm "$0"; echo "cut off" >> "$ORDER"; sleep 60');
+          const held = start(session(`${TRAP}; stack test up; true`));
+          await happens('cut off\n');
+          const next = await nextInLine();
+          interrupt(held, signal);
+          expect(await next.ended).toBe(0);
+          expect(order()).toBe('cut off\nremoved\nnext\n');
+        });
+
+        it('by the closing of its terminal removes it', async () => {
+          const inTerminal =
+            'bash "$LOCK" bash -c \'stack test up; echo ready >> "$ORDER"; exec sleep 60\'';
+          const terminal = start(['script', '--quiet', '--command', inTerminal, '/dev/null']);
+          await happens('ready\n');
+          const next = await nextInLine();
+          process.kill(terminal.pid, 'SIGKILL');
+          expect(await next.ended).toBe(0);
+          expect(order()).toBe('ready\nremoved\nnext\n');
+        });
+
+        it('waits for a start that is slow to stop, and removes what it still started', async () => {
+          writeFileSync(
+            join(bin, 'nested-down'),
+            `trap "" TERM; echo starting >> "$ORDER"; ${WAIT_FOR_GO}; echo started >> "$ORDER"`,
+          );
+          const held = start(session(`${TRAP}; stack test up; true`));
+          await happens('starting\n');
+          const next = await nextInLine();
+          interrupt(held, 'SIGTERM');
+          // The trap is done, but the start is not.
+          await happens('starting\nremoved\n');
+          go();
+          expect(await next.ended).toBe(0);
+          expect(order()).toBe('starting\nremoved\nstarted\nremoved\nnext\n');
+        });
+
+        it('tries the removal again when further signals cut it off', async () => {
+          writeFileSync(
+            join(bin, 'in-down'),
+            'echo "cut off" >> "$ORDER"; [ "$(wc -l < "$ORDER")" -lt 2 ] || rm "$0"; sleep 60',
+          );
+          const held = start(session(`stack test up; ${RUNNING}`));
+          await held.says('\nready\n');
+          const next = await nextInLine();
+          interrupt(held, 'SIGTERM');
+          await happens('cut off\n');
+          interrupt(held, 'SIGTERM');
+          await happens('cut off\ncut off\n');
+          interrupt(held, 'SIGTERM');
+          expect(await next.ended).toBe(0);
+          expect(order()).toBe('cut off\ncut off\nremoved\nnext\n');
+        });
+
+        it('says how to remove the stack when it cannot, and then frees the lock', async () => {
+          writeFileSync(join(bin, 'in-down'), 'echo failed >> "$ORDER"; exit 1');
+          const held = start(session(`stack test up; ${RUNNING}`));
+          await held.says('\nready\n');
+          const next = await nextInLine();
+          interrupt(held, 'SIGTERM');
+          expect(await held.ended).toBe(143);
+          expect(held.output()).toMatch(
+            /could not remove the smoke stack\. Run: pnpm stack:session pnpm stack:test:down\n$/,
+          );
+          expect(await next.ended).toBe(0);
+          expect(order()).toBe('failed\nfailed\nfailed\nnext\n');
+        });
+
+        it('that is killed while it removes the stack keeps the lock over that removal', async () => {
+          writeFileSync(join(bin, 'in-down'), `echo begun >> "$ORDER"; ${WAIT_FOR_GO}`);
+          const held = start(session(`stack test up; ${RUNNING}`));
+          await held.says('\nready\n');
+          const next = await nextInLine();
+          interrupt(held, 'SIGTERM');
+          await happens('begun\n');
+          // The whole process group, as pnpm does at a third signal.
+          process.kill(-held.pid, 'SIGKILL');
+          await held.ended;
+          // Time for the next one to start, which it must not.
+          await sleep(500);
+          expect(order()).toBe('begun\n');
+          go();
+          expect(await next.ended).toBe(0);
+          expect(order()).toBe('begun\nremoved\nnext\n');
+        });
+
+        it('leaves a smoke stack that another session started', async () => {
+          // A session that ends by itself leaves the stack to who started it.
+          const earlier = start(session(`stack test up; true`));
+          expect(await earlier.ended).toBe(0);
+          expect(readdirSync(cache).filter((name) => name.includes('smoke-started'))).toEqual([]);
+          previewFiles();
+          const held = start(session(`stack preview up; ${RUNNING}`));
+          await held.says('\nready\n');
+          expect(composeCalls().at(-1)).toContain('webarchi-preview');
+          interrupt(held, 'SIGTERM');
+          expect(await held.ended).toBe(143);
+          expect(removals()).toBe(0);
+        });
+      });
     });
 
     describe('stop, down and destroy', () => {

@@ -72,7 +72,8 @@ describe('the paths with the check', () => {
 describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', { timeout: 30_000 }, () => {
   const SCRIPT = join(REPO_ROOT, 'scripts/stack-lock.sh');
   /** Runs the check by itself, in the environment that it was given. */
-  const CHECK = `'${process.execPath}' '${join(REPO_ROOT, 'scripts/lib/require-stack-lock.mjs')}'`;
+  const CHECKER = [process.execPath, join(REPO_ROOT, 'scripts/lib/require-stack-lock.mjs')];
+  const CHECK = `'${CHECKER.join("' '")}'`;
   let directory = '';
   let file = '';
   /** @type {number[]} */
@@ -210,7 +211,7 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', { timeout:
 
   it('a folder relative to the caller holds for a command in another folder', () => {
     writeFileSync(file, '');
-    const result = spawnSync('bash', [SCRIPT, 'bash', '-c', `cd / && ${CHECK}`], {
+    const result = spawnSync('bash', [SCRIPT, 'bash', '-c', 'cd / && "$0" "$1"', ...CHECKER], {
       cwd: directory,
       env: { PATH: process.env.PATH, STACK_LOCK_DIR: '.' },
       encoding: 'utf8',
@@ -452,13 +453,12 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', { timeout:
       hanging.interrupt('SIGTERM');
       await expect
         .poll(lastWords, { timeout: 10_000 })
-        .toMatch(/still held, .* still run: \d+ \(bash -c .*\), \d+ \(sleep 50\)\. If /);
+        .toMatch(/still held, .* still run: \d+ \(bash -c .*\), \d+ \(sleep 50\)\. End /);
       // bash ends at a signal during its trap, and what the trap started goes on.
       hanging.interrupt('SIGTERM');
       await expect
         .poll(lastWords, { timeout: 10_000 })
-        .toMatch(/still held, .* still run: \d+ \(sleep 50\)\. If /);
-      expect(lastWords()).toContain('pnpm stack:session pnpm stack:test:down');
+        .toMatch(/still held, .* still run: \d+ \(sleep 50\)\. End /);
       expect(free()).toBe(false);
     });
   });

@@ -138,7 +138,7 @@ import {
 } from './lib/production.mjs';
 import { productionSettings } from './lib/production-settings.mjs';
 import { NEW_SECRET_FLAG, newSecretFlags } from './lib/secret-file.mjs';
-import { requireStackLock, requireStackLockWhereSet } from './lib/stack-lock.mjs';
+import { noteSmokeStart, requireStackLock, requireStackLockWhereSet } from './lib/stack-lock.mjs';
 import {
   UNKNOWN_HEALTHYDATA_REVISION,
   generatedSecretsEnv,
@@ -488,6 +488,9 @@ async function up(prepared = prepareStart()) {
   // while this update runs (issue #401).
   const noted = notePending({ cacheDir: CACHE_DIR, stackName, profile, source });
   const build = prepared.built ? '--no-build' : '--build';
+  if (stackName === 'test') {
+    noteSmokeStart();
+  }
   try {
     const fingerprint = startCa(env, build);
     if (persistent) {

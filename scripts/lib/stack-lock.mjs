@@ -2,10 +2,13 @@
 // Trilibre, or reaches the smoke stack's ports: it stops unless the lock of scripts/stack-lock.sh is
 // held, by a process that still runs (docs/testing.md, "CI").
 
-import { statSync } from 'node:fs';
+import { statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const STACK_LOCK_NAME = 'webarchi.lock';
+
+/** Names the file with which a start of the smoke stack tells its session that it began. */
+export const SMOKE_NOTE_VARIABLE = 'STACK_SESSION_SMOKE_NOTE';
 
 /**
  * Whether the process that STACK_LOCK_PID names holds the lock: it has the lock file open as its
@@ -59,5 +62,17 @@ export function requireStackLock(env = process.env) {
 export function requireStackLockWhereSet(env = process.env) {
   if (env.STACK_LOCK_DIR) {
     requireStackLock(env);
+  }
+}
+
+/**
+ * Tells the session that this runs in that it starts the smoke stack, before anything of it starts:
+ * the session removes the stack itself when it is interrupted (scripts/lib/stack-session.mjs). A CI
+ * job, which removes the stack in a step of its own, and a run without a lock have no such session.
+ */
+export function noteSmokeStart(env = process.env) {
+  const note = env[SMOKE_NOTE_VARIABLE];
+  if (note) {
+    writeFileSync(note, '');
   }
 }
