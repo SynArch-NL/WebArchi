@@ -35,6 +35,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
+import { KEPT_AS, KEPT_IN } from '../../tests/gui/compare/kept.ts';
 import { REPO_ROOT } from './healthydata.mjs';
 
 /**
@@ -211,7 +212,8 @@ describe('the lock of the jobs', () => {
     const checks = order('checks');
     expect(checks.indexOf(WAIT)).toBeLessThan(checks.indexOf('pnpm test'));
     expect(checks.indexOf(WAIT)).toBeLessThan(checks.indexOf('pnpm test:performance'));
-    expect(checks.indexOf('pnpm build')).toBeLessThan(checks.indexOf(RELEASE));
+    expect(checks.indexOf('pnpm compare:archi')).toBeLessThan(checks.indexOf(RELEASE));
+    expect(checks.indexOf('pnpm build')).toBeLessThan(checks.indexOf('pnpm compare:archi'));
     const smoke = order('integration-smoke');
     expect(smoke.indexOf(WAIT)).toBeLessThan(smoke.indexOf('Start smoke stack'));
     expect(smoke.indexOf('Stop smoke stack')).toBeLessThan(smoke.indexOf(RELEASE));
@@ -461,6 +463,7 @@ describe('what the jobs check', () => {
   /** @type {Record<string, string>} */
   const scripts = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).scripts;
   const INSTALL = 'pnpm install --frozen-lockfile';
+  const INSTALL_BROWSER = 'pnpm --filter @webarchi/gui-tests exec playwright install chromium';
 
   /**
    * The project steps of a job in three parts: the checkout, which is first; the setup, of which
@@ -477,7 +480,7 @@ describe('what the jobs check', () => {
     return { before: steps.slice(1, install), after: steps.slice(install + 1) };
   }
 
-  it('runs the commands of `pnpm check` in the checks job, and then the build: no more, no fewer, in its order', () => {
+  it("runs the commands of `pnpm check` in the checks job, then the build and the comparison with Archi's images: no more, no fewer, in its order", () => {
     const commands = (scripts.check ?? '').split(' && ');
     expect(commands).toContain('pnpm docs:check');
     expect(commands).toContain('pnpm typecheck');
@@ -485,11 +488,27 @@ describe('what the jobs check', () => {
     const { before, after } = parts('checks');
     // Between the checkout and the installation: the setup of Node and pnpm, and nothing else.
     expect(before.filter((step) => !isSetupStep(step))).toEqual([]);
-    // Behind the installation: the commands of `pnpm check` and the build, each a step that is its
-    // command and nothing else. Compared as whole steps, so that a step that only carries the name
-    // of a command, or a command with a key beside it, is not one of them.
-    expect(after).toEqual([...commands, 'pnpm build'].map((run) => ({ run })));
-    for (const command of [...commands, 'pnpm build']) {
+    // Behind the installation: the commands of `pnpm check`, the build, and the comparison with
+    // Archi's images (#388), each a step that is its command and nothing else, and before the last
+    // the browser that it needs. Compared as whole steps, so that a step that only carries the name
+    // of a command, or a command with a key beside it, is not one of them. Last, the evidence of a
+    // comparison that failed: the images of the views that it named, whose folder the comparison says.
+    expect(after).toEqual([
+      ...[...commands, 'pnpm build'].map((run) => ({ run })),
+      { name: 'Install the browser of the comparison with Archi', run: INSTALL_BROWSER },
+      { run: 'pnpm compare:archi', id: 'compare-archi' },
+      {
+        name: "Keep the images of the views that differ from Archi's",
+        if: "failure() && steps.compare-archi.outcome == 'failure'",
+        uses: expect.stringMatching(/^actions\/upload-artifact@/),
+        with: {
+          name: KEPT_AS,
+          path: KEPT_IN,
+          'if-no-files-found': 'warn',
+        },
+      },
+    ]);
+    for (const command of [...commands, 'pnpm build', 'pnpm compare:archi']) {
       expect(scripts[command.replace(/^pnpm /, '')], command).toBeDefined();
     }
   });
@@ -515,9 +534,7 @@ describe('what the jobs check', () => {
     const command = (name) => steps.find((step) => step.name === name)?.run;
     expect(command('Start smoke stack')).toBe(scripts['stack:test:up']);
     expect(command('Run smoke suite')).toBe(scripts['smoke:integration']);
-    expect(command('Install the browser of the GUI tests')).toBe(
-      'pnpm --filter @webarchi/gui-tests exec playwright install chromium',
-    );
+    expect(command('Install the browser of the GUI tests')).toBe(INSTALL_BROWSER);
     expect(command('Run GUI tests')).toBe('pnpm test:gui');
     expect(scripts['test:gui']).toBe('pnpm --filter @webarchi/gui-tests test:gui');
     expect(command('Stop smoke stack')).toBe(scripts['stack:test:down']);
@@ -725,6 +742,12 @@ describe('what the workflow, a job, and a step may hold', () => {
         ref: 'main',
         path: '.cache/healthydata',
       },
+      // The images of the comparison with Archi's that failed, and nothing else.
+      "checks: Keep the images of the views that differ from Archi's": {
+        name: KEPT_AS,
+        path: KEPT_IN,
+        'if-no-files-found': 'warn',
+      },
       'integration-smoke: Keep smoke evidence': {
         name: 'smoke-evidence',
         path: 'test-results/',
@@ -808,6 +831,8 @@ describe('what may be skipped or may fail', () => {
       // The second audit, so that a finding of the first one does not hide its own.
       'dependency-audit: pnpm images:check': '!cancelled()',
       // What ends a job: the evidence and the stack. No step that checks anything.
+      "checks: Keep the images of the views that differ from Archi's":
+        "failure() && steps.compare-archi.outcome == 'failure'",
       'integration-smoke: Collect container logs': 'failure()',
       'integration-smoke: Keep smoke evidence': 'always()',
       'integration-smoke: Stop smoke stack':

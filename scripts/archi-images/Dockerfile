@@ -1,8 +1,8 @@
 # Draws every view of the reference models with Archi itself, on its Linux build and without a
 # display (issue #389). `pnpm make:archi-images` (scripts/make-archi-images.mjs) makes the build
 # context: this folder, the models in models/, and the font Selawik in fonts/. The last stage holds
-# only the images, which `docker build --output` writes to a folder: nothing is run and no image or
-# container stays behind.
+# only the images and the Liberation that they were drawn in, which `docker build --output` writes to
+# a folder: nothing is run and no image or container stays behind.
 FROM ubuntu:24.04 AS archi
 # The release that the pinned source (archi-master/) is: scripts/lib/archi-images.test.mjs fails
 # when the two differ. The checksum is the one that Archi publishes beside the download
@@ -28,4 +28,5 @@ USER archi
 RUN sh /usr/local/bin/draw.sh
 
 FROM scratch
-COPY --from=drawn /images /
+COPY --from=drawn /images /images
+COPY --from=drawn /usr/share/fonts/truetype/liberation /liberation

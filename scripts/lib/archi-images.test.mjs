@@ -13,16 +13,19 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   archiReleaseOf,
   buildFiles,
+  facesToReplace,
   IMAGES_FOLDER,
   imagesNow,
   imagesOf,
   makeBuildContext,
+  packagedFonts,
   pinnedArchiRelease,
   RECORD_FILE,
   REFERENCE_MODELS,
   replaceImages,
   sourcesNow,
 } from './archi-images.mjs';
+import { REPO_ROOT } from './healthydata.mjs';
 
 /** @type {import('./archi-images.mjs').DrawnFrom} */
 const record = JSON.parse(readFileSync(RECORD_FILE, 'utf8'));
@@ -41,6 +44,12 @@ describe("Archi's images of the reference models", () => {
 
   it('is drawn from the models, the recipe, and the fonts as they are', () => {
     const { archi, files } = sourcesNow();
+    // Every font that the browser of the comparison gets (tests/gui/compare/fonts.conf).
+    const folder = 'tests/gui/fixtures/fonts';
+    const fonts = readdirSync(join(REPO_ROOT, folder)).flatMap((family) =>
+      readdirSync(join(REPO_ROOT, folder, family)).map((file) => `${folder}/${family}/${file}`),
+    );
+    expect(Object.keys(files)).toEqual(expect.arrayContaining(fonts));
     expect(record.files, DRAW_AGAIN).toEqual(files);
     expect(record.archi, DRAW_AGAIN).toBe(archi);
   });
@@ -122,12 +131,27 @@ describe('drawing the images again', () => {
     expect(stored()).toEqual(before);
   });
 
-  it('gives the build the files that the record names, and no other', () => {
+  it('names the faces that the images were drawn in and the repository has otherwise', () => {
+    write({
+      ...{ 'stored/LICENSE.txt': 'text', 'stored/a.ttf': 'a', 'stored/b.ttf': 'b' },
+      ...{ 'package/a.ttf': 'a', 'package/b.ttf': 'B', 'package/c.ttf': 'c' },
+    });
+    const faces = () => facesToReplace(join(folder, 'package'), join(folder, 'stored'));
+    expect(faces()).toEqual([
+      { face: 'b.ttf', from: join(folder, 'package/b.ttf'), to: join(folder, 'stored/b.ttf') },
+    ]);
+    write({ 'stored/d.ttf': 'd' });
+    expect(faces).toThrow('The package of the build has no d.ttf');
+  });
+
+  it('gives the build the files that the record names, but the fonts that it takes from a package', () => {
     makeBuildContext(folder);
     const places = readdirSync(folder, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
       .map((entry) => join(entry.parentPath, entry.name).slice(folder.length + 1));
     expect(places.sort()).toEqual(Object.keys(buildFiles()).sort());
-    expect(Object.values(buildFiles()).sort()).toEqual(Object.keys(record.files).sort());
+    expect([...Object.values(buildFiles()), ...packagedFonts()].sort()).toEqual(
+      Object.keys(record.files).sort(),
+    );
   });
 });

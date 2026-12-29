@@ -141,6 +141,22 @@ jobs:
       - run: pnpm test:performance
       - run: pnpm build
 
+      # The views of the reference models against the images that Archi drew of them, in Playwright's
+      # own Chromium and without a stack (docs/testing.md, "Pixel comparison with Archi").
+      - name: Install the browser of the comparison with Archi
+        run: pnpm --filter @webarchi/gui-tests exec playwright install chromium
+      - run: pnpm compare:archi
+        id: compare-archi
+      # The folder holds the images of the views that failed and nothing else, all of them drawings of
+      # the reference models of the repository. An error before any view fails leaves none.
+      - name: Keep the images of the views that differ from Archi's
+        if: failure() && steps.compare-archi.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archi-comparison
+          path: test-results/archi-images/
+          if-no-files-found: warn
+
       - name: Release the repository's lock
         if: always()
         run: |
