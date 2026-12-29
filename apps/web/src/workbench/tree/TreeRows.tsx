@@ -136,8 +136,8 @@ export interface TreeState {
   readonly serial: number;
   /** Whether the user did not make the last change of the selection, as `select` has it. */
   readonly kept?: boolean | undefined;
-  /** Whether that is what is left once items left the model. */
-  readonly pruned?: boolean;
+  /** The items that left the model, when that is what is left without them. */
+  readonly gone?: ReadonlySet<string>;
 }
 
 /** How the focus moved last: by a key without Shift, Ctrl, or Meta, which selects, or not. */
@@ -208,7 +208,7 @@ export function useTreeState(initial: string | null, selectInitial: boolean) {
             current.focus !== null && kept.includes(current.focus)
               ? current.focus
               : (kept[0] ?? null);
-          return { focus, selected: kept, serial: current.serial + 1, kept: true, pruned: true };
+          return { focus, selected: kept, serial: current.serial + 1, kept: true, gone: removed };
         }
         const [first] = current.selected;
         const parent = (first === undefined ? undefined : fallback(first)) ?? MODEL_ITEM;
@@ -217,7 +217,7 @@ export function useTreeState(initial: string | null, selectInitial: boolean) {
           selected: [parent],
           serial: current.serial + 1,
           kept: true,
-          pruned: true,
+          gone: removed,
         };
       });
     },
@@ -262,8 +262,12 @@ function inTreeOrder(tree: TreeInstance<TreeItem>, ids: readonly string[]): stri
  * the rows selected, before the browser takes any input: a selection made after that, such as a
  * right click on a view's background, comes after it and is not taken back by it (#478). Nor does a
  * selection that the app made, as of a new object, take back one made elsewhere while its data was read
- * (#602). What is left once items left the model it tells only while the workbench still has the selection
- * of the tree, as the user may have selected something in a view since, and be typing there (#623).
+ * (#602).
+ *
+ * A selection of a view stays the view's (#623), as the user may be typing for it. The linked tree that
+ * follows it does not tell the workbench that it did (Archi: TreeSelectionSynchroniser's `isSelecting`).
+ * What is left once items left the model the tree tells only while the workbench shows one of those, by
+ * whatever panel, and not in a view, which tells that itself.
  */
 export function useSelection(
   tree: TreeInstance<TreeItem>,
@@ -272,8 +276,6 @@ export function useSelection(
 ): void {
   const { select, selection: ofWorkbench } = useWorkbench();
   const handled = useRef(0);
-  /** What the tree selected in the workbench last. */
-  const given = useRef<readonly Selected[]>(undefined);
   const data = inTreeOrder(tree, state.selected).map((id) =>
     tree.getItemInstance(id).getItemData(),
   );
@@ -289,7 +291,7 @@ export function useSelection(
     undefined,
   );
   useLayoutEffect(() => {
-    const { serial, kept } = state;
+    const { serial, kept, gone } = state;
     if (serial === handled.current) {
       return;
     }
@@ -303,11 +305,16 @@ export function useSelection(
     if (kept === true && waited.current?.serial === serial && waited.current.wentOn()) {
       return;
     }
-    if (state.pruned === true && ofWorkbench !== given.current) {
-      return;
+    const followed = selection.every(({ id }) =>
+      ofWorkbench.some((each) => each.component !== undefined && each.id === id),
+    );
+    if (
+      gone === undefined
+        ? kept !== true || !followed
+        : ofWorkbench.some(({ id, component }) => component === undefined && gone.has(id))
+    ) {
+      select(selection, kept);
     }
-    given.current = selection;
-    select(selection, kept);
     const [first] = data;
     if (first !== undefined) {
       onSelect?.(first);

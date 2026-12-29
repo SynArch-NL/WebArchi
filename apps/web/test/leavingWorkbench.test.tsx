@@ -8,7 +8,7 @@
 // The rule itself is held by leaving.test.tsx.
 
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import type { Operation } from '@webarchi/app-api-client';
+import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -31,6 +31,7 @@ import {
   storedUnread,
   tellChange,
   THIRD,
+  types,
   undo,
   useLayeredView,
 } from './layeredView.tsx';
@@ -81,6 +82,29 @@ function deletedInTree(deleted: string) {
 const type = (field: HTMLElement, value: string) => {
   field.focus();
   fireEvent.input(field, { target: { value } });
+};
+/** The folder of the actors open in the model tree. */
+async function openActors() {
+  await open('Business');
+  await open('Actors');
+  await waitFor(() => {
+    expect(row('Client')).toBeTruthy();
+  });
+}
+const link = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Link to Editor' }));
+};
+/** The figure of Client in the view. */
+const CLIENTS = '4071';
+/** Presses the figure of Client, which the linked tree follows. */
+const followed = async (linked = true) => {
+  click(CLIENTS);
+  if (linked) {
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+  }
+  await readsSettled();
 };
 const singles = (stored: StoredView) =>
   stored.sent.flatMap((each): readonly Operation[] =>
@@ -201,14 +225,6 @@ describe('what is typed in the Properties while another tab deletes what is sele
 describe('what is typed in the Properties while the selection changes by itself (#571)', () => {
   const HALF = 'Half a na';
   const TOLD = [dropped(`Name "${HALF}"`)];
-  /** The folder of the actors open in the model tree. */
-  async function openActors() {
-    await open('Business');
-    await open('Actors');
-    await waitFor(() => {
-      expect(row('Client')).toBeTruthy();
-    });
-  }
   /** Types in the field of the name, once the panel is that of what is selected now. */
   async function typeName(text = HALF, read = readsSettled) {
     await read();
@@ -222,10 +238,6 @@ describe('what is typed in the Properties while the selection changes by itself 
     expect(field.value).toBe(HALF);
   };
   const renames = (stored: StoredView) => singles(stored).filter(({ type }) => type === 'rename');
-  const link = () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Link to Editor' }));
-  };
-
   it.each([
     {
       by: 'a click',
@@ -276,21 +288,17 @@ describe('what is typed in the Properties while the selection changes by itself 
 
   it.each([
     { left: 'another figure', figures: FIRST, linked: false },
-    { left: 'its own figure', figures: '4071', linked: false },
-    { left: 'its own figure, which the linked tree followed', figures: '4071', linked: true },
+    { left: 'its own figure', figures: CLIENTS, linked: false },
+    { left: 'its own figure, selected with it by the link,', figures: CLIENTS, linked: true },
   ])('stays for the concept of the tree when $left leaves the view (#623)', async (each) => {
     const stored = await openView();
     await openActors();
     if (each.linked) {
       link();
-      click(each.figures);
-      await waitFor(() => {
-        expect(row('Client').getAttribute('aria-selected')).toBe('true');
-      });
     } else {
       await select(each.figures);
-      fireEvent.click(row('Client'));
     }
+    fireEvent.click(row('Client'));
     const field = await typeName();
     await takenOut(stored, each.figures);
     goesOn(field);
@@ -306,6 +314,24 @@ describe('what is typed in the Properties while the selection changes by itself 
     expect(renames(stored)).toMatchObject([{ name: HALF, target: { id: '1337' } }]);
     expect(notices()).not.toEqual(expect.arrayContaining(TOLD));
   });
+
+  it.each([{ linked: false }, { linked: true }])(
+    'is given up when the figure of its concept leaves the view that it was selected in (linked: $linked, #623)',
+    async ({ linked }) => {
+      const stored = await openView();
+      await openActors();
+      if (linked) {
+        link();
+      }
+      await followed(linked);
+      const field = await typeName();
+      await takenOut(stored, CLIENTS);
+      await screen.findByRole('heading', { name: 'Layered View' });
+      expect(field.isConnected).toBe(false);
+      expect(stored.sent).toEqual([]);
+      expect(notices()).toEqual(TOLD);
+    },
+  );
 
   it('stays for the figure of the view when the concept that was selected in the tree goes (#623)', async () => {
     const stored = await openView();
@@ -548,6 +574,143 @@ describe('what is typed in the Properties while the selection changes by itself 
     expect(stored.sent).toEqual([]);
     const label = each.name.replace(/^Choose |:$/g, '');
     expect(notices()).toEqual([dropped(`${label} "${each.text}"`)]);
+  });
+});
+
+describe('what the workbench has selected once what a view or the tree had selected is gone (#623)', () => {
+  /** The concepts that the dry run of a delete names, for which the question comes. */
+  function deletesAsked() {
+    const asked: Operation[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { operation, dryRun } = (await request.clone().json()) as OperationRequest;
+        if (dryRun === true) {
+          asked.push(operation);
+        }
+        // The stored view answers it.
+        return undefined;
+      }),
+    );
+    return asked;
+  }
+  const press = async (key: string, shiftKey = false) => {
+    act(() => {
+      fireEvent.keyDown(host(), { key, shiftKey });
+    });
+    await readsSettled();
+  };
+  const HANDLES = 8;
+  const handles = () => host().querySelectorAll('[data-handle]').length;
+  const heading = (name: string | RegExp) => screen.findByRole('heading', { name });
+
+  it.each([
+    { by: 'the view, which the linked tree followed', linked: true, tree: false },
+    { by: 'the tree, which the linked view followed', linked: true, tree: true },
+    { by: 'the view, and its concept by the tree then', linked: false, tree: true },
+  ])('Delete from Model takes nothing after Delete from View: by $by', async ({ linked, tree }) => {
+    const stored = await openView();
+    await openActors();
+    const asked = deletesAsked();
+    if (linked) {
+      link();
+    }
+    if (!linked || !tree) {
+      await followed(linked);
+    }
+    if (tree) {
+      fireEvent.click(row('Client'));
+      await readsSettled();
+    }
+    expect(handles()).toBe(HANDLES);
+    await press('Delete');
+    expect(types(stored)).toEqual(['delete']);
+    expect(handles()).toBe(0);
+    await press('Delete', true);
+    expect(asked).toEqual([]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('Delete from Model in a view takes the concept of the view, and not that of the tree', async () => {
+    await openView();
+    await openActors();
+    const asked = deletesAsked();
+    await select(FIRST);
+    fireEvent.click(row('Client'));
+    await readsSettled();
+    await press('Delete', true);
+    await screen.findByRole('dialog');
+    expect(asked).toMatchObject([{ targets: [{ target: { kind: 'concept', id: '1226' } }] }]);
+  });
+
+  it('the figure stays selected with its own properties when the linked tree follows it', async () => {
+    await openView();
+    await openActors();
+    link();
+    await followed();
+    expect(await screen.findByRole('tab', { name: 'Appearance' })).toBeTruthy();
+    point('pointerdown', { ...pointIn(FIRST), shiftKey: true });
+    point('pointerup', { ...pointIn(FIRST), shiftKey: true });
+    await readsSettled();
+    await heading('(Multiple Selection)');
+    expect(row('Client').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('is the view when another tab deletes the concept in a folder that is closed again', async () => {
+    const stored = await openView();
+    await openActors();
+    link();
+    await followed();
+    fireEvent.doubleClick(row('Actors'));
+    await waitFor(() => {
+      expect(() => row('Client')).toThrow();
+    });
+    server.use(
+      http.get(
+        '*/api/models/:modelId/concepts/1337',
+        () => new HttpResponse(null, { status: 404 }),
+      ),
+    );
+    await takenOut(stored, CLIENTS);
+    await heading('Layered View');
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+  });
+
+  it('is in the linked view what the tree selects, once Undo brought its figure back', async () => {
+    const stored = await openView();
+    await openActors();
+    link();
+    await followed();
+    await press('Delete');
+    await storedAndRead(stored, undo);
+    expect(figure(CLIENTS)).not.toBeNull();
+    expect(handles()).toBe(0);
+    fireEvent.click(row('Client'));
+    await waitFor(() => {
+      expect(handles()).toBe(HANDLES);
+    });
+  });
+
+  it('is the folder when what goes was selected in the filtered tree too', async () => {
+    await openView();
+    await openActors();
+    fireEvent.click(row('Customer'));
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'customer' } });
+    // The whole tree stays behind the filtered one.
+    const [, filtered] = await waitFor(() => {
+      const trees = document.querySelectorAll('[role="tree"]');
+      expect(trees).toHaveLength(2);
+      return trees;
+    });
+    fireEvent.click(filtered?.querySelector('[title="Customer"]') ?? document.body);
+    await readsSettled();
+    server.use(
+      http.get('*/api/models/:modelId/concepts/521', () => new HttpResponse(null, { status: 404 })),
+    );
+    deletedInTree('Customer');
+    await heading('Actors');
+    await readsSettled();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
   });
 });
 

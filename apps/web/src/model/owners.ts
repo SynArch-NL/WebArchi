@@ -5,9 +5,11 @@
 
 import { queryOptions, useQueries, type UseQueryOptions } from '@tanstack/react-query';
 import { componentIn, targetOf, type Owner } from '@webarchi/editing';
+import { useRef } from 'react';
 
 import { panelReads } from '../api/panelReads.ts';
 import { conceptQuery, folderQuery, modelQuery, viewQuery } from '../api/queries.ts';
+import { sameTarget } from './propertyEdits.ts';
 import type { SelectedObject } from './selected.ts';
 
 const textOf = (object: Record<string, unknown>, key: string): string => {
@@ -92,21 +94,35 @@ export type Owners =
   | { readonly status: 'error'; readonly message: string }
   | {
       readonly status: 'success';
-      readonly owners: Owner[];
+      readonly owners: readonly Owner[];
       readonly unanswered: readonly Error[];
     };
 
-/** The objects of the selection whose properties the table shows, as they were read. */
+/**
+ * The objects of the selection whose properties the table shows, as they were read. Several are read
+ * again one after the other: until the last of them is, the table stays as it was, and does not show
+ * between them what they have in common for a moment, as without a name that an edit gave them all (#623).
+ */
 export function useOwners(input: OwnersInput): Owners {
   const { modelId, selection } = input;
   const objects = selection.filter((each) => targetOf(each) !== undefined);
   const results = useQueries({ queries: objects.map((each) => ownerQuery(modelId, each)) });
+  const together = useRef<readonly Owner[]>([]);
   const { failed, unanswered } = panelReads(...results);
   if (failed !== undefined) {
     return { status: 'error', message: failed.message };
   }
   const owners = results.flatMap((result) => (result.data === undefined ? [] : [result.data]));
-  return owners.length === objects.length && owners.length > 0
-    ? { status: 'success', owners, unanswered }
-    : { status: 'pending' };
+  if (owners.length !== objects.length || owners.length === 0) {
+    return { status: 'pending' };
+  }
+  const { current: before } = together;
+  const shown =
+    results.some(({ isFetching }) => isFetching) &&
+    before.length === owners.length &&
+    owners.every(({ target }, index) => sameTarget(before[index]?.target, target))
+      ? before
+      : owners;
+  together.current = shown;
+  return { status: 'success', owners: shown, unanswered };
 }

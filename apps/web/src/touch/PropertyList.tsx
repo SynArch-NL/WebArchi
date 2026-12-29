@@ -94,7 +94,7 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
   const owners = [owner];
   const rows = propertyRows(owners);
   /** What the fields of a row, and its menu, stay with. */
-  const ids = usePropertyIds(rows, false);
+  const { ids, edited } = usePropertyIds(rows, false);
   const keysList = useId();
   const valuesList = useId();
   /** The key of the value being edited, for its suggestions. */
@@ -126,6 +126,16 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
   const apply = (label: string, operation: Operation | undefined) => {
     if (operation !== undefined) {
       void run(label, operation);
+    }
+  };
+
+  /** Applies the name or the value of a row, at the version that its typing started on. */
+  const setCell = (id: number, at: RowAt, change: { key: string } | { value: string }) => {
+    const operation = setRow(at.owners, at.row, change);
+    if (operation !== undefined) {
+      const label =
+        'key' in change ? 'editing.labels.setPropertyName' : 'editing.labels.setProperty';
+      edited(id, change, run(t(label), operation));
     }
   };
 
@@ -168,10 +178,7 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
                   list={keysList}
                   readOnly={!canEdit}
                   onCommit={(text, typedAt) => {
-                    apply(
-                      t('editing.labels.setPropertyName'),
-                      setRow(typedAt.owners, typedAt.row, { key: text }),
-                    );
+                    setCell(id, typedAt, { key: text });
                   }}
                 />
                 <Cell
@@ -184,10 +191,7 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
                     setValueKey(row.key);
                   }}
                   onCommit={(text, typedAt) => {
-                    apply(
-                      t('editing.labels.setProperty'),
-                      setRow(typedAt.owners, typedAt.row, { value: text }),
-                    );
+                    setCell(id, typedAt, { value: text });
                   }}
                 />
                 <span className={cls('propertyTools')}>

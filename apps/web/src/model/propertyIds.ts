@@ -6,14 +6,18 @@
 //
 // - A property is the one with its name and its value. Names repeat, with equal values too, as in Archi:
 //   of equal ones the order tells which is which. When fewer of them are left, it is not known which went,
-//   so none goes on. Of several objects each name shows once, and the name alone tells.
+//   so none goes on.
 // - A list as long as before keeps what is as it was at its place. A property that it has nowhere else is
-//   the one at its place still, with another name or value: the user's own edit of it, which is read while
-//   the next cell is open, or someone else's, which the edit of the cell meets as a conflict.
+//   the one at its place still when that has its name or its value: someone else changed it, which the edit
+//   of the cell meets as a conflict. When both are new, or what it still has is empty, it is another one.
+// - Of several objects each name shows once, and the name alone tells.
+// - What the user's own edits here made of a property is known from their answer (`edited`), before the
+//   list is read with it. So it is still that one when a read brings a new name and a new value, or, of
+//   several objects, when it shares the row of its new name with a property that had that name.
 // - What goes on nowhere is gone, and its typing is told as dropped (`leaving.ts`).
 
 import type { PropertyRow } from '@webarchi/editing';
-import { useRef } from 'react';
+import { useCallback, useRef } from 'react';
 
 type Row = Pick<PropertyRow, 'key' | 'value'>;
 
@@ -35,35 +39,66 @@ export function placesBefore(
     const [from, to] = [equal(was, one), equal(is, one)];
     return from.length > to.length ? undefined : from[to.indexOf(at)];
   });
-  return places.map((place, at) => place ?? (asLong && !places.includes(at) ? at : undefined));
+  /** Whether the property at a place still has its name or its value. */
+  const still = (at: number) =>
+    asLong &&
+    !byName &&
+    (['key', 'value'] as const).some(
+      (part) => now[at]?.[part] !== '' && now[at]?.[part] === before[at]?.[part],
+    );
+  return places.map((place, at) => place ?? (still(at) && !places.includes(at) ? at : undefined));
 }
 
-/**
- * The IDs of the rows of a list, by which its items stay with their properties. `several` when the rows
- * are of several objects. An own edit of a name is read for one of those after the other, and may give two
- * rows one name, so that the row of the cell that is open after it is missing, for a moment or for good:
- * `holds` is the ID of such a cell, which then stays at its place, and the rows go by the list before.
- */
-export function usePropertyIds(
-  rows: readonly PropertyRow[],
-  several: boolean,
-  holds?: number,
-): readonly number[] {
+/** The IDs of the rows of a list, by which its items stay with their properties. */
+export interface PropertyIds {
+  readonly ids: readonly number[];
+  /**
+   * Tells what an own edit makes of the property with an ID, once it is `answered` (`run`): with
+   * nothing when it was not made.
+   */
+  readonly edited: (id: number, change: Partial<Row>, answered: Promise<unknown>) => void;
+}
+
+/** `several` when the rows are of several objects; see the header. */
+export function usePropertyIds(rows: readonly PropertyRow[], several: boolean): PropertyIds {
   const last = useRef<{
-    readonly rows: readonly PropertyRow[];
     readonly several: boolean;
+    /** The rows as read, and their IDs. */
+    readonly rows: readonly Row[];
     readonly ids: readonly number[];
-  }>({ rows: [], several, ids: [] });
+    /** The properties, as the own edits that were answered since leave them. */
+    readonly known: readonly (Row & { readonly id: number })[];
+  }>({ several, rows: [], ids: [], known: [] });
   const given = useRef(0);
   const before = last.current;
-  const ids = placesBefore(before.rows, rows, several || before.several).map((place) => {
-    const id = place === undefined ? undefined : before.ids[place];
-    return id ?? (given.current += 1);
-  });
-  const place = before.ids.indexOf(holds ?? -1);
-  if (holds !== undefined && !ids.includes(holds) && place >= 0 && place < ids.length) {
-    return [...ids.slice(0, place), holds, ...ids.slice(place + 1)];
+  const asRead =
+    before.several === several &&
+    before.rows.length === rows.length &&
+    before.rows.every(({ key, value }, at) => key === rows[at]?.key && value === rows[at].value);
+  if (!asRead) {
+    const places = placesBefore(before.known, rows, several || before.several);
+    const known = rows.map(({ key, value }, at) => {
+      const id = before.known[places[at] ?? -1]?.id ?? (given.current += 1);
+      return { id, key, value };
+    });
+    last.current = { several, rows, ids: known.map(({ id }) => id), known };
   }
-  last.current = { rows, several, ids };
-  return ids;
+  const edited: PropertyIds['edited'] = useCallback((id, change, answered) => {
+    void answered.then((result) => {
+      if (result !== undefined) {
+        const { known, several: byName } = last.current;
+        last.current = {
+          ...last.current,
+          known: known.flatMap((each) =>
+            each.id === id
+              ? [{ ...each, ...change }]
+              : byName && each.key === change.key
+                ? []
+                : [each],
+          ),
+        };
+      }
+    });
+  }, []);
+  return { ids: last.current.ids, edited };
 }

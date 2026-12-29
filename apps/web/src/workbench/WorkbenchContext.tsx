@@ -99,8 +99,8 @@ export interface Workbench {
   readonly selected: Selected | undefined;
   /**
    * Selects objects, or none; `kept` when the user did not choose them: they are what is left of the
-   * user's selection, or takes its place, as when another tab deletes what is selected, or the same
-   * concepts in the linked tree.
+   * user's selection, or takes its place, as when another tab deletes what is selected, or the linked
+   * tree follows a view that comes to the front.
    */
   readonly select: (selection: Selected | readonly Selected[] | undefined, kept?: boolean) => void;
   /** The key of the selection as the user made it, for the fields of the Properties panel. */

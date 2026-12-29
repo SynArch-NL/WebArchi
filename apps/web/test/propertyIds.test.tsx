@@ -11,6 +11,7 @@ import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { conceptQuery } from '../src/api/queries.ts';
 import { EditingProvider } from '../src/editing/EditingContext.tsx';
 import { Notices } from '../src/editing/EditingControls.tsx';
 import { placesBefore } from '../src/model/propertyIds.ts';
@@ -25,6 +26,7 @@ import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { gate, type Gate } from './gate.ts';
+import { nextTask } from './layeredView.tsx';
 import { dropped, notices } from './notices.ts';
 import { OWNER, readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
@@ -88,6 +90,18 @@ describe('the place that a property had before (#623)', () => {
       places: [0, 1],
     },
     {
+      what: 'a new name and a new value at its place',
+      before: [OWNER_, PHASE],
+      now: [OWNER_, 'Cost=1'],
+      places: [0, undefined],
+    },
+    {
+      what: 'a new name over an empty value',
+      before: [OWNER_, 'Phase='],
+      now: [OWNER_, 'Cost='],
+      places: [0, undefined],
+    },
+    {
       what: 'one before two that are equal',
       before: [OWNER_, PHASE, STATUS, PHASE],
       now: [PHASE, STATUS, PHASE],
@@ -119,8 +133,25 @@ describe('the place that a property had before (#623)', () => {
     ];
     expect(placesBefore(before, now, true)).toEqual([1, undefined, undefined]);
     expect(placesBefore(before, now, false)).toEqual([undefined, undefined, undefined]);
+    expect(placesBefore(list('Phase=Draft'), list('Stage=Draft'), true)).toEqual([undefined]);
   });
 });
+
+type Single = Extract<Operation, { type: 'setProperty' | 'removeProperty' | 'moveProperty' }>;
+/** What an operation on one property leaves of the properties. */
+function after(properties: readonly Property[], operation: Single): Property[] {
+  if (operation.type === 'moveProperty') {
+    const moved = properties.slice(operation.from, operation.from + 1);
+    return properties.toSpliced(operation.from, 1).toSpliced(operation.to, 0, ...moved);
+  }
+  return properties.flatMap((each, at) =>
+    at !== operation.index
+      ? [each]
+      : operation.type === 'removeProperty'
+        ? []
+        : [{ key: operation.key ?? each.key, value: operation.value ?? each.value }],
+  );
+}
 
 /** The properties of the concepts as stored; the version of one follows from them. */
 function appApi(first: Readonly<Record<string, readonly Property[]>>) {
@@ -150,7 +181,6 @@ function appApi(first: Readonly<Record<string, readonly Property[]>>) {
       await readsSettled();
     },
   };
-  type Single = Extract<Operation, { type: 'setProperty' | 'removeProperty' }>;
   server.use(
     http.get(`*/api/models/${MODEL}/concepts/:id`, async ({ params }) => {
       const id = String(params.id);
@@ -170,18 +200,7 @@ function appApi(first: Readonly<Record<string, readonly Property[]>>) {
         return HttpResponse.json({ ...recorded.conflictError, conflicts: [] }, { status: 409 });
       }
       for (const each of singles) {
-        const changed =
-          each.type === 'removeProperty'
-            ? []
-            : [{ ...(of(idOf(each))[each.index] ?? { key: '', value: '' }), ...each }];
-        stored.set(
-          idOf(each),
-          of(idOf(each)).toSpliced(
-            each.index,
-            1,
-            ...changed.map(({ key, value }) => ({ key, value })),
-          ),
-        );
+        stored.set(idOf(each), after(of(idOf(each)), each));
       }
       return HttpResponse.json({
         ...recorded.renameResult,
@@ -208,7 +227,7 @@ function Choose({ name, selection, kept }: { name: string; selection: Selected[]
 }
 /** The Properties tab of the classic shell; `Keep` leaves the first concept of several, by itself. */
 async function classic(...ids: readonly string[]) {
-  renderWithProviders(
+  const { client } = renderWithProviders(
     <WorkbenchProvider access={OWNER} modelId={MODEL}>
       <Notices />
       <Choose name="Choose" selection={ids.map(concept)} kept={false} />
@@ -219,6 +238,7 @@ async function classic(...ids: readonly string[]) {
   fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
   fireEvent.click(await screen.findByRole('tab', { name: 'Properties' }));
   await readsSettled();
+  return client;
 }
 async function touch(id: string) {
   renderWithProviders(
@@ -331,6 +351,12 @@ describe.each(SHELLS)('a value that is typed in the $shell shell (#623)', (shell
   it.each([
     { what: 'it was removed', row: 1, before: THREE, now: ['Owner=Sales', 'Status=Open'] },
     {
+      what: 'another one stands at its place',
+      row: 1,
+      before: THREE,
+      now: ['Owner=Sales', 'Cost=1', 'Status=Open'],
+    },
+    {
       what: 'one of two equal ones was, which may be it',
       row: 0,
       before: ['Phase=Draft', 'Phase=Draft', 'Status=Open'],
@@ -371,6 +397,39 @@ describe.each(SHELLS)('a value that is typed in the $shell shell (#623)', (shell
   });
 });
 
+describe.each(SHELLS)(
+  'a property that the user changes twice in the $shell shell (#623)',
+  (shell) => {
+    it('is still the same when one read brings its new name and its new value', async () => {
+      const api = appApi({ [CLIENT]: list('Owner=Sales', 'Phase=Draft', 'Status=Open') });
+      await shell.show();
+      const reads = gate();
+      api.reads.set(CLIENT, reads);
+      const enter = async (column: 'name' | 'value', text: string) => {
+        const field = shell.open(1, column);
+        type(field, text);
+        fireEvent.keyDown(field, { key: 'Enter' });
+        await waitFor(() => {
+          expect(api.of(CLIENT)[1]).toMatchObject({ [column === 'name' ? 'key' : 'value']: text });
+        });
+      };
+      await enter('name', 'Stage');
+      await enter('value', 'Fin');
+      const field = shell.open(1, 'name');
+      type(field, 'Step');
+      reads.open();
+      await readsSettled();
+      expect(field.isConnected).toBe(true);
+      expect(document.activeElement).toBe(field);
+      fireEvent.keyDown(field, { key: 'Enter' });
+      await waitFor(() => {
+        expect(api.of(CLIENT)).toEqual(list('Owner=Sales', 'Step=Fin', 'Status=Open'));
+      });
+      expect(notices()).toEqual([]);
+    });
+  },
+);
+
 describe('what else the user has under hand in the list of properties (#623)', () => {
   const [BEFORE, NOW] = [
     list('Owner=Sales', 'Phase=Draft', 'Status=Open'),
@@ -391,6 +450,69 @@ describe('what else the user has under hand in the list of properties (#623)', (
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() => {
       expect(api.of(CLIENT)).toEqual(list('Status=Open'));
+    });
+  });
+
+  it.each([
+    {
+      shell: 'classic',
+      choose: async () => {
+        await classic(CLIENT);
+        fireEvent.click(classicRow(/^Status/));
+      },
+      left: () => {
+        expect(classicRow(/^Cost/).getAttribute('aria-selected')).toBe('false');
+        expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Remove' }).disabled).toBe(
+          true,
+        );
+      },
+    },
+    {
+      shell: 'touch',
+      choose: async () => {
+        await touch(CLIENT);
+        fireEvent.click(screen.getByRole('button', { name: 'Actions of Status' }));
+        await screen.findByRole('menuitem', { name: 'Remove' });
+      },
+      left: () => {
+        expect(screen.queryByRole('menuitem')).toBeNull();
+      },
+    },
+  ])('nothing is chosen in the $shell shell when another one stands in its place', async (each) => {
+    const api = appApi({ [CLIENT]: BEFORE });
+    await each.choose();
+    await api.byAnother({ [CLIENT]: list('Owner=Sales', 'Phase=Draft', 'Cost=1') });
+    await waitFor(each.left);
+  });
+
+  it('Tab goes on from where the property is by then', async () => {
+    const api = appApi({ [CLIENT]: BEFORE });
+    await classic(CLIENT);
+    const [{ open }] = SHELLS;
+    const field = open(1, 'value');
+    await api.byAnother({ [CLIENT]: list('Cost=1', 'Owner=Sales', 'Phase=Draft', 'Status=Open') });
+    fireEvent.keyDown(field, { key: 'Tab' });
+    const next = screen.getByRole<HTMLInputElement>('combobox', { name: 'Property name' });
+    expect(next.value).toBe('Status');
+  });
+
+  it('a row that is dragged stays with its property, which the drop then moves', async () => {
+    const api = appApi({ [CLIENT]: BEFORE });
+    await classic(CLIENT);
+    const data = new Map<string, string>();
+    const dataTransfer = {
+      effectAllowed: '',
+      types: ['application/x-webarchi-properties'],
+      setData: (format: string, value: string) => data.set(format, value),
+      getData: (format: string) => data.get(format) ?? '',
+    };
+    fireEvent.dragStart(classicRow(/^Phase/), { dataTransfer });
+    // The user chooses nothing by it, as another row that is selected meanwhile would be moved.
+    fireEvent.click(classicRow(/^Owner/));
+    await api.byAnother({ [CLIENT]: NOW });
+    fireEvent.drop(table(), { dataTransfer });
+    await waitFor(() => {
+      expect(api.of(CLIENT)).toEqual(list('Status=Open', 'Phase=Draft'));
     });
   });
 
@@ -466,34 +588,78 @@ describe('a cell of several objects in the classic shell (#623)', () => {
     });
   });
 
-  it('stays while an own edit of its name is read for one of them after the other', async () => {
-    const api = appApi(both());
-    await classic(CLIENT, CUSTOMER);
-    const [first, second] = [gate(), gate()];
-    api.reads.set(CLIENT, first).set(CUSTOMER, second);
-    fireEvent.doubleClick(screen.getByRole('cell', { name: 'Phase' }));
+  /** Changes the name of a row, and goes on to its value with Tab, where `Fin` is typed. */
+  async function renamed(api: ReturnType<typeof appApi>, from: string, to: string) {
+    fireEvent.doubleClick(screen.getByRole('cell', { name: from }));
     const name = screen.getByRole('combobox', { name: 'Property name' });
-    type(name, 'Stage');
+    type(name, to);
     fireEvent.keyDown(name, { key: 'Tab' });
     const field = screen.getByRole<HTMLInputElement>('combobox', { name: 'Property value' });
     type(field, 'Fin');
     await waitFor(() => {
-      expect(api.of(CLIENT)[0]?.key).toBe('Stage');
+      expect(api.of(CUSTOMER).some(({ key }) => key === from)).toBe(false);
     });
-    first.open();
-    // No name but Status is of both now.
+    return field;
+  }
+
+  it.each([
+    { what: 'has others after it', properties: ['Phase=Draft', 'Status=Open'], to: 'Stage' },
+    { what: 'is the only one', properties: ['Phase=Draft'], to: 'Stage' },
+    { what: 'gets the name of another', properties: ['Owner=A', 'Phase=Draft'], to: 'Owner' },
+  ])(
+    'stays while an own edit of its name is read for one after the other, when it $what',
+    async ({ properties, to }) => {
+      const api = appApi({ [CLIENT]: list(...properties), [CUSTOMER]: list(...properties) });
+      const client = await classic(CLIENT, CUSTOMER);
+      const readOf = (state: string) =>
+        waitFor(() => {
+          const { queryKey } = conceptQuery(MODEL, CLIENT);
+          expect(client.getQueryState(queryKey)?.fetchStatus).toBe(state);
+        });
+      const [first, second] = [gate(), gate()];
+      api.reads.set(CLIENT, first).set(CUSTOMER, second);
+      const field = await renamed(api, 'Phase', to);
+      await readOf('fetching');
+      first.open();
+      await readOf('idle');
+      await nextTask();
+      // The table is as it was until both are read.
+      goesOn(field, 'Phase');
+      second.open();
+      await readsSettled();
+      goesOn(field, to);
+      fireEvent.keyDown(field, { key: 'Enter' });
+      const place = properties.indexOf('Phase=Draft');
+      await waitFor(() => {
+        expect(api.of(CUSTOMER)[place]).toEqual({ key: to, value: 'Fin' });
+      });
+      expect(api.of(CLIENT)[place]).toEqual({ key: to, value: 'Fin' });
+      expect(notices()).toEqual([]);
+    },
+  );
+
+  it('is dropped with its notice when its property goes, also when it was opened after an own edit', async () => {
+    const api = appApi(both('Owner=Sales'));
+    await classic(CLIENT, CUSTOMER);
+    const reads = gate();
+    api.reads.set(CLIENT, reads);
+    fireEvent.doubleClick(screen.getByRole('cell', { name: 'Sales' }));
+    const own = screen.getByRole('combobox', { name: 'Property value' });
+    type(own, 'Ann');
+    fireEvent.keyDown(own, { key: 'Enter' });
     await waitFor(() => {
-      expect(within(table()).getAllByRole('row')).toHaveLength(2);
+      expect(api.of(CUSTOMER)[1]?.value).toBe('Ann');
     });
-    expect(document.activeElement).toBe(field);
-    second.open();
+    fireEvent.doubleClick(screen.getByRole('cell', { name: '(multiple values)' }));
+    const field = screen.getByRole<HTMLInputElement>('combobox', { name: 'Property value' });
+    type(field, 'Fin');
+    reads.open();
     await readsSettled();
-    goesOn(field, 'Stage');
-    fireEvent.keyDown(field, { key: 'Enter' });
-    await waitFor(() => {
-      expect(api.of(CUSTOMER)[0]).toEqual({ key: 'Stage', value: 'Fin' });
-    });
-    expect(api.of(CLIENT)[0]).toEqual({ key: 'Stage', value: 'Fin' });
-    expect(notices()).toEqual([]);
+    goesOn(field, 'Phase');
+
+    await api.byAnother({ [CUSTOMER]: list('Owner=Ann', 'Status=Open') });
+    expect(field.isConnected).toBe(false);
+    expect(screen.queryByDisplayValue('Fin')).toBeNull();
+    expect(notices()).toEqual([dropped('Property value "Fin"')]);
   });
 });

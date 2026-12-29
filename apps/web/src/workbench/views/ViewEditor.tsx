@@ -83,7 +83,7 @@ import {
 } from '../../views/formatPainter.ts';
 import { arrangeEdits } from '../../views/arrangeEdits.ts';
 import { clipboardEdits } from '../../views/clipboardEdits.ts';
-import { generateElementsOf, inModelOf } from '../../views/viewSelection.ts';
+import { conceptsOf, generateElementsOf, inModelOf } from '../../views/viewSelection.ts';
 import { zoomStep as zoomBy } from '../../views/zoom.ts';
 import {
   mountDiagram,
@@ -194,10 +194,6 @@ function figuresOf(scene: Scene, id: string): string[] {
   ];
 }
 
-/** The key of a selection of the workbench, to tell the view's own selection from another. */
-const keyOf = (selection: readonly { readonly id: string }[]) =>
-  selection.map((each) => each.id).join('\n');
-
 /**
  * The dockview panel of a view: its parameters say which view, and what to select in it for the
  * request that opened it.
@@ -274,8 +270,6 @@ function ViewEditor({
   const revealInTree = useRevealInTree();
   const host = useRef<HTMLDivElement>(null);
   const diagram = useRef<Diagram | undefined>(undefined);
-  /** The selection that this view gave the workbench, so that it does not come back to it. */
-  const selectedHere = useRef<string | undefined>(undefined);
   const [scale, setScale] = useState(1);
   const [tool, setTool] = useState<PaletteTool>(SELECT_TOOL);
   const [keepTool, setKeepTool] = useState(false);
@@ -592,12 +586,10 @@ function ViewEditor({
     const [first] = chosen;
     if (first === undefined) {
       if (own !== undefined) {
-        selectedHere.current = keyOf([own]);
         now.select(own, kept);
       }
       return;
     }
-    selectedHere.current = keyOf(chosen);
     now.select(chosen.length === 1 ? first : chosen, kept);
     const concept = chosen.find((each) => each.kind !== 'component');
     if (now.linked && concept !== undefined) {
@@ -607,9 +599,10 @@ function ViewEditor({
   const apply = useRef(applySelection);
   apply.current = applySelection;
   /**
-   * The same for a selection that the read of the view changed: components left it, or are known by their
-   * concepts by now. Only while the workbench's is of components of this view: the user may have selected
-   * something in another panel since, the same concept in the model tree too, and be typing there (#623).
+   * The same for a selection that changed by itself: components left it, or are known by their concepts by
+   * now. Only while the workbench's is of components of this view, also when the linked tree followed it:
+   * the user may have selected something in another panel since, the same concept in the model tree too, and
+   * be typing there (#623).
    */
   const applyKept = (chosen: Selection) => {
     if (latest.current.workbench.selected?.component?.viewId === viewId) {
@@ -768,20 +761,16 @@ function ViewEditor({
   const deleteKeepChildren = arrange.deleteKeepChildren;
 
   /**
-   * Delete from Model (Archi: DeleteFromModelAction): the concepts that the selection shows leave
+   * Delete from Model (Archi: DeleteFromModelAction): the concepts that the view's selection shows leave
    * the model, with their relationships and every component that shows them in any view; with the
-   * question and the impact of the dry run, as the model tree asks them.
+   * question and the impact of the dry run, as the model tree asks them. Not what the workbench has
+   * selected, which may be another panel's (#623).
    */
   const deleteFromModel = () => {
-    const concepts = selection.flatMap((each) =>
-      each.kind === 'element' || each.kind === 'relationship'
-        ? [{ id: each.id, kind: each.kind }]
-        : [],
-    );
-    if (concepts.length === 0) {
-      return;
+    const current = diagram.current;
+    if (current !== undefined) {
+      edits.deleteFromModel(conceptsOf(current.scene(), current.selection().ids), askDelete);
     }
-    edits.deleteFromModel(concepts, askDelete);
   };
 
   const reorder = arrange.reorder;
@@ -1082,17 +1071,13 @@ function ViewEditor({
     // The view's identity and viewpoint decide; the rest is read through `latest`.
   }, [shown, viewId, viewpoint, panel]);
 
-  // A selection elsewhere selects the figures of its concepts here, when the tree is linked
-  // (TreeSelectionSynchroniser selects the figures of every selected concept).
+  // A selection elsewhere, not one of this view, selects the figures of its concepts here, when the tree
+  // is linked (TreeSelectionSynchroniser selects the figures of every selected concept).
   useEffect(() => {
     const current = diagram.current;
-    if (current === undefined || !linked || selected === undefined) {
+    if (current === undefined || !linked || selected?.component?.viewId === viewId) {
       return;
     }
-    if (selectedHere.current === keyOf(selection)) {
-      return;
-    }
-    selectedHere.current = undefined;
     const concepts = selection.filter(
       (each) => each.kind === 'element' || each.kind === 'relationship',
     );
@@ -1103,7 +1088,7 @@ function ViewEditor({
         current.reveal(figures[0]);
       }
     }
-  }, [selection, selected, linked]);
+  }, [selection, selected, linked, viewId]);
 
   const zoomStep = (direction: 1 | -1) => {
     const current = diagram.current;

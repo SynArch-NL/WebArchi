@@ -121,12 +121,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const anchor = useRef<number | undefined>(undefined);
   const [editing, setEditing] = useState<Editing | undefined>(undefined);
-  const ids = usePropertyIds(
-    rows,
-    single === undefined,
-    // Opened before an own edit was read, which may be of the name of its row.
-    single === undefined && editing?.certainAt !== asked() ? editing?.id : undefined,
-  );
+  const { ids, edited } = usePropertyIds(rows, single === undefined);
   /** Where the row of the cell is now; none without a cell. */
   const editedAt = editing === undefined ? -1 : ids.indexOf(editing.id);
   const [pendingNew, setPendingNew] = useState<
@@ -221,21 +216,22 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     }
     cancelCell();
     if (held !== undefined) {
-      apply(
-        current.column === 'key'
-          ? t('editing.labels.setPropertyName')
-          : t('editing.labels.setProperty'),
-        // Those of several objects that the panel still reads get it, as they get a name.
-        setRow(
-          current.owners.map((owner) =>
-            owners.some(({ target }) => sameTarget(target, owner.target))
-              ? owner
-              : { ...owner, properties: [] },
-          ),
-          current.shown,
-          current.column === 'key' ? { key: current.text } : { value: current.text },
+      const named = current.column === 'key';
+      const change = named ? { key: current.text } : { value: current.text };
+      // Those of several objects that the panel still reads get it, as they get a name.
+      const operation = setRow(
+        current.owners.map((owner) =>
+          owners.some(({ target }) => sameTarget(target, owner.target))
+            ? owner
+            : { ...owner, properties: [] },
         ),
+        current.shown,
+        change,
       );
+      if (operation !== undefined) {
+        const label = named ? 'editing.labels.setPropertyName' : 'editing.labels.setProperty';
+        edited(current.id, change, run(t(label), operation));
+      }
     }
     if (step !== undefined) {
       const cells = rows.length * 2;
