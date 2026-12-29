@@ -494,7 +494,7 @@ What the check does not see: **a line that its publisher ends.** The newest vers
 
 What the pins do not hold:
 
-- **Trilibre's image.** Its Dockerfile belongs to Trilibre, and names its images by their tags.
+- **Trilibre's image.** Its Dockerfile belongs to Trilibre, and names its base image by a tag until [SynArch-NL/Trilibre#352](https://github.com/SynArch-NL/Trilibre/issues/352) is done.
 - **Packages of a distribution** (`apk`, `apt`). No Dockerfile of a stack installs any: what an image has of its distribution comes with the image, so its fixes arrive with a newer build of the same version, which is why the digests follow too.
 - **The drawing of Archi's reference images** (`scripts/archi-images/Dockerfile`), which runs by hand and in no stack. It draws with packages that it installs from Ubuntu on that day, which a digest would not hold, and it checks Archi by its checksum.
 
