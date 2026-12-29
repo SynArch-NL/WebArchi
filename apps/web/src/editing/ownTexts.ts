@@ -46,7 +46,10 @@ export class OwnTexts {
     };
   }
 
-  /** Keeps the texts of an edit handed over, each before those that the user asked for after it. */
+  /**
+   * Keeps the texts of an edit handed over. One that was not asked for in place goes before those that
+   * still wait: it is sent first, unless it waits behind a gesture as they do (ADR-0014, #567).
+   */
   handedOver(edit: object, operation: Operation): void {
     for (const [key, text] of textsOf(operation)) {
       const kept = this.kept(key);
@@ -87,7 +90,12 @@ export class OwnTexts {
       .map((own) => own.text);
   }
 
-  /** What is read shows those handed over, or an Undo or a Redo may have changed them. */
+  /** An Undo or a Redo was made, which may have changed those that were answered before it. */
+  stepMade(): void {
+    this.drop((own) => own.answeredAt !== undefined);
+  }
+
+  /** What is read shows those handed over, or an Undo or a Redo asked for changes them. */
   forget(): void {
     this.drop((own) => own.edit !== undefined);
   }

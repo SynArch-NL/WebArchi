@@ -1095,6 +1095,7 @@ export function EditingProvider({
           ownTexts.made(edit, answeredAt);
         } else {
           own.followStep(sent, result.versions, shownStep?.shown());
+          ownTexts.stepMade();
           shownStep?.end(result.changed ? 'stored' : 'unchanged', answeredAt);
         }
         if (result.changed) {

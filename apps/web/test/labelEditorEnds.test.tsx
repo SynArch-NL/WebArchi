@@ -600,6 +600,38 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
       await readsSettled();
     });
 
+    it('begins with the one before it once an Undo that waited for its edit took it back', async () => {
+      const answered = gate();
+      answer = async () => {
+        await answered.passed;
+        return undefined;
+      };
+      await show(shell);
+      await edit('Insured', FINGER, INSURANT);
+      await edit(TYPED, FINGER, id);
+      tap(BACKGROUND);
+      // Its version is read by then, so that it has its place before the Undo (#567).
+      await readsSettled();
+      const read = gate();
+      viewReads = read.passed;
+      fireEvent.keyDown(host() ?? document.body, { key: 'z', ctrlKey: true });
+      expect(sent).toHaveLength(1);
+      answered.open();
+      await waitFor(() => {
+        expect(sent).toHaveLength(3);
+        expect(id === NOTE ? noted : names.get(CONCEPT[CLIENT])).toBe(was);
+      });
+      // Once the answer of the Undo is there too.
+      await vi.waitFor(() => {
+        fireEvent.keyDown(editor() ?? document.body, { key: 'Escape' });
+        doubleTap(shell, pointIn(id, 60));
+        expect(editor()?.value).toBe(was);
+      });
+      read.open();
+      await expectSent({ name: 'Insured' }, first, { target: first.target });
+      expect(notices()).toEqual([]);
+    });
+
     it('begins with the one before it after a refusal, also while the model is read again', async () => {
       await show(shell);
       answer = () => refusal(400, 'InvalidOperation');

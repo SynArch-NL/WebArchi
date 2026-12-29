@@ -73,6 +73,15 @@ describe('the texts of the own edits', () => {
     expect(texts.of(CLIENT, 6)).toEqual(['Customers']);
   });
 
+  it('go once an Undo is made after their edit, but not those of an edit after that Undo', () => {
+    const texts = new OwnTexts();
+    texts.handedOver(EDIT, rename('Customer'));
+    texts.made(EDIT, 5);
+    texts.handedOver({}, rename('Customers'));
+    texts.stepMade();
+    expect(texts.of(CLIENT, 0)).toEqual(['Customers']);
+  });
+
   it('are the last one asked for, also while an earlier one is handed over before it', () => {
     const texts = new OwnTexts();
     const overs = ['Customer', 'Customers'].map((text) => texts.asked(CLIENT, text));

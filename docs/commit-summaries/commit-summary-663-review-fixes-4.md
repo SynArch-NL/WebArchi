@@ -5,7 +5,7 @@ Closes the finding of the external review of pull request #668, and one that the
 ## Findings
 
 1. **An editor could begin with the text before the last one** (P2, the external review). When two edits of one label waited behind another edit of the view, both texts were kept, and the older one took the place of the newer one as it was sent. Until the second edit was sent too, an editor that opened began with the older text. The client now keeps the own texts of an object in the order in which the user stored them, and the last one counts, whichever is sent.
-2. **A name that was edited a third time, while the second edit was under way and no read of the view showed the first, was refused as someone else's change,** and its text was lost (P3, the fourth finding of the [third review](commit-summary-663-review-fixes-3.md)). The name that the client reads for such an edit may be any of its own that no read shows yet, and all of them are known now, so it compares with each. What stays is the other half of that finding: when someone else puts the old name back and changes the concept in another way too, the edit goes over theirs. ADR-0014 names it with its known limitations, and issue #567 settles it.
+2. **A name that was edited a third time, while the second edit was under way and no read of the view showed the first, was refused as someone else's change,** and its text was lost (P3, the fourth finding of the [third review](commit-summary-663-review-fixes-3.md)). The name that the client reads for such an edit may be any of its own that no read shows yet, and all of them are known now, so it compares with each. What stays is the other half of that finding: when someone else gives the concept the old name, or an own one from between, and changes it in another way too, the edit goes over theirs. ADR-0014 names it with its known limitations, and issue #567 settles it.
 
 A refused edit takes only its own text back. The one before it counts again, where none did until now.
 
@@ -29,7 +29,7 @@ Nothing ported.
 
 ## Validation
 
-CHECKLINE4
+- `pnpm check` passes: 9,428 unit and component tests (2 skipped) and the 32 of the performance suite.
 - The smoke suite and the GUI suite were not run here: they run in the pull request's CI, with Trilibre at its current `main`.
 
 ## Known limitations
