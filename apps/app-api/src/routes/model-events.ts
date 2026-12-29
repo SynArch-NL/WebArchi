@@ -45,8 +45,14 @@ export const ModelEventMessage = Type.Union(
           }),
           lastChange: Type.Union([LastChange, Type.Null()], {
             description:
-              "The model's last change when the stream opened, null when it has none: a client that " +
-              'read another one, or none, missed a change and reads the model again.',
+              "The model's last change when the stream opened, null when it has none. A client compares " +
+              'it with the last change that it knows: one of which it has read what that change and ' +
+              'every change before it changed. When that is another one, or none, the client may have ' +
+              'missed changes: it reads everything of the model again, and then knows this one. It ' +
+              'also knows the last change of a `change` that it followed, and that of its own write ' +
+              'when the stream that the write named was still open at the answer and has told no ' +
+              '`access` since. One that came with a read of the model alone says nothing of the ' +
+              'changes before it, so the client does not know it.',
           }),
         }),
       },
@@ -71,7 +77,8 @@ export const ModelEventMessage = Type.Union(
       {
         description:
           "The caller's grant on the model changed: read the model's `access` again. When the " +
-          'caller may no longer read the model, the stream ends after this message.',
+          'caller may no longer read the model, or the app-api stops while it checks that, the ' +
+          'stream ends after this message, without the changes that it held back meanwhile.',
       },
     ),
     Type.Object(
@@ -138,8 +145,9 @@ export function registerModelEventRoutes(
           'through the read routes (ADR-0019). The stream ends when the model is deleted, when ' +
           'the caller may no longer read it, when the session ends, and when the app-api stops; ' +
           'the client connects again and compares the `lastChange` of the new `hello` with the ' +
-          'one it read. The tab that made a change names its stream in `x-webarchi-stream` on ' +
-          'the write and is not told. At most 32 streams per user (429).',
+          'last change that it knows, which need not be the one that it read last (see `hello`). ' +
+          'The tab that made a change names its stream in `x-webarchi-stream` on the write and is ' +
+          'not told. At most 32 streams per user (429).',
         tags: ['models'],
         params: ModelParams,
         response: {
@@ -286,6 +294,11 @@ export function registerModelEventRoutes(
       function end(): void {
         if (ended) {
           return;
+        }
+        if (checking) {
+          // The app-api stops during a check: what is held is dropped, which `access` says as after a
+          // check that answers no (#586). Also when nothing is held, which the caller may not learn.
+          send({ event: 'access', data: {} });
         }
         ended = true;
         clearInterval(heartbeat);

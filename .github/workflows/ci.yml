@@ -7,7 +7,8 @@ name: CI
 # none, and its required check stays missing until it is marked ready again. The daily run
 # checks `main` as it is merged, with the checks job, and audits the dependencies; a run by hand runs
 # the same jobs on the branch it is started on. A pull request has no audit, so that an advisory
-# published overnight does not stop an unrelated change.
+# published overnight does not stop an unrelated change. A red daily run opens an issue, which the
+# next green one closes (the last job).
 # Every action is pinned by the commit of the release named behind it
 # (scripts/lib/ci-workflow.test.mjs).
 on:
@@ -357,3 +358,34 @@ jobs:
             failed=1
           done
           exit "$failed"
+
+  # Says how the daily run ended where work is tracked (#381): a red or cancelled run opens an issue
+  # or adds a line to the open one, a green run closes it (scripts/announce-daily-run.mjs;
+  # docs/testing.md, "CI"). It checks nothing and runs after CI result, whose judgement it announces,
+  # so it is not among the jobs that CI result needs: it cannot make a red run green, and when it
+  # fails itself, the daily run is red. No pull request runs it.
+  # The only job with a right to write, so it installs nothing and runs no code but this
+  # repository's script and GitHub's own actions, the checkout keeps no token on the runner, and it
+  # starts on a clean machine that no other job used: a GitHub-hosted runner.
+  announce-daily-run:
+    name: Announce the daily run
+    if: always() && github.event_name == 'schedule'
+    needs: [changes, checks, integration-smoke, dependency-audit, contributor-agreement, ci-result]
+    permissions:
+      contents: read
+      issues: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Open, update, or close the issue of the daily run
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/announce-daily-run.mjs

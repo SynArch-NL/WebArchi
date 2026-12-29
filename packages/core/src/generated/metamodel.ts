@@ -26,7 +26,7 @@
 //   com.archimatetool.model/src/com/archimatetool/model/I*.java
 
 /** Commit of the Archi source (`archi-master/`) that this module was generated from. */
-export const ARCHI_SOURCE_COMMIT = 'fbfa4474c414477ce88257c956999fb9efdf9e69';
+export const ARCHI_SOURCE_COMMIT = '2e3c4235acce74aeeedba8026b7c721d16b0cf84';
 
 /** The namespace URI of archimate.ecore, used by the `archimate:` prefix of `.archimate` files. */
 export const ARCHIMATE_FILE_NAMESPACE = 'http://www.archimatetool.com/archimate';
@@ -5231,15 +5231,6 @@ export const METAMODEL_CLASSES: readonly MetamodelClass[] = [
     references: [],
   },
   {
-    name: 'TechnologyObject',
-    abstract: true,
-    interface: true,
-    superTypes: ['TechnologyElement', 'PassiveStructureElement'],
-    featureOrder: [],
-    attributes: [],
-    references: [],
-  },
-  {
     name: 'PhysicalElement',
     abstract: true,
     interface: true,
@@ -5280,15 +5271,6 @@ export const METAMODEL_CLASSES: readonly MetamodelClass[] = [
     abstract: true,
     interface: true,
     superTypes: ['ArchimateElement'],
-    featureOrder: [],
-    attributes: [],
-    references: [],
-  },
-  {
-    name: 'StrategyBehaviorElement',
-    abstract: true,
-    interface: true,
-    superTypes: ['BehaviorElement', 'StrategyElement'],
     featureOrder: [],
     attributes: [],
     references: [],
@@ -5480,7 +5462,7 @@ export const METAMODEL_CLASSES: readonly MetamodelClass[] = [
     name: 'Artifact',
     abstract: false,
     interface: false,
-    superTypes: ['TechnologyObject'],
+    superTypes: ['TechnologyElement', 'PassiveStructureElement'],
     featureOrder: [],
     attributes: [],
     references: [],
@@ -5588,7 +5570,7 @@ export const METAMODEL_CLASSES: readonly MetamodelClass[] = [
     name: 'Capability',
     abstract: false,
     interface: false,
-    superTypes: ['StrategyBehaviorElement'],
+    superTypes: ['StrategyElement', 'BehaviorElement'],
     featureOrder: [],
     attributes: [],
     references: [],
@@ -5741,7 +5723,7 @@ export const METAMODEL_CLASSES: readonly MetamodelClass[] = [
     name: 'Material',
     abstract: false,
     interface: false,
-    superTypes: ['PhysicalElement', 'TechnologyObject'],
+    superTypes: ['PhysicalElement', 'PassiveStructureElement'],
     featureOrder: [],
     attributes: [],
     references: [],
@@ -5930,7 +5912,7 @@ export const METAMODEL_CLASSES: readonly MetamodelClass[] = [
     name: 'ValueStream',
     abstract: false,
     interface: false,
-    superTypes: ['StrategyBehaviorElement'],
+    superTypes: ['StrategyElement', 'BehaviorElement'],
     featureOrder: [],
     attributes: [],
     references: [],

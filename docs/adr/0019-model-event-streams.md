@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-17
-- Amended: 2026-12-05 (issue #383): what a stream tells while it checks the caller's access, `deleted` included ("What a stream tells during a check"); 2026-12-26 (issue #580): the last change is also compared when the open model is answered after a failed read
+- Amended: 2026-12-05 (issue #383): what a stream tells while it checks the caller's access, `deleted` included ("What a stream tells during a check"); 2026-12-26 (issue #580): the last change is also compared when the open model is answered after a failed read; 2026-12-29 (issue #586): what the last change of a `hello` is compared with, and `access` when the app-api stops during a check
 
 ## Context
 
@@ -55,10 +55,22 @@ With these:
 - **The stream ends** when the model is deleted, and when the app-api stops.
 - **It also ends when the caller may no longer read the model.** This is checked at once on a change of the caller's grant, and every 60 s otherwise: the session's expiry, the user's state and credential version, and the grant. A check that fails, or cannot be made, ends the stream (fail closed).
 - **What a stream tells during a check** (issues #323 and #383). A `change` or a `deleted` heard while a check runs is held. A check asked for while one runs, by another change of the grant or by the periodic check, follows it, and what is held waits for it too: the first check's read may predate that change of the grant. Only when the last of these checks passes is it told: one `access` when a change of the grant asked for one of them, then what is held in its order; a held `deleted` is told, and ends the stream, only then. A check that answers no, or fails, drops all of it: the stream ends with `access` alone, also for a model that was deleted meanwhile, as a caller who may no longer read it learns nothing of it, its deletion included, which a read would answer with `403` too. The changes heard while the stream opens are told after `hello` only once a check that began after the last change of the grant heard has passed. So a caller hears nothing of the model from when the app-api announces that its grant was taken away, also while a check was already under way (the announcement follows the removal's commit, so a change committed just after the removal can be told before it); under grant changes that keep coming, what is held waits for them.
+- **When the app-api stops during a check** (issue #586), the stream ends with `access` too, as what is held is dropped. It does so whether anything is held or not: a caller who lost the grant does not learn that the model was changed.
 - **Opening the stream listens first, then reads the model's own triples once** for the last change, and checks the caller's access once more, as a grant can be taken away after the route's authorization. It writes nothing. What comes while it opens is told after `hello`. A comment line every 25 s keeps it alive through proxies with idle timeouts. `X-Accel-Buffering: no` keeps nginx from buffering it.
 - **At most 32 streams per user;** one more answers `429 TooManyStreams`.
-- **After a lost connection or a refusal,** the web connects again. The browser does so after `retry` (3 s); the web retries a refusal from 5 s, doubling to 60 s. It compares the `lastChange` of the new `hello` with the one it read. When they differ, it reads everything again. When they are equal after a reconnection, it reads the model's `access` again.
-- **When the open model is answered after a read of it failed** (issue #580), the web compares its last change in the same way with the one from before the failure: the stream may open only later, and its `hello` then finds the last change of that answer. A `change` that the stream tells meanwhile counts as known when those before it were, and an own edit does not, as somebody else's change may have come before it (issue #607). A last change that comes while the stream is away without such a failure, with a read of the model or with an own edit, is not compared yet ([#586](https://github.com/SynArch-NL/WebArchi/issues/586)).
+- **After a lost connection or a refusal,** the web connects again. The browser does so after `retry` (3 s); the web retries a refusal from 5 s, doubling to 60 s. It compares the `lastChange` of the new `hello` with the last change that it knows. When they differ, changes were missed, and it reads everything again. When they are equal after a reconnection, it reads the model's `access` again.
+- **The last change that the web knows** (issue #586) is one of which it has read what it and every change before it changed, or has it read again (`apps/web/src/editing/knownChange.ts`). A change becomes known in three ways only:
+  - the stream tells of it;
+  - it is an own edit, answered while the stream that it named is still open, as that stream told of the changes before it. When the stream tells `access`, the own edits since the last change that it told are not known any more: it held changes back during that check, and drops them if it ends;
+  - it is compared with the one known, and everything is read again when it is another one: at a `hello`; at the first answer about the model as it opens; and at the first answer after a read of the model that failed (issue #580), as the stream may open only later.
+- **An own edit that is answered after a read of the model failed puts all of this in doubt** (issue #607), until an answer that came after that failure is compared. The storage is in trouble then, and may have stored a change without an answer for the app-api, which no stream tells. From that edit on nothing becomes known until the next comparison, which has everything read again.
+- **A last change that reaches the web in another way says nothing of the changes before it,** so it is not known, and the next `hello` finds what was missed. That is one that comes with a read of the model alone, as at a refusal of the stream, on a return to the window, or by a panel; and that of an own edit made while the stream was away. After such an edit everything is read again once, also when nothing was missed.
+  - **What is known stays while the model is closed,** for as long as the web keeps what it read of the model: that shows when the model opens again, and no stream told of the changes meanwhile.
+  - **Not chosen: comparing every read of the model while the stream is away.** It shows what was missed up to a minute earlier, but has everything read again after each own edit made in that time.
+  - **Not chosen: the change before it in the answer of an operation.** It would tell exactly whether an own edit hides one of someone else, but adds to the contract of [ADR-0014](0014-operations-api.md) what spares one read after a lost connection.
+- **What the web still misses:**
+  - a change that comes between the first reads of a model that opens. The first answer about the model counts as known, also when the view or the model tree was read before that change ([#656](https://github.com/SynArch-NL/WebArchi/issues/656));
+  - a change that an open stream did not tell, when a later one becomes known after it: one held back during a check as the connection broke, which no `access` tells, or one stored without an answer for the app-api.
 - **A refused stream reads the model again,** so a session or a grant that ended shows as on any read. A `deleted` stream sends the user back to the library with "<model> was deleted."
 
 ## Consequences
@@ -67,6 +79,7 @@ With these:
 - **Each open tab holds one connection to the app-api** through nginx. HTTP/2 to the browser keeps it from taking one of the browser's six HTTP/1.1 connections per origin.
 - **What the stream does not cover:**
   - changes written outside the app-api, such as the semantic installation at a stack update;
+  - a change that is stored while the storage's answer to the app-api is lost: its write is answered `503`, and nobody is told;
   - a level changed or a user disabled, until the next check, at most 60 s, as these are no change of a grant;
   - the library's list of models.
 - **Iteration 21 keeps the rest** ([#100](https://github.com/SynArch-NL/WebArchi/issues/100)): who else is working, conflicts resolved in the UI, and model history.

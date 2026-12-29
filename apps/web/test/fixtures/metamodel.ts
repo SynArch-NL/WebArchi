@@ -5,7 +5,7 @@ import type { MetamodelResponse } from '@webarchi/app-api-client';
 
 export const metamodel: MetamodelResponse = {
   source: {
-    iri: 'https://github.com/archimatetool/archi/tree/fbfa4474c414477ce88257c956999fb9efdf9e69',
+    iri: 'https://github.com/archimatetool/archi/tree/2e3c4235acce74aeeedba8026b7c721d16b0cf84',
     versionInfo: 'relationships.xml 3.2, viewpoints.xml 3.0',
   },
   elementCategories: [

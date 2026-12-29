@@ -95,7 +95,7 @@ describe('adding images (ArchiveManager.addByteContentEntry)', () => {
   });
 });
 
-describe('SVG images (Archi 5.10 reads them through its image library)', () => {
+describe('SVG images (Archi reads them through its image library)', () => {
   const text = (value: string) => new TextEncoder().encode(value);
   const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>';
 

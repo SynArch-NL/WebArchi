@@ -1,5 +1,5 @@
 // The export of a view as an image, as Archi's "Export View As Image…" makes it
-// (archi-master/com.archimatetool.editor/…/diagram/util/DiagramUtils.java and
+// (archi-master/com.archimatetool.editor/…/diagram/util/DiagramImageFactory.java and
 // com.archimatetool.export.svg): the drawing of the whole view with a margin of 10, as SVG, or as
 // PNG on white at a scale. The image is drawn from the scene, so it is the same drawing as the
 // editor's, without the selection. The images of the view go into the file as data URLs: a PNG is

@@ -388,6 +388,10 @@ describe('figure type 1: the own shape of an element', () => {
       stroke: 'none',
     });
     expect(grouping.shapes[1]?.attributes).toMatchObject({ 'stroke-dasharray': '8 4' });
+    expect(grouping.shapes[2]).toMatchObject({
+      tag: 'rect',
+      attributes: { x: 0.5, width: 285, height: 18, fill: 'none', 'stroke-dasharray': '8 4' },
+    });
     expect(defaultSize('DiagramModelArchimateObject', 'Grouping', 1)).toEqual({
       width: 400,
       height: 140,
@@ -514,7 +518,11 @@ describe('groups, notes, and junctions', () => {
       height: 121,
       fill: '#d2d7d7',
     });
-    expect(figure.shapes[2]?.attributes.d).toBe('M 0.5 18.5 L 0.5 0.5 L 198.5 0.5 L 198.5 18.5');
+    // The outline of the tab: a rectangle of its own, as wide as its fill (Archi 5.12).
+    expect(figure.shapes[2]).toMatchObject({
+      tag: 'rect',
+      attributes: { x: 0.5, y: 0.5, width: 199, height: 18, fill: 'none', stroke: '#939696' },
+    });
     expect(figure.label?.bounds).toEqual(bounds(0, -2, 400, 140));
   });
 
@@ -524,6 +532,9 @@ describe('groups, notes, and junctions', () => {
     expect(narrow.shapes[0]?.attributes.width).toBe(59);
     const wide = draw({ ...group, bounds: bounds(0, 0, 100, 100) });
     expect(wide.shapes[0]?.attributes.width).toBe(61);
+    // A tab as wide as the group ends at the group's own right side.
+    expect(narrow.shapes[2]?.attributes).toMatchObject({ x: 0.5, width: 59 });
+    expect(narrow.shapes[1]?.attributes).toMatchObject({ x: 0.5, width: 59 });
   });
 
   it('draws a group with a rectangle border', () => {
