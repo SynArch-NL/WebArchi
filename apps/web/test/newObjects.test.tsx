@@ -306,6 +306,19 @@ describe('a new object in a view (#602)', () => {
   });
 
   // Nothing else shows after such a press, so the user did not go on (#623).
+  it('is selected when the press for it brought the linked view to the front', async () => {
+    const stored = await opened();
+    fireEvent.click(screen.getByRole('button', { name: 'Link to Editor' }));
+    tool('Note');
+    fireEvent.click(row('Actors'));
+    row('Actors').focus();
+    await screen.findByRole('heading', { name: 'Actors' });
+    // The press is over before the view is told of as the one in front.
+    await storedAndRead(stored, pressBeside);
+    await headed('Note');
+    expect(labelEditor()).not.toBeNull();
+  });
+
   it('is selected after a press on what the view has selected already', async () => {
     const stored = await opened();
     const onScreen = await storedUnread(stored, paste);

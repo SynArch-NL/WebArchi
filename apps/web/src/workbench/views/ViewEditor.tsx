@@ -131,7 +131,7 @@ import { addressable } from '../../model/idRepair.ts';
 import { useDelete } from '../../model/removeAndDuplicate.tsx';
 import { heldCopy, useHeldCopy, whenCopied } from '../../views/clipboard.ts';
 import { openFindReplace } from '../../model/findReplace.ts';
-import { isBusy } from '../../model/wentOn.ts';
+import { isBusy, userWentOn } from '../../model/wentOn.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import { titleView } from '../layout.ts';
@@ -1061,6 +1061,7 @@ function ViewEditor({
       },
     };
     let arrival: number | undefined;
+    const isInView = () => host.current?.contains(document.activeElement) === true;
     const activate = () => {
       const { workbench: now } = latest.current;
       now.setActiveView({ id: viewId, viewpoint });
@@ -1071,14 +1072,23 @@ function ViewEditor({
       // applies what is typed there, and has selected in the view what it was on. A user who is in a field
       // still pressed nothing: the view came by itself, as the one in front of it closed (#623).
       window.clearTimeout(arrival);
+      if (!now.linked) {
+        return;
+      }
+      const before = diagram.current?.selection();
+      if (before !== undefined && elsewhere.current(before) && isInView()) {
+        // At once: what the press asks for, such as a new object, is asked for after it.
+        userWentOn();
+      }
       arrival = window.setTimeout(() => {
         const { workbench: then, revealInTree: showInTree } = latest.current;
         const own = diagram.current?.selection();
-        if (own === undefined || !then.linked || then.ofView() === viewId || isBusy()) {
+        const isPressed = own !== undefined && own.ids.length > 0 && then.ofView() === viewId;
+        if (own === undefined || isPressed || !then.linked || isBusy()) {
           return;
         }
         if (elsewhere.current(own)) {
-          tell.current(own, host.current?.contains(document.activeElement) !== true);
+          tell.current(own, true);
         }
         void showInTree(viewId, true).catch(() => undefined);
       });

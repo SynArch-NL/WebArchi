@@ -954,6 +954,20 @@ describe('what the workbench has selected once what a view or the tree had selec
     expect(wentOn()).toBe(each.goesOn);
   });
 
+  it('is the view, in the linked tree too, at a press in it that is over at once', async () => {
+    await openView();
+    link();
+    fireEvent.click(row('Business'));
+    row('Business').focus();
+    await heading('Business');
+    point('pointerdown', OUTSIDE);
+    point('pointerup', OUTSIDE);
+    await heading('Layered View');
+    await waitFor(() => {
+      expect(row('Layered View').getAttribute('aria-selected')).toBe('true');
+    });
+  });
+
   it('is in the linked view the figure for which the Validator shows it, and no other', async () => {
     const stored = await openView();
     await storedAndRead(stored, () => {
