@@ -9,12 +9,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   clearCopy,
+  copyToPaste,
   heldCopy,
   holdCopy,
   holdCopyOf,
   onCopyChange,
   setPasteOffset,
-  whenCopied,
 } from '../src/views/clipboard.ts';
 import { lastPasteSpecial, rememberPasteSpecial } from '../src/views/pasteSpecial.ts';
 
@@ -150,24 +150,69 @@ describe('the clipboard (LocalClipboard)', () => {
         window.dispatchEvent(new StorageEvent('storage', { key: 'webarchi.clipboard' }));
       },
     ],
-  ])('tells a paste why the copy could not be read, until %s (#574)', async (_, next) => {
-    holdCopy(snapshot);
+  ])(
+    'gives a paste nothing after a copy that could not be read, until %s (#574)',
+    async (_, next) => {
+      holdCopy(snapshot);
+      let fail: (reason: Error) => void = () => undefined;
+      const copied = holdCopyOf(
+        new Promise<CopySnapshot>((_resolve, reject) => {
+          fail = reject;
+        }),
+      );
+      const waits = copyToPaste();
+      const reason = new Error('No answer');
+      fail(reason);
+      await expect(copied).rejects.toBe(reason);
+      expect(await waits).toBeUndefined();
+      // The copy held before is still here, so that a paste can say why it is not made; but it is not what the
+      // user copied last, and another tab, or this one after a reload, does not find it.
+      expect(heldCopy()?.snapshot.model).toBe('m1');
+      expect(window.localStorage.getItem('webarchi.clipboard')).toBeNull();
+      expect(await copyToPaste()).toBeUndefined();
+      next();
+      expect(await copyToPaste()).toBeDefined();
+    },
+  );
+
+  it('leaves the copy of another tab when a copy here fails after it (#574)', async () => {
     let fail: (reason: Error) => void = () => undefined;
     const copied = holdCopyOf(
       new Promise<CopySnapshot>((_resolve, reject) => {
         fail = reject;
       }),
     );
-    const waits = whenCopied();
-    const reason = new Error('No answer');
-    fail(reason);
-    await expect(copied).rejects.toBe(reason);
-    expect(await waits).toBe(reason);
-    // The copy held before stays, but it is not what the user copied last.
-    expect(heldCopy()?.snapshot.model).toBe('m1');
-    expect(await whenCopied()).toBe(reason);
-    next();
-    expect(await whenCopied()).toBeUndefined();
+    const other = JSON.stringify({ snapshot, offset: { x: 0, y: 0 }, copy: 'other' });
+    window.localStorage.setItem('webarchi.clipboard', other);
+    window.dispatchEvent(new StorageEvent('storage', { key: 'webarchi.clipboard' }));
+    fail(new Error('No answer'));
+    await expect(copied).rejects.toThrow('No answer');
+    expect(window.localStorage.getItem('webarchi.clipboard')).toBe(other);
+    expect((await copyToPaste())?.held()?.copy).toBe('other');
+  });
+
+  it('gives the pastes that waited for a copy that one, also when a later one replaced it (#574)', async () => {
+    holdCopy({ ...snapshot, model: 'older' });
+    let answer: (read: CopySnapshot) => void = () => undefined;
+    const replaced = holdCopyOf(
+      new Promise<CopySnapshot>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const [first, second] = [copyToPaste(), copyToPaste()];
+    await holdCopyOf(Promise.resolve({ ...snapshot, model: 'later' }));
+    answer({ ...snapshot, model: 'replaced' });
+    await replaced;
+
+    expect((await first)?.held()?.snapshot.model).toBe('replaced');
+    // Each paste moves the offset for the next one of the same copy, and not that of the copy held.
+    (await first)?.setOffset({ x: 10, y: 10 });
+    expect((await second)?.held()).toMatchObject({
+      snapshot: { model: 'replaced' },
+      offset: { x: 10, y: 10 },
+    });
+    expect(heldCopy()).toMatchObject({ snapshot: { model: 'later' }, offset: { x: 0, y: 0 } });
+    expect((await copyToPaste())?.held()?.snapshot.model).toBe('later');
   });
 
   it('has a paste wait for the newest copy when the one before it fails meanwhile (#574)', async () => {
@@ -185,10 +230,10 @@ describe('the clipboard (LocalClipboard)', () => {
     );
     fail(new Error('No answer'));
     await expect(older).rejects.toThrow('No answer');
-    const waits = whenCopied().then((failure) => [failure, heldCopy()?.snapshot.model]);
+    const waits = copyToPaste();
     answer(snapshot);
     await newer;
-    expect(await waits).toEqual([undefined, snapshot.model]);
+    expect((await waits)?.held()?.snapshot.model).toBe(snapshot.model);
   });
 
   it('leaves no older copy in the browser when a copy does not fit there', () => {

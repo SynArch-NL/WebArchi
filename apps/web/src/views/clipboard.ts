@@ -54,16 +54,46 @@ function hold(value: HeldCopy | undefined): void {
  */
 let turn = 0;
 
+/** A copy that a paste takes, with the offset of its last paste, which the paste moves. */
+export interface CopyToPaste {
+  readonly held: () => HeldCopy | undefined;
+  readonly setOffset: (offset: Point) => void;
+}
+
+/** The copy that the clipboard holds, as it is when the paste takes it. */
+const theHeldCopy: CopyToPaste = { held: heldCopy, setOffset: setPasteOffset };
+
 /**
- * The copy made last, which a paste waits for: Archi's copy is done before a paste can start. It answers why
- * it could not be read, or nothing once it is, or when no copy is being read.
+ * A copy that the clipboard does not keep, for the pastes that waited for it: one that a later copy or cut
+ * replaced before it was read, or none, as the session ended meanwhile.
  */
-let copying: Promise<unknown> = Promise.resolve();
+function copyNotKept(copy: HeldCopy | undefined): CopyToPaste {
+  let own = copy;
+  return {
+    held: () => own,
+    setOffset: (offset) => {
+      own = own && { ...own, offset };
+    },
+  };
+}
+
+/** A new copy, not pasted yet. */
+const newCopy = (snapshot: CopySnapshot): HeldCopy => ({
+  snapshot,
+  offset: { x: 0, y: 0 },
+  copy: newMark(),
+});
+
+/**
+ * The copy made last, which a paste waits for: Archi's copy is done before a paste can start. It answers what
+ * the paste takes, or nothing when the copy could not be read.
+ */
+let copying: Promise<CopyToPaste | undefined> = Promise.resolve(theHeldCopy);
 
 /** A later copy or clearing: what was being read is not kept, and a paste from now on does not wait for it. */
 function takeTurn(): number {
   turn += 1;
-  copying = Promise.resolve();
+  copying = Promise.resolve(theHeldCopy);
   return turn;
 }
 
@@ -80,9 +110,13 @@ onStoredChange('clipboard', () => {
   }
 });
 
+/** Counts the ends of sessions: a copy that is read after one is not for a paste either. */
+let sessionsEnded = 0;
+
 // The end of a session, here or in another tab: the storage holds no copy any more, and a copy
 // that is still being read is the user's who left.
 forgetAtSessionEnd(() => {
+  sessionsEnded += 1;
   takeTurn();
   held = stored();
   for (const listener of listeners) {
@@ -93,26 +127,40 @@ forgetAtSessionEnd(() => {
 /** Keeps a new copy, replacing what the clipboard held (CopyAction). */
 export function holdCopy(snapshot: CopySnapshot): void {
   takeTurn();
-  hold({ snapshot, offset: { x: 0, y: 0 }, copy: newMark() });
+  hold(newCopy(snapshot));
 }
 
 /**
- * Keeps the copy that the app-api reads, once it is read; a paste meanwhile waits for it. When it cannot be
- * read, a paste is not made until the next copy: the one held before is not what the user copied last (#574).
+ * Keeps the copy that the app-api reads, once it is read; a paste meanwhile waits for it, and takes it also
+ * when a later copy or cut replaced it. When it cannot be read, a paste is not made until the next copy or
+ * cut: the copy held before is not what the user copied last (#574). This page holds that one, so that a
+ * paste can say why it is not made; the browser's storage does not, so that another tab, or this one after a
+ * reload, does not paste it either.
  */
 export function holdCopyOf(reading: Promise<CopySnapshot>): Promise<void> {
   const mine = takeTurn();
-  const done = reading.then((snapshot) => {
+  const session = sessionsEnded;
+  const read = reading.then((snapshot) => {
     if (mine === turn) {
       holdCopy(snapshot);
+      return theHeldCopy;
     }
+    return copyNotKept(session === sessionsEnded ? newCopy(snapshot) : undefined);
   });
-  copying = done.catch((error: unknown) => error);
-  return done;
+  copying = read.catch(() => {
+    if (mine === turn) {
+      removeStored('clipboard');
+    }
+    return undefined;
+  });
+  return read.then(() => undefined);
 }
 
-/** Waits for the copy made last, if it is still being read, and answers why it could not be read. */
-export function whenCopied(): Promise<unknown> {
+/**
+ * Waits for the copy made last, if it is still being read, and answers what a paste takes, or nothing when
+ * that copy could not be read.
+ */
+export function copyToPaste(): Promise<CopyToPaste | undefined> {
   return copying;
 }
 

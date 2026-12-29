@@ -740,6 +740,8 @@ export const en = {
       missing: 'what it changes no longer exists',
       // A read that the edit waits for, which has a time limit (issue #574).
       readTooLate: 'the App API did not answer in time',
+      // A paste after a copy that could not be read, until the next one (issue #574).
+      copyFailed: 'the last copy or cut failed, so copy again first',
     },
     labels: {
       rename: 'Rename',

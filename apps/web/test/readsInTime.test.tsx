@@ -9,11 +9,11 @@
 
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { CopySnapshot } from '@webarchi/app-api-client';
-import { http } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { READ_LIMIT_MS } from '../src/api/queries.ts';
-import { clearCopy, holdCopy } from '../src/views/clipboard.ts';
+import { clearCopy, heldCopy, holdCopy } from '../src/views/clipboard.ts';
 import { MODEL_ID } from './fixtures/archisurance.ts';
 import { gate } from './gate.ts';
 import {
@@ -146,7 +146,11 @@ interface Case {
   /** How many reads with a limit have begun when one hangs: each of its tries. */
   readonly tries: readonly number[];
   readonly label: string;
+  /** What the notice says after the label, when it is not that the read was too late. */
+  readonly told?: string;
 }
+/** Why a Paste is not made after a copy that failed: not the copy's own reason, which that one told. */
+const COPY_FAILED = 'was not done: the last copy or cut failed, so copy again first';
 /** The gestures that the view shows at once, so that what is behind them is made on what they left. */
 const shownCases: readonly Omit<Case, 'label'>[] = [
   {
@@ -295,13 +299,14 @@ const cases: readonly Case[] = [
     },
     tries: [1],
     label: 'Paste',
+    told: COPY_FAILED,
   },
 ];
 
 describe('a read that is not answered in time (#574)', () => {
   it.each(cases)(
     '$read: the edit is not made, and a drag behind it is',
-    async ({ make, tries, label }) => {
+    async ({ make, tries, label, told = TOO_LATE }) => {
       const stored = await openView();
       const limits = holdReadLimits();
       await make(stored);
@@ -317,7 +322,7 @@ describe('a read that is not answered in time (#574)', () => {
       });
       expect(types(stored)).toEqual(['setBounds']);
       expect(stored.placeOf(BEFORE)).toEqual({ x: before.x + 8, y: before.y + 6 });
-      expect(notices()).toContainEqual(expect.stringContaining(`${label} ${TOO_LATE}`));
+      expect(notices()).toContainEqual(expect.stringContaining(`${label} ${told}`));
       expect(notices()).toHaveLength(1);
       // Each try has the limit of a read.
       expect(limits.set.every((limit) => limit === READ_LIMIT_MS)).toBe(true);
@@ -335,7 +340,7 @@ describe('a read that is not answered in time (#574)', () => {
     fireEvent.keyDown(host(), { key: 'V', ctrlKey: true, shiftKey: true });
     await act(nextTask);
     await limits.pass(1);
-    const notMade = expect.stringContaining(`Paste ${TOO_LATE}`) as string;
+    const notMade = `Paste ${COPY_FAILED}`;
     await waitFor(() => {
       expect(notices()).toEqual([notMade]);
     });
@@ -345,6 +350,71 @@ describe('a read that is not answered in time (#574)', () => {
       expect(notices()).toEqual([notMade, notMade]);
     });
     await pause();
+    expect(types(stored)).toEqual([]);
+  });
+
+  it('a Paste takes the copy that it waited for, also when a later copy replaced that one', async () => {
+    const stored = await openView();
+    holdCopy(olderCopy);
+    onTestFinished(clearCopy);
+    const copyOf = (id: string): CopySnapshot => ({
+      ...olderCopy,
+      objects: olderCopy.objects.map((object) => ({ ...object, id })),
+    });
+    const answered = gate();
+    server.use(
+      http.post(`*/api/models/:modelId/${VIEW}/snapshot`, async ({ request }) => {
+        const { components } = (await request.json()) as { components: string[] };
+        if (components.includes(SECOND)) {
+          await answered.passed;
+          return HttpResponse.json(copyOf('waited-for'));
+        }
+        return HttpResponse.json(copyOf('later'));
+      }),
+    );
+    click(SECOND);
+    press('c');
+    press('v');
+    await act(nextTask);
+    click(THIRD);
+    press('c');
+    await act(nextTask);
+    answered.open();
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['paste']);
+    });
+    expect(stored.sent[0]).toMatchObject({
+      type: 'paste',
+      snapshot: { objects: [{ id: 'waited-for' }] },
+    });
+    await waitFor(() => {
+      expect(heldCopy()).toMatchObject({
+        snapshot: { objects: [{ id: 'later' }] },
+        offset: { x: 0, y: 0 },
+      });
+    });
+    expect(notices()).toEqual([]);
+  });
+
+  it('Paste Special asks nothing when the copy cannot be pasted here', async () => {
+    const stored = await openView();
+    const special = () => {
+      fireEvent.keyDown(host(), { key: 'V', ctrlKey: true, shiftKey: true });
+    };
+    // Nothing is held.
+    special();
+    await pause();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // A copy of a sketch does not go into a view of ArchiMate.
+    holdCopy({ ...olderCopy, viewClass: 'SketchModel' });
+    onTestFinished(clearCopy);
+    special();
+    await pause();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(notices()).toEqual([]);
+    holdCopy(olderCopy);
+    special();
+    await screen.findByRole('dialog', { name: 'Paste Special' });
     expect(types(stored)).toEqual([]);
   });
 

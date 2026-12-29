@@ -22,7 +22,7 @@ import type { TFunction } from 'i18next';
 import type { RefObject } from 'react';
 
 import { inTime, readSnapshot } from '../api/queries.ts';
-import { heldCopy, holdCopyOf, setPasteOffset, whenCopied } from './clipboard.ts';
+import { copyToPaste, holdCopyOf } from './clipboard.ts';
 import { deletedScene } from './ownScene.ts';
 import type { ViewEdits } from './viewEdits.ts';
 import type { Diagram } from '@webarchi/diagram';
@@ -97,6 +97,12 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
     }
   };
 
+  /**
+   * Why a paste is not made after a copy or a cut that failed. That one told its own reason, which is not the
+   * paste's: the copy may have failed long before, in another view or model.
+   */
+  const copyFailed = () => new Error(t('editing.reasons.copyFailed'));
+
   return {
     copy,
     /**
@@ -152,17 +158,17 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
       const place = placeInOrder({ adding: true });
       const label = t('editing.labels.paste');
       try {
-        const failure = await whenCopied();
-        if (failure !== undefined) {
-          place.fail(label, failure);
+        const copied = await copyToPaste();
+        if (copied === undefined) {
+          place.fail(label, copyFailed());
           return;
         }
-        const held = heldCopy();
+        const held = copied.held();
         if (held === undefined || !canPasteInto(held, view(), modelId)) {
           return;
         }
         const { operation, offset } = pasteOf(held, viewId, at, special);
-        setPasteOffset(offset);
+        copied.setOffset(offset);
         let pasted: readonly string[] = [];
         void place
           .send(label, operation, {
@@ -182,11 +188,11 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
       }
     },
     pasteSpecial: async (ask) => {
-      const failure = await whenCopied();
-      if (failure !== undefined) {
+      const copied = await copyToPaste();
+      if (copied === undefined) {
         // Not made, as a Paste would not be: there is nothing to ask about (#574).
-        placeInOrder().fail(t('editing.labels.paste'), failure);
-      } else if (canPasteInto(heldCopy(), view(), modelId)) {
+        placeInOrder().fail(t('editing.labels.paste'), copyFailed());
+      } else if (canPasteInto(copied.held(), view(), modelId)) {
         ask();
       }
     },
