@@ -148,10 +148,11 @@ const press = (key: string) => {
   fireEvent.keyDown(host(), { key, ctrlKey: true });
 };
 /** Copies an object and pastes at once: the paste waits for its copy. */
-const pasteBeforeCopy = () => {
+const pasteBeforeCopy = (between?: () => void) => {
   const held = holdCopy();
   click(FIRST);
   press('c');
+  between?.();
   press('v');
   return held;
 };
@@ -539,8 +540,10 @@ describe('a view opened again while a gesture that only adds objects waits for w
       const stored = await openView();
       stored.relate('r1', '1202', '1214', 'AssociationRelationship');
       const relations = stored.holdRelations();
-      drop('1202', OUTSIDE);
-      const { copied } = pasteBeforeCopy();
+      // The copy does not wait for the drop, as the paste does.
+      const { copied } = pasteBeforeCopy(() => {
+        drop('1202', OUTSIDE);
+      });
       await closeView();
       if (before) {
         copied();
