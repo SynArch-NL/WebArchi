@@ -24,6 +24,7 @@ Now the field stays, with its text and its focus.
 - **Link to Editor:** the tree that follows a view tells the workbench nothing any more, as Archi's does not (`TreeSelectionSynchroniser`, `isSelecting`). Before, it put the concept alone in the place of the view's selection. So the Properties of a figure now keep its own tabs, such as Appearance, with the link as without it, and several selected figures stay selected.
   - A view that comes to the front gives the workbench what is selected in it, and the tree shows the view, as Archi's `partActivated` has it. A press in the view that brings it to the front selects first, so then the tree shows what was pressed. Before, the view took its place a moment later, with what was typed for it. A press on the tab of the view applies what is typed in the Properties first, as without the link.
   - A view that comes to the front by itself, as the one before it closes, leaves the Properties as they are while the user is in a field, a dialog, or a menu.
+  - A press in a view that is not in front counts as going on for a new object that was asked for before (#602), also when it is beside every figure.
 - **Two figures of one concept** are one object for an edit of its name, its documentation, or its properties (`propertyEdits.ts`, `owners.ts`, both shells). Before, the edit named the concept twice, which the app-api refuses. With the link on, the tree hid that.
 - **Delete from Model in a view** deletes the concepts of what is selected in that view, as its menu offers it and as Archi's `DeleteFromModelAction` does. Before, it took the selection of the workbench, which may be the tree's. Both shells find the concepts by one function (`conceptsOf` in `viewSelection.ts`).
 - **The list of properties** has its rule in one new module for both shells, `apps/web/src/model/propertyIds.ts`. A property has no ID, so the list gives each one its own, which it keeps from read to read.
@@ -61,12 +62,13 @@ The Properties Manager goes by the key, the Specializations Manager by the ID, t
 
 ## Validation
 
-- Three independent reviews, the later two of the state after the fixes of the one before: one P1, six P2, and one P3; one P1, six P2, and two P3; and one P1, three P2, and three P3. All are fixed here, but one P3, which is #649.
+- Four independent reviews, each later one of the state after the fixes of the one before: one P1, six P2, and one P3; one P1, six P2, and two P3; one P1, three P2, and three P3; and one P2. All are fixed here, but one P3, which is #649, and the last P2, which is the first limitation below.
 - `pnpm check` passes: 8,691 unit and component tests (2 skipped) and the 32 of the performance suite, with the changes of #602 and #570 as they were in their pull requests then.
 - The smoke suite passes with Trilibre `main` at `7ef01d0`: 174 of 174 steps. So do the GUI flows of what the change touches, `selection`, `tree`, `editing`, `properties`, `live-updates`, and the views of both shells: 48 passed.
 - Not run on the last state: the rest of the GUI suite, which the pull request's CI runs. No GUI flow makes the three cases themselves; the component tests hold them.
 
 ## Known limitations and follow-up
 
+- With Link to Editor, the Properties stay on the object of the tree when a view comes to the front by itself while the user is in a field. A press on the tab of that view then changes nothing, as it is in front already; a press in the view does.
 - After a conflict the text is gone, as for every text (ADR-0014).
 - The Properties show a failed read, for a moment or until the next selection, where an object that they show is deleted and neither a view nor the model tree tells what is left: [#649](https://github.com/SynArch-NL/WebArchi/issues/649).

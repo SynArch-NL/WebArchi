@@ -954,6 +954,18 @@ describe('what the workbench has selected once what a view or the tree had selec
     expect(wentOn()).toBe(each.goesOn);
   });
 
+  it('is the linked view that comes to the front as another one closes, which is no going on', async () => {
+    await openView();
+    await openSecond();
+    link();
+    fireEvent.click(row('Business'));
+    await heading('Business');
+    const wentOn = movedSinceNow();
+    fireEvent.click(tabOf(SECOND_VIEW.name)?.querySelector('.dv-default-tab-action') ?? host());
+    await heading('Layered View');
+    expect(wentOn()).toBe(false);
+  });
+
   it('is the view, in the linked tree too, at a press in it that is over at once', async () => {
     await openView();
     link();
