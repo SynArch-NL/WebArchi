@@ -1,8 +1,8 @@
 // The workflow .github/workflows/ci.yml. The collecting job `CI result`, the one check of it that
 // the ruleset of `main` requires: its shape, and its judgement run with bash for the cases that
 // matter; GitHub counts a job skipped by its `if:` as passed, so it must fail on anything but green.
-// The one job outside it, which announces how the daily run ended (#381), and the right to write,
-// which that job alone has.
+// The one job outside it, which announces how the daily run ended (#381): held as a whole, with its
+// runner and its setup, as it alone has a right to write.
 // The repository's lock of the jobs: in place, and taken by scripts/stack-lock.sh (its own tests).
 // And what guards the workflow's own skip rules (#320): the script that decides that a pull request
 // is documentation only, run against a temporary repository; every `if:`, every step, every
@@ -11,8 +11,8 @@
 // pointed elsewhere, or allowed to fail without a change of this file; and the actions, pinned by
 // commit.
 //
-// What this file deliberately does not hold, because it belongs to where the workflow runs and not
-// to the project, and must be changeable without an edit here:
+// What this file deliberately does not hold of the other jobs, because it belongs to where the
+// workflow runs and not to the project, and must be changeable without an edit here:
 // - the two steps of the lock, beyond what the project needs of them (one wait step per job, taken
 //   through scripts/stack-lock.sh, never allowed to fail, before the load of the job; one release
 //   step, after the stack is down): their wording, their conditions, and their keys are left out of
@@ -384,21 +384,34 @@ describe('the job that announces how the daily run ended (#381)', () => {
     expect([announce.needs].flat().sort()).toEqual(others.sort());
   });
 
-  it('runs the script of the repository and installs nothing', () => {
-    const steps = projectSteps(ANNOUNCE);
-    expect(stepKey(steps[0] ?? {})).toBe('actions/checkout');
-    // The checkout, the setup of Node, and the script; the values of the run go by `env:`.
-    expect(steps.slice(1).filter((step) => !isSetupStep(step))).toEqual([
-      {
-        name: 'Open, update, or close the issue of the daily run',
-        env: { NEEDS: '${{ toJSON(needs) }}', GITHUB_TOKEN: '${{ github.token }}' },
-        run: 'node scripts/announce-daily-run.mjs',
-      },
-    ]);
+  it('runs the script of the repository on a GitHub-hosted runner, and has nothing else', () => {
+    // The whole job, so that no step, no input of a step, and no key can be added to it unseen; the
+    // jobs it needs are held above.
+    expect({ ...announce, needs: [] }).toEqual({
+      name: 'Announce the daily run',
+      if: "always() && github.event_name == 'schedule'",
+      needs: [],
+      permissions: { contents: 'read', issues: 'write' },
+      'runs-on': 'ubuntu-latest',
+      steps: [
+        {
+          uses: expect.stringMatching(/^actions\/checkout@/),
+          with: { 'persist-credentials': false },
+        },
+        {
+          uses: expect.stringMatching(/^actions\/setup-node@/),
+          with: { 'node-version-file': '.nvmrc' },
+        },
+        {
+          name: 'Open, update, or close the issue of the daily run',
+          env: { NEEDS: '${{ toJSON(needs) }}', GITHUB_TOKEN: '${{ github.token }}' },
+          run: 'node scripts/announce-daily-run.mjs',
+        },
+      ],
+    });
   });
 
-  it('is the only one with a right to write, and that is to write issues', () => {
-    expect(announce.permissions).toEqual({ contents: 'read', issues: 'write' });
+  it('is the only one with a right to write', () => {
     // Without a key, the workflow or a job would have what the settings of the repository give.
     expect(workflow.permissions).toBeDefined();
     /** @type {[string, Permissions | undefined][]} */

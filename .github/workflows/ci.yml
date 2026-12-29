@@ -365,7 +365,8 @@ jobs:
   # so it is not among the jobs that CI result needs: it cannot make a red run green, and when it
   # fails itself, the daily run is red. No pull request runs it.
   # The only job with a right to write, so it installs nothing and runs no code but this
-  # repository's script and GitHub's own actions, and the checkout keeps no token on the runner.
+  # repository's script and GitHub's own actions, the checkout keeps no token on the runner, and it
+  # starts on a clean machine that no other job used: a GitHub-hosted runner.
   announce-daily-run:
     name: Announce the daily run
     if: always() && github.event_name == 'schedule'
@@ -373,7 +374,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_RUNS_ON || fromJSON('["self-hosted","Linux","X64"]') }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

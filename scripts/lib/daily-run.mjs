@@ -9,14 +9,23 @@
 // - Anyone can open an issue, with this title and with this mark. So only an issue that the
 //   workflow's own account wrote is read further, changed, or closed; GitHub gives that name to
 //   nobody else. The mark in its text says whether its last word was red or green, and of which run.
+// - What GitHub does not answer is tried again, all of it: every try reads the issues first, so it
+//   finds what an earlier one did whose answer was lost.
 
 /** The account that writes with the token of a workflow run. */
 export const AUTHOR = 'github-actions[bot]';
 
-export const TITLE = 'The daily run of CI on main is green again';
+/** The subject of GitHub's mail too, also of the one that tells of the close: what failed comes first. */
+export const TITLE = 'The daily run of CI on main failed and has to be green again';
 
 /** The job that judges the others: named only when nothing else explains the red run. */
 const COLLECTING_JOB = 'ci-result';
+
+/**
+ * The pauses between the tries, in minutes: a disturbance at GitHub of twenty minutes loses no
+ * announcement, and the job still ends.
+ */
+const PAUSES = [1, 5, 15];
 
 const MARK = /<!-- daily-run: (red|green) (\d+) -->/u;
 
@@ -29,6 +38,9 @@ const MARK = /<!-- daily-run: (red|green) (\d+) -->/u;
  * @typedef {(method: 'GET' | 'POST' | 'PATCH', path: string, body?: object) => Promise<unknown>} Call
  * @typedef {{ number: number, open: boolean, body: string, last: 'red' | 'green', run: number }} OwnIssue
  */
+
+/** GitHub refuses the call itself, so the same call would get the same answer. */
+class Refused extends Error {}
 
 /**
  * The calls to GitHub for one repository.
@@ -51,7 +63,11 @@ export function callsTo({ fetch, api, token }) {
     const text = await response.text();
     if (!response.ok) {
       const answer = text.replace(/\s+/gu, ' ').slice(0, 200);
-      throw new Error(`GitHub answered ${method} ${path} with ${response.status}: ${answer}`);
+      // 429 asks to come back later, and from 500 on the fault is GitHub's.
+      const passes = response.status === 429 || response.status >= 500;
+      throw new (passes ? Error : Refused)(
+        `GitHub answered ${method} ${path} with ${response.status}: ${answer}`,
+      );
     }
     return JSON.parse(text);
   };
@@ -81,10 +97,19 @@ function markOf(last, run) {
   return `<!-- daily-run: ${last} ${run.id} -->`;
 }
 
+/**
+ * Where GitHub shows the attempts of a run.
+ * @param {Run} run
+ */
+function attemptsOf({ id, repository }) {
+  return `${repository}/actions/runs/${id}/attempts/`;
+}
+
 /** @param {Run} run */
-function linkOf({ id, number, attempt, repository }) {
+function linkOf(run) {
+  const { number, attempt } = run;
   const name = attempt === 1 ? `Run ${number}` : `Run ${number}, attempt ${attempt}`;
-  return `[${name}](${repository}/actions/runs/${id}/attempts/${attempt})`;
+  return `[${name}](${attemptsOf(run)}${attempt})`;
 }
 
 /**
@@ -162,32 +187,39 @@ async function ownIssues(call) {
 }
 
 /**
- * Says how a daily run ended, in the issue of its failure.
- * @param {{ run: Run, needs: Needs, call: Call }} options
+ * One try to say how a daily run ended.
+ * @param {{ run: Run, jobs: { job: string, result: string }[], call: Call, commented: Set<number> }} options
+ *   `jobs` are those that did not succeed; `commented` keeps the issues that got their comment from
+ *   one try to the next
  * @returns {Promise<string>} what it did, for the log of the job
  */
-export async function announce({ run, needs, call }) {
-  const jobs = jobsNotGreen(needs);
-  const own = await ownIssues(call);
+async function tell({ run, jobs, call, commented }) {
+  const issues = await ownIssues(call);
   // A run that somebody starts again keeps its id, so it can end after a later run did. What it
   // finds on its older commit neither closes the issue of the later one nor opens another.
-  const later = own.find((issue) => issue.run > run.id);
+  const later = issues.find((issue) => issue.run > run.id);
   if (later !== undefined) {
     return `Issue #${later.number} holds a later run than this one: nothing to announce.`;
   }
   // An issue whose last word was green and that is open was opened again by a person, who has a
-  // reason that no run knows: it is theirs now.
-  const open = own.filter((issue) => issue.open && issue.last === 'red');
+  // reason that no run knows: it is theirs now, and no run writes in it.
+  const own = issues.filter(({ open, last }) => !open || last === 'red');
+  const open = own.filter((issue) => issue.open);
 
   if (jobs.length === 0) {
-    for (const { number, body } of open) {
+    for (const { number } of open.filter((issue) => !commented.has(issue.number))) {
       await call('POST', `/issues/${number}/comments`, {
         body: `${linkOf(run)} of commit ${run.commit} is green.`,
       });
-      await call('PATCH', `/issues/${number}`, {
-        body: body.replace(MARK, () => markOf('green', run)),
-        state: 'closed',
-        state_reason: 'completed',
+      commented.add(number);
+    }
+    // Every issue that says red gets the mark, a closed one too, without a word: a person or a fix
+    // closed it, and whoever opens it again from now on does so after a green run. The newest gets
+    // it from every green run, so that a run before this one, started again, finds this one.
+    for (const issue of own.filter(({ last }, index) => last === 'red' || index === 0)) {
+      await call('PATCH', `/issues/${issue.number}`, {
+        body: issue.body.replace(MARK, () => markOf('green', run)),
+        ...(issue.open ? { state: 'closed', state_reason: 'completed' } : {}),
       });
     }
     return open.length === 0
@@ -197,18 +229,46 @@ export async function announce({ run, needs, call }) {
 
   const [current] = open;
   if (current !== undefined) {
-    await call('PATCH', `/issues/${current.number}`, {
-      body: current.body.replace(MARK, () => redLine(run, jobs)),
-    });
-    return `The run is red: added it to issue #${current.number}.`;
+    // The line is there already when an earlier try wrote it and its answer was lost.
+    if (!current.body.includes(linkOf(run))) {
+      await call('PATCH', `/issues/${current.number}`, {
+        body: current.body.replace(MARK, () => redLine(run, jobs)),
+      });
+    }
+    return `The run is red, and issue #${current.number} says so.`;
   }
   // The same run, started again, when its issue is closed already: one run opens one issue.
-  const announced = own.find((issue) => issue.run === run.id);
+  const announced = issues.find(({ body }) => body.includes(attemptsOf(run)));
   if (announced !== undefined) {
-    return `The run is red, and issue #${announced.number} announced it before it was closed.`;
+    return `The run is red, and issue #${announced.number} announced it before.`;
   }
   const opened = /** @type {{ number: number }} */ (
     await call('POST', '/issues', { title: TITLE, body: newBody(run, jobs) })
   );
   return `The run is red: opened issue #${opened.number}.`;
+}
+
+/**
+ * Says how a daily run ended, in the issue of its failure. A try that fails is made again after a
+ * pause, but for a call that GitHub refuses.
+ * @param {{ run: Run, needs: Needs, call: Call }} options
+ * @returns {Promise<string>} what it did, for the log of the job
+ */
+export async function announce({ run, needs, call }) {
+  const jobs = jobsNotGreen(needs);
+  /** @type {Set<number>} */
+  const commented = new Set();
+  for (const minutes of PAUSES) {
+    try {
+      return await tell({ run, jobs, call, commented });
+    } catch (error) {
+      if (error instanceof Refused) {
+        throw error;
+      }
+      const reason = error instanceof Error ? error.message : String(error);
+      console.log(`${reason}\nTrying again after ${minutes} min.`);
+      await new Promise((resolve) => setTimeout(resolve, minutes * 60_000));
+    }
+  }
+  return tell({ run, jobs, call, commented });
 }

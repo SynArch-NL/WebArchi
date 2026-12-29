@@ -367,7 +367,7 @@ Examples of suitable slices: `model-tree`, `properties-panel`, `view-render-read
   - `announce-daily-run`: after the daily run alone, opens an issue when it is red and closes it when it is green again; the only job that may write, and that issues only (testing.md, "CI");
   - the jobs run on a pull request when it is opened, reopened, or marked ready, and by hand, not on pushes: the local runs before a pull request cover a push (testing.md, "CI"), and a run on GitHub adds a build from scratch on Linux, Trilibre `main` at the moment of the merge, and the evidence on the pull request (iteration 11, issue #154);
   - a scheduled daily run of every job (§10), which also checks `main` as merged;
-  - the jobs run on the repository's configured runner; `checks` and `integration-smoke` take the repository's stack lock, and `integration-smoke` shares the smoke stack with local runs (testing.md, "CI").
+  - the jobs run on the repository's configured runner, `announce-daily-run` on a GitHub-hosted one; `checks` and `integration-smoke` take the repository's stack lock, and `integration-smoke` shares the smoke stack with local runs (testing.md, "CI").
 - **OpenAPI:** the app-api publishes an OpenAPI contract, so contract changes are visible in the diff. The typed client of the app-api (`packages/app-api-client`) is generated from it (`pnpm generate:app-api-client`, checked by `pnpm generate:check`). The web's mocks are made, not derived: the MSW handlers are written by hand and answer from fixtures recorded from the smoke stack (`scripts/record-web-fixtures.mjs`) or written by hand, both typed by the generated client, so that a contract change they no longer fit fails the typecheck (testing.md).
 
 ## 12. Open decisions

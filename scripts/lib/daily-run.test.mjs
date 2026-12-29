@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AUTHOR, TITLE, announce, callsTo, jobsNotGreen } from './daily-run.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
@@ -24,9 +24,12 @@ const COMMIT = 'da6638ac00000000000000000000000000000000';
 /**
  * A stand-in for GitHub's issues. It leaves the filters of the list to the script, but for the
  * order, so that a test shows what the script itself refuses.
- * @param {{ failing?: string }} [options] the method that GitHub answers with 403
+ * @param {{ failing?: string, faults?: { method: string, status?: number, done?: boolean }[] }} [options]
+ *   `failing` is the method that GitHub answers with 403; each of the `faults`, in their order, is
+ *   the answer, 502 unless it says another, to the next request of its method, which GitHub has
+ *   carried out when it is `done`
  */
-function createGitHub({ failing } = {}) {
+function createGitHub({ failing, faults = [] } = {}) {
   /** @type {Issue[]} */
   const issues = [];
   /** @type {{ method: string, path: string, authorization: string | null, body: string }[]} */
@@ -59,6 +62,23 @@ function createGitHub({ failing } = {}) {
     if (method === failing) {
       return { status: 403, answer: { message: 'Resource not accessible by integration' } };
     }
+    if (faults[0]?.method !== method) {
+      return carryOut(method, path, body);
+    }
+    const { status = 502, done = false } = faults.shift() ?? {};
+    if (done) {
+      carryOut(method, path, body);
+    }
+    return { status, answer: { message: 'No answer of the service behind it' } };
+  };
+
+  /**
+   * @param {string} method
+   * @param {string} path
+   * @param {string} body
+   * @returns {{ status: number, answer: unknown }}
+   */
+  const carryOut = (method, path, body) => {
     const [, number, comments] = /^\/issues(?:\/(\d+)(\/comments)?)?(?:\?|$)/u.exec(path) ?? [];
     const found = issues.find((issue) => issue.number === Number(number));
     if (method === 'GET' && path.startsWith('/issues?')) {
@@ -175,7 +195,7 @@ describe('a red daily run', () => {
     );
     expect(github.issues).toHaveLength(1);
     const [issue] = github.issues;
-    expect(issue?.title).toBe('The daily run of CI on main is green again');
+    expect(issue?.title).toBe('The daily run of CI on main failed and has to be green again');
     expect(issue?.body).toContain(
       `- [Run 401](${addressOf(1)}) of commit ${COMMIT}: \`integration-smoke\` failure\n`,
     );
@@ -252,14 +272,56 @@ describe('a green daily run', () => {
     expect(github.issues[0]?.body).toContain(addressOf(1));
   });
 
-  it('writes nothing when no issue is open', async () => {
+  it('writes nothing when no issue was ever opened', async () => {
     const github = createGitHub();
     await announce({ run: runOf(1), needs: GREEN, call: github.call });
-    await announce({ run: runOf(2), needs: RED, call: github.call });
-    await announce({ run: runOf(3), needs: GREEN, call: github.call });
-    const before = github.writes().length;
+    expect(github.writes()).toEqual([]);
+  });
+
+  it('only renews the mark of the newest issue when none is open', async () => {
+    const github = createGitHub();
+    await announce({ run: runOf(1), needs: RED, call: github.call });
+    await announce({ run: runOf(2), needs: GREEN, call: github.call });
+    await announce({ run: runOf(3), needs: RED, call: github.call });
     await announce({ run: runOf(4), needs: GREEN, call: github.call });
-    expect(github.writes()).toHaveLength(before);
+    const before = structuredClone(github.issues);
+    const written = github.writes().length;
+    await expect(announce({ run: runOf(5), needs: GREEN, call: github.call })).resolves.toBe(
+      'The run is green, and no issue of a red one is open.',
+    );
+    expect(github.writes().slice(written)).toEqual([
+      expect.objectContaining({ method: 'PATCH', path: '/issues/701' }),
+    ]);
+    // The mark alone: not opened, no comment, and the text that a reader sees as it was.
+    const [older, newest] = before;
+    expect(github.issues).toEqual([
+      older,
+      {
+        ...newest,
+        body: newest?.body?.replace(`green ${runOf(4).id} -->`, `green ${runOf(5).id} -->`),
+      },
+    ]);
+    expect(github.issues[1]?.body).not.toBe(newest?.body);
+  });
+
+  it('closes every open issue of a red run, each with its comment', async () => {
+    const github = createGitHub();
+    await announce({ run: runOf(1), needs: RED, call: github.call });
+    Object.assign(github.issues[0] ?? {}, { state: 'closed' });
+    await announce({ run: runOf(2), needs: RED, call: github.call });
+    // Opened again before any green run: its failure is still that of the workflow.
+    Object.assign(github.issues[0] ?? {}, { state: 'open' });
+    await announce({ run: runOf(3), needs: RED, call: github.call });
+    expect(github.issues[0]?.body).not.toContain(addressOf(3));
+    expect(github.issues[1]?.body).toContain(addressOf(3));
+    await expect(announce({ run: runOf(4), needs: GREEN, call: github.call })).resolves.toBe(
+      'The run is green: closed issue #701, issue #700.',
+    );
+    const comments = [`[Run 404](${addressOf(4)}) of commit ${COMMIT} is green.`];
+    expect(github.issues).toMatchObject([
+      { state: 'closed', comments },
+      { state: 'closed', comments },
+    ]);
   });
 
   it('leaves the next failure an issue of its own', async () => {
@@ -314,6 +376,27 @@ describe('a run that somebody starts again', () => {
     await announce({ run: runOf(2, 2), needs: RED, call: github.call });
     expect(github.issues.map(({ state }) => state)).toEqual(['closed']);
   });
+
+  it('changes nothing when the later run was green and found no issue to close', async () => {
+    const github = createGitHub();
+    await announce({ run: runOf(1), needs: RED, call: github.call });
+    await announce({ run: runOf(2), needs: GREEN, call: github.call });
+    await announce({ run: runOf(3), needs: GREEN, call: github.call });
+    const before = structuredClone(github.issues);
+    await announce({ run: runOf(2, 2), needs: RED, call: github.call });
+    expect(github.issues).toEqual(before);
+  });
+
+  it('opens an issue when it was green, and is red now', async () => {
+    const github = createGitHub();
+    await announce({ run: runOf(1), needs: RED, call: github.call });
+    await announce({ run: runOf(2), needs: GREEN, call: github.call });
+    await announce({ run: runOf(3), needs: GREEN, call: github.call });
+    // The closed issue holds the mark of this run, but not a word of its failure.
+    await announce({ run: runOf(3, 2), needs: RED, call: github.call });
+    expect(github.issues.map(({ state }) => state)).toEqual(['closed', 'open']);
+    expect(github.issues[1]?.body).toContain(addressOf(3, 2));
+  });
 });
 
 describe('an issue that is not the open one of the workflow', () => {
@@ -364,6 +447,125 @@ describe('an issue that is not the open one of the workflow', () => {
     await announce({ run: runOf(4), needs: RED, call: github.call });
     expect(github.issues).toHaveLength(2);
     expect(reopened).toEqual(before);
+  });
+
+  it('is theirs also when a person or a fix had closed it, and whichever of the issues it is', async () => {
+    const github = createGitHub();
+    await announce({ run: runOf(1), needs: RED, call: github.call });
+    Object.assign(github.issues[0] ?? {}, { state: 'closed' });
+    await announce({ run: runOf(2), needs: RED, call: github.call });
+    Object.assign(github.issues[1] ?? {}, { state: 'closed' });
+    await announce({ run: runOf(3), needs: GREEN, call: github.call });
+    // The green run opened neither, and said nothing in them.
+    expect(github.issues).toMatchObject([
+      { state: 'closed', comments: [] },
+      { state: 'closed', comments: [] },
+    ]);
+    for (const issue of github.issues) {
+      issue.state = 'open';
+    }
+    const before = structuredClone(github.issues);
+    await announce({ run: runOf(4), needs: GREEN, call: github.call });
+    expect(github.issues).toEqual(before);
+  });
+});
+
+describe('a disturbance at GitHub', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /**
+   * Runs the announcement to its end, without waiting for its pauses.
+   * @param {Parameters<typeof announce>[0]} options
+   * @returns {Promise<{ done?: string, error?: unknown, minutes: number }>} what it did or why it
+   *   failed, and how long it paused
+   */
+  async function passing(options) {
+    const start = Date.now();
+    /** @type {{ done?: string, error?: unknown } | undefined} */
+    let ended;
+    void announce(options).then(
+      (done) => (ended = { done }),
+      (/** @type {unknown} */ error) => (ended = { error }),
+    );
+    while (ended === undefined) {
+      await new Promise((resolve) => setImmediate(resolve));
+      await vi.runOnlyPendingTimersAsync();
+    }
+    return { ...ended, minutes: (Date.now() - start) / 60_000 };
+  }
+
+  it.each([
+    ['an answer of a fault of its own', 502],
+    ['the answer to come back later', 429],
+  ])('is waited out: %s', async (_what, status) => {
+    const github = createGitHub({ faults: [{ method: 'GET', status }] });
+    expect(await passing({ run: runOf(1), needs: RED, call: github.call })).toEqual({
+      done: 'The run is red: opened issue #700.',
+      minutes: 1,
+    });
+  });
+
+  it('is waited out: no answer at all', async () => {
+    const github = createGitHub();
+    let calls = 0;
+    /** @type {Parameters<typeof announce>[0]['call']} */
+    const call = (method, path, body) =>
+      (calls += 1) <= 2
+        ? Promise.reject(new TypeError('fetch failed'))
+        : github.call(method, path, body);
+    expect(await passing({ run: runOf(1), needs: RED, call })).toEqual({
+      done: 'The run is red: opened issue #700.',
+      minutes: 6,
+    });
+  });
+
+  it('opens no second issue, and adds no second line, when GitHub did what it did not answer', async () => {
+    const opening = createGitHub({ faults: [{ method: 'POST', done: true }] });
+    await passing({ run: runOf(1), needs: RED, call: opening.call });
+    const once = createGitHub();
+    await announce({ run: runOf(1), needs: RED, call: once.call });
+    expect(opening.issues).toEqual(once.issues);
+
+    const adding = createGitHub({ faults: [{ method: 'PATCH', done: true }] });
+    await announce({ run: runOf(1), needs: RED, call: adding.call });
+    await passing({ run: runOf(2), needs: RED, call: adding.call });
+    await announce({ run: runOf(2), needs: RED, call: once.call });
+    expect(adding.issues).toEqual(once.issues);
+  });
+
+  it('leaves one comment when the issue is closed at a later try', async () => {
+    const github = createGitHub({ faults: [{ method: 'PATCH' }, { method: 'PATCH' }] });
+    await announce({ run: runOf(1), needs: RED, call: github.call });
+    expect(await passing({ run: runOf(2), needs: GREEN, call: github.call })).toEqual({
+      done: 'The run is green: closed issue #700.',
+      minutes: 6,
+    });
+    expect(github.issues).toMatchObject([
+      { state: 'closed', comments: [`[Run 402](${addressOf(2)}) of commit ${COMMIT} is green.`] },
+    ]);
+  });
+
+  it('that lasts ends the announcement with the last answer, after 21 minutes and four tries', async () => {
+    const github = createGitHub({ faults: Array.from({ length: 9 }, () => ({ method: 'GET' })) });
+    const { error, minutes } = await passing({ run: runOf(1), needs: RED, call: github.call });
+    expect(String(error)).toContain('GitHub answered GET /issues?');
+    expect(minutes).toBe(21);
+    expect(github.requests).toHaveLength(4);
+  });
+
+  it('is not what a refused call is, which is not tried again', async () => {
+    const github = createGitHub({ failing: 'POST' });
+    const { error, minutes } = await passing({ run: runOf(1), needs: RED, call: github.call });
+    expect(String(error)).toContain('GitHub answered POST /issues with 403: ');
+    expect(minutes).toBe(0);
+    expect(github.writes()).toHaveLength(1);
   });
 });
 
