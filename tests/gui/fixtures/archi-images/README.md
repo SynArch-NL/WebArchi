@@ -1,6 +1,6 @@
 # Archi's images of the reference models
 
-Frozen fixtures for the pixel comparison (`compare/archi-images.spec.ts`, `pnpm compare:archi`): the image that Archi 5.12.1 draws of every view of the reference models, named `<view ID>.png`.
+Frozen fixtures for the pixel comparison (`tests/gui/compare/`, `pnpm compare:archi`): the image that Archi 5.12.1 draws of every view of the reference models, named `<view ID>.png`.
 
 They are of the release that the pinned source is (`archi-master/`, [ADR-0001](../../../../docs/adr/0001-archi-source-as-submodule.md)), so that a drawing that follows the source is compared with what that source draws. A newer release is taken up by an issue of its own, the source and the images together. Update these files only deliberately, in a reviewable commit, and look at every image that changes.
 
@@ -28,9 +28,9 @@ The command (`scripts/make-archi-images.mjs`) builds `scripts/archi-images/Docke
 - **Archi** is its Linux build of the release, from Archi's own downloads, held to the SHA-256 that Archi publishes for it.
 - **The command line** of Archi loads a model and writes an HTML report with an image of every view, at scale 1 with a margin of 10 (`HTMLReportExporter`, `DiagramImageFactory`). The images are the files `<model ID>/images/<view ID>.png` of the report, unchanged. Archi draws them with its default drawing preferences: curves and line jumps on connections, and the ghosting of what a viewpoint does not allow.
 - **The font of a view** is set to Segoe UI 9, which is Archi's default on Windows. On Linux it is the system's sans-serif font.
-- **[Selawik](https://github.com/microsoft/Selawik)** stands in for Segoe UI, which may not be distributed: Microsoft's open font (OFL-1.1) whose letters are as wide as Segoe UI's. Its files are in `tests/gui/fixtures/fonts/selawik/`, release 1.01. Liberation stands in the same way for Arial and Times New Roman, which some objects of the models name.
+- **[Selawik](https://github.com/microsoft/Selawik)** stands in for Segoe UI, which may not be distributed: Microsoft's open font (OFL-1.1) whose letters are as wide as Segoe UI's. Its files are in `tests/gui/fixtures/fonts/selawik/`, release 1.01. Liberation stands in the same way for Arial and Times New Roman, which some objects of the models name. The build takes it from Ubuntu's package `fonts-liberation`; the three faces that the models use are also in `tests/gui/fixtures/fonts/liberation/`, from the package of the same Ubuntu, for the browser that draws WebArchi's side.
 
-Drawing them twice gave the same bytes. The packages of Ubuntu are not pinned, so a later build may draw a letter or an edge a little otherwise; the command names every image that changed. These were drawn on 2026-12-29 with cairo 1.18.0, Pango 1.52.1, GTK 3.24.41, and Liberation 2.1.5.
+Drawing them twice gave the same bytes. The packages of Ubuntu are not pinned, so a later build may draw a letter or an edge a little otherwise; the command names every image that changed. How far WebArchi's drawing may be from each image is measured against these files, so measure it again after drawing them (`pnpm measure:archi`). These were drawn on 2026-12-29 with cairo 1.18.0, Pango 1.52.1, GTK 3.24.41, and Liberation 2.1.5.
 
 ## The models
 

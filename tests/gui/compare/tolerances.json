@@ -1,0 +1,195 @@
+{
+  "margin": 5,
+  "views": {
+    "archisurance/16fe3cf9": {
+      "name": "Goal and Principle View",
+      "differing": 1495,
+      "share": "0.67%"
+    },
+    "archisurance/3641": {
+      "name": "Archimate View",
+      "differing": 1660,
+      "share": "0.46%"
+    },
+    "archisurance/3698": {
+      "name": "Organisation Structure View",
+      "differing": 1472,
+      "share": "0.67%"
+    },
+    "archisurance/3722": {
+      "name": "Business Function View",
+      "differing": 1522,
+      "share": "0.61%"
+    },
+    "archisurance/3761": {
+      "name": "Business Process View",
+      "differing": 2969,
+      "share": "1.48%"
+    },
+    "archisurance/3821": {
+      "name": "Information Structure View",
+      "differing": 2349,
+      "share": "2.25%"
+    },
+    "archisurance/3865": {
+      "name": "Application Behaviour View",
+      "differing": 1263,
+      "share": "0.91%"
+    },
+    "archisurance/3893": {
+      "name": "Technical Infrastructure View",
+      "differing": 1365,
+      "share": "0.55%"
+    },
+    "archisurance/3944": {
+      "name": "Application Structure View",
+      "differing": 1232,
+      "share": "1.05%"
+    },
+    "archisurance/3965": {
+      "name": "Organisation Tree View",
+      "differing": 717,
+      "share": "1.17%"
+    },
+    "archisurance/3999": {
+      "name": "Business Product View",
+      "differing": 623,
+      "share": "0.43%"
+    },
+    "archisurance/4025": {
+      "name": "Service Realisation View",
+      "differing": 1299,
+      "share": "1.27%"
+    },
+    "archisurance/4056": {
+      "name": "Layered View",
+      "differing": 5038,
+      "share": "0.73%"
+    },
+    "archisurance/4165": {
+      "name": "Actor Cooperation view",
+      "differing": 2985,
+      "share": "1.19%"
+    },
+    "archisurance/4224": {
+      "name": "Business Cooperation View",
+      "differing": 2297,
+      "share": "1.18%"
+    },
+    "archisurance/4279": {
+      "name": "Application Cooperation View",
+      "differing": 876,
+      "share": "0.38%"
+    },
+    "archisurance/4318": {
+      "name": "Implementation and Installation View",
+      "differing": 753,
+      "share": "1.28%"
+    },
+    "kitchen-sink/id-view-appearance": {
+      "name": "Appearance",
+      "differing": 4578,
+      "share": "2.20%"
+    },
+    "kitchen-sink/id-view-application": {
+      "name": "Elements: application",
+      "differing": 1374,
+      "share": "0.34%"
+    },
+    "kitchen-sink/id-view-business": {
+      "name": "Elements: business",
+      "differing": 1509,
+      "share": "0.38%"
+    },
+    "kitchen-sink/id-view-connections": {
+      "name": "Connection appearance",
+      "differing": 702,
+      "share": "1.76%"
+    },
+    "kitchen-sink/id-view-connector": {
+      "name": "Elements: connector",
+      "differing": 24,
+      "share": "0.02%"
+    },
+    "kitchen-sink/id-view-implementation-migration": {
+      "name": "Elements: implementationMigration",
+      "differing": 876,
+      "share": "0.37%"
+    },
+    "kitchen-sink/id-view-manhattan": {
+      "name": "Manhattan routing",
+      "differing": 206,
+      "share": "0.62%"
+    },
+    "kitchen-sink/id-view-motivation": {
+      "name": "Elements: motivation",
+      "differing": 753,
+      "share": "0.19%"
+    },
+    "kitchen-sink/id-view-other": {
+      "name": "Elements: other",
+      "differing": 71,
+      "share": "0.03%"
+    },
+    "kitchen-sink/id-view-physical": {
+      "name": "Elements: physical",
+      "differing": 315,
+      "share": "0.13%"
+    },
+    "kitchen-sink/id-view-relationships": {
+      "name": "Relationships",
+      "differing": 2081,
+      "share": "1.71%"
+    },
+    "kitchen-sink/id-view-sketch": {
+      "name": "Sketch",
+      "differing": 9343,
+      "share": "11.26%"
+    },
+    "kitchen-sink/id-view-strategy": {
+      "name": "Elements: strategy",
+      "differing": 913,
+      "share": "0.38%"
+    },
+    "kitchen-sink/id-view-technology": {
+      "name": "Elements: technology",
+      "differing": 2200,
+      "share": "0.55%"
+    },
+    "kitchen-sink/id-view-viewpoint": {
+      "name": "Viewpoint: Application Cooperation",
+      "differing": 159,
+      "share": "0.44%"
+    },
+    "fan-router/id-view-fans-manhattan": {
+      "name": "Fans under Manhattan",
+      "differing": 83,
+      "share": "0.61%"
+    },
+    "fan-router/id-view-fans": {
+      "name": "Fans",
+      "differing": 812,
+      "share": "0.94%"
+    },
+    "formatting/id-view-connections": {
+      "name": "Connections",
+      "differing": 1290,
+      "share": "2.18%"
+    },
+    "formatting/id-view-figures": {
+      "name": "Figures",
+      "differing": 135,
+      "share": "0.78%"
+    },
+    "formatting/id-view-labels": {
+      "name": "Labels",
+      "differing": 672,
+      "share": "1.12%"
+    },
+    "formatting/id-view-objects": {
+      "name": "Objects",
+      "differing": 1807,
+      "share": "1.07%"
+    }
+  }
+}

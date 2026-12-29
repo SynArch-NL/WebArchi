@@ -317,3 +317,33 @@ This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 http://scripts.sil.org/OFL
 ```
+
+## Liberation
+
+- **Project:** Liberation Fonts, <https://github.com/liberationfonts/liberation-fonts>
+- **Source version:** 2.1.5, as Ubuntu 24.04 builds it (`fonts-liberation` 1:2.1.5-3)
+- **Licence:** SIL Open Font License 1.1
+
+### Derived parts in WebArchi
+
+| WebArchi | Liberation source | How |
+| --- | --- | --- |
+| `tests/gui/fixtures/fonts/liberation/LiberationSans-Regular.ttf`, `tests/gui/fixtures/fonts/liberation/LiberationSans-Bold.ttf`, `tests/gui/fixtures/fonts/liberation/LiberationSerif-BoldItalic.ttf` | the three faces of the package that the reference models need | unchanged; test fixtures, in no build of the app |
+| `tests/gui/fixtures/archi-images/*/*.png` | the letters of the texts in Arial and Times New Roman | drawn by Archi with the fonts |
+
+### Licence notice
+
+The whole licence is beside the fonts, in `tests/gui/fixtures/fonts/liberation/LICENSE.txt`.
+
+```text
+Digitized data copyright (c) 2010 Google Corporation
+	with Reserved Font Arimo, Tinos and Cousine.
+Copyright (c) 2012 Red Hat, Inc.
+	with Reserved Font Name Liberation.
+
+This Font Software is licensed under the SIL Open Font License,
+Version 1.1.
+
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+```

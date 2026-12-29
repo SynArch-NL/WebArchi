@@ -63,7 +63,7 @@ export async function exportSvg(scene: Scene, viewName: string): Promise<void> {
 }
 
 /** The view as a PNG image on white, as Archi makes its images, at `scale`. */
-async function pngOf(scene: Scene, scale: number): Promise<Blob> {
+export async function pngOf(scene: Scene, scale: number): Promise<Blob> {
   const { markup, bounds } = sceneSvgDocument(scene, {
     scale,
     background: '#ffffff',

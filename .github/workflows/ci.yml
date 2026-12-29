@@ -141,6 +141,12 @@ jobs:
       - run: pnpm test:performance
       - run: pnpm build
 
+      # The views of the reference models against the images that Archi drew of them, in Playwright's
+      # own Chromium and without a stack (docs/testing.md, "Pixel comparison with Archi").
+      - name: Install the browser of the comparison with Archi
+        run: pnpm --filter @webarchi/gui-tests exec playwright install chromium
+      - run: pnpm compare:archi
+
       - name: Release the repository's lock
         if: always()
         run: |
