@@ -116,7 +116,7 @@ openssl x509 -in .cache/pki/smoke/root_ca.crt -outform der | sha256sum
 docker compose -p webarchi-smoke -f infra/docker/docker-compose.test.yml exec -T ca step certificate fingerprint certs/root_ca.crt
 ```
 
-`pnpm stack:test:down`, `stack:preview:destroy` and `stack:preview:reset` forget the CA with its volume: they remove `.cache/pki/<stack>/` and, for the preview, the pin. The preview's password stays and initialises the next CA.
+`pnpm stack:test:down`, `stack:preview:destroy` and `stack:preview:reset`, which run in a session of the stack lock, forget the CA with its volume: they remove `.cache/pki/<stack>/` and, for the preview, the pin. The preview's password stays and initialises the next CA.
 
 ### A lost file of a stack
 
@@ -154,7 +154,7 @@ printf '%s\n' '\getenv password POSTGRES_PASSWORD' "ALTER ROLE onedb PASSWORD :'
 
 - `--new-secret <name>` is taken by `up` and `update` of the three stacks alone, for `session-key`, `admin-password`, and `postgres-password`. It replaces a missing or empty file; a file with a value is refused, not overwritten. The new file is written only once every refusal that comes before the stack changes has passed (another lost file, a missing setting or credential, a changed checkout), so an update that stops there has written nothing; the check of the pin comes later, with the CA running, so an update that stops at the pin has written the file, and the next update reads it; with two files lost, name both (`--new-secret session-key --new-secret admin-password`). Rotating the session key is therefore: remove the file, then update with `--new-secret session-key`.
 - A CA that was replaced deliberately (its volume removed by hand) gets its pin the same way: the update stops, names both fingerprints, and the new one is written into `.cache/<stack>-ca-fingerprint` by hand. Removing the pin no longer makes the next start pin whatever answers. The same step ends a first start that stopped between the CA's start and the pin.
-- Removing a stack whose file is lost: `pnpm stack:preview:destroy -- --confirm` goes on without the file, removes the volumes, and the next start is a first start. A `reset` checks first what the start after it needs, so it refuses a lost file before it removes anything, the demo's `reset` also for `demo-admin-password`, which it writes anew itself once OneDB's volume is gone: restore the file or write it anew with the update first, or, for the preview, use `destroy` and then `up`.
+- Removing a stack whose file is lost: `pnpm stack:session pnpm stack:preview:destroy -- --confirm` goes on without the file, removes the volumes, and the next start is a first start. A `reset` checks first what the start after it needs, so it refuses a lost file before it removes anything, the demo's `reset` also for `demo-admin-password`, which it writes anew itself once OneDB's volume is gone: restore the file or write it anew with the update first, or, for the preview, use `destroy` and then `up`.
 - A stack that gets a new generated file with a later version of the scripts has its volumes already; the change that adds the file says how it is first written.
 
 ### The sidecars
@@ -376,7 +376,7 @@ The app-api gets two Compose secrets, `session_key` (`WEBARCHI_SESSION_KEY_FILE=
 | Trusted proxy | the installation's `WEB_TRUSTED_PROXY` | `net-web`'s gateway, fixed | its own `net-web`'s gateway, fixed |
 | Sites that may show it in a frame, and the rate of the session routes ("The web") | the installation's `WEB_FRAME_ANCESTORS` and `WEB_SESSION_RATE` of `.cache/preview-settings`; none, and 10 a second | the same of `.cache/production-settings` | the same of `.cache/demo-settings` |
 | HSTS | a day | a year, as the plan sets for production (`docs/end-user-authentication-plan.md`, section 2.7) | a year, for its own public name |
-| Lock, removal | the repository's stack lock; `down`, `destroy`, `reset` | no lock on its host (the lock where `STACK_LOCK_DIR` is set); no `down`, `destroy` or `reset` | as production for the lock; `reset` without a confirmation, which removes OneDB's volume, writes a new first admin password, and keeps the CA's volume; no `down`, `destroy` or backup |
+| Lock, removal | the repository's stack lock, for `down`, `destroy` and `reset` as well | no lock on its host (the lock where `STACK_LOCK_DIR` is set); no `down`, `destroy` or `reset` | as production for the lock; `reset` without a confirmation, which removes OneDB's volume, writes a new first admin password, and keeps the CA's volume; no `down`, `destroy` or backup |
 | Subnets | `10.231.12.0/24` to `10.231.18.0/24` | `10.231.20.0/24` to `10.231.23.0/24`, so that a test run fits beside the development stacks | `10.231.24.0/24` to `10.231.27.0/24`, beside production's on its host and beside the development stacks |
 | Settings and generated files | `.cache/preview-*` | `.cache/production-*`, root in `.cache/pki/production/` | `.cache/demo-*`, root in `.cache/pki/demo/` |
 
