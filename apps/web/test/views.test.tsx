@@ -32,6 +32,7 @@ import { Workbench } from '../src/workbench/Workbench.tsx';
 import { invalidateReads } from '../src/editing/EditingContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
+import { holdReadLimits } from './readLimits.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
@@ -7064,26 +7065,17 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await openLayeredView();
     const route = await orderWaiting();
     readsHang();
-    const limits: number[] = [];
-    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((limit) => {
-      limits.push(limit);
-      const passed = new AbortController();
-      setTimeout(() => {
-        passed.abort(new DOMException('The read took too long', 'TimeoutError'));
-      }, 10);
-      return passed.signal;
-    });
-    onTestFinished(() => {
-      timeout.mockRestore();
-    });
+    const limits = holdReadLimits();
     dragComponent(componentShowing('1214').id, 12, 12);
     await setLineWidth('External Application Services');
     route.release();
+    // Each of the two tries has the limit of a read.
+    await limits.pass(1);
+    await limits.pass(2);
     await waitFor(() => {
       expect(types(route.sent)).toEqual(['addComponents', 'setBounds', 'setFormat']);
     });
-    // Each of the two tries has the limit of a read.
-    expect(limits).toEqual([READ_LIMIT_MS, READ_LIMIT_MS]);
+    expect(limits.set).toEqual([READ_LIMIT_MS, READ_LIMIT_MS]);
     expect(notices()).toContainEqual(
       expect.stringContaining('Bring to Front was not done: the view could not be read again'),
     );

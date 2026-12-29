@@ -271,9 +271,10 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     sourceId: string,
     source: ConceptRef,
     target: ConceptRef,
-    dropped: AbortSignal,
+    gesture: PlaceInOrder,
     targetName?: string,
   ): Promise<RelationshipOption | undefined> => {
+    const { dropped } = gesture;
     if (matrix === undefined) {
       return undefined;
     }
@@ -281,7 +282,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     try {
       relations = await edits.readRelationships(...typesGoBy(source, target));
     } catch (error: unknown) {
-      editing.report(t('editing.labels.createConnection'), error);
+      gesture.fail(t('editing.labels.createConnection'), error);
       return undefined;
     }
     if (wasDropped(dropped)) {
@@ -320,7 +321,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
         );
         return;
       }
-      const option = await relationshipBetween(sourceId, source, target, gesture.dropped);
+      const option = await relationshipBetween(sourceId, source, target, gesture);
       if (option === undefined) {
         return;
       }
@@ -357,8 +358,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     try {
       relations = await edits.readRelationships(...typesGoBy(source));
     } catch (error: unknown) {
-      gesture.end();
-      editing.report(t('editing.labels.createConnection'), error);
+      gesture.fail(t('editing.labels.createConnection'), error);
       return;
     }
     if (wasDropped(gesture.dropped)) {
@@ -373,8 +373,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       ({ at, containerId } = place ?? besideOf(scene, sourceId));
     } catch (error: unknown) {
       // No picker opens: the place is given up, so the later edits of the view go on.
-      gesture.end();
-      editing.report(t('editing.labels.createConnection'), error);
+      gesture.fail(t('editing.labels.createConnection'), error);
       return;
     }
     // A picker that this one replaces makes nothing any more.
@@ -486,13 +485,12 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     opened: ConnectPicking,
     element: Parameters<TouchConnect['chooseExisting']>[0],
   ) => {
-    const { dropped } = opened.gesture;
     const target: ConceptRef = { id: element.id, type: element.type as ConceptType };
     const option = await relationshipBetween(
       opened.sourceId,
       opened.source,
       target,
-      dropped,
+      opened.gesture,
       element.name,
     );
     const scene = sceneNow();

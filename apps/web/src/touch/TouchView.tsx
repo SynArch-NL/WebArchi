@@ -61,7 +61,7 @@ import { navigate } from '../routing.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import { arrangeEdits, type OrderKind } from '../views/arrangeEdits.ts';
 import { ArmDialog } from '../views/ArmDialog.tsx';
-import { heldCopy, useHeldCopy, whenCopied } from '../views/clipboard.ts';
+import { useHeldCopy } from '../views/clipboard.ts';
 import { clipboardEdits } from '../views/clipboardEdits.ts';
 import { findComponent } from '../views/componentEdits.ts';
 import {
@@ -1113,10 +1113,8 @@ export function TouchView({
         return;
       case 'pasteSpecial':
         pasteAt();
-        void whenCopied().then(() => {
-          if (canPasteInto(heldCopy(), latestView.current, modelId)) {
-            setPasteSpecial(lastPasteSpecial());
-          }
+        void clipboard.pasteSpecial(() => {
+          setPasteSpecial(lastPasteSpecial());
         });
         return;
       case 'copyAsImage':

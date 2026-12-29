@@ -11,7 +11,8 @@
 //   "Paste"; the pasted objects are selected, unless the user went on (`model/wentOn.ts`).
 // A cut, and a paste right after a copy, hold their place in the view's order while they wait for
 // the copy's read (`PlaceInOrder`, #498): an edit made meanwhile is sent after them. A paste counts
-// as an edit that adds objects from when it is asked for (#476).
+// as an edit that adds objects from when it is asked for (#476). The copy's read has a time limit; when
+// it fails, neither is made, which a notice says (#574).
 // Each shell brings the point pressed, the question of Paste Special, and where a failed copy is
 // told.
 
@@ -20,8 +21,8 @@ import type { Point } from '@webarchi/notation';
 import type { TFunction } from 'i18next';
 import type { RefObject } from 'react';
 
-import { readSnapshot } from '../api/queries.ts';
-import { heldCopy, holdCopyOf, setPasteOffset, whenCopied } from './clipboard.ts';
+import { inTime, readSnapshot } from '../api/queries.ts';
+import { copyToPaste, holdCopyOf } from './clipboard.ts';
 import { deletedScene } from './ownScene.ts';
 import type { ViewEdits } from './viewEdits.ts';
 import type { Diagram } from '@webarchi/diagram';
@@ -53,6 +54,8 @@ export interface ClipboardEdits {
   readonly cut: () => Promise<void>;
   /** Pastes the copy held, as Paste Special does with `special`. */
   readonly paste: (special?: 'reference' | 'duplicate') => Promise<void>;
+  /** Has Paste Special ask its question with `ask`, once the copy made last is read, if it can be pasted. */
+  readonly pasteSpecial: (ask: () => void) => Promise<void>;
 }
 
 /** The clipboard's edits of the view's selection (see the header). */
@@ -61,10 +64,10 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
   const { placeInOrder, versionOf, settled, selectWhenShown } = edits;
 
   /**
-   * Copy (CopyAction): the app-api reads the snapshot of the selection, which the clipboard keeps.
-   * It answers true when the copy is held.
+   * The app-api reads the snapshot of the selection, which the clipboard keeps. It answers true when the
+   * copy is held, false when there is nothing to copy, and fails when it is not read.
    */
-  const copy = async (): Promise<boolean> => {
+  const readCopy = async (): Promise<boolean> => {
     const ids = diagram.current?.selection().ids ?? [];
     if (!canCopySelection(view(), ids)) {
       return false;
@@ -77,15 +80,29 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
     // over (`settled` of the view's edits), and the command stack has run what it was handed.
     diagram.current?.flush();
     const before = settled();
+    await holdCopyOf(
+      before.then(() => inTime((signal) => readSnapshot(modelId, viewId, ids, signal))),
+    );
+    onCopyFailure(undefined);
+    return true;
+  };
+
+  /** Copy (CopyAction), which tells the shell when it fails. */
+  const copy = async (): Promise<boolean> => {
     try {
-      await holdCopyOf(before.then(() => readSnapshot(modelId, viewId, ids)));
-      onCopyFailure(undefined);
-      return true;
+      return await readCopy();
     } catch (error: unknown) {
       onCopyFailure(error instanceof Error ? error.message : String(error));
       return false;
     }
   };
+
+  /**
+   * Why a paste is not made after a copy or a cut that failed. That one told its own reason, which is not the
+   * paste's: it may have failed long before, in another view or model. It need not be the last one, as a later
+   * copy may be read since the paste was asked for.
+   */
+  const copyFailed = () => new Error(t('editing.reasons.copyFailed'));
 
   return {
     copy,
@@ -104,15 +121,16 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
       );
       // The copy waits for the edits asked for before the cut, which then takes its place after
       // them: the copy does not wait for the cut itself.
-      const copied = copy();
+      const copied = readCopy();
       const place = placeInOrder();
+      const label = t('editing.labels.cut');
       try {
         if (!(await copied)) {
           return;
         }
         // The view shows it at once when its turn comes (#448), on the scene as it is then.
         void place.send(
-          t('editing.labels.cut'),
+          label,
           {
             type: 'delete',
             targets: ids.map((id) => ({
@@ -122,6 +140,8 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
           },
           { after: (scene) => ({ scene: deletedScene(scene, ids) }) },
         );
+      } catch (error: unknown) {
+        place.fail(label, error);
       } finally {
         // Without a copy, the place is given up; after `send`, this does nothing.
         place.end();
@@ -137,17 +157,22 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
       // Counted as an edit that adds objects from now on, also while it waits for the copy: a
       // gesture asked for after it waits for the pasted objects (#476).
       const place = placeInOrder({ adding: true });
+      const label = t('editing.labels.paste');
       try {
-        await whenCopied();
-        const held = heldCopy();
+        const copied = await copyToPaste();
+        if (copied === undefined) {
+          place.fail(label, copyFailed());
+          return;
+        }
+        const held = copied.held();
         if (held === undefined || !canPasteInto(held, view(), modelId)) {
           return;
         }
         const { operation, offset } = pasteOf(held, viewId, at, special);
-        setPasteOffset(offset);
+        copied.setOffset(offset);
         let pasted: readonly string[] = [];
         void place
-          .send(t('editing.labels.paste'), operation, {
+          .send(label, operation, {
             hooks: {
               redone: (wentOn) => {
                 selectWhenShown(pasted, wentOn);
@@ -161,6 +186,21 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
       } finally {
         // Without a paste, the place is given up, and adds nothing; after `send`, this does nothing.
         place.end();
+      }
+    },
+    pasteSpecial: async (ask) => {
+      // Its answer pastes the copy made last by then, so the question is about that one too.
+      let last = copyToPaste();
+      let copied = await last;
+      while (last !== copyToPaste()) {
+        last = copyToPaste();
+        copied = await last;
+      }
+      if (copied === undefined) {
+        // Not made, as a Paste would not be: there is nothing to ask about (#574).
+        placeInOrder().fail(t('editing.labels.paste'), copyFailed());
+      } else if (canPasteInto(copied.held(), view(), modelId)) {
+        ask();
       }
     },
   };
