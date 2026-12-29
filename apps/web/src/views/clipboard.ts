@@ -54,13 +54,26 @@ function hold(value: HeldCopy | undefined): void {
  */
 let turn = 0;
 
+/**
+ * The copy made last, which a paste waits for: Archi's copy is done before a paste can start. It answers why
+ * it could not be read, or nothing once it is, or when no copy is being read.
+ */
+let copying: Promise<unknown> = Promise.resolve();
+
+/** A later copy or clearing: what was being read is not kept, and a paste from now on does not wait for it. */
+function takeTurn(): number {
+  turn += 1;
+  copying = Promise.resolve();
+  return turn;
+}
+
 onStoredChange('clipboard', () => {
   const before = held;
   held = stored();
   // A copy or a clearing in another tab replaces a copy that is still being read here; a paste
   // there, which only moves the offset of the same copy, does not.
   if (held?.copy !== before?.copy) {
-    turn += 1;
+    takeTurn();
   }
   for (const listener of listeners) {
     listener();
@@ -70,7 +83,7 @@ onStoredChange('clipboard', () => {
 // The end of a session, here or in another tab: the storage holds no copy any more, and a copy
 // that is still being read is the user's who left.
 forgetAtSessionEnd(() => {
-  turn += 1;
+  takeTurn();
   held = stored();
   for (const listener of listeners) {
     listener();
@@ -79,40 +92,26 @@ forgetAtSessionEnd(() => {
 
 /** Keeps a new copy, replacing what the clipboard held (CopyAction). */
 export function holdCopy(snapshot: CopySnapshot): void {
-  turn += 1;
+  takeTurn();
   hold({ snapshot, offset: { x: 0, y: 0 }, copy: newMark() });
 }
 
 /**
- * The copy being read, which a paste waits for: Archi's copy is done before a paste can start. It answers
- * why it could not be read, or nothing once it is.
+ * Keeps the copy that the app-api reads, once it is read; a paste meanwhile waits for it. When it cannot be
+ * read, a paste is not made until the next copy: the one held before is not what the user copied last (#574).
  */
-let copying: Promise<unknown> = Promise.resolve();
-
-/** Keeps the copy that the app-api reads, once it is read; a paste meanwhile waits for it. */
 export function holdCopyOf(reading: Promise<CopySnapshot>): Promise<void> {
-  turn += 1;
-  const mine = turn;
+  const mine = takeTurn();
   const done = reading.then((snapshot) => {
     if (mine === turn) {
       holdCopy(snapshot);
     }
   });
-  const read = done.catch((error: unknown) => {
-    // A paste from now on goes by the copy held before, as it is all there is.
-    if (copying === read) {
-      copying = Promise.resolve();
-    }
-    return error;
-  });
-  copying = read;
+  copying = done.catch((error: unknown) => error);
   return done;
 }
 
-/**
- * Waits for a copy being read, if any, and answers why it could not be read: a paste asked for meanwhile
- * is one of that copy, and not of the one held before it (#574).
- */
+/** Waits for the copy made last, if it is still being read, and answers why it could not be read. */
 export function whenCopied(): Promise<unknown> {
   return copying;
 }
@@ -126,7 +125,7 @@ export function setPasteOffset(offset: Point): void {
 
 /** Empties the clipboard of copied components, as a cut in the tree does. */
 export function clearCopy(): void {
-  turn += 1;
+  takeTurn();
   if (held !== undefined) {
     hold(undefined);
   }

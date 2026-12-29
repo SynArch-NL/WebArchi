@@ -11,12 +11,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
-import { clearCopy, heldCopy } from '../src/views/clipboard.ts';
+import { clearCopy, heldCopy, holdCopy } from '../src/views/clipboard.ts';
 import { setPainterSource } from '../src/views/formatPainter.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
+import { notices } from './notices.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { styledView } from './styledView.ts';
 
@@ -566,6 +567,50 @@ describe("the touch shell's style, arrangement, and clipboard", () => {
       expect(sent).toHaveLength(1);
     });
     expect(sent[0]?.operation).toMatchObject({ type: 'paste', view: LAYERED, snapshot });
+  });
+
+  it('pastes no older copy after a copy that could not be read, nor asks about one (#574)', async () => {
+    withRole('editor');
+    holdCopy({
+      model: MODEL,
+      viewClass: 'ArchimateDiagramModel',
+      objects: [
+        {
+          eClass: 'DiagramModelNote',
+          id: 'note',
+          bounds: { eClass: 'Bounds', x: 0, y: 0, width: 90, height: 40 },
+        },
+      ],
+      connections: [],
+      concepts: [],
+      profiles: [],
+    });
+    server.use(
+      http.post(`*/api/models/:modelId/views/${LAYERED}/snapshot`, () =>
+        HttpResponse.json(
+          { statusCode: 503, error: 'Service Unavailable', message: 'Not now' },
+          { status: 503 },
+        ),
+      ),
+    );
+    const sent = recordOperations();
+    const svg = await showLayered();
+    rightClick(svg, pointOf(svg, CLIENT));
+    await choose('Client', 'Copy');
+    await waitFor(() => {
+      expect(notices()).toEqual([expect.stringContaining('Not now')]);
+    });
+    const notMade = expect.stringMatching(/^Paste was not done.*Not now/) as string;
+    for (const [index, name] of ['Paste Special…', 'Paste'].entries()) {
+      rightClick(svg, { clientX: 1, clientY: 1 });
+      await choose('The view', name);
+      await waitFor(() => {
+        expect(notices().filter((notice) => notice?.startsWith('Paste'))).toHaveLength(index + 1);
+      });
+      expect(notices().at(-1)).toEqual(notMade);
+      expect(screen.queryByRole('dialog', { name: 'Paste Special' })).toBeNull();
+    }
+    expect(sent).toEqual([]);
   });
 
   it("takes the classic shell's keys for the clipboard and Default Size, and no others", async () => {

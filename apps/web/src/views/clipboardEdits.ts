@@ -54,6 +54,8 @@ export interface ClipboardEdits {
   readonly cut: () => Promise<void>;
   /** Pastes the copy held, as Paste Special does with `special`. */
   readonly paste: (special?: 'reference' | 'duplicate') => Promise<void>;
+  /** Has Paste Special ask its question with `ask`, once the copy made last is held and can be pasted. */
+  readonly pasteSpecial: (ask: () => void) => Promise<void>;
 }
 
 /** The clipboard's edits of the view's selection (see the header). */
@@ -177,6 +179,15 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
       } finally {
         // Without a paste, the place is given up, and adds nothing; after `send`, this does nothing.
         place.end();
+      }
+    },
+    pasteSpecial: async (ask) => {
+      const failure = await whenCopied();
+      if (failure !== undefined) {
+        // Not made, as a Paste would not be: there is nothing to ask about (#574).
+        placeInOrder().fail(t('editing.labels.paste'), failure);
+      } else if (canPasteInto(heldCopy(), view(), modelId)) {
+        ask();
       }
     },
   };

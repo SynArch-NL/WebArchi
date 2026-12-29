@@ -324,6 +324,30 @@ describe('a read that is not answered in time (#574)', () => {
     },
   );
 
+  it('a Paste Special does not ask about an older copy, and a Paste after it is not made either', async () => {
+    const stored = await openView();
+    const limits = holdReadLimits();
+    holdCopy(olderCopy);
+    onTestFinished(clearCopy);
+    hangs(`${VIEW}/snapshot`);
+    click(SECOND);
+    press('c');
+    fireEvent.keyDown(host(), { key: 'V', ctrlKey: true, shiftKey: true });
+    await act(nextTask);
+    await limits.pass(1);
+    const notMade = expect.stringContaining(`Paste ${TOO_LATE}`) as string;
+    await waitFor(() => {
+      expect(notices()).toEqual([notMade]);
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    press('v');
+    await waitFor(() => {
+      expect(notices()).toEqual([notMade, notMade]);
+    });
+    await pause();
+    expect(types(stored)).toEqual([]);
+  });
+
   it('a direct edit and an Undo behind a drop go on', async () => {
     const stored = await openView();
     await storedAndRead(stored, () => {

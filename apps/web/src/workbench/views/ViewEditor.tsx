@@ -129,7 +129,7 @@ import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { addressable } from '../../model/idRepair.ts';
 import { useDelete } from '../../model/removeAndDuplicate.tsx';
-import { heldCopy, useHeldCopy, whenCopied } from '../../views/clipboard.ts';
+import { useHeldCopy } from '../../views/clipboard.ts';
 import { openFindReplace } from '../../model/findReplace.ts';
 import { isBusy, userWentOn } from '../../model/wentOn.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
@@ -1265,10 +1265,8 @@ function ViewEditor({
         void pasteHeld();
         break;
       case 'pasteSpecial':
-        void whenCopied().then(() => {
-          if (canPasteInto(heldCopy(), latest.current.view, modelId)) {
-            setPasteSpecial(lastPasteSpecial());
-          }
+        void clipboard.pasteSpecial(() => {
+          setPasteSpecial(lastPasteSpecial());
         });
         break;
       case 'delete':

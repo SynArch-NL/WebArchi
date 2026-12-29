@@ -126,7 +126,31 @@ describe('the clipboard (LocalClipboard)', () => {
     expect(heldCopy()?.snapshot.model).toBe('this tab, later');
   });
 
-  it('tells what waits for a copy why it could not be read, and what asks later nothing (#574)', async () => {
+  it.each([
+    [
+      'the next copy',
+      () => {
+        holdCopy(snapshot);
+      },
+    ],
+    [
+      'the next copy that is read',
+      () => {
+        void holdCopyOf(Promise.resolve(snapshot));
+      },
+    ],
+    ['a cut in the model tree', clearCopy],
+    [
+      'a copy in another tab',
+      () => {
+        window.localStorage.setItem(
+          'webarchi.clipboard',
+          JSON.stringify({ snapshot, offset: { x: 0, y: 0 }, copy: 'other' }),
+        );
+        window.dispatchEvent(new StorageEvent('storage', { key: 'webarchi.clipboard' }));
+      },
+    ],
+  ])('tells a paste why the copy could not be read, until %s (#574)', async (_, next) => {
     holdCopy(snapshot);
     let fail: (reason: Error) => void = () => undefined;
     const copied = holdCopyOf(
@@ -139,9 +163,11 @@ describe('the clipboard (LocalClipboard)', () => {
     fail(reason);
     await expect(copied).rejects.toBe(reason);
     expect(await waits).toBe(reason);
-    // A paste from now on is one of the copy held before.
-    expect(await whenCopied()).toBeUndefined();
+    // The copy held before stays, but it is not what the user copied last.
     expect(heldCopy()?.snapshot.model).toBe('m1');
+    expect(await whenCopied()).toBe(reason);
+    next();
+    expect(await whenCopied()).toBeUndefined();
   });
 
   it('has a paste wait for the newest copy when the one before it fails meanwhile (#574)', async () => {
