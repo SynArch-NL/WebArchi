@@ -1,33 +1,34 @@
-// What the click of a finger or a pen presses, in both shells (#663): the control that its press
-// began on, and no other. A press can bring something under the finger before it is released, or
-// right then: one beside a text that is edited in a view stores it, and the message with "Undo" or
-// the action bar comes there; a tap on a figure shows its bar; a double tap and a long press open a
-// picker, an editor, or a menu; and the keyboard of a phone closes and moves the page. The browser
-// gives the click to what lies there by then, so that one tap would do two things, of which the
-// user meant and saw the first.
+// What a click presses, in both shells (#663): the control that its press began on, and no other. A
+// press can bring something under the finger or the mouse before it is released, or right then: one
+// beside a text that is edited in a view stores it, and the message with "Undo" or the action bar
+// comes there; a tap on a figure shows its bar; a double tap and a long press open a picker, an
+// editor, or a menu; and the keyboard of a phone closes and moves the page. The browser gives the
+// click of a finger to what lies there by then, so that one tap would do two things, of which the
+// user meant and saw the first, and the click of a mouse to what holds both, so to neither.
 //
 // So a click that went to another control does not reach the page. The one that was pressed gets it
 // instead, if it is still there, as React Aria does for its own controls: they press themselves when
 // they get none.
 //
-// - A mouse is left out: the browser gives its click to what holds both the press and the release.
-// - A click without a press of a finger goes where it went: one of the keys, of a screen reader, or
-//   of the page itself, and the one that a label passes on to its field. Nor does a press without a
-//   click, as one that scrolls, take one that comes later.
+// - A mouse or a pen that was dragged is left out: the browser gives a click after a drag too, as
+//   after a swipe of the details sheet that began on its button, but none after a finger that moved.
+// - A click without a press goes where it went: one of the keys, of a screen reader, or of the page
+//   itself, and the one that a label passes on to its field. Nor does a press without a click, as one
+//   that scrolls, take one that comes later.
 // - A browser may choose a control beside the finger by itself, as WebKit takes the nearest one. So
 //   only a press whose place another control covers by then counts.
 // - The second press of a double tap in a view belongs to the view as the first one does, also when
 //   something came between the two, as that message does when the app-api answered.
 
-import { isDoubleTap, LONG_PRESS_MS } from '@webarchi/diagram';
+import { isDoubleTap, LONG_PRESS_MS, withinTap } from '@webarchi/diagram';
 
 /** What a click presses: the nearest one around where it lands. A view's canvas is one too. */
 const CONTROL = 'a, button, input, select, textarea, label, summary, [role], [tabindex]';
 
-/** How long after the release of a finger or a pen its click comes at most, in milliseconds. */
+/** How long after the release its click comes at most, in milliseconds. */
 const CLICK_AFTER_RELEASE_MS = 400;
 
-/** The last press of a finger or a pen. */
+/** The last press of a finger, a pen, or the mouse's first button. */
 interface Press {
   readonly pointerId: number;
   readonly at: { readonly x: number; readonly y: number };
@@ -64,7 +65,7 @@ export function keepClicksToTheirPress(): void {
   const pressed = (event: PointerEvent) => {
     const last = press;
     press = undefined;
-    if (event.pointerType === 'mouse' || isVirtual(event)) {
+    if (event.button !== 0 || isVirtual(event)) {
       return;
     }
     const { pointerId, timeStamp: pressedAt } = event;
@@ -75,7 +76,14 @@ export function keepClicksToTheirPress(): void {
     press = { pointerId, at, control, second, pressedAt };
   };
   const released = (event: PointerEvent) => {
-    if (press?.pointerId === event.pointerId) {
+    if (press?.pointerId !== event.pointerId) {
+      return;
+    }
+    const dragged =
+      event.pointerType !== 'touch' && !withinTap(press.at, { x: event.clientX, y: event.clientY });
+    if (dragged) {
+      press = undefined;
+    } else {
       press.releasedAt = event.timeStamp;
     }
   };

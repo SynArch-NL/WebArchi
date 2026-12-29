@@ -1082,6 +1082,7 @@ export function EditingProvider({
         }
         if (step === 'run') {
           own.record(sent, result.versions, shownEdits.of(edit)?.connections);
+          ownTexts.made(edit, answeredAt);
         } else {
           own.followStep(sent, result.versions, shownStep?.shown());
           shownStep?.end(result.changed ? 'stored' : 'unchanged', answeredAt);
@@ -1373,7 +1374,9 @@ export function EditingProvider({
       const awaited = life.modelEdits.began(behind.keys());
       /** The operation, once it is made: none made in its turn adds objects or relationships, or gives a text. */
       let made = typeof operation === 'function' ? undefined : operation;
-      const notMade = made === undefined ? undefined : life.ownTexts.handedOver(made);
+      if (made !== undefined) {
+        life.ownTexts.handedOver(edit, made);
+      }
       try {
         // One that adds objects counts for every view: an import (#506), and a view's own for a drop
         // after it, which connects to them (#603).
@@ -1397,7 +1400,7 @@ export function EditingProvider({
         };
         return await inTurn(start, behind);
       } catch (error: unknown) {
-        notMade?.();
+        life.ownTexts.notMade(edit);
         if (refused?.(error) === true) {
           return undefined;
         }

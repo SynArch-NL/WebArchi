@@ -13,36 +13,58 @@ const rename = (name: string) =>
 const write = (content: string) =>
   ({ type: 'setContent', target: NOTE.target, content, expected }) as const;
 
+const EDIT = {};
+
 describe('the texts of the own edits', () => {
+  /** What an editor begins with that a read from before every edit opens. */
+  const of = (texts: OwnTexts, text: Parameters<OwnTexts['of']>[0]) => texts.of(text, 0);
+
   it('are those of each part of an edit, by their object', () => {
     const texts = new OwnTexts();
-    texts.handedOver({ type: 'compound', operations: [rename('Customer'), write('Noted')] });
-    expect(texts.of(CLIENT)).toBe('Customer');
-    expect(texts.of(NOTE)).toBe('Noted');
-    expect(texts.of({ ...CLIENT, target: { kind: 'concept', id: 'insurant' } })).toBeUndefined();
+    texts.handedOver(EDIT, { type: 'compound', operations: [rename('Customer'), write('Noted')] });
+    expect(of(texts, CLIENT)).toBe('Customer');
+    expect(of(texts, NOTE)).toBe('Noted');
+    expect(of(texts, { ...CLIENT, target: { kind: 'concept', id: 'insurant' } })).toBeUndefined();
     texts.forget();
-    expect(texts.of(CLIENT)).toBeUndefined();
+    expect(of(texts, CLIENT)).toBeUndefined();
   });
 
   it('go when their edit is not made, but not a later one of the same object', () => {
     const texts = new OwnTexts();
-    const first = texts.handedOver(rename('Customer'));
-    const second = texts.handedOver(rename('Customer'));
-    first();
-    expect(texts.of(CLIENT)).toBe('Customer');
-    second();
-    expect(texts.of(CLIENT)).toBeUndefined();
+    const later = {};
+    texts.handedOver(EDIT, rename('Customer'));
+    texts.handedOver(later, rename('Customer'));
+    texts.notMade(EDIT);
+    expect(of(texts, CLIENT)).toBe('Customer');
+    texts.notMade(later);
+    expect(of(texts, CLIENT)).toBeUndefined();
   });
 
   it('stay while their edit waits to be handed over, whatever is read meanwhile', () => {
     const texts = new OwnTexts();
     const over = texts.asked(CLIENT, 'Customer');
     texts.forget();
-    expect(texts.of(CLIENT)).toBe('Customer');
-    texts.handedOver(rename('Customer'));
+    expect(texts.of(CLIENT, 9)).toBe('Customer');
+    texts.handedOver(EDIT, rename('Customer'));
     over();
-    expect(texts.of(CLIENT)).toBe('Customer');
+    expect(texts.of(CLIENT, 9)).toBe('Customer');
     texts.forget();
-    expect(texts.of(CLIENT)).toBeUndefined();
+    expect(of(texts, CLIENT)).toBeUndefined();
+  });
+
+  it('count for a read that began before the answer, and not for one that began after it', () => {
+    const texts = new OwnTexts();
+    texts.handedOver(EDIT, rename('Customer'));
+    // Nothing read by now can hold what is not answered yet.
+    expect(texts.of(CLIENT, 9)).toBe('Customer');
+    texts.made(EDIT, 5);
+    expect(texts.of(CLIENT, undefined)).toBe('Customer');
+    expect(texts.of(CLIENT, 4)).toBe('Customer');
+    expect(texts.of(CLIENT, 6)).toBeUndefined();
+    // Another view may show what was read before it still.
+    expect(texts.of(CLIENT, 4)).toBe('Customer');
+    texts.handedOver({}, rename('Customers'));
+    texts.made(EDIT, 7);
+    expect(texts.of(CLIENT, 9)).toBe('Customers');
   });
 });

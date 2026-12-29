@@ -15,6 +15,8 @@
 //   that then moves or pinches the view. The touch shell does so before the engine takes the press
 //   (`TouchView.tsx`), so the field applies by its blur. In the classic shell the engine takes the press
 //   first (`ViewEditor.tsx`): one on another figure changes the selection, and the field goes with it.
+// - The dock of the classic shell takes the panel of a view out of the page before React ends what is
+//   in it, so the editor of a label hears a blur there, and its text counts as one that was entered.
 // - What the app does by itself is no such choice: it goes from a view that is gone (`navigate`),
 //   takes what is gone out of the selection, follows a new ID, or selects a new object or opens a new view
 //   once that is there, which it does only when the user did not go on since (`wentOn.ts`, #602).

@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 
-// What the click of a finger or a pen presses (#663), by the rule of `pressedClicks.ts` that
+// What the click of a finger, a pen, or a mouse presses (#663), by the rule of `pressedClicks.ts` that
 // `main.tsx` starts for the page, and `setup.ts` for every test. The events are those that a browser
 // gives at a tap: Chromium sends the click to what lies under the finger at the release.
 
-import { cleanup, render, screen } from '@testing-library/react';
-import { Button } from 'react-aria-components';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const AT = { x: 100, y: 200 };
@@ -23,7 +23,7 @@ beforeEach(() => {
     onClick(name);
   };
   render(
-    <div onClick={clicked('the page')}>
+    <div data-testid="page" onClick={clicked('the page')}>
       <button type="button" onClick={clicked('Fit')}>
         <span>⤢</span>
       </button>
@@ -38,6 +38,14 @@ beforeEach(() => {
         <svg data-testid="figure" />
       </div>
       <Button onPress={clicked('Validator')}>Validator</Button>
+      <MenuTrigger onOpenChange={clicked('More')}>
+        <Button>More</Button>
+        <Popover>
+          <Menu>
+            <MenuItem>Copy</MenuItem>
+          </Menu>
+        </Popover>
+      </MenuTrigger>
     </div>,
   );
 });
@@ -49,6 +57,7 @@ afterEach(() => {
 const undo = () => screen.getByRole('button', { name: 'Undo' });
 const fit = () => screen.getByText('⤢');
 const figure = () => screen.getByTestId('figure');
+const page = () => screen.getByTestId('page');
 /** The controls whose click reached them, in order; the page hears of each one after them. */
 const pressed = () =>
   onClick.mock.calls.map(([name]) => name).filter((name) => name !== 'the page');
@@ -71,21 +80,45 @@ function pointer(type: string, on: Element, init: PointerEventInit = {}, at = AT
 const click = (on: Element, detail = 1) =>
   send(on, new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
 
-/** A tap that begins on one element, while another one is on top there when the finger lifts. */
-function tap(on: Element, under: Element = on, init: PointerEventInit = {}, at = AT) {
+/**
+ * A tap that begins on one element, while another one is on top there when the finger lifts, which gets
+ * the click of a finger or a pen.
+ */
+function tap(on: Element, under = on, init: PointerEventInit = {}, at = AT, clicks = under) {
   onTop = at === AT ? on : onTop;
   pointer('pointerdown', on, init, at);
   now += 100;
   onTop = at === AT ? under : onTop;
   pointer('pointerup', on, init, at);
   now += 5;
-  return click(under);
+  return click(clicks);
 }
 
 describe('the click of a press', () => {
-  it.each(['touch', 'pen'])('of a %s goes to what it began on, not to what came there', (by) => {
-    expect(tap(figure(), undo(), { pointerType: by })).toBe(false);
-    expect(pressed()).toEqual(['the view']);
+  it.each([
+    { by: 'touch', clicks: 'Undo' },
+    { by: 'pen', clicks: 'Undo' },
+    // The browser gives it to what holds the press and the release.
+    { by: 'mouse', clicks: 'the page' },
+  ])('of a $by goes to what it began on, not to what came there', ({ by, clicks }) => {
+    const of = clicks === 'Undo' ? undo() : page();
+    expect(tap(fit(), undo(), { pointerType: by }, AT, of)).toBe(false);
+    expect(pressed()).toEqual(['Fit']);
+  });
+
+  it.each([
+    { by: 'mouse', moved: 11, gets: [] },
+    { by: 'pen', moved: 11, gets: [] },
+    { by: 'mouse', moved: 10, gets: ['Fit'] },
+    { by: 'pen', moved: 10, gets: ['Fit'] },
+    // The browser gives none after a finger that moved, but for a few pixels.
+    { by: 'touch', moved: 11, gets: ['Fit'] },
+  ])('of a $by that moved $moved pixels presses $gets', ({ by, moved, gets }) => {
+    pointer('pointerdown', fit(), { pointerType: by });
+    onTop = undo();
+    pointer('pointerup', fit(), { pointerType: by }, { x: AT.x, y: AT.y - moved });
+    click(page());
+    expect(pressed()).toEqual(gets);
   });
 
   it('presses a control that something covers by then', () => {
@@ -93,13 +126,35 @@ describe('the click of a press', () => {
     expect(pressed()).toEqual(['Fit']);
   });
 
-  it('presses once a control of react-aria that something covers by then', async () => {
-    tap(screen.getByRole('button', { name: 'Validator' }), undo());
-    // It would press itself 80 ms after a release without a click.
-    await new Promise((resolve) => {
+  /** A control of react-aria would press itself 80 ms after a release without a click. */
+  const pressesItself = () =>
+    new Promise((resolve) => {
       window.setTimeout(resolve, 150);
     });
-    expect(pressed()).toEqual(['Validator']);
+  it.each(['touch', 'mouse'])(
+    'of a %s presses once a control of react-aria that something covers by then',
+    async (by) => {
+      tap(screen.getByRole('button', { name: 'Validator' }), undo(), { pointerType: by });
+      await pressesItself();
+      expect(pressed()).toEqual(['Validator']);
+    },
+  );
+
+  it('leaves the menu open that react-aria opens at the press of a mouse, over the page', async () => {
+    const more = screen.getByRole('button', { name: 'More' });
+    act(() => {
+      pointer('pointerdown', more, { pointerType: 'mouse' });
+    });
+    expect(screen.getByRole('menu')).not.toBeNull();
+    const underlay = screen.getByTestId('underlay');
+    onTop = underlay;
+    act(() => {
+      pointer('pointerup', underlay, { pointerType: 'mouse' });
+      click(page());
+    });
+    await pressesItself();
+    expect(screen.getByRole('menu')).not.toBeNull();
+    expect(pressed()).toEqual(['More']);
   });
 
   it('presses nothing when what it began on is gone', () => {
@@ -126,14 +181,14 @@ describe('the click of a press', () => {
     expect(pressed()).toEqual(['Undo']);
   });
 
-  it('is left to the browser for a mouse, and for the press of a screen reader', () => {
-    expect(tap(figure(), undo(), { pointerType: 'mouse' })).toBe(true);
+  it("is left to the browser for the press of a screen reader, and of the mouse's other buttons", () => {
     expect(tap(figure(), undo(), { width: 0, height: 0 })).toBe(true);
+    expect(tap(figure(), undo(), { pointerType: 'mouse', button: 2 })).toBe(true);
     expect(pressed()).toEqual(['Undo', 'Undo']);
   });
 });
 
-describe('a click that no press of a finger gave', () => {
+describe('a click that no press gave', () => {
   it('goes where it went: of the keys, of a screen reader, and of the page', () => {
     pointer('pointerdown', figure());
     onTop = undo();

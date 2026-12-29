@@ -14,8 +14,9 @@ import { keepClicksToTheirPress } from '../src/pressedClicks.ts';
 // its own limit and says what it guards.
 configure({ asyncUtilTimeout: 20_000 });
 
-// As in the page that `main.tsx` starts: the keys of an input method do not reach a control (#621), and
-// the click of a finger presses only what its press began on (#663).
+// As in the page that `main.tsx` starts: the keys of an input method do not reach a control (#621), and a
+// click presses only what its press began on (#663). `fireEvent.click` and `element.click()` send one
+// without a press, which that rule leaves alone.
 if (typeof document !== 'undefined') {
   leaveKeysToInputMethod();
   keepClicksToTheirPress();

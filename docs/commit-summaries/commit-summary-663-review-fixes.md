@@ -10,7 +10,7 @@ The agent's own review of [the change](commit-summary-663-press-ends-the-edit.md
    - `touch/swallowClicks.ts` is gone. What it did for the browser's own menu of a long press stays, as `touch/browserMenu.ts`.
 2. **A double tap on the figure whose text was just stored opened the editor with the text from before, and what was typed next was refused as a conflict** (P2). The editing now keeps the texts that the user's own edits give until a read shows them (`apps/web/src/editing/ownTexts.ts`), and the editor begins with that one. The version that it was read at leads on over the own edit, as with every other edit (ADR-0014). An Undo, a Redo, or a refusal ends it, and a change by someone else still conflicts. It holds for names and for the texts of notes, in both shells, and also for a name typed in the details.
 3. **In the classic shell the editor stayed open for a user who may only read by now** (P2), and the next press lost the text without saying which. The editor goes with the notice of #571, as in the touch shell.
-4. **A text whose object the app-api finds gone was told as a refused edit** (P3), when its editor went because the user went to another view. The notice of #571 names the text now, as for every other field. A text that was entered, by a press or a key, still gets the message of a refused edit, as every entered value does.
+4. **A text whose object the app-api finds gone was told as a refused edit** (P3), when its editor went because the user went to another view. In the touch shell the notice of #571 names the text now, as for every other field; the classic shell still tells of a refused edit ([the second review](commit-summary-663-review-fixes-2.md)). A text that was entered, by a press or a key, still gets the message of a refused edit, as every entered value does.
 5. **No unit test edited a text of several lines** (P3). Six do now: Enter adds a line, and a press, Ctrl+Enter, and Cmd+Enter store the text with its line ends.
 6. **The header of `model/leaving.ts` said of both shells what holds for one** (P3). It now tells the order of each.
 7. **The decision row gave the agent's choices as the owner's** (P3). It now says what the owner decided, that a tap outside the text field ends the edit and stores the text, and what was chosen within the issue.
@@ -25,7 +25,7 @@ The scope of the issue has a line for the first two, as the rule for the click i
 - `touch-shell-edits.spec.ts` has a flow for the action bar that comes over "Fit", on the tablet and the PC with touch. On a phone the bar is docked beside that button. The message with "Undo" has no flow: the finger would have to rest until the smoke stack answers, and after half a second a rest is a long press, so a slow answer would make the test fail.
 - 31 one-line changes of the new code were tried, and each fails at least one of the unit tests: each condition of the rule for the click, the own text not kept, kept too long, or not waited for, the editor that stays for a reader, the refused edit in place of the notice, and the line ends.
 
-No other test had to change. `setup.ts` starts the rule for the click in every test of the web.
+No other test had to change. `setup.ts` starts the rule for the click in every test of the web, though it leaves alone the clicks without a press that the other tests send.
 
 ## Archi
 

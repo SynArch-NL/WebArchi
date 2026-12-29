@@ -43,6 +43,8 @@ const NOTED = 'First line\nSecond line';
 /** The concepts of those two, with the names that the view shows. */
 const CONCEPT = { [CLIENT]: '1337', [INSURANT]: '1368' };
 const TYPED = 'Customer';
+/** What someone else makes of a text, which has its first word on one line in every figure. */
+const BY_OTHERS = 'Someone who buys it';
 const RENAMED = { type: 'rename', target: { kind: 'concept', id: CONCEPT[CLIENT] }, name: TYPED };
 
 useLayoutHeight(4000);
@@ -55,8 +57,11 @@ let names: Map<string, string>;
 let noted: string;
 let changes: Map<string, number>;
 const versionOf = (id: string) => `v-${id}-${changes.get(id) ?? 0}`;
-/** The reads of the view answer once it is there. */
+/** The reads of the view answer once it is there, and those of the tree once this one is. */
 let viewReads: Promise<void>;
+let treeReads: Promise<void>;
+/** How many reads of the tree wait for that. */
+let treeWaits: number;
 /** Answers an edit in place of the app-api, or makes it wait; the edit is stored when it gives nothing. */
 let answer: (operation: Operation) => Promise<Response | undefined> | Response | undefined;
 /** The answer of the app-api that refuses an edit. */
@@ -75,6 +80,8 @@ beforeEach(() => {
   noted = NOTED;
   changes = new Map();
   viewReads = Promise.resolve();
+  treeReads = Promise.resolve();
+  treeWaits = 0;
   answer = () => undefined;
   const children = () => [
     ...(layered.view.children as readonly unknown[]),
@@ -115,6 +122,12 @@ beforeEach(() => {
               versions: { ...layered.versions, [NOTE]: versionOf(NOTE) },
             },
       );
+    }),
+    // It gives no answer itself, so the fixture's does.
+    http.get(new RegExp(`/api/models/${MODEL}/tree`), async () => {
+      treeWaits += 1;
+      await treeReads;
+      treeWaits -= 1;
     }),
     http.get(`*/api/models/${MODEL}/concepts/:conceptId`, ({ params }) => {
       const id = String(params.conceptId);
@@ -523,24 +536,33 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
       await readsSettled();
     });
 
-    it("begins with someone else's text once a read shows it", async () => {
+    it("begins with someone else's text once the view shows it, whatever is read still", async () => {
       await show(shell);
       await edit(TYPED, FINGER, id);
+      // The tree and its folders are read again after the edit and the change, and answer later.
+      const tree = gate();
+      treeReads = tree.passed;
       tap(BACKGROUND);
-      await expectSent(first);
-      const others = 'Someone who buys it';
-      names.set(CONCEPT[CLIENT], others);
-      noted = others;
+      await waitFor(() => {
+        expect(changes.size).toBe(1);
+      });
+      names.set(CONCEPT[CLIENT], BY_OTHERS);
+      noted = BY_OTHERS;
       changes.set(id === NOTE ? NOTE : CONCEPT[CLIENT], 2);
       const lastChange = { ...recorded.renameResult.lastChange, by: 'someone-else' };
       act(() => {
         FakeEventSource.opened.at(-1)?.emit('change', { lastChange, operations: ['rename'] });
       });
-      await readsSettled();
+      await waitFor(() => {
+        expect(host()?.textContent).toContain('Someone');
+      });
+      expect(treeWaits).toBeGreaterThan(0);
       doubleTap(shell, pointIn(id, 60));
       await waitFor(() => {
-        expect(editor()?.value).toBe(others);
+        expect(editor()?.value).toBe(BY_OTHERS);
       });
+      tree.open();
+      await expectSent(first);
     });
   });
 });

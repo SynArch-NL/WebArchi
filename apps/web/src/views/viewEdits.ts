@@ -789,6 +789,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const latest = useRef({
     concepts,
     view,
+    readAt: content.dataUpdatedAt,
     readOnly,
     inSight,
     applySelection: input.applySelection,
@@ -800,6 +801,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   latest.current = {
     concepts,
     view,
+    readAt: content.dataUpdatedAt,
     readOnly,
     inSight,
     applySelection: input.applySelection,
@@ -2710,7 +2712,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       editing.notice(t('editing.viewFrozen'));
       return undefined;
     }
-    const { concepts: known, view: stored } = latest.current;
+    const { concepts: known, view: stored, readAt } = latest.current;
     // An Undo shows an object again before the view has read it, and its text comes with that read.
     if (componentIn(stored ?? {}, id) === undefined) {
       return undefined;
@@ -2751,8 +2753,9 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       return undefined;
     }
     current.cancel();
-    // A text that the user stored just before is the one to go on with, though no read shows it yet (#663).
-    const own = editing.ownTexts.of(asRead);
+    // A text that the user stored just before is the one to go on with, while the read of this view does
+    // not show it yet (#663).
+    const own = editing.ownTexts.of(asRead, viewReadStartOf(modelId, viewId, readAt));
     const edit = own === undefined ? asRead : { ...asRead, text: own };
     // The version that the text was read at goes with the edit (ADR-0014): a change by someone
     // else before the commit conflicts, instead of being overwritten with the stale text. A
@@ -2783,7 +2786,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const label = t(
       edit.field === 'content' ? 'editing.labels.setContent' : 'editing.labels.rename',
     );
-    // An editor that goes without a press, as the user goes to another view (`model/leaving.ts`, #571).
+    // An editor that goes without a press or a blur, as the user goes to another view in the touch shell
+    // (`model/leaving.ts`, #571).
     const goes = editing.fieldGoes();
     /** Tells of its text as dropped when the app-api finds the object gone, and not of a refused edit. */
     const dropped = (error: unknown) => {
