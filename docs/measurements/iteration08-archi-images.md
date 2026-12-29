@@ -516,7 +516,7 @@ Median 0.70%, largest 11.26% (the sketch view, whose figures are not drawn yet),
 | `kitchen-sink/id-view-appearance` | Appearance | 4578 | 2.20% |
 | `kitchen-sink/id-view-application` | Elements: application | 1374 | 0.34% |
 | `kitchen-sink/id-view-business` | Elements: business | 1509 | 0.38% |
-| `kitchen-sink/id-view-connections` | Connection appearance | 702 | 1.76% |
+| `kitchen-sink/id-view-connections` | Connection appearance | 347 | 0.87% |
 | `kitchen-sink/id-view-connector` | Elements: connector | 24 | 0.02% |
 | `kitchen-sink/id-view-implementation-migration` | Elements: implementationMigration | 876 | 0.37% |
 | `kitchen-sink/id-view-manhattan` | Manhattan routing | 206 | 0.62% |
@@ -534,6 +534,8 @@ Median 0.70%, largest 11.26% (the sketch view, whose figures are not drawn yet),
 | `formatting/id-view-figures` | Figures | 135 | 0.78% |
 | `formatting/id-view-labels` | Labels | 672 | 1.12% |
 | `formatting/id-view-objects` | Objects | 1807 | 1.07% |
+
+The one text in Arial italic, on a connection of the view Connection appearance, was drawn as the regular letters slanted at first, as its italic face was not among the browser's fonts. That view then had 702 differing pixels, 1.76%.
 
 **How the margin was chosen.** The same machine gives the same bytes every time: over repeated runs, with and without the processor's graphics paths, and in the full Chromium as well as the headless one, none of the 38 images differed. So the margin is not for the noise between runs; there is none. It is for another processor or browser that rounds a colour one step otherwise, which was imitated:
 

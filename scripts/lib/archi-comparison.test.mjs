@@ -1,11 +1,21 @@
 // The comparison of the views with Archi's images (#388, tests/gui/compare/), as far as it needs no
 // browser: how a differing pixel is told, what a view's tolerance lets through, that every view has
-// one, and which fonts and language a text may be drawn in. `pnpm compare:archi` compares the views
-// themselves.
+// one, which images are kept, and which fonts and language a text may be drawn in.
+// `pnpm compare:archi` compares the views themselves.
 
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { browserEnvironment, wrongFont } from '../../tests/gui/compare/fonts.ts';
+import {
+  keepImages,
+  KEPT_AS,
+  KEPT_IN,
+  WHERE_THE_IMAGES_ARE,
+} from '../../tests/gui/compare/kept.ts';
 import { difference } from '../../tests/gui/compare/pixels.ts';
 import { failuresOf, readTolerances, tolerancesOf } from '../../tests/gui/compare/tolerances.ts';
 import { allImages } from './archi-images.mjs';
@@ -126,27 +136,78 @@ describe('the tolerances of the views', () => {
   });
 });
 
-describe('the fonts that the texts are drawn in', () => {
-  const text = { text: 'Client', font: 'Segoe UI' };
+describe('the images that a comparison keeps', () => {
+  it('are the three of a view that fails, and none of another', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'webarchi-archi-kept-'));
+    onTestFinished(() => rmSync(folder, { recursive: true }));
+    const tolerances = { views: { 'model/view': { name: 'A View', differing: 100, share: '' } } };
+    const images = { ours: btoa('ours'), archi: btoa('archi'), diff: btoa('diff') };
+    keepImages(folder, { key: 'model/view', name: 'A View', differing: 105 }, tolerances, images);
+    expect(readdirSync(folder)).toEqual([]);
+    keepImages(folder, { key: 'model/view', name: 'A View', differing: 106 }, tolerances, images);
+    keepImages(folder, { key: 'model/new', name: 'New', differing: 0 }, tolerances, images);
+    expect(readdirSync(join(folder, 'model')).sort()).toEqual(
+      ['new', 'view'].flatMap((view) =>
+        ['archi', 'diff', 'ours'].map((kind) => `${view}.${kind}.png`),
+      ),
+    );
+    expect(readFileSync(join(folder, 'model/view.diff.png'), 'utf8')).toBe('diff');
+  });
 
-  it('are the one that stands in for the font of the text, and no other beside it', () => {
-    expect(wrongFont(text, ['Selawik'])).toBeUndefined();
-    expect(wrongFont({ text: 'Client', font: 'Arial' }, ['Liberation Sans'])).toBeUndefined();
-    expect(wrongFont(text, ['Liberation Sans'])).toBe(
-      '"Client" is in Segoe UI, for which Selawik stands in, and is drawn in Liberation Sans',
+  it('are where the message of a failure says', () => {
+    expect(WHERE_THE_IMAGES_ARE).toContain(`in ${KEPT_IN}, `);
+    expect(WHERE_THE_IMAGES_ARE).toContain(`"${KEPT_AS}"`);
+  });
+});
+
+describe('the fonts that the texts are drawn in', () => {
+  const text = { text: 'Client', font: 'Segoe UI', style: 'regular' };
+  const italic = { text: 'Client', font: 'Arial', style: 'italic' };
+
+  it('are the face that stands in for the font and the style, and no other beside it', () => {
+    expect(wrongFont(text, ['Selawik-Regular'])).toBeUndefined();
+    expect(wrongFont({ ...text, style: 'bold' }, ['Selawik-Bold'])).toBeUndefined();
+    expect(wrongFont(italic, ['LiberationSans-Italic'])).toBeUndefined();
+    expect(wrongFont(text, ['LiberationSans'])).toBe(
+      '"Client" is in Segoe UI regular, for which Selawik-Regular stands in, and is drawn in LiberationSans',
     );
-    // A character that the font lacks is drawn in another one.
-    expect(wrongFont(text, ['Selawik', 'Liberation Sans'])).toContain(
-      'is drawn in Selawik and Liberation Sans',
+    // The browser slants the regular face when it has no italic one.
+    expect(wrongFont(italic, ['LiberationSans'])).toContain('is drawn in LiberationSans');
+    // A character that the face lacks is drawn in another one that has it.
+    expect(wrongFont(text, ['Selawik-Regular', 'LiberationSans'])).toContain(
+      'is drawn in Selawik-Regular and LiberationSans',
     );
-    expect(wrongFont({ text: 'Client', font: 'Verdana' }, ['Selawik'])).toContain(
-      'is in Verdana, for which no font stands in',
+  });
+
+  it('are in the repository, for the font and for the style', () => {
+    expect(wrongFont({ ...text, font: 'Verdana' }, ['Selawik-Regular'])).toBe(
+      '"Client" is in Verdana regular, for which no font of tests/gui/fixtures/fonts/ stands in',
     );
+    expect(wrongFont({ ...text, font: 'Times New Roman' }, ['LiberationSerif'])).toContain(
+      'is in Times New Roman regular, for which no font',
+    );
+  });
+
+  it('have every character of the text, also when the browser says nothing of one that is missing', () => {
+    const drawn = (/** @type {string} */ shown, view = 'model/view') =>
+      wrongFont({ ...text, text: shown }, ['Selawik-Regular'], view);
+    expect(drawn('Line one with & < > " \' and é ü € … “quoted”')).toBeUndefined();
+    expect(drawn('日本, 日本 and 𝔸')).toBe(
+      '"日本, 日本 and 𝔸" has "日本𝔸", which Selawik-Regular lacks, so it is not drawn',
+    );
+    expect(drawn('Done ✓')).toContain('has "✓"');
+    // One that the table of the font names, without a glyph.
+    expect(wrongFont({ ...text, text: '‼※‽', font: 'Arial' }, ['LiberationSans'])).toContain(
+      'has "※‽", which LiberationSans lacks',
+    );
+    // The one view that has such a character, and no other character in it.
+    expect(drawn('Done ✓', 'kitchen-sink/id-view-appearance')).toBeUndefined();
+    expect(drawn('日本 ✓', 'kitchen-sink/id-view-appearance')).toContain('has "日本✓"');
   });
 
   it('are named by the browser for every text but an empty one', () => {
     expect(wrongFont(text, [])).toContain('is drawn in no font that the browser names');
-    expect(wrongFont({ text: '', font: 'Segoe UI' }, [])).toBeUndefined();
+    expect(wrongFont({ ...text, text: '' }, [])).toBeUndefined();
   });
 
   it('are given to the browser with a language, whatever the machine has', () => {

@@ -39,9 +39,15 @@ export const showView: PageFunctions['showView'] = (view) => {
     // Asking for its length has the browser lay the text out now. It names no font of one that it
     // has not laid out yet.
     element.getComputedTextLength();
+    const { fontFamily, fontWeight, fontStyle } = getComputedStyle(element);
+    const style = [
+      ...(Number(fontWeight) >= 600 ? ['bold'] : []),
+      ...(fontStyle === 'normal' ? [] : ['italic']),
+    ];
     return {
       text: element.textContent,
-      font: (getComputedStyle(element).fontFamily.split(',')[0] ?? '').replaceAll('"', ''),
+      font: (fontFamily.split(',')[0] ?? '').replaceAll('"', ''),
+      style: style.join(' ') || 'regular',
     };
   });
 };

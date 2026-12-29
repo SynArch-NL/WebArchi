@@ -4,7 +4,8 @@
 //
 //   pnpm compare:archi
 
-import { compareViews, WHERE_THE_IMAGES_ARE } from '../tests/gui/compare/compare-views.ts';
+import { compareViews } from '../tests/gui/compare/compare-views.ts';
+import { WHERE_THE_IMAGES_ARE } from '../tests/gui/compare/kept.ts';
 import { failuresOf, readTolerances, shareOf } from '../tests/gui/compare/tolerances.ts';
 import { referenceViews } from './lib/reference-views.mjs';
 

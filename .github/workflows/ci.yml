@@ -146,15 +146,16 @@ jobs:
       - name: Install the browser of the comparison with Archi
         run: pnpm --filter @webarchi/gui-tests exec playwright install chromium
       - run: pnpm compare:archi
+        id: compare-archi
       # The folder holds the images of the views that failed and nothing else, all of them drawings of
-      # the reference models of the repository.
+      # the reference models of the repository. An error before any view fails leaves none.
       - name: Keep the images of the views that differ from Archi's
-        if: failure()
+        if: failure() && steps.compare-archi.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: archi-comparison
           path: test-results/archi-images/
-          if-no-files-found: ignore
+          if-no-files-found: warn
 
       - name: Release the repository's lock
         if: always()

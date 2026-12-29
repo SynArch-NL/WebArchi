@@ -16,11 +16,14 @@ import { join } from 'node:path';
 
 import {
   allImages,
+  hashesOf,
   IMAGES_FOLDER,
   imagesNow,
   makeBuildContext,
+  packagedFonts,
   RECORD_FILE,
   replaceImages,
+  replacePackagedFonts,
   sourcesNow,
 } from './lib/archi-images.mjs';
 
@@ -48,13 +51,19 @@ try {
     throw new Error(`docker build failed: ${build.error?.message ?? `exit ${build.status}`}`);
   }
 
-  const changed = replaceImages(drawn, IMAGES_FOLDER, expected);
-  const record = { ...sources, images: imagesNow() };
+  const changed = replaceImages(join(drawn, 'images'), IMAGES_FOLDER, expected);
+  const faces = replacePackagedFonts(join(drawn, 'liberation'));
+  // The faces that it took over are those that the images were drawn in.
+  const files = { ...sources.files, ...hashesOf(packagedFonts()) };
+  const record = { ...sources, files, images: imagesNow() };
   writeFileSync(RECORD_FILE, `${JSON.stringify(record, null, 2)}\n`);
   for (const image of changed) {
     console.log(`Changed: ${image}`);
   }
   console.log(`${changed.length} images changed in ${IMAGES_FOLDER}`);
+  for (const face of faces) {
+    console.log(`Changed, from the package that the images were drawn in: ${face}`);
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;

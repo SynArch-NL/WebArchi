@@ -1,7 +1,8 @@
-// The scene of a view from what was read of it: the one function that every drawing of the web is
+// The scene of a view from what was read of it: the one function that every drawing of a view is
 // built by, so the views of both shells and what they export (viewScene.ts), the thumbnails of a
 // template, and the comparison with Archi's images, which therefore sees what goes wrong here (#388,
-// tests/gui/compare/page.ts). It reads nothing and knows no React, so that the comparison can call it
+// tests/gui/compare/page.ts). The previews of the figures, which are of no view, are not
+// (figurePreview.ts). It reads nothing and knows no React, so that the comparison can call it
 // without the app around it.
 
 import {

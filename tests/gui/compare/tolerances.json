@@ -102,8 +102,8 @@
     },
     "kitchen-sink/id-view-connections": {
       "name": "Connection appearance",
-      "differing": 702,
-      "share": "1.76%"
+      "differing": 347,
+      "share": "0.87%"
     },
     "kitchen-sink/id-view-connector": {
       "name": "Elements: connector",

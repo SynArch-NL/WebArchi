@@ -35,6 +35,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
+import { KEPT_AS, KEPT_IN } from '../../tests/gui/compare/kept.ts';
 import { REPO_ROOT } from './healthydata.mjs';
 
 /**
@@ -495,15 +496,15 @@ describe('what the jobs check', () => {
     expect(after).toEqual([
       ...[...commands, 'pnpm build'].map((run) => ({ run })),
       { name: 'Install the browser of the comparison with Archi', run: INSTALL_BROWSER },
-      { run: 'pnpm compare:archi' },
+      { run: 'pnpm compare:archi', id: 'compare-archi' },
       {
         name: "Keep the images of the views that differ from Archi's",
-        if: 'failure()',
+        if: "failure() && steps.compare-archi.outcome == 'failure'",
         uses: expect.stringMatching(/^actions\/upload-artifact@/),
         with: {
-          name: 'archi-comparison',
-          path: 'test-results/archi-images/',
-          'if-no-files-found': 'ignore',
+          name: KEPT_AS,
+          path: KEPT_IN,
+          'if-no-files-found': 'warn',
         },
       },
     ]);
@@ -739,9 +740,9 @@ describe('what the workflow, a job, and a step may hold', () => {
       },
       // The images of the comparison with Archi's that failed, and nothing else.
       "checks: Keep the images of the views that differ from Archi's": {
-        name: 'archi-comparison',
-        path: 'test-results/archi-images/',
-        'if-no-files-found': 'ignore',
+        name: KEPT_AS,
+        path: KEPT_IN,
+        'if-no-files-found': 'warn',
       },
       'integration-smoke: Keep smoke evidence': {
         name: 'smoke-evidence',
@@ -824,7 +825,8 @@ describe('what may be skipped or may fail', () => {
       'changes: actions/setup-node': DOCS_ONLY,
       'changes: Check the paths in the documents': DOCS_ONLY,
       // What ends a job: the evidence and the stack. No step that checks anything.
-      "checks: Keep the images of the views that differ from Archi's": 'failure()',
+      "checks: Keep the images of the views that differ from Archi's":
+        "failure() && steps.compare-archi.outcome == 'failure'",
       'integration-smoke: Collect container logs': 'failure()',
       'integration-smoke: Keep smoke evidence': 'always()',
       'integration-smoke: Stop smoke stack':

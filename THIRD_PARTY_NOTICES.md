@@ -328,7 +328,7 @@ http://scripts.sil.org/OFL
 
 | WebArchi | Liberation source | How |
 | --- | --- | --- |
-| `tests/gui/fixtures/fonts/liberation/LiberationSans-Regular.ttf`, `tests/gui/fixtures/fonts/liberation/LiberationSans-Bold.ttf`, `tests/gui/fixtures/fonts/liberation/LiberationSerif-BoldItalic.ttf` | the three faces of the package that the reference models need | unchanged; test fixtures, in no build of the app |
+| `tests/gui/fixtures/fonts/liberation/LiberationSans-Regular.ttf`, `tests/gui/fixtures/fonts/liberation/LiberationSans-Bold.ttf`, `tests/gui/fixtures/fonts/liberation/LiberationSans-Italic.ttf`, `tests/gui/fixtures/fonts/liberation/LiberationSerif-BoldItalic.ttf` | the four faces of the package that the reference models need | unchanged; test fixtures, in no build of the app |
 | `tests/gui/fixtures/archi-images/*/*.png` | the letters of the texts in Arial and Times New Roman | drawn by Archi with the fonts |
 
 ### Licence notice

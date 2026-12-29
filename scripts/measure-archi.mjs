@@ -7,7 +7,8 @@
 
 import { writeFileSync } from 'node:fs';
 
-import { compareViews, WHERE_THE_IMAGES_ARE } from '../tests/gui/compare/compare-views.ts';
+import { compareViews } from '../tests/gui/compare/compare-views.ts';
+import { WHERE_THE_IMAGES_ARE } from '../tests/gui/compare/kept.ts';
 import {
   failuresOf,
   readTolerances,

@@ -23,9 +23,9 @@ const RECIPE_FOLDER = 'scripts/archi-images';
 /** The font that stands in for Segoe UI. */
 const FONT_FOLDER = 'tests/gui/fixtures/fonts/selawik';
 /**
- * The fonts that stand in for Arial and Times New Roman. The build does not get these files: it takes
- * the same ones from Ubuntu's package. They are for the browser that draws WebArchi's side (#388), so
- * they change only together with the images.
+ * The faces that stand in for Arial and Times New Roman. The build does not get these files: it draws
+ * in those of Ubuntu's package, and the command takes them over from there (`replacePackagedFonts`).
+ * They are for the browser that draws WebArchi's side (#388).
  */
 const PACKAGED_FONT_FOLDER = 'tests/gui/fixtures/fonts/liberation';
 
@@ -92,6 +92,14 @@ export function buildFiles() {
 /** @param {string} file */
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
+/**
+ * The SHA-256 of files of the repository, by their path in it.
+ * @param {readonly string[]} files
+ * @returns {Record<string, string>}
+ */
+export const hashesOf = (files) =>
+  Object.fromEntries(files.map((file) => [file, sha256(join(REPO_ROOT, file))]));
+
 /** The files of the fonts that the build takes from a package, by their path in the repository. */
 export const packagedFonts = () =>
   filesOf(PACKAGED_FONT_FOLDER).map((file) => `${PACKAGED_FONT_FOLDER}/${file}`);
@@ -105,12 +113,7 @@ export const packagedFonts = () =>
 export function sourcesNow() {
   return {
     archi: archiReleaseOf(readFileSync(join(REPO_ROOT, RECIPE_FOLDER, 'Dockerfile'), 'utf8')),
-    files: Object.fromEntries(
-      [...Object.values(buildFiles()), ...packagedFonts()].map((file) => [
-        file,
-        sha256(join(REPO_ROOT, file)),
-      ]),
-    ),
+    files: hashesOf([...Object.values(buildFiles()), ...packagedFonts()]),
   };
 }
 
@@ -157,6 +160,28 @@ export function replaceImages(drawn, stored, expected) {
     const folder = join(stored, name);
     rmSync(folder, { recursive: true, force: true });
     cpSync(join(drawn, name), folder, { recursive: true });
+  }
+  return changed;
+}
+
+/**
+ * Puts the faces of the package that the images were drawn in in the place of the repository's, which
+ * the browser draws in, and names those that changed. When the package lacks one, it changes none.
+ * @param {string} drawnIn the folder with the faces of the package
+ * @param {string} stored the folder with the faces that the repository has of it
+ * @returns {string[]} the faces that were not the same
+ */
+export function replacePackagedFonts(drawnIn, stored = join(REPO_ROOT, PACKAGED_FONT_FOLDER)) {
+  const faces = readdirSync(stored).filter((file) => file.endsWith('.ttf'));
+  const lacking = faces.filter((face) => !existsSync(join(drawnIn, face)));
+  if (lacking.length > 0) {
+    throw new Error(`The package of the build has no ${lacking.join(', ')}`);
+  }
+  const changed = faces.filter(
+    (face) => !readFileSync(join(stored, face)).equals(readFileSync(join(drawnIn, face))),
+  );
+  for (const face of changed) {
+    cpSync(join(drawnIn, face), join(stored, face));
   }
   return changed;
 }

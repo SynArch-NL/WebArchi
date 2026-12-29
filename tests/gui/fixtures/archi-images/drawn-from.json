@@ -1,7 +1,7 @@
 {
   "archi": "5.12.1",
   "files": {
-    "scripts/archi-images/Dockerfile": "1b1aa067e29ac6becb833248f9b3739bf5bc79c7048f566c3e84d98d1ef84bb2",
+    "scripts/archi-images/Dockerfile": "77e1802bc33edd4a6e885ab0c26e8ff230c413b1a79ece593bb35b125387511c",
     "scripts/archi-images/draw.sh": "d213bd70ccb52e0ca2ab12c4a182f6b7c8d9caf35cd4b094eeab7a7d1c5a967a",
     "scripts/archi-images/fonts.conf": "42ec348cc1ca422695c49c05668c113094b652a8f9adc9c7f9d72a6d6eb7285c",
     "tests/gui/fixtures/fonts/selawik/LICENSE.txt": "37759b799556a6b46c7e540fb7b2fb31d91b43d6943717099065f27f96c276d7",
@@ -13,6 +13,7 @@
     "packages/notation/test/fixtures/formatting/formatting.archimate": "32783d7b2f82c8e0a89c2159d7b3f914225e3d41afaf3c6876de7a9f3d42595a",
     "tests/gui/fixtures/fonts/liberation/LICENSE.txt": "a0c060f758d33ee59a674cd7b45914a560d0a5935968af5e87b0c6981fd89ddc",
     "tests/gui/fixtures/fonts/liberation/LiberationSans-Bold.ttf": "3973aa5054fb467dd5627245d3dc82e37bf16fe075756156a570455871351582",
+    "tests/gui/fixtures/fonts/liberation/LiberationSans-Italic.ttf": "830c5fa600505fb4c1a271b4271c53c44bae43f492b2a240d0e98a3a7a380121",
     "tests/gui/fixtures/fonts/liberation/LiberationSans-Regular.ttf": "4659bc0c58c5028dd488ec928d41d9265db43d9b669fc14ca8b0832daca7b144",
     "tests/gui/fixtures/fonts/liberation/LiberationSerif-BoldItalic.ttf": "379010e87421a883f7bbfa7936d23dfe0257a54ce850819b74556e9f2c615a8a"
   },

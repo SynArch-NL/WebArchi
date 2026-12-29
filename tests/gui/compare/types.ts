@@ -30,6 +30,14 @@ export interface Comparison extends Difference {
   readonly ours: { readonly width: number; readonly height: number };
 }
 
+/** A text of a view as the page draws it, with the font that it names. */
+export interface DrawnText {
+  readonly text: string;
+  readonly font: string;
+  /** `regular`, `bold`, `italic`, or `bold italic`. */
+  readonly style: string;
+}
+
 /** What page.ts gives Node to call. Files go to and from the page as their bytes in base64. */
 export interface PageFunctions {
   /**
@@ -45,5 +53,5 @@ export interface PageFunctions {
    * (for an image it does not), and answers the texts, laid out, with the font that each names, in
    * the order of the document.
    */
-  showView(view: ReferenceView): readonly { readonly text: string; readonly font: string }[];
+  showView(view: ReferenceView): readonly DrawnText[];
 }

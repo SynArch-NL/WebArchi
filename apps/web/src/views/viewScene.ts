@@ -1,6 +1,6 @@
 // The scene of a view as both shells draw it (ADR-0012, ADR-0020): the view's read model with its
 // concepts, the views that it refers to, the images that it shows, the labels that the app-api
-// rendered, and the model's ARM settings and colours, built as every drawing of the web is
+// rendered, and the model's ARM settings and colours, built as every drawing of a view is
 // (`drawnScene`). The scene waits for the images and the ARM settings, so that
 // nothing shows for a moment that the next render takes back: a hidden connection, or a figure
 // without its image. For the same reason the scene of a view that opens waits for what the edits

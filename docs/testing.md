@@ -999,7 +999,7 @@ Playwright's Chromium is installed once with `pnpm --filter @webarchi/gui-tests 
 pnpm compare:archi
 ```
 
-It needs Linux and Playwright's own Chromium (`pnpm --filter @webarchi/gui-tests exec playwright install chromium`), no stack, and a few seconds. **CI runs it** as the last step of the job `checks` (#388), so on every pull request that is ready and in the daily run. Run it after every change to figures, connections, text, or formatting.
+It needs Linux and Playwright's own Chromium (`pnpm --filter @webarchi/gui-tests exec playwright install chromium`), no stack, and a few seconds. **CI runs it** at the end of the job `checks` (#388), so on every pull request that is ready and in the daily run. Run it after every change to figures, connections, text, or formatting.
 
 **What draws the view** is the product's own code: the app-api's reader answers the view from the Trilibre in memory of its unit tests, after the mapping of the import, and in the page the web's own function builds the scene (`apps/web/src/views/drawnScene.ts`), the one that both shells and the thumbnails of a template call, and the web's export makes the PNG at 100% (`apps/web/src/views/exportView.ts`). On 2026-12-29, the workbench of the smoke stack exported all 38 views to the same bytes.
 
@@ -1011,7 +1011,13 @@ Of the way that a view takes in the product, it leaves out:
 
 **The fonts** are those that Archi's images were drawn with, whatever the machine has. The models name Segoe UI, Arial, and Times New Roman; Selawik and Liberation, whose letters are as wide, stand in for them, and are in `tests/gui/fixtures/fonts/`. `tests/gui/compare/fonts.conf` gives the browser these files and no other, and says how the letters are drawn. The product keeps its own list of fonts. The browser's language is fixed too (`tests/gui/compare/fonts.ts`), as some letters are drawn otherwise in another one.
 
-For every text, once it is laid out, the comparison asks the browser which font it used. It ends with an error when that is not the stand-in, or when the browser names none for a text that is not empty. So it does on Windows and macOS, where a browser does not read such a file.
+For every text, once it is laid out, the comparison asks the browser which face it used, and ends with an error (`tests/gui/compare/fonts.ts`):
+
+- when that is not the face that stands in for the font and the style of the text, or when the repository has none for them: add the face, and draw Archi's images again;
+- when the browser names no face for a text that is not empty;
+- when the face lacks a character of the text, which the browser draws as an empty box or as nothing and does not tell. One text has such a character, the check mark in a note of the kitchen sink's Appearance view, which Archi's image has from another font. It is listed there by name, and its difference is in the tolerance of the view.
+
+It ends so on Windows and macOS, where a browser does not read such a file.
 
 **The tolerance** is one per view: the number of pixels that differed when the view was measured, give or take 5. The numbers are in `tests/gui/compare/tolerances.json`, each with the share of the drawing that it is, for the reader.
 
@@ -1020,7 +1026,7 @@ For every text, once it is laid out, the comparison asks the browser which font 
 - A view without a tolerance fails, and a tolerance without a view (`scripts/lib/archi-comparison.test.mjs` holds the names in `pnpm check` too).
 - The margin of 5 is for a processor or a browser that rounds a few colours otherwise. Here, every run gave the same bytes. It is a constant of `tests/gui/compare/tolerances.ts` with its reason, not one of the measured numbers, and `scripts/lib/archi-comparison.test.mjs` fails for any other. [The measurement](measurements/iteration08-archi-images.md) says how it was chosen, and what still passes.
 
-**When a view fails,** look at its images in `test-results/archi-images/`, which has those of the views that failed and nothing else: `<view>.ours.png`, `<view>.archi.png`, and `<view>.diff.png` with the differing pixels in red. A run of CI that fails here keeps the folder as its artifact `archi-comparison`, at the bottom of the run's summary page. The numbers of all views are in `test-results/archi-images.md` and in the output.
+**When a view fails,** look at its images in `test-results/archi-images/`, which has those of the views that failed and nothing else: `<view>.ours.png`, `<view>.archi.png`, and `<view>.diff.png` with the differing pixels in red. A run of CI that fails here keeps the folder as its artifact `archi-comparison`, at the bottom of the run's summary page (`tests/gui/compare/kept.ts` names both). The numbers of all views are in `test-results/archi-images.md` and in the output.
 
 When the change is meant, record the new numbers in the same commit; no comparison writes them:
 
@@ -1038,7 +1044,7 @@ A number that goes up needs a reason in the commit summary. A newer Chromium, wh
 
 `pnpm make:archi-images` (`scripts/make-archi-images.mjs`) draws the images of every reference model again, with Archi's Linux build and without a display, in a build of `scripts/archi-images/Dockerfile`. It needs Docker and the network, and starts no stack. Run it for a changed reference model, or for a newer release of Archi together with the pinned source ([ADR-0001](adr/0001-archi-source-as-submodule.md)); it names every image that changed, and each is looked at before it is committed. The README of the images says how they are drawn.
 
-The command also writes what it drew them from, `drawn-from.json` beside the images: the release of Archi, and a SHA-256 of every reference model, of every file of the recipe, of the fonts, and of every image. The build takes Liberation from Ubuntu's package and not from the repository; the record has the repository's files of it, which are the same. `scripts/lib/archi-images.test.mjs` compares that with the files as they are, in `pnpm check`. So it fails when one of them changes and the images are not drawn again, when an image is not the one that was drawn, when a view and its image are not both there, and when the release is not that of the pinned source.
+The command also writes what it drew them from, `drawn-from.json` beside the images: the release of Archi, and a SHA-256 of every reference model, of every file of the recipe, of the fonts, and of every image. The build takes Liberation from Ubuntu's package and not from the repository, and gives the faces that it drew in beside the images. The command puts them in the place of the repository's and names those that changed, so the browser draws in the same ones. `scripts/lib/archi-images.test.mjs` compares that with the files as they are, in `pnpm check`. So it fails when one of them changes and the images are not drawn again, when an image is not the one that was drawn, when a view and its image are not both there, and when the release is not that of the pinned source.
 
 ## Opening a view of 500 objects
 

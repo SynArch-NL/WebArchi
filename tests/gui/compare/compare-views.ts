@@ -6,11 +6,7 @@
 // the lint some hundreds of megabytes.
 //
 // The text is drawn in the fonts that Archi's images were drawn in (fonts.ts), and a text that is
-// drawn in another ends the comparison.
-//
-// Of a view outside its tolerance it keeps three images: ours, Archi's, and Archi's in grey with the
-// differing pixels in red. It keeps nothing of the others, so that a run of CI that fails can keep the
-// whole folder (.github/workflows/ci.yml).
+// drawn in another, or that has a character that they lack, ends the comparison.
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -19,17 +15,15 @@ import { chromium, type CDPSession, type Page } from '@playwright/test';
 import { build } from 'vite';
 
 import { browserEnvironment, wrongFont } from './fonts.ts';
-import { failureOf, shareOf, type NamedComparison, type Tolerances } from './tolerances.ts';
+import { KEPT_IN, keepImages } from './kept.ts';
+import { shareOf, type NamedComparison, type Tolerances } from './tolerances.ts';
 import type { Comparison, PageFunctions, ReferenceView } from './types.ts';
 
 const IMAGES = new URL('../fixtures/archi-images/', import.meta.url);
-/** The images of the views outside their tolerance: `<model>/<view ID>.<ours, archi, or diff>.png`. */
-const OUTPUT = new URL('../../../test-results/archi-images/', import.meta.url);
+/** The images of the views outside their tolerance. */
+const OUTPUT = fileURLToPath(new URL(`../../../${KEPT_IN}`, import.meta.url));
 /** The report on every view. */
 const REPORT = new URL('../../../test-results/archi-images.md', import.meta.url);
-/** Where to look, for a developer and for the reader of a failed run of CI. */
-export const WHERE_THE_IMAGES_ARE =
-  'The images of the views named (ours, Archi\'s, and the difference in red) are in test-results/archi-images/, which a run of CI keeps as its artifact "archi-comparison"';
 
 /** What page.ts exports, under the name that its bundle gives it in the page. */
 declare const webarchiComparison: PageFunctions;
@@ -57,7 +51,7 @@ async function pageScript(): Promise<string> {
   return chunk.code;
 }
 
-/** Fails when a text of the view is drawn in another font than the one that stands in for its own. */
+/** Fails when a text of the view is not drawn in the font that stands in for its own (`wrongFont`). */
 async function checkFonts(page: Page, browser: CDPSession, view: ReferenceView): Promise<void> {
   const texts = await page.evaluate((shown) => webarchiComparison.showView(shown), view);
   const { root } = await browser.send('DOM.getDocument', { depth: 0 });
@@ -71,7 +65,8 @@ async function checkFonts(page: Page, browser: CDPSession, view: ReferenceView):
     const { fonts } = await browser.send('CSS.getPlatformFontsForNode', { nodeId });
     const wrong = wrongFont(
       text,
-      fonts.map(({ familyName }) => familyName),
+      fonts.map(({ postScriptName }) => postScriptName),
+      view.key,
     );
     if (wrong !== undefined) {
       throw new Error(
@@ -108,14 +103,11 @@ export async function compareViews(
       );
       const comparison = { key: view.key, name: view.name, ...compared };
       comparisons.push(comparison);
-      if (failureOf(comparison, tolerances) !== undefined) {
-        const images = { ours: oursPng, archi: archiPng, diff: differencePng };
-        for (const [kind, png] of Object.entries(images)) {
-          const file = new URL(`${view.key}.${kind}.png`, OUTPUT);
-          mkdirSync(new URL('.', file), { recursive: true });
-          writeFileSync(file, png, 'base64');
-        }
-      }
+      keepImages(OUTPUT, comparison, tolerances, {
+        ours: oursPng,
+        archi: archiPng,
+        diff: differencePng,
+      });
     }
   } finally {
     await browser.close();

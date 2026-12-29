@@ -22,6 +22,7 @@ import {
   RECORD_FILE,
   REFERENCE_MODELS,
   replaceImages,
+  replacePackagedFonts,
   sourcesNow,
 } from './archi-images.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
@@ -128,6 +129,19 @@ describe('drawing the images again', () => {
       'Archi drew nothing of other, and its views are b.png',
     );
     expect(stored()).toEqual(before);
+  });
+
+  it('takes over the faces that the images were drawn in, and names what changed', () => {
+    write({
+      ...{ 'stored/LICENSE.txt': 'text', 'stored/a.ttf': 'a', 'stored/b.ttf': 'b' },
+      ...{ 'package/a.ttf': 'a', 'package/b.ttf': 'B', 'package/c.ttf': 'c' },
+    });
+    const take = () => replacePackagedFonts(join(folder, 'package'), join(folder, 'stored'));
+    expect(take()).toEqual(['b.ttf']);
+    expect(stored()).toEqual({ 'LICENSE.txt': 'text', 'a.ttf': 'a', 'b.ttf': 'B' });
+    write({ 'stored/a.ttf': 'older', 'stored/d.ttf': 'd' });
+    expect(take).toThrow('The package of the build has no d.ttf');
+    expect(stored()['a.ttf']).toBe('older');
   });
 
   it('gives the build the files that the record names, but the fonts that it takes from a package', () => {
