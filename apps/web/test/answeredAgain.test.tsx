@@ -138,16 +138,8 @@ const row = (title: string) => {
   }
   return found;
 };
-/**
- * Waits until the tree has taken a row away. On a busy machine it draws that some tasks after its last
- * read (#646). `waitFor` does not come round while a test holds the clock of the repeated reads.
- */
-async function rowGone(title: string) {
-  for (let round = 0; round < 50 && titles().includes(title); round += 1) {
-    await settled();
-  }
-  expect(titles()).not.toContain(title);
-}
+// The tree draws what it read some tasks after its last read on a busy machine, and moves its selection
+// later still, so a test waits for what it expects of the two (#646).
 const selected = () =>
   rows()
     .filter((each) => each.getAttribute('aria-selected') === 'true')
@@ -358,7 +350,9 @@ describe('what somebody else changed while the app-api did not answer (#580)', (
     expect(reads).toContain(VIEW_PATH);
     expect(figure(THEIRS)).not.toBeNull();
     expect(FakeEventSource.opened).toHaveLength(streams);
-    expect(failures()).toEqual([]);
+    await waitFor(() => {
+      expect(failures()).toEqual([]);
+    });
   });
 
   it('is read once when the event stream opens before the model is answered', async () => {
@@ -371,7 +365,9 @@ describe('what somebody else changed while the app-api did not answer (#580)', (
     await pass(READ_AGAIN_MS);
     expect(figure(THEIRS)).not.toBeNull();
     expect(reads.filter((path) => path === VIEW_PATH)).toEqual([VIEW_PATH]);
-    expect(failures()).toEqual([]);
+    await waitFor(() => {
+      expect(failures()).toEqual([]);
+    });
   });
 
   it('is nothing when the last change is the one from before', async () => {
@@ -480,7 +476,9 @@ describe('the model tree while the app-api does not answer (#580)', () => {
     await settled();
     stopAnswering();
     await toggle();
-    expect(row('Views').textContent).toContain('could not be read: The app-api is starting');
+    await waitFor(() => {
+      expect(row('Views').textContent).toContain('could not be read: The app-api is starting');
+    });
     expect(titles()).not.toContain('Layered View');
   });
 
@@ -513,7 +511,9 @@ describe('the model tree while the app-api does not answer (#580)', () => {
       }),
     );
     await pass(READ_AGAIN_MS);
-    expect(failures()).toEqual([]);
+    await waitFor(() => {
+      expect(failures()).toEqual([]);
+    });
     expect(titles()).toEqual(before);
     expect(selected()).toEqual(['Layered View']);
     expect(field.isConnected).toBe(true);
@@ -542,7 +542,9 @@ describe('the model tree while the app-api does not answer (#580)', () => {
       ),
     );
     await pass(READ_AGAIN_MS);
-    await rowGone('Layered View');
+    await waitFor(() => {
+      expect(titles()).not.toContain('Layered View');
+    });
     expect(titles()).toContain('Views');
   });
 
@@ -610,9 +612,11 @@ describe('the model tree while the app-api does not answer (#580)', () => {
         operations: ['delete'],
       });
     });
-    await rowGone('Layered View');
+    await waitFor(() => {
+      expect(titles()).not.toContain('Layered View');
+      expect(selected()).toEqual(['Views']);
+    });
     expect(titles()).toContain('Views');
-    expect(selected()).toEqual(['Views']);
   });
 });
 
