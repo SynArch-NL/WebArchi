@@ -3049,15 +3049,16 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   );
   // After an edit whose outcome is not known, the view waits for a fresh read: one that fails is
   // asked for again; a view that the edit itself deleted ends the recovery (performance plan,
-  // phase B).
+  // phase B). A view that opened again and waits for what its edits left does the same (#599).
   const contentError = content.isError ? content.error : undefined;
   const refetchContent = content.refetch;
+  const startsAgain = !read.started && content.data !== undefined;
   useEffect(() => {
     if (contentError === undefined) {
       return undefined;
     }
     const status = contentError instanceof AppApiError ? contentError.status : undefined;
-    const decision = reads.readFailed(status);
+    const decision = reads.readFailed(status, startsAgain);
     if (decision === 'gone') {
       latest.current.leaveGone();
       return undefined;
@@ -3074,7 +3075,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     return () => {
       clearTimeout(timer);
     };
-  }, [contentError, refetchContent, viewId, reads]);
+  }, [contentError, startsAgain, refetchContent, viewId, reads]);
 
   const answered = async () => {
     await editing.settled();

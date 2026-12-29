@@ -45,7 +45,6 @@ import {
   startOpening,
   storedAndRead,
   storedUnread,
-  tellChange,
   THIRD,
   types,
   undo,
@@ -246,25 +245,34 @@ describe('a view opened again between an answer and its read (#599)', () => {
     await dragIsStored(stored, FIRST, SERVICES);
   });
 
-  it('says so when it cannot be read, and starts from the next read', async () => {
-    const stored = await openView();
-    let fails = true;
-    server.use(
-      http.get(`*/api/models/:modelId/views/${LAYERED}`, () =>
-        fails ? new HttpResponse(null, { status: 503 }) : undefined,
-      ),
-    );
-    drag(FIRST, ...OUT);
-    await answers(stored, 200);
-    await closeView();
-    await startOpening();
-    await screen.findByText(/^The view could not be read/);
-    expect(canvas()).toBeNull();
-    fails = false;
-    tellChange('setBounds');
-    await isShown();
-    await dragIsStored(stored, FIRST, LAYERED);
-  });
+  it.each([
+    ['is answered', 200],
+    ['is lost', 0],
+  ])(
+    'says so when it cannot be read after its edit %s, and reads it again',
+    async (_what, status) => {
+      const stored = await openView();
+      if (status === 0) {
+        stored.loseAnswer('reparentComponents');
+      }
+      let fails = true;
+      server.use(
+        http.get(`*/api/models/:modelId/views/${LAYERED}`, () =>
+          fails ? new HttpResponse(null, { status: 503 }) : undefined,
+        ),
+      );
+      drag(FIRST, ...OUT);
+      await answers(stored, status);
+      await closeView();
+      await startOpening();
+      await screen.findByText(/^The view could not be read/);
+      expect(canvas()).toBeNull();
+      fails = false;
+      // By itself, after a moment.
+      await isShown();
+      await dragIsStored(stored, FIRST, LAYERED);
+    },
+  );
 
   it('keeps an edit of its own when an Undo is refused that only the closed view showed', async () => {
     const stored = await openView();

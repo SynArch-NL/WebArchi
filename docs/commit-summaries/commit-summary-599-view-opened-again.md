@@ -13,6 +13,7 @@ A view that was closed and opened again, or that the other shell took over, show
 - **A read under way that began after the last answer** has all that the view waits for, so it is not started again (`readIfMissed`). Before, a view that dropped a read gave up every read under way.
 - **An Undo and a Redo** count for every view, open or not, from when they are handed over to the command stack (`historySteps.ts`), in one `MadeOfView` that all views share. A view that opens while one has not ended follows it as an open view does.
 - **A gesture that only adds objects does not hold the view back while it waits for what it adds.** A paste counts from when it has its copy, as in an open view. A drop from the model tree that still reads its relationships as its view closes counts from when it is handed over (`letReadsGo` in `viewEdits.ts`), and so does a paste behind it that gets its copy after the close. What they wait for may have no end of its own, such as a question in another view. The view shows itself at once meanwhile, as it is stored.
+- **A read that fails** while the view waits for one to start from is asked for again after a moment, as after an answer that was lost.
 - **A Cut that waits for its copy** counts from when its view closes (`takesAway` of `placeInOrder`), as it takes away what the view shows. Otherwise an object nested in the view opened again was deleted with what was cut.
 - **Each opening of a view has its own group of edits** in the command stack (`viewGroup`), so a paste or a drop of the closed view that is refused drops no edit made in the view opened again.
 - **While an Undo waits for its turn,** the open views show what someone else changes. They showed no read then, which ADR-0014 had as a known limitation.
@@ -22,8 +23,8 @@ No Archi source was ported. Archi's commands change the model at once, so a diag
 
 ## Tests
 
-- `viewOpenedAgain.test.tsx` (new, 37 tests), over the view as stored:
-  - after a drag, its Undo, and its Redo, answered and not read; after an Undo or a Redo asked for once the view was closed, under way and answered; after an Undo that is refused; a read that fails; a read under way that is not started again;
+- `viewOpenedAgain.test.tsx` (new, 38 tests), over the view as stored:
+  - after a drag, its Undo, and its Redo, answered and not read; after an Undo or a Redo asked for once the view was closed, under way and answered; after an Undo that is refused; a read that fails, also after an answer that was lost, and is asked for again; a read under way that is not started again;
   - Delete from View (keep children) after a nesting that is under way, that is not read, and that waited as the view closed; no second connection of a relationship; a drag that waited behind a paste, whose copy comes or fails; a Cut that waited for its copy, which comes or fails; an edit that changes nothing or is refused;
   - at once while a paste waits for its copy, which comes or fails, and while a drop waits for its relationships; also a paste behind a drop, copied before or after the view is opened again; what the view does with its own edits as such an edit is handed over, answered, refused, or loses its answer, and what such an edit does when one of the view loses its answer;
   - at once with nothing made, with an edit in another view, and with one outside the views;
@@ -34,18 +35,18 @@ No Archi source was ported. Archi's commands change the model at once, so a diag
 
 The tests of a nesting make their gesture on the first scene that the view shows, whatever that is. On the code from before, they fail at what is stored: the nested object is deleted, and the relationship has two connections.
 
-On that code, 30 of the 37 tests of the new file fail; the others hold what stays. Each of these changes makes at least one test fail: the reads kept by each editor again, Undo and Redo that do not count or count from when they are asked for, a view that does not follow a step that has not ended, a view that shows itself at once, one that never does, no read after one that was dropped or after an edit that ended, a read under way that is started again, a view that says nothing while it waits after all, a drop that counts while it reads or that never counts again, no waiting edit that counts, one group for all openings of a view, a Cut that does not count from the close on or that never ends, and a paste that counts from when it gets its copy after the close.
+On that code, 31 of the 38 tests of the new file fail; the others hold what stays. Each of these changes makes at least one test fail: the reads kept by each editor again, Undo and Redo that do not count or count from when they are asked for, a view that does not follow a step that has not ended, a view that shows itself at once, one that never does, no read after one that was dropped or after an edit that ended, a read under way that is started again, a view that says nothing while it waits after all, a drop that counts while it reads or that never counts again, no waiting edit that counts, one group for all openings of a view, a Cut that does not count from the close on or that never ends, and a paste that counts from when it gets its copy after the close.
 
 ## Validation
 
 - `pnpm check` passes: 8,454 unit and component tests (2 skipped) and the 32 of the performance suite.
 - The smoke suite passes with Trilibre `main` at `7ef01d0`: 174 of 174 steps.
 - The GUI flows of what the change touches, on the smoke stack: 65 passed and 2 skipped as they are for a mouse, of `diagram-editing`, `quick-edits`, `redraw`, `shell-choice`, `live-updates`, `views`, `connections`, `quick-add`, and the touch shell's `edits`, `views`, `many-views`, and `questions`.
-- An independent review before the pull request found three P2 and four P3; all seven are fixed here.
+- Three independent reviews before the pull request, the later two of the state after the fixes of the one before: three P2 and four P3, two P2 and two P3, and one P2 and one P3. All are fixed here.
 - Not run: the rest of the GUI suite, which the pull request's CI runs, and a flow in a browser that closes a view and opens it again under a held answer.
 
 ## Known limitations and follow-up
 
 - A workbench that is closed and opened again on the same model has an editing of its own, which does not know what was under way in the one before: #423.
 - After an Undo or a Redo anywhere in the model, a view that was read before it opens with one new read, also when the step changed nothing in it.
-- An edit that changes what the view shows and that waits as the view closes keeps the view that opens at "Reading the view…" for as long as it waits: a nesting whose relationships are not answered (#574), or a drag behind a paste whose copy waits for a question in another view. Without it, Delete from View (keep children) would delete the nested object, which is what #587 reports.
+- An edit that changes what the view shows and that waits as the view closes keeps the view that opens at "Reading the view…" for as long as it waits: a nesting whose relationships are not answered (#574), a drag behind a paste whose copy waits for a question in another view, or a Cut that waits for such a copy. Without it, Delete from View (keep children) would delete the nested object, which is what #587 reports.

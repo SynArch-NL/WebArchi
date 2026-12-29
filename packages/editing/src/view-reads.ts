@@ -272,11 +272,11 @@ export class ViewReads {
    * A read of the view failed with this status, or without one for no answer. While the view
    * waits for a fresh read: a `404` ends the wait, the view is gone; a `401` or `403` is not
    * asked again, as the session or the access is what the workbench has to deal with; anything
-   * else is asked again.
+   * else is asked again. So it is with `starts`: the view opened again and has no read to start from yet.
    */
-  readFailed(status: number | undefined): FailedReadDecision {
+  readFailed(status: number | undefined, starts = false): FailedReadDecision {
     if (this.blockedSince === undefined) {
-      return 'none';
+      return starts && status !== 404 && status !== 401 && status !== 403 ? 'retry' : 'none';
     }
     if (status === 404) {
       this.blockedSince = undefined;

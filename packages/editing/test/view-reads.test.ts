@@ -210,6 +210,13 @@ describe('ViewReads', () => {
     expect(closed.needsRead()).toBe(false);
   });
 
+  it('has a view that opened again and has no read to start from ask for a failed one again (#599)', () => {
+    const reads = new ViewReads(new MadeOfView(clock().now));
+    expect([undefined, 503, 404, 401, 403].map((status) => reads.readFailed(status, true))).toEqual(
+      ['retry', 'retry', 'none', 'none', 'none'],
+    );
+  });
+
   it('a view that the edit itself deleted ends the recovery', () => {
     const time = clock();
     const reads = new ViewReads(new MadeOfView(time.now));
