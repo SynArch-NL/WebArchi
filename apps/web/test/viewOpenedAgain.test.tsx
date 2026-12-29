@@ -480,6 +480,41 @@ describe('a view opened again while an edit of it is under way or waits (#587)',
     await dragIsStored(stored, FIRST, SERVICES);
   });
 
+  it.each([
+    ['a connection drawn that a refusal dropped', 409, drawComposition],
+    ['a connection drawn that an answer that was lost dropped', 0, drawComposition],
+    ['a Cut in a view that takes no change after an answer that was lost', 0, undefined],
+  ])('waits no more for %s', async (_what, status, draw) => {
+    const stored = await openView();
+    stored.relate('r1', '1202', '1337', 'AssociationRelationship');
+    const relations = stored.holdRelations();
+    const store = stored.holdStore('setBounds');
+    if (status === 0) {
+      stored.loseAnswer('setBounds');
+    } else {
+      stored.refuse('setBounds');
+    }
+    drag(FIRST, 8, 6);
+    draw?.();
+    const reads = stored.holdReads();
+    store.open();
+    await answers(stored, status);
+    if (draw === undefined) {
+      const { copied } = holdCopy();
+      click(SECOND);
+      press('x');
+      copied();
+      await copyIsHeld();
+    }
+    await closeView();
+    await startOpening();
+    reads.open();
+    await isShown();
+    expect(types(stored)).toEqual(['setBounds']);
+    relations.open();
+    await dragIsStored(stored, FIRST, SERVICES);
+  });
+
   it('adds no second connection when an object is nested again, and taken out and nested again', async () => {
     const stored = await openView();
     // A composition between the elements of two objects of the group, which the view does not show.

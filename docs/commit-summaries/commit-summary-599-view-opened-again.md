@@ -47,8 +47,10 @@ On the code of `main`, 42 of the 50 tests of `viewOpenedAgain.test.tsx` fail; th
 
 ## Validation
 
-- All 3,244 tests of the web and the editing package pass, with the type check, the linter, and the check of the documents.
-- Not run on this state: the full `pnpm check`, the smoke suite, and the GUI flows, which follow before the pull request is ready or in its CI. Before the owner's decision, the smoke suite passed with Trilibre `main` at `7ef01d0`: 174 of 174 steps.
+- `pnpm check` passes, with `main` at `da6638ac` merged in: 8,904 unit and component tests (2 skipped) and the 32 of the performance suite.
+- The smoke suite passes with Trilibre `main` at `7ef01d0`: 174 of 174 steps. So do the 33 GUI flows of the views, the choice of a shell, the live updates, the redraw, and the touch shell's views, edits, and questions.
+- The review of the pull request after the owner's decision: three P2 and six P3. Eight are fixed here, among them the connection drawn that did not count; one is recorded as a limitation, ARM's settings.
+- Not run: the rest of the GUI suite, which the pull request's CI runs, and a flow in a browser that closes a view and opens it again under a held answer.
 
 ## Known limitations and follow-up
 
