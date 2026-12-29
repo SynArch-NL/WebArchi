@@ -80,7 +80,8 @@ test('keeps a text that is typed, with its caret, and changes nothing while the 
   await expect(page.getByRole('button', { name: /^Undo/ })).toBeDisabled();
 
   await answerAgain();
-  await returnAfterAMinute(page);
+  // The button of the note (#634) leaves the focus in the field.
+  await page.getByRole('button', { name: 'Read Again' }).click();
   await expect(notReadAgain(page)).toHaveCount(0);
   await goesOn();
   await expect(field).toBeEditable();
