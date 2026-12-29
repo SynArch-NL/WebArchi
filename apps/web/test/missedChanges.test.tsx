@@ -369,3 +369,24 @@ describe('an event stream that missed nothing (#586)', () => {
     expect(opened.reads).toEqual([]);
   });
 });
+
+describe('a change that no stream told', () => {
+  it('shows after a read of the model that failed, also when the next was answered before the failure was drawn', async () => {
+    const opened = await openModel();
+    someoneElseChanges(opened);
+    const unavailable = () => HttpResponse.json({ message: 'starting' }, { status: 503 });
+    server.use(http.get('*/api/models/:modelId', unavailable, { once: true }));
+    const model = { queryKey: queryKeys.model(fixtures.MODEL_ID), exact: true };
+    const states: unknown[] = [];
+    await act(async () => {
+      for (let read = 0; read < 2; read += 1) {
+        await opened.client.refetchQueries(model);
+        states.push(opened.client.getQueryState(model.queryKey)?.status);
+      }
+    });
+    expect(states).toEqual(['error', 'success']);
+    await waitFor(() => {
+      expect(theirsShow()).toEqual({ note: true, folder: true });
+    });
+  });
+});

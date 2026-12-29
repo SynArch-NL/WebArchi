@@ -17,8 +17,8 @@
 //
 // An own edit that is answered after a read of the model failed, and before an answer that came after that
 // failure is compared, leaves all of this in doubt (#607). The storage is in trouble then, and may have
-// stored a change without an answer for the app-api, which no stream tells. From that edit on nothing
-// becomes known, until the next comparison.
+// stored a change without an answer for the app-api, which no stream tells. From that edit on only a
+// comparison makes a change known.
 
 import type { QueryClient } from '@tanstack/react-query';
 import type { LastChange } from '@webarchi/app-api-client';
@@ -57,10 +57,13 @@ export class KnownChange {
     return missed;
   }
 
-  /** An answer about the model, with its last change, after so many failed reads of it; as `opened`. */
+  /**
+   * An answer about the model, with its last change, after so many failed reads of it; as `opened`. But one
+   * that finds the change known has nothing read, so it says nothing of what came before an own edit.
+   */
   answered(last: LastChange | null, failedReads: number): boolean {
     this.failuresCompared = failedReads;
-    return this.opened(last);
+    return (this.last === undefined || this.differs(last)) && this.opened(last);
   }
 
   /** The stream told of a change of another tab, which the caller has read again. */

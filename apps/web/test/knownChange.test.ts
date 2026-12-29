@@ -198,6 +198,16 @@ describe('an answer about the model that is compared', () => {
     expect(opens('S2', SECOND)).toBe(false);
   });
 
+  it('that finds an own edit known does not keep it known when the stream tells of the access', () => {
+    opens('S1', FIRST);
+    known.own(SECOND, 'S1');
+    failed += 1;
+    expect(known.answered(SECOND, failed)).toBe(false);
+    known.accessTold();
+    breaks();
+    expect(opens('S2', SECOND)).toBe(true);
+  });
+
   it('hides nothing when its read began before what the stream told', () => {
     opens('S1', SECOND);
     expect(known.answered(FIRST, 0)).toBe(true);
