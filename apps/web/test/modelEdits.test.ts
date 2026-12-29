@@ -3,12 +3,13 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { editAsked } from '../src/api/changesUnderWay.ts';
 import { ModelEdits } from '../src/editing/modelEdits.ts';
 
 /** The edits of a model, and the views that ask a question out of sight. */
 const start = () => {
   const asking = new Set<object>();
-  return { asking, edits: new ModelEdits((view) => asking.has(view)) };
+  return { asking, edits: new ModelEdits((view) => asking.has(view), editAsked) };
 };
 
 describe('the edits that a view that opens waits for (#587, #599)', () => {

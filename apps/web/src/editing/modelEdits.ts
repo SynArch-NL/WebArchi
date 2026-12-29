@@ -1,7 +1,7 @@
 // The edits of the model that a view that opens waits for (ADR-0014, #587, #599): what is under way or waits,
 // wherever it was made, and when the last of it was answered. A view that opens shows a read that has all of
 // that, so it needs to know none of the edits. An open view goes by its own edits and the Undos and Redos
-// (`ViewReads`).
+// (`ViewReads`). A sign-out waits for them too, of every model of the page (`api/changesUnderWay.ts`, #612).
 
 /** An edit that views that open wait for (`ModelEdits.began`). */
 export interface AwaitedEdit {
@@ -17,10 +17,15 @@ export class ModelEdits {
   private lastAnswerAt = Number.NEGATIVE_INFINITY;
   private readonly followers = new Set<() => void>();
   private readonly asksUnseen: (view: object) => boolean;
+  private readonly count: () => () => void;
 
-  /** `asksUnseen` tells whether a view, by its order, asks a question that the user does not see (#573). */
-  constructor(asksUnseen: (view: object) => boolean) {
+  /**
+   * `asksUnseen` tells whether a view, by its order, asks a question that the user does not see (#573), and
+   * `count` counts an edit for a sign-out, until its answer is called.
+   */
+  constructor(asksUnseen: (view: object) => boolean, count: () => () => void) {
     this.asksUnseen = asksUnseen;
+    this.count = count;
   }
 
   /**
@@ -31,12 +36,14 @@ export class ModelEdits {
   began(behind: Iterable<object> = []): AwaitedEdit {
     const edit: { behind: readonly object[] } = { behind: [...behind] };
     this.edits.add(edit);
+    const over = this.count();
     return {
       waitsNoMore: () => {
         edit.behind = [];
       },
       end: () => {
         if (this.edits.delete(edit)) {
+          over();
           this.look();
         }
       },

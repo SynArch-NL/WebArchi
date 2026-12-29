@@ -7,11 +7,12 @@
 // the profile before it starts, and settles it after: it keeps the profile once the installer has
 // started with it, as the installer may have installed it, also when the update failed or was
 // interrupted after that, and the earlier one when it had not (issue #401). `down`, `destroy` and
-// `reset` settle the note before they remove the installer's container. `down` and `destroy` take
-// no stack lock, so they may settle the note of an update that still runs: a `down` that finds the
-// installer not started writes the note again without the container, which a later start of the
-// installer then settles; that update also keeps what it noted in memory, and when its start then
-// fails with its note gone, it settles from the installer's container as it then is.
+// `reset` settle the note before they remove the installer's container. Where no stack lock is used
+// (STACK_LOCK_DIR=none), and inside one session, `down` and `destroy` may settle the note of an
+// update that still runs: a `down` that finds the installer not started writes the note again
+// without the container, which a later start of the installer then settles; that update also keeps
+// what it noted in memory, and when its start then fails with its note gone, it settles from the
+// installer's container as it then is.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -449,8 +450,8 @@ export function settlePending({
           : `; ${goesOnWith(asked)}.`)
       : `${notStarted}, so the ${stackName} ` +
         `${keptAfterNoStart(cacheDir, stackName, noted.profile, asked)}.`;
-  // A removal may come while the update that noted the profile still runs (`down` and `destroy`
-  // take no stack lock); what its installer starts from here is settled from the note that stays,
+  // A removal may come while the update that noted the profile still runs (where no stack lock keeps
+  // them apart); what its installer starts from here is settled from the note that stays,
   // or, after a removal with the volumes, by that update itself when its start fails.
   const running = stays
     ? ` The note stays, without the container that this removes: an update that still runs, or ` +
@@ -468,7 +469,7 @@ export function settlePending({
  * which it kept in memory as `noted` (null when it noted none, as for another stack). While its
  * note is there, as {@link settlePending} does, also when a `down` that ran meanwhile wrote it
  * again without the container. When the note is gone, a `down` that found the installer started,
- * or a `destroy`, ran meanwhile and settled it (they take no stack lock), from the installer's
+ * or a `destroy`, ran meanwhile and settled it (no stack lock kept them apart), from the installer's
  * container as it was then, maybe before the installer started; this update then asks Docker for that container
  * itself, and tells from the container it noted before its start whether the installer started
  * with its profile since: when it did, the profile is kept, as {@link settlePending} would. When the container is

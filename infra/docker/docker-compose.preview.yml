@@ -1,7 +1,8 @@
 # webarchi-preview: manual GUI review and demos, with persistent data.
 # Always start and update via `pnpm stack:preview:update` (scripts/stack.mjs): it first moves
 # HealthyData to origin/main and keeps the PostgreSQL volume.
-# Preview data can only be deleted explicitly: `pnpm stack:preview:destroy -- --confirm`.
+# Preview data can only be deleted explicitly:
+# `pnpm stack:session pnpm stack:preview:destroy -- --confirm`.
 #
 # Laid out as if on separate hosts (infra/docker/README.md; HealthyData docs/operations/pki.md).
 # A host group is a process plus its certificate sidecars; its *_certs volume is mounted by nobody

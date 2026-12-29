@@ -1443,6 +1443,8 @@ export const en = {
       noAnswer: 'The App API did not answer in time.',
     },
     expired: 'Your session has ended. Sign in again to continue.',
+    // On the sign-in screen, when an edit was not stored as the user signed out (#612).
+    editLost: 'Your last changes may not all be stored. Check them after you sign in again.',
     login: {
       heading: 'Sign in',
       intro: 'Sign in with your e-mail address and your password, or with a code we mail to you.',
