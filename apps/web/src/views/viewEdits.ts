@@ -2758,7 +2758,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     current.cancel();
     // A text that the user stored just before is the one to go on with, while the read of this view does
     // not show it yet (#663).
-    const own = editing.ownTexts.of(asRead, viewReadStartOf(modelId, viewId, readAt));
+    const readFrom = viewReadStartOf(modelId, viewId, readAt);
+    const own = editing.ownTexts.of(asRead, readFrom);
     const edit = { ...asRead, text: own.at(-1) ?? asRead.text };
     // The version that the text was read at goes with the edit (ADR-0014): a change by someone
     // else before the commit conflicts, instead of being overwritten with the stale text. A
@@ -2766,22 +2767,26 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     // stored, and its version is taken only while its name is the one that the view shows: a name that
     // someone changed since the view was read is a conflict at the commit, as for Invert Connection
     // Direction. Each own name may be read or the one before them, whose version the own edits lead on
-    // from (`OwnVersions`). A failed read shows when the edit is committed.
+    // from (`OwnVersions`), and so may those of the Undos and Redos that this waited for. A failed read
+    // shows when the edit is committed.
     const { target } = edit;
     const expected: Promise<string> =
       target.kind === 'component'
         ? Promise.resolve(versionOf(target.id))
-        : afterSteps()
-            .then(() => readQuery(queries, { ...conceptQuery(modelId, target.id), staleTime: 0 }))
-            .then((read) => {
-              if (![asRead.text, ...own].includes(read.name)) {
-                throw new OperationFailure(409, {
-                  code: 'ConflictingChange',
-                  message: `${target.id} no longer has the name that the view shows`,
-                });
-              }
-              return read.version;
+        : afterSteps().then(async () => {
+            const names = [asRead.text, ...own, ...editing.ownTexts.of(asRead, readFrom)];
+            const read = await readQuery(queries, {
+              ...conceptQuery(modelId, target.id),
+              staleTime: 0,
             });
+            if (!names.includes(read.name)) {
+              throw new OperationFailure(409, {
+                code: 'ConflictingChange',
+                message: `${target.id} no longer has the name that the view shows`,
+              });
+            }
+            return read.version;
+          });
     expected.catch(() => undefined);
     return { ...edit, expected };
   };

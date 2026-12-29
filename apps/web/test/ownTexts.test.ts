@@ -73,13 +73,33 @@ describe('the texts of the own edits', () => {
     expect(texts.of(CLIENT, 6)).toEqual(['Customers']);
   });
 
-  it('go once an Undo is made after their edit, but not those of an edit after that Undo', () => {
+  it('are those of an Undo too, after the edits before it and before those that wait behind it', () => {
     const texts = new OwnTexts();
+    const [step, later] = [{}, {}];
     texts.handedOver(EDIT, rename('Customer'));
     texts.made(EDIT, 5);
-    texts.handedOver({}, rename('Customers'));
-    texts.stepMade();
-    expect(texts.of(CLIENT, 0)).toEqual(['Customers']);
+    texts.handedOver({}, write('Noted'));
+    texts.asked(CLIENT, 'Our customers');
+    texts.handedOver(later, rename('Customers'));
+    texts.stepSent(step, rename('Client'));
+    expect(texts.of(CLIENT, 0)).toEqual(['Customer', 'Client', 'Customers', 'Our customers']);
+    // Only what the step gives another text changes.
+    expect(texts.of(NOTE, 0)).toEqual(['Noted']);
+    texts.made(step, 7);
+    expect(texts.of(CLIENT, 6)).toEqual(['Client', 'Customers', 'Our customers']);
+    expect(texts.of(CLIENT, 8)).toEqual(['Customers', 'Our customers']);
+    texts.notMade(later);
+    expect(texts.of(CLIENT, 6)).toEqual(['Client', 'Our customers']);
+  });
+
+  it('are not those of an Undo that is refused', () => {
+    const texts = new OwnTexts();
+    const step = {};
+    texts.handedOver(EDIT, rename('Customer'));
+    texts.made(EDIT, 5);
+    texts.stepSent(step, rename('Client'));
+    texts.notMade(step);
+    expect(texts.of(CLIENT, 0)).toEqual(['Customer']);
   });
 
   it('are the last one asked for, also while an earlier one is handed over before it', () => {

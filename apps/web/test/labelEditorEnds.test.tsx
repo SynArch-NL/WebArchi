@@ -632,6 +632,124 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
       expect(notices()).toEqual([]);
     });
 
+    const steps = (keys: string) => {
+      for (const key of keys) {
+        fireEvent.keyDown(host() ?? document.body, { key, ctrlKey: true });
+      }
+    };
+    /** Edits the text once more at a double tap on its figure, whose editor begins with `begins`. */
+    async function editAgain(begins: string) {
+      await vi.waitFor(() => {
+        fireEvent.keyDown(editor() ?? document.body, { key: 'Escape' });
+        // On the label, in the middle of the figure, however short the text is.
+        doubleTap(shell, pointIn(id, id === NOTE ? 90 : 45));
+        expect(editor()?.value).toBe(begins);
+      });
+      type(editor() ?? document.body, 'Our customers');
+      tap(BACKGROUND);
+    }
+    const third = { ...again, [id === NOTE ? 'content' : 'name']: 'Our customers' };
+    const stored = () => (id === NOTE ? noted : names.get(CONCEPT[CLIENT]));
+    /** The Undo of the other figure's name. */
+    const taken = { type: 'rename', target: { id: CONCEPT[INSURANT] } };
+    const undone = (of: object) => ({ ...of, [id === NOTE ? 'content' : 'name']: was });
+
+    it.each([
+      { when: 'both are answered', waits: false },
+      { when: 'both wait for a third', waits: true },
+    ])('begins with it after an Undo of another edit, when $when', async ({ waits }) => {
+      const [answered, read] = [gate(), gate()];
+      answer = async () => {
+        await (waits ? answered.passed : undefined);
+        return undefined;
+      };
+      await show(shell);
+      if (waits) {
+        await edit('Insurer', FINGER, INSURANT);
+      }
+      await edit(TYPED, FINGER, id);
+      if (!waits) {
+        viewReads = read.passed;
+      }
+      doubleTap(shell, pointIn(INSURANT, 60));
+      await waitFor(() => {
+        expect(editor()?.value).toBe(waits ? 'Insurer' : 'Insurant');
+      });
+      type(editor() ?? document.body, 'Insured');
+      tap(BACKGROUND);
+      const before = waits ? [{ name: 'Insurer' }] : [];
+      if (waits) {
+        // Their versions are read by then, so that they have their place before the Undo (#567).
+        await readsSettled();
+        expect(sent).toHaveLength(1);
+        viewReads = read.passed;
+      } else {
+        await waitFor(() => {
+          expect(changes.size).toBe(2);
+        });
+      }
+      steps('z');
+      answered.open();
+      await waitFor(() => {
+        expect(sent).toHaveLength(before.length + 3);
+        expect(names.get(CONCEPT[INSURANT])).toBe(waits ? 'Insurer' : 'Insurant');
+      });
+      await editAgain(TYPED);
+      read.open();
+      await expectSent(...before, first, { name: 'Insured' }, taken, third);
+      expect(notices()).toEqual([]);
+      expect(stored()).toBe('Our customers');
+    });
+
+    it('begins with it once a Redo made it again', async () => {
+      await show(shell);
+      await edit(TYPED, FINGER, id);
+      const read = gate();
+      viewReads = read.passed;
+      tap(BACKGROUND);
+      await waitFor(() => {
+        expect(changes.size).toBe(1);
+      });
+      steps('zy');
+      await waitFor(() => {
+        expect(sent).toHaveLength(3);
+        expect(stored()).toBe(TYPED);
+      });
+      await editAgain(TYPED);
+      read.open();
+      await expectSent(first, undone(first), first, third);
+      expect(notices()).toEqual([]);
+      expect(stored()).toBe('Our customers');
+    });
+
+    it('stores the next one over what an Undo leaves that waits for another Undo', async () => {
+      await show(shell);
+      await edit(TYPED, FINGER, id);
+      await edit('Insured', FINGER, INSURANT);
+      tap(BACKGROUND);
+      // The view shows both.
+      await readsSettled();
+      const [answered, read] = [gate(), gate()];
+      answer = async () => {
+        await answered.passed;
+        return undefined;
+      };
+      viewReads = read.passed;
+      steps('zz');
+      await waitFor(() => {
+        expect(sent).toHaveLength(3);
+      });
+      await editAgain(TYPED);
+      answered.open();
+      await waitFor(() => {
+        expect(sent).toHaveLength(5);
+      });
+      read.open();
+      await expectSent(first, { name: 'Insured' }, taken, undone(first), third);
+      expect(notices()).toEqual([]);
+      expect(stored()).toBe('Our customers');
+    });
+
     it('begins with the one before it after a refusal, also while the model is read again', async () => {
       await show(shell);
       answer = () => refusal(400, 'InvalidOperation');
@@ -654,6 +772,27 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
       expect(treeWaits).toBeGreaterThan(0);
       tree.open();
       await expectSent(first);
+    });
+
+    it('begins with it after an Undo that was refused, also while the model is read again', async () => {
+      await show(shell);
+      await edit(TYPED, FINGER, id);
+      tap(BACKGROUND);
+      await expectSent(first);
+      answer = () => refusal(400, 'InvalidOperation');
+      const tree = gate();
+      treeReads = tree.passed;
+      steps('z');
+      await waitFor(() => {
+        expect(notices()).toHaveLength(1);
+        expect(treeWaits).toBeGreaterThan(0);
+      });
+      await editAgain(TYPED);
+      expect(treeWaits).toBeGreaterThan(0);
+      answer = () => undefined;
+      tree.open();
+      await expectSent(first, undone(first), third);
+      expect(stored()).toBe('Our customers');
     });
 
     it("does not go over someone else's text that the view does not show yet", async () => {

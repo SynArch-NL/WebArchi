@@ -737,7 +737,7 @@ export function EditingProvider({
     let queued = 0;
     /** Whether an Undo or a Redo was asked for since the last rest (`stepUnread`). */
     let stepped = false;
-    /** The texts that the own edits gave since the last rest, or since the last Undo or Redo. */
+    /** The texts that the own edits, the Undos, and the Redos gave since the last rest. */
     const ownTexts = new OwnTexts();
     const underWay = () => stack.getState().busy || queued > 0;
     const asked = () => stack.asked() + queued;
@@ -1004,7 +1004,6 @@ export function EditingProvider({
     const askStep = () => {
       const asked = steps.asked();
       stepped = true;
-      ownTexts.forget();
       return asked;
     };
     // The versions of this client's own edits, so that an edit in a row with another one of the
@@ -1081,21 +1080,25 @@ export function EditingProvider({
       // after an edit that adds objects, and after every Undo and Redo, whatever it did (#585).
       const others = step !== 'run' || addsObjects(sent);
       const shownStep = step === 'run' ? undefined : steps.underWay();
+      /** What gives the texts of the operation: a step gives others than its edit did. */
+      const gives = step === 'run' ? edit : {};
+      if (step !== 'run') {
+        ownTexts.stepSent(gives, sent);
+      }
       /** The stream that the request names. */
       const stream = streamOf(modelId);
       try {
         const result = await applyOperation(modelId, sent);
         const answeredAt = nextEventSequence();
         modelEdits.answered(answeredAt);
+        ownTexts.made(gives, answeredAt);
         if (group !== undefined) {
           answered.current.set(group, answeredAt);
         }
         if (step === 'run') {
           own.record(sent, result.versions, shownEdits.of(edit)?.connections);
-          ownTexts.made(edit, answeredAt);
         } else {
           own.followStep(sent, result.versions, shownStep?.shown());
-          ownTexts.stepMade();
           shownStep?.end(result.changed ? 'stored' : 'unchanged', answeredAt);
         }
         if (result.changed) {
@@ -1112,6 +1115,7 @@ export function EditingProvider({
         // one starts; the owner of the group hears how many (`takeDropped`).
         const answeredAt = nextEventSequence();
         modelEdits.answered(answeredAt);
+        ownTexts.notMade(gives);
         if (group !== undefined) {
           answered.current.set(group, answeredAt);
           dropWaiting(group);

@@ -1,5 +1,5 @@
-// The names and the contents that the user's own edits give and that what is read may not show yet
-// (#663). Where a text is edited again meanwhile, as at a double tap on the figure whose text was just
+// The names and the contents that the user's own edits give, with their Undos and Redos, and that what is
+// read may not show yet (#663). Where a text is edited again meanwhile, as at a double tap on the figure whose text was just
 // stored, the editor begins with the own text: the one before it is not what the user left, and an edit
 // over it would meet the own change as someone else's (ADR-0014).
 
@@ -64,6 +64,19 @@ export class OwnTexts {
     }
   }
 
+  /**
+   * An Undo or a Redo is sent, and gives the texts of its operation as an edit does (`made`, `notMade`):
+   * after the edits before it, which are all answered, and before those that wait behind it.
+   */
+  stepSent(step: object, operation: Operation): void {
+    for (const [key, text] of textsOf(operation)) {
+      const kept = this.kept(key);
+      const before = kept.filter((own) => own.answeredAt !== undefined);
+      const behind = kept.filter((own) => own.answeredAt === undefined);
+      this.texts.set(key, [...before, { text, edit: step }, ...behind]);
+    }
+  }
+
   /** The edit was made, and its answer came at `at`: a read that begins later shows its texts. */
   made(edit: object, at: number): void {
     for (const own of [...this.texts.values()].flat()) {
@@ -90,12 +103,7 @@ export class OwnTexts {
       .map((own) => own.text);
   }
 
-  /** An Undo or a Redo was made, which may have changed those that were answered before it. */
-  stepMade(): void {
-    this.drop((own) => own.answeredAt !== undefined);
-  }
-
-  /** What is read shows those handed over, or an Undo or a Redo asked for changes them. */
+  /** What is read shows those handed over. */
   forget(): void {
     this.drop((own) => own.edit !== undefined);
   }
