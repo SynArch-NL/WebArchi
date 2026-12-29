@@ -9,7 +9,7 @@
 // alone (#595):
 // - its own `cancel`, not the one of a file input in it, whose chooser the user left, nor the one of a
 //   question within it: React passes both on to the `onCancel` of every dialog around them;
-// - an Escape that no input method took: within a composition, the key only drops what is composed.
+// - an Escape that no control took. One of an input method does not come here (`compositionKeys.ts`).
 // And one close request of the browser ends one dialog, also when the browser cancels several.
 //
 // The component alone ends its dialog, by unmounting it: its Cancel does so, or waits, as in one that
@@ -99,14 +99,9 @@ function spareThoseUnder(): void {
   });
 }
 
-/**
- * An Escape that is for a dialog: no control took it, and no input method. A browser that ends a
- * composition before it sends the key tells so by the key code alone.
- */
+/** An Escape that is for a dialog: no control took it. */
 function isEscape(event: KeyboardEvent): boolean {
-  // eslint-disable-next-line @typescript-eslint/no-deprecated -- nothing else tells it
-  const composed = event.isComposing || event.keyCode === 229;
-  return event.key === 'Escape' && !composed && !event.defaultPrevented;
+  return event.key === 'Escape' && !event.defaultPrevented;
 }
 
 /**

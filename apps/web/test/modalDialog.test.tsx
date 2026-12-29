@@ -489,8 +489,8 @@ describe('Escape in a modal dialog (#595)', () => {
     render(<Saving name="Names" onClose={ends} />);
     for (const at of [screen.getByLabelText('Text of Names'), document.body]) {
       // The second is of a browser that ends the composition before it sends the key.
-      for (const composed of [{ isComposing: true }, { keyCode: 229 }]) {
-        expect(fireEvent.keyDown(at, { key: 'Escape', ...composed })).toBe(true);
+      for (const isComposing of [true, false]) {
+        expect(fireEvent.keyDown(at, { key: 'Escape', keyCode: 229, isComposing })).toBe(true);
       }
       expect(ends).not.toHaveBeenCalled();
     }

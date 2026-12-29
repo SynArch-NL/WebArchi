@@ -680,7 +680,7 @@ describe('what leaves nothing behind when a field goes (#571)', () => {
       const sent = operations();
       const { press, field } = await fieldOfClient(tab, name);
       type(field, text);
-      fireEvent.keyDown(field, { key: 'Escape', isComposing: true });
+      fireEvent.keyDown(field, { key: 'Escape', keyCode: 229, isComposing: true });
       expect(field.value).toBe(text);
       fireEvent.keyDown(field, { key: 'Escape' });
       expect(field.value).toBe(stored);
