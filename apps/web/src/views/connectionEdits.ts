@@ -407,7 +407,6 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       relations.map(({ relationship }) => [relationship.id, relationshipLabel(relationship)]),
     );
     const chosen = await edits.ask<string | undefined | null>(
-      'connection',
       () =>
         shell.current.askExisting(
           {
@@ -420,6 +419,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
           dropped,
         ),
       null,
+      () => wasDropped(dropped),
     );
     // The question closed with the gesture, whose scene held the refused edit, or with the view.
     if (wasDropped(dropped) || chosen === null) {
@@ -681,9 +681,9 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       return;
     }
     const choice = await edits.ask(
-      'connection',
       () => shell.current.askChoice(entries, drawn.client, gesture.dropped),
       undefined,
+      () => wasDropped(gesture.dropped),
     );
     if (choice === undefined || wasDropped(gesture.dropped)) {
       return;
@@ -782,9 +782,9 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
             }
             if ((dryRun.affectedViews ?? []).length > 0) {
               const proceed = await edits.ask(
-                'reconnect',
                 () => shell.current.askReconnect(),
                 false,
+                () => edits.dropped(guard),
               );
               if (!proceed) {
                 return;

@@ -41,12 +41,13 @@ export type Step = 'run' | 'undo' | 'redo';
 export type EditKey = object;
 
 /**
- * Sends an operation to the app-api. `group` is the group of a new edit, so that the executor can
- * drop the edits of the group that wait when this one fails, before the next one starts. `edit` is
- * the edit that the operation is, or is a step of.
+ * Sends an operation to the app-api. A new edit comes as it was `Asked` for, such as what makes the
+ * operation when its turn comes (`EditInTurn`, #570). `group` is the group of a new edit, so that the
+ * executor can drop the edits of the group that wait when this one fails, before the next one starts.
+ * `edit` is the edit that the operation is, or is a step of.
  */
-export type Executor<Operation, Result extends Applied<Operation>> = (
-  operation: Operation,
+export type Executor<Operation, Result extends Applied<Operation>, Asked = Operation> = (
+  operation: Operation | Asked,
   step: Step,
   group: string | undefined,
   edit: EditKey,
@@ -156,8 +157,12 @@ const EMPTY: StackState = {
   busy: false,
 };
 
-export class CommandStack<Operation, Result extends Applied<Operation> = Applied<Operation>> {
-  private readonly execute: Executor<Operation, Result>;
+export class CommandStack<
+  Operation,
+  Result extends Applied<Operation> = Applied<Operation>,
+  Asked = Operation,
+> {
+  private readonly execute: Executor<Operation, Result, Asked>;
   private readonly keeps: KeepsStep;
   private readonly undos: Entry<Operation, Result>[] = [];
   private readonly redos: Entry<Operation, Result>[] = [];
@@ -171,7 +176,7 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
   private state: StackState = EMPTY;
 
   /** `keeps` says which failures of an undo or redo pass; without it, none does. */
-  constructor(execute: Executor<Operation, Result>, keeps: KeepsStep = () => 'drop') {
+  constructor(execute: Executor<Operation, Result, Asked>, keeps: KeepsStep = () => 'drop') {
     this.execute = execute;
     this.keeps = keeps;
   }
@@ -200,7 +205,7 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
    */
   run(
     label: string,
-    operation: Operation,
+    operation: Asked,
     hooks?: CommandHooks<Result>,
     group?: string,
     edit: EditKey = {},

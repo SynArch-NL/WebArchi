@@ -20,7 +20,6 @@ import { gate, type Gate } from './gate.ts';
 import {
   bringToFront,
   canvas,
-  click,
   drag,
   drawNote,
   drawnAt,
@@ -30,7 +29,6 @@ import {
   nextTask,
   open,
   openView,
-  point,
   pointIn,
   row,
   SECOND,
@@ -42,9 +40,19 @@ import {
 } from './layeredView.tsx';
 import { readsSettled, renderWithProviders, server } from './render.tsx';
 import type { StoredView } from './storedView.ts';
+import {
+  ARM,
+  association,
+  CLIENT,
+  holdClient,
+  kinds,
+  nest,
+  NEW_CONNECTION,
+  reconnects,
+  useTool,
+  type Kind,
+} from './viewQuestions.ts';
 
-/** The objects of Client and of ArchiSurance, and the connection that ends at the role beside Client. */
-const [CLIENT, ARCHISURANCE, SERVING] = ['4071', '4095', '4150'];
 /** The second view, which has the same two elements and a group. */
 const OTHER = '4165';
 const [LAYERED_NAME, OTHER_NAME] = ['Layered View', 'Actor Cooperation view'];
@@ -185,36 +193,6 @@ const settle = async () => {
   await act(nextTask);
 };
 
-const useTool = (name: string) => {
-  fireEvent.click(
-    within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', { name }),
-  );
-};
-const association = {
-  relationship: {
-    id: 'existing-association',
-    kind: 'relationship',
-    type: 'AssociationRelationship',
-    name: '',
-    label: 'Association relation',
-    text: 'Association relation (Client - ArchiSurance)',
-    usedInViews: false,
-  },
-  source: { id: '1337', kind: 'element', type: 'BusinessActor', name: 'Client', label: 'Client' },
-  target: {
-    id: '275',
-    kind: 'element',
-    type: 'BusinessActor',
-    name: 'ArchiSurance',
-    label: 'ArchiSurance',
-  },
-  direction: 'outgoing',
-};
-/** Nests a service's object in another service's, for which ARM asks. */
-const nest = () => {
-  const [from, to] = [pointIn(THIRD), pointIn(SECOND)];
-  drag(THIRD, to.clientX - from.clientX + 10, to.clientY - from.clientY + 4);
-};
 /**
  * Answers ARM's question in its view with no relationship, and waits until the nesting is stored, with
  * the edits that waited behind it: `moves` in all. A test that ended before would leave them to the next.
@@ -232,124 +210,20 @@ const answerNone = async (stored: StoredView, moves: number) => {
   expect(stored.statuses).not.toContain(409);
   expect(new Set(types(stored))).toEqual(new Set(['reparentComponents']));
 };
-/** Answers what the stored view does not know: a reconnect, whose dry run says that it moves others. */
-const reconnects = (dryRun: Gate, sent: Operation[]) => {
-  server.use(
-    http.post('*/api/models/:modelId/operations', async ({ request }) => {
-      const body = (await request.clone().json()) as OperationRequest;
-      if (body.operation.type !== 'reconnect') {
-        return undefined;
-      }
-      if (body.dryRun === true) {
-        await dryRun.passed;
-      } else {
-        sent.push(body.operation);
-      }
-      return HttpResponse.json({
-        dryRun: body.dryRun === true,
-        changed: true,
-        valid: true,
-        violations: [],
-        versions: [],
-        inverse: body.operation,
-        affectedViews: ['another-view'],
-      } satisfies OperationResult);
-    }),
-  );
-};
-/** Drags the end of a connection to the object of Client. */
-const reconnect = () => {
-  const line = () => canvas()?.querySelector(`[data-id="${SERVING}"] polyline`);
-  const points = (line()?.getAttribute('points') ?? '')
-    .split(' ')
-    .map((pair) => pair.split(',').map(Number));
-  const [first = [], second = []] = points;
-  const middle = {
-    clientX: ((first[0] ?? 0) + (second[0] ?? 0)) / 2,
-    clientY: ((first[1] ?? 0) + (second[1] ?? 0)) / 2,
-  };
-  point('pointerdown', middle);
-  point('pointerup', middle);
-  const last = points.at(-1) ?? [];
-  const to = pointIn(CLIENT);
-  point('pointerdown', { clientX: last[0] ?? 0, clientY: last[1] ?? 0 });
-  point('pointermove', { clientX: to.clientX + 20, clientY: to.clientY + 8 });
-  point('pointerup', { clientX: to.clientX + 20, clientY: to.clientY + 8 });
-};
-
-/** A kind of question: how a gesture brings it, what it opens, and an answer with what it stores. */
-interface Kind {
-  readonly name: string;
-  readonly ask: () => void;
-  readonly role: 'dialog' | 'menu';
-  readonly title: string;
-  readonly answer: readonly ['button' | 'menuitem', string];
-  readonly stores: Operation['type'];
-  /** Whether the edit that asks is under way, so that its view shows no read until the answer. */
-  readonly keepsScene: boolean;
-}
-const ARM: Kind = {
-  name: "ARM's question",
-  ask: nest,
-  role: 'dialog',
-  title: 'New Relationship',
-  answer: ['button', 'OK'],
-  stores: 'compound',
-  keepsScene: true,
-};
-const kinds: readonly Kind[] = [
-  ARM,
-  {
-    name: "Archi's New Connection question",
-    ask: () => {
-      useTool('Association relation');
-      click(CLIENT);
-      click(ARCHISURANCE);
-    },
-    role: 'dialog',
-    title: 'New Connection',
-    answer: ['button', 'New'],
-    stores: 'compound',
-    keepsScene: false,
-  },
-  {
-    name: "the Magic Connector's menu",
-    ask: () => {
-      useTool('Magic Connector');
-      click(CLIENT);
-      click(ARCHISURANCE);
-    },
-    role: 'menu',
-    title: 'Magic Connector',
-    answer: ['menuitem', 'Serves'],
-    stores: 'compound',
-    keepsScene: false,
-  },
-  {
-    name: 'the warning before a reconnect',
-    ask: reconnect,
-    role: 'dialog',
-    title: 'Reconnect',
-    answer: ['button', 'Yes'],
-    stores: 'reconnect',
-    keepsScene: true,
-  },
-];
 
 describe('a question of a view behind another tab (#573)', () => {
   /** Asks a question of the Layered View that comes once the other view is in front. */
   const askBehindTab = async (kind: Kind) => {
     const reads = gate();
-    const reconnected: Operation[] = [];
     const stored = await openBoth(reads, [association]);
-    reconnects(reads, reconnected);
+    const sent = reconnects(reads);
     kind.ask();
     await showOther();
     expect(asking(LAYERED_NAME)).toBeUndefined();
     expect(tabs()).toContain(LAYERED_NAME);
     reads.open();
     await found(LAYERED_NAME);
-    return { stored, sent: () => [...types(stored), ...reconnected.map(({ type }) => type)] };
+    return { stored, sent };
   };
 
   it.each(kinds.map((kind) => [kind.name, kind] as const))(
@@ -372,7 +246,7 @@ describe('a question of a view behind another tab (#573)', () => {
       const [role, name] = kind.answer;
       fireEvent.click(within(question).getByRole(role, { name }));
       await waitFor(() => {
-        expect(sent()).toEqual([kind.stores]);
+        expect(sent).toEqual([kind.stores]);
       });
       // The focus is in the view that the message showed, as when the question opens in sight.
       expect(document.activeElement).toBe(host());
@@ -558,9 +432,8 @@ describe('a question of a view behind another tab (#573)', () => {
     async (_name, kind) => {
       const reads = gate();
       reads.open();
-      const reconnected: Operation[] = [];
-      const stored = await openBoth(reads, [association]);
-      reconnects(reads, reconnected);
+      await openBoth(reads, [association]);
+      const sent = reconnects(reads);
       kind.ask();
       await screen.findByRole(kind.role, { name: kind.title });
       expect(asking(LAYERED_NAME)).toBeUndefined();
@@ -576,45 +449,45 @@ describe('a question of a view behind another tab (#573)', () => {
       const [role, name] = kind.answer;
       fireEvent.click(within(again).getByRole(role, { name }));
       await waitFor(() => {
-        expect([...types(stored), ...reconnected.map(({ type }) => type)]).toEqual([kind.stores]);
+        expect(sent).toEqual([kind.stores]);
       });
     },
   );
 
-  it('is told of still when another one of its view is answered', async () => {
-    const reads = gate();
-    const stored = await openBoth(reads, [association]);
-    // ARM's question and Archi's New Connection question: neither waits for the other.
-    const [, connection] = kinds;
+  it('is told of until the last one is answered, when its view asks two one after the other (#619)', async () => {
+    const [reads, ofClient] = [gate(), gate()];
+    const stored = await openBoth(reads);
+    holdClient(ofClient);
     nest();
-    connection?.ask();
+    NEW_CONNECTION.ask();
     await showOther();
     reads.open();
-    await found(LAYERED_NAME);
+    const message = await found(LAYERED_NAME);
+    ofClient.open();
+    await settle();
+    // The second one waits for the first: one message, the same one.
+    expect(messageElements()).toEqual([message]);
     await showLayered();
-    const newConnection = await screen.findByRole('dialog', { name: 'New Connection' });
-    expect(await screen.findByRole('dialog', { name: 'New Relationship' })).toBeTruthy();
-    fireEvent.click(within(newConnection).getByRole('button', { name: 'New' }));
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'New Connection' })).toBeNull();
-    });
+    const first = await screen.findByRole('dialog', { name: ARM.title });
+    await settle();
+    expect(screen.queryByRole('dialog', { name: NEW_CONNECTION.title })).toBeNull();
+    fireEvent.click(within(first).getByRole('button', { name: 'None' }));
+    // In sight, the next one opens without a message.
+    await screen.findByRole('dialog', { name: NEW_CONNECTION.title });
+    await settle();
     expect(asking(LAYERED_NAME)).toBeUndefined();
+    expect(tabs()).toContain(LAYERED_NAME);
     await showOther();
     await found(LAYERED_NAME);
     expect(tabs()).toContain('Layered View (asks a question)');
     await showLayered();
-    fireEvent.click(
-      within(await screen.findByRole('dialog', { name: 'New Relationship' })).getByRole('button', {
-        name: 'None',
-      }),
-    );
-    await waitFor(() => {
-      expect(types(stored)).toEqual(['reparentComponents', 'compound']);
-    });
-    expect(asking(LAYERED_NAME)).toBeUndefined();
+    const second = await screen.findByRole('dialog', { name: NEW_CONNECTION.title });
+    fireEvent.click(within(second).getByRole('button', { name: 'New' }));
     await waitFor(() => {
       expect(stored.statuses).toEqual([200, 200]);
     });
+    expect(types(stored)).toEqual(['reparentComponents', 'compound']);
+    expect(asking(LAYERED_NAME)).toBeUndefined();
   });
 });
 
@@ -730,9 +603,8 @@ describe('what is made while a view asks behind another tab (#573)', () => {
     'in the view that asks (%s): it %s what someone else made meanwhile, before the answer',
     async (_name, _shows, kind) => {
       const reads = gate();
-      const reconnected: Operation[] = [];
       const stored = await openBoth(reads, [association]);
-      reconnects(reads, reconnected);
+      const sent = reconnects(reads);
       kind.ask();
       await showOther();
       reads.open();
@@ -758,7 +630,7 @@ describe('what is made while a view asks behind another tab (#573)', () => {
       const [role, name] = kind.answer;
       fireEvent.click(within(question).getByRole(role, { name }));
       await waitFor(() => {
-        expect([...types(stored), ...reconnected.map(({ type }) => type)]).toEqual([kind.stores]);
+        expect(sent).toEqual([kind.stores]);
       });
       await waitFor(() => {
         expect(figure('their-note')).not.toBeNull();

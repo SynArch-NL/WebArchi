@@ -51,6 +51,7 @@ import {
   failReads,
   failures,
   notes,
+  pressReadAgain,
   pressEverything,
   readAgain,
   settled,
@@ -755,8 +756,11 @@ describe('what a place shows when a later read of it fails (#596)', () => {
     kept('The app-api is starting');
     await readAgain(client);
     kept('The app-api is starting');
+    await pressReadAgain();
+    kept('The app-api is starting');
     answer();
-    await readAgain(client);
+    // Its own button is enough, whatever the place read (#634).
+    await pressReadAgain();
     kept();
     if (gone === false) {
       return;
@@ -1229,6 +1233,25 @@ describe('a file that is chosen as a place could not be read again (#596)', () =
     server.events.removeAllListeners();
     expect([press, written, choose, open, create].flatMap((each) => each.mock.calls)).toEqual([]);
     press.mockRestore();
+  });
+
+  it('is no image of a list that is gone, which the gallery shows no more', async () => {
+    const { client } = renderWithProviders(
+      editing(
+        <ImageGalleryDialog modelId={MODEL} current={null} onChoose={choose} onCancel={nothing} />,
+      )(),
+    );
+    fireEvent.click(await screen.findByRole('option', { name: 'images/b.png (not used)' }));
+    const buttons = ['Delete', 'OK'].map((name) =>
+      screen.getByRole<HTMLButtonElement>('button', { name }),
+    );
+    expect(buttons.map(({ disabled }) => disabled)).toEqual([false, false]);
+    failReads(/\/images$/, () => refused(404, 'NotFound', 'It is gone'));
+    await readAgain(client);
+    expect(screen.getByRole('alert').textContent).toMatch(/^The images could not be read/);
+    expect(buttons.map(({ disabled }) => disabled)).toEqual([true, true]);
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'Enter' });
+    expect(choose).not.toHaveBeenCalled();
   });
 });
 

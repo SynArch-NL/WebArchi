@@ -101,7 +101,7 @@ export function ObjectSheet({
         }}
       >
         <Modal className={cls('picker')}>
-          <BackLayer />
+          <BackLayer ofObject />
           <Dialog className={cls('pickerDialog')}>
             {object === undefined ? null : (
               // The questions and Move To… belong to the object shown: another object, or the

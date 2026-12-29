@@ -531,8 +531,6 @@ export function ModelDetails({ modelId, canEdit }: { modelId: string; canEdit: b
         <PropertyList modelId={modelId} object={object} canEdit={canEdit} />
       </Section>
       <ModelSettingsSections
-        modelId={modelId}
-        object={object}
         arm={data.arm}
         appearance={data.appearance}
         version={data.version}
@@ -545,30 +543,23 @@ export function ModelDetails({ modelId, canEdit }: { modelId: string; canEdit: b
 
 /** The model's ARM settings and appearance defaults (#176), each change one edit of the model. */
 function ModelSettingsSections({
-  modelId,
-  object,
   arm,
   appearance,
   version,
   canEdit,
 }: {
-  modelId: string;
-  object: SelectedObject;
   arm: ArmSettings;
   appearance: AppearanceDefaults;
   version: string;
   canEdit: boolean;
 }) {
-  const { edit } = useObjectEdits(modelId, object, canEdit);
   const kept = useKept();
   return (
     <>
-      <ArmSettingsSection settings={arm} version={version} canEdit={canEdit} edit={edit} />
+      <ArmSettingsSection settings={arm} version={version} canEdit={canEdit} />
       <AppearanceDefaultsSection
-        defaults={appearance}
-        version={version}
+        shown={{ defaults: appearance, version }}
         canEdit={canEdit && !kept}
-        edit={edit}
       />
     </>
   );

@@ -1,5 +1,5 @@
 // The model tree and the hints: Archi's folders, order, icons, keyboard, the menu while the tree
-// reads, and the hint of the selection.
+// reads, its submenus by the pointer and the keys in turn, and the hint of the selection.
 
 import { expect, test } from '../test.ts';
 
@@ -109,4 +109,33 @@ test('keeps the entries of its menu while the tree reads, so nothing moves under
   } finally {
     release();
   }
+});
+
+test('goes on with the keys in the submenu that shows, whatever the pointer did before', async ({
+  page,
+}) => {
+  await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Model tree menu' });
+  const exportItem = menu.getByRole('menuitem', { name: /^Export/ });
+  // From one submenu to another.
+  await openSubmenu(page, 'Import');
+  const exports = await openSubmenu(page, 'Export');
+  await expect(page.getByRole('menu')).toHaveCount(2);
+  const first = exports.getByRole('menuitem', { name: 'Model To Open Exchange File...' });
+  const second = exports.getByRole('menuitem', { name: 'Model To CSV...' });
+  await expect(first).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(second).toBeFocused();
+  // A press on the item of the open submenu, where the pointer rests.
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.press('ArrowUp');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(exports).toHaveCount(0);
+  await expect(exportItem).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Export Model to CSV files' })).toBeVisible();
 });

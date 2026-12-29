@@ -163,12 +163,10 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
                   list={keysList}
                   readOnly={!canEdit}
                   onCommit={(text, typedAt) => {
-                    if (text !== typedAt.row.key) {
-                      apply(
-                        t('editing.labels.setPropertyName'),
-                        setRow(typedAt.owners, typedAt.row, { key: text }),
-                      );
-                    }
+                    apply(
+                      t('editing.labels.setPropertyName'),
+                      setRow(typedAt.owners, typedAt.row, { key: text }),
+                    );
                   }}
                 />
                 <Cell
@@ -181,12 +179,10 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
                     setValueKey(row.key);
                   }}
                   onCommit={(text, typedAt) => {
-                    if (text !== typedAt.row.value) {
-                      apply(
-                        t('editing.labels.setProperty'),
-                        setRow(typedAt.owners, typedAt.row, { value: text }),
-                      );
-                    }
+                    apply(
+                      t('editing.labels.setProperty'),
+                      setRow(typedAt.owners, typedAt.row, { value: text }),
+                    );
                   }}
                 />
                 <span className={cls('propertyTools')}>

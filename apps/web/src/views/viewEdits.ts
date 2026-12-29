@@ -470,13 +470,6 @@ export interface ViewEditsInput {
   readonly closeViews: (ids: readonly string[]) => void;
 }
 
-/**
- * The kinds of the questions of a view's edits (`ViewEdits.ask`): `connection`, those of a connection
- * drawn, of the Magic Connector, and of the touch shell's `⊕` (which relationship, and Archi's New
- * Connection question); `picker`, the touch shell's picker; `arm`; and `reconnect`.
- */
-export type QuestionKind = 'connection' | 'picker' | 'arm' | 'reconnect';
-
 /** The edits of a view, as `useViewEdits` offers them to its shell. */
 export interface ViewEdits {
   /**
@@ -485,10 +478,12 @@ export interface ViewEdits {
    * when the view closes before the user answers, and at once when it has closed already, also when
    * the other shell takes the view over: nobody can answer the question then, and the edits behind
    * it, with the Undo, Redo, and direct edits that take a turn there, would wait for ever (#510).
-   * So would they behind a question whose place on the screen another one takes: a question is
-   * asked only once the one before it of its `kind` is answered or ended.
+   *
+   * One question of the view is asked at a time, whatever it opens (#619): the next one once the one
+   * before it is answered or ended, and not at all when a refusal has `dropped` its edit by then. So
+   * `question` only opens it and waits for the user, and for nothing that may wait for another question.
    */
-  readonly ask: <T>(kind: QuestionKind, question: () => Promise<T>, none: T) => Promise<T>;
+  readonly ask: <T>(question: () => Promise<T>, none: T, dropped: () => boolean) => Promise<T>;
   /**
    * Whether a question of the view waits for the user's answer while the view is out of sight, behind
    * another tab (#573). The editing of the model knows of it too (`EditingActions.asksUnseen`), for its
@@ -689,8 +684,8 @@ export interface ViewEdits {
  * whether one of them waits for its answer.
  */
 function useAsk(): { readonly ask: ViewEdits['ask']; readonly asking: boolean } {
-  /** How many questions wait for their answer: one of each kind at most. */
-  const [open, setOpen] = useState(0);
+  /** How many questions have not ended: the one that is open, and those that wait for it. */
+  const [asked, setAsked] = useState(0);
   /** Aborts when the view closes. */
   const life = useRef(new AbortController());
   useEffect(() => {
@@ -702,15 +697,18 @@ function useAsk(): { readonly ask: ViewEdits['ask']; readonly asking: boolean } 
       life.current.abort();
     };
   }, []);
-  /** The question of each kind asked for last, until it is answered or ended. */
-  const last = useRef(new Map<QuestionKind, Promise<unknown>>());
-  const ask = <T>(kind: QuestionKind, question: () => Promise<T>, none: T): Promise<T> => {
+  /** The question asked for last, until it is answered or ended. */
+  const last = useRef<Promise<unknown>>(undefined);
+  const ask: ViewEdits['ask'] = <T>(
+    question: () => Promise<T>,
+    none: T,
+    dropped: () => boolean,
+  ): Promise<T> => {
     const { signal } = life.current;
     const askNow = (): Promise<T> => {
-      if (signal.aborted) {
+      if (signal.aborted || dropped()) {
         return Promise.resolve(none);
       }
-      setOpen((count) => count + 1);
       return new Promise((resolve, reject) => {
         const closed = () => {
           resolve(none);
@@ -720,22 +718,23 @@ function useAsk(): { readonly ask: ViewEdits['ask']; readonly asking: boolean } 
           .then(resolve, reject)
           .finally(() => {
             signal.removeEventListener('abort', closed);
-            setOpen((count) => count - 1);
           });
       });
     };
-    // With none of its kind open it is asked at once, in this task: a refusal that drops the edit
-    // right after this closes it (`dropWaiting`).
-    const before = last.current.get(kind);
+    setAsked((count) => count + 1);
+    // With none open it is asked at once, in this task: a refusal that drops the edit right after
+    // this closes it (`dropWaiting`).
+    const before = last.current;
     const answer = (before === undefined ? askNow() : before.then(askNow, askNow)).finally(() => {
-      if (last.current.get(kind) === answer) {
-        last.current.delete(kind);
+      setAsked((count) => count - 1);
+      if (last.current === answer) {
+        last.current = undefined;
       }
     });
-    last.current.set(kind, answer);
+    last.current = answer;
     return answer;
   };
-  return { ask, asking: open > 0 };
+  return { ask, asking: asked > 0 };
 }
 
 /**
@@ -1982,13 +1981,13 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       plan.rows.length === 0
         ? new Map<string, NestedRelationshipOption>()
         : await ask<ReadonlyMap<string, NestedRelationshipOption>>(
-            'arm',
             () =>
               new Promise((resolve) => {
                 armOpen.current = resolve;
                 setArmQuestion({ plan, answer: resolve });
               }),
             new Map(),
+            () => found.guard.generation !== generation.current,
           );
     return armOperations(
       view === undefined ? { ...plan, missing: [] } : plan,

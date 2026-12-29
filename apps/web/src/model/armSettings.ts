@@ -7,11 +7,13 @@
 // - the relationship types offered from the parent to the child and the other way round, which
 //   need an offer;
 // - the types that a nesting hides, which need the first setting.
-// Each change is one setArmSettings with the model's version as read.
+// Each change is one setArmSettings with all of them, made in its turn on the settings as the own edits
+// before it left them (#570), so that two quick changes are both kept.
 
 import { inArmOrder, type ArmSettings, type RelationshipType } from '@webarchi/core';
+import { useTranslation } from 'react-i18next';
 
-import type { BuildEdit } from './propertyEdits.ts';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 
 /** A setting of ARM that is on or off. */
 export type ArmFlag =
@@ -63,14 +65,27 @@ export function withArmType(
   return { ...settings, [list]: inArmOrder(next) };
 }
 
-/** The model's ARM settings ("ARM Settings"), stored with lists of their own. */
-export function armSettingsEdit(next: ArmSettings): BuildEdit {
-  const stored = {
-    ...next,
-    newRelationsTypes: [...next.newRelationsTypes],
-    newReverseRelationsTypes: [...next.newReverseRelationsTypes],
-    hiddenRelationsTypes: [...next.hiddenRelationsTypes],
+/**
+ * Changes the model's ARM settings ("ARM Settings"), of which the controls show `settings`, as read with
+ * the model at `version`.
+ */
+export function useArmSettingsEdit(settings: ArmSettings, version: string) {
+  const { t } = useTranslation();
+  const { run } = useEditingActions();
+  return (change: (settings: ArmSettings) => ArmSettings) => {
+    void run(t('editing.labels.setArmSettings'), (left) => {
+      const now = left({ kind: 'model' }, version, { arm: settings });
+      const next = change(now.value.arm);
+      return {
+        type: 'setArmSettings',
+        settings: {
+          ...next,
+          newRelationsTypes: [...next.newRelationsTypes],
+          newReverseRelationsTypes: [...next.newReverseRelationsTypes],
+          hiddenRelationsTypes: [...next.hiddenRelationsTypes],
+        },
+        expected: now.version,
+      };
+    });
   };
-  return ({ target, expected }) =>
-    target.kind === 'model' ? { type: 'setArmSettings', settings: stored, expected } : undefined;
 }

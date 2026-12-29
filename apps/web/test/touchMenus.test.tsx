@@ -792,7 +792,7 @@ describe("the rest of the touch shell's menus", () => {
     ]);
   });
 
-  it('closes the menu of an object as a new one is selected in its place (#618)', async () => {
+  it('leaves the menu of an object open as a new one shows, which is not selected in its place (#602)', async () => {
     withRole('editor');
     const openMenu = async (svg: SVGSVGElement) => {
       rightClick(svg, pointOf(svg, CLIENT));
@@ -802,11 +802,10 @@ describe("the rest of the touch shell's menus", () => {
     const { svg, answer } = await pasteHeld(async (view) => {
       fireEvent.keyDown(await openMenu(view), { key: 'Escape' });
     });
-    await openMenu(svg);
+    const menu = await openMenu(svg);
     answer();
-    await waitFor(() => {
-      expect(screen.queryByRole('menu')).toBeNull();
-    });
+    await readsSettled();
+    expect(screen.getByRole('menu', { name: 'Client' })).toBe(menu);
   });
 
   it('closes a menu as the answer to the question over it deletes what it is of (#618)', async () => {

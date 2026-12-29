@@ -9,6 +9,7 @@
 import { QueryObserver, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { AppApiError, type Operation, type OperationRequest } from '@webarchi/app-api-client';
+import { expectations } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
 import { Activity, useEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
@@ -389,7 +390,7 @@ describe('the rest of the editing (#305)', () => {
 // A dry run before an edit, as a delete's question asks it, expects what the edit will expect at
 // its turn: the versions after the user's own edits before it, once they are answered (#449).
 describe('a dry run after an own edit', () => {
-  const remove: Operation = {
+  const remove: Extract<Operation, { type: 'delete' }> = {
     type: 'delete',
     targets: [{ target: { kind: 'concept', id: CLIENT }, expected: client.version }],
   };
@@ -411,9 +412,14 @@ describe('a dry run after an own edit', () => {
         <button
           type="button"
           onClick={() => {
-            void editing.dryRun(remove).then((result) => {
-              setImpact(String(result.impact?.concepts.length ?? 0));
-            });
+            void editing.dryRun(remove).then(
+              (result) => {
+                setImpact(String(result.impact?.concepts.length ?? 0));
+              },
+              () => {
+                setImpact('refused');
+              },
+            );
           }}
         >
           Check the delete
@@ -482,6 +488,112 @@ describe('a dry run after an own edit', () => {
       expect(button('Undo')).toHaveProperty('disabled', true);
     });
     expect(sent.slice(3).map((each) => each.operation.type)).toEqual(['rename', 'rename']);
+  });
+
+  it('meets one conflict when someone else gave the concept back what it was, and then goes by the read (#570)', async () => {
+    const after = recorded.renameResult.versions[0]?.version ?? '';
+    const sent = operationsRoute(
+      HttpResponse.json(recorded.renameResult),
+      HttpResponse.json(
+        {
+          ...recorded.conflictError,
+          conflicts: [{ target: { kind: 'concept', id: CLIENT }, expected: after, version: 'v1' }],
+        },
+        { status: 409 },
+      ),
+      HttpResponse.json(recorded.deleteDryRun),
+    );
+    renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+        <DryRunHarness />
+      </WorkbenchProvider>,
+    );
+    fireEvent.click(button('Rename Client'));
+    for (const answer of ['refused', String(recorded.deleteDryRun.impact?.concepts.length)]) {
+      fireEvent.click(button('Check the delete'));
+      await waitFor(() => {
+        expect(screen.getByRole('status', { name: 'impact' }).textContent).toBe(answer);
+      });
+    }
+    const expected = sent
+      .slice(1)
+      .flatMap(({ operation }) =>
+        (operation as typeof remove).targets.map((each) => each.expected),
+      );
+    expect(expected).toEqual([after, client.version]);
+  });
+});
+
+// What a refusal says of the versions that the own edits led to: a conflict ends the following of the
+// objects that it is about, and of no other (#570).
+describe('an edit of two objects after one that was refused', () => {
+  const [first, second] = [
+    { kind: 'component', id: 'first' },
+    { kind: 'component', id: 'second' },
+  ] as const;
+  const both: Operation = {
+    type: 'compound',
+    operations: [
+      { type: 'rename', target: first, name: 'x', expected: 'first, as read' },
+      { type: 'rename', target: second, name: 'x', expected: 'second, as read' },
+    ],
+  };
+  const conflict = { target: second, expected: 'second, after', version: 'second, by another' };
+
+  function BothHarness() {
+    const editing = useEditingActions();
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          void editing.run('Rename', both);
+        }}
+      >
+        Rename both
+      </button>
+    );
+  }
+
+  it.each([
+    [
+      'as a conflict that names one of them, follows the other',
+      { conflicts: [conflict] },
+      ['first, after', 'second, as read'],
+    ],
+    [
+      'as a conflict that names none, goes by the read',
+      { conflicts: undefined },
+      ['first, as read', 'second, as read'],
+    ],
+    [
+      'for no version, follows both',
+      { code: 'ObjectExists', conflicts: undefined },
+      ['first, after', 'second, after'],
+    ],
+  ])('%s', async (_what, refusal, expected) => {
+    const stored = {
+      ...recorded.renameResult,
+      versions: [
+        { target: first, version: 'first, after' },
+        { target: second, version: 'second, after' },
+      ],
+    };
+    const sent = operationsRoute(
+      HttpResponse.json(stored),
+      HttpResponse.json({ ...recorded.conflictError, ...refusal }, { status: 409 }),
+      HttpResponse.json(stored),
+    );
+    renderHarness(<BothHarness />);
+    // Stored, refused, and the one after it.
+    fireEvent.click(button('Rename both'));
+    fireEvent.click(button('Rename both'));
+    fireEvent.click(button('Rename both'));
+    await waitFor(() => {
+      expect(sent).toHaveLength(3);
+    });
+    expect(
+      sent.map(({ operation }) => expectations(operation).map((each) => each.expected)),
+    ).toEqual([['first, as read', 'second, as read'], ['first, after', 'second, after'], expected]);
   });
 });
 
