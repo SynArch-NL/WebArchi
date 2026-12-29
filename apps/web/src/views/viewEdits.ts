@@ -138,7 +138,12 @@ import {
 } from '../api/queries.ts';
 import { prepareDelete, runDelete, type DeleteQuestion } from '../editing/deletes.ts';
 import type { AskedEdit, Turn } from '../editing/askedOrder.ts';
-import { invalidateModel, viewGroup, type EditingActions } from '../editing/EditingContext.tsx';
+import {
+  invalidateModel,
+  isMissing,
+  viewGroup,
+  type EditingActions,
+} from '../editing/EditingContext.tsx';
 import type { HistoryStep, StepOnView } from '../editing/historySteps.ts';
 import type { AwaitedEdit } from '../editing/modelEdits.ts';
 import { canEditWith } from '../model/access.ts';
@@ -2662,7 +2667,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     if (componentIn(stored ?? {}, id) === undefined) {
       return undefined;
     }
-    const edit = labelEditOf(current.scene(), id, {
+    const asRead = labelEditOf(current.scene(), id, {
       conceptName: (conceptId) => known.get(conceptId)?.name ?? '',
       componentText: (componentId, field) =>
         textOf(componentIn(stored ?? {}, componentId) ?? {}, field),
@@ -2694,16 +2699,20 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         };
       },
     });
-    if (edit === undefined || refusedForStep()) {
+    if (asRead === undefined || refusedForStep()) {
       return undefined;
     }
     current.cancel();
+    // A text that the user stored just before is the one to go on with, though no read shows it yet (#663).
+    const own = editing.ownTexts.of(asRead);
+    const edit = own === undefined ? asRead : { ...asRead, text: own };
     // The version that the text was read at goes with the edit (ADR-0014): a change by someone
     // else before the commit conflicts, instead of being overwritten with the stale text. A
     // component's version comes with the view. A concept is read once the Undos and Redos under way are
     // stored, and its version is taken only while its name is the one that the view shows: a name that
     // someone changed since the view was read is a conflict at the commit, as for Invert Connection
-    // Direction. A failed read shows when the edit is committed.
+    // Direction. An own name may be read or the one before it, whose version the own edit leads on from
+    // (`OwnVersions`). A failed read shows when the edit is committed.
     const { target } = edit;
     const expected: Promise<string> =
       target.kind === 'component'
@@ -2711,7 +2720,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         : afterSteps()
             .then(() => readQuery(queries, { ...conceptQuery(modelId, target.id), staleTime: 0 }))
             .then((read) => {
-              if (read.name !== edit.text) {
+              if (read.name !== edit.text && read.name !== asRead.text) {
                 throw new OperationFailure(409, {
                   code: 'ConflictingChange',
                   message: `${target.id} no longer has the name that the view shows`,
@@ -2726,19 +2735,35 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const label = t(
       edit.field === 'content' ? 'editing.labels.setContent' : 'editing.labels.rename',
     );
-    edit.expected.then(
-      (version) => {
-        void runEdit(label, labelEditOperation(edit, text, version));
-      },
-      (error: unknown) => {
-        editing.report(label, error);
-        // A conflict found before the edit was sent: the model is read again, as after one that
-        // the app-api answers.
-        if (error instanceof OperationFailure && error.status === 409) {
-          invalidateModel(queries, modelId);
-        }
-      },
-    );
+    // An editor that goes without a press, as the user goes to another view (`model/leaving.ts`, #571).
+    const goes = editing.fieldGoes();
+    /** Tells of its text as dropped when the app-api finds the object gone, and not of a refused edit. */
+    const dropped = (error: unknown) => {
+      if (goes === undefined || !isMissing(error)) {
+        return false;
+      }
+      editing.dropTyping(goes);
+      return true;
+    };
+    // From now on, as the edit may wait for the read of its version and for its turn (#663).
+    const over = editing.ownTexts.asked(edit, text);
+    void edit.expected
+      .then(
+        (version) => runEdit(label, labelEditOperation(edit, text, version), undefined, dropped),
+        (error: unknown) => {
+          if (dropped(error)) {
+            invalidateModel(queries, modelId);
+            return;
+          }
+          editing.report(label, error);
+          // A conflict found before the edit was sent: the model is read again, as after one that
+          // the app-api answers.
+          if (error instanceof OperationFailure && error.status === 409) {
+            invalidateModel(queries, modelId);
+          }
+        },
+      )
+      .finally(over);
   };
 
   /**

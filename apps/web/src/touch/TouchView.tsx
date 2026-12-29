@@ -94,12 +94,12 @@ import { ActionBar, type ScreenBounds } from './ActionBar.tsx';
 import { AddPicker } from './AddPicker.tsx';
 import { useConnectQuestions } from './connectQuestions.tsx';
 import { useTouchConnect, type TouchConnect } from './touchConnect.ts';
+import { keepBrowserMenuAway } from './browserMenu.ts';
 import { cls } from './classes.ts';
 import { useCompact, useExpanded } from './compact.ts';
 import { DetailsSheet, type SheetTab } from './DetailsSheet.tsx';
 import type { ModelObject } from './ObjectDetails.tsx';
 import { PointMenu, type MenuEntry } from './PointMenu.tsx';
-import { swallowAfterLongPress, swallowNextClick } from './swallowClicks.ts';
 import styles from './Touch.module.css';
 
 const sameIds = (a: readonly string[], b: readonly string[]) =>
@@ -670,8 +670,6 @@ export function TouchView({
     if (several) {
       return;
     }
-    // The engine reports it at the release's `pointerup`; its click follows at once.
-    swallowNextClick();
     if (press.target === undefined) {
       openPicker.current(press);
     } else {
@@ -688,10 +686,8 @@ export function TouchView({
     if (current === undefined) {
       return;
     }
-    // A finger or pen is still down: the browser's own menu while it is held, and the click after
-    // its release, are not the page's.
     if (finger) {
-      swallowAfterLongPress();
+      keepBrowserMenuAway();
     }
     if (target === undefined) {
       setMenu({ client, of: 'canvas' });

@@ -3,6 +3,7 @@
 import { configure } from '@testing-library/react';
 
 import { leaveKeysToInputMethod } from '../src/compositionKeys.ts';
+import { keepClicksToTheirPress } from '../src/pressedClicks.ts';
 
 // The longest that a test waits for the screen to reach a state (`waitFor`, `findBy…`). Such a
 // wait is not a guard: it ends as soon as its state is there, and its limit only bounds a test that
@@ -13,7 +14,9 @@ import { leaveKeysToInputMethod } from '../src/compositionKeys.ts';
 // its own limit and says what it guards.
 configure({ asyncUtilTimeout: 20_000 });
 
-// The keys of an input method do not reach a control, as in the page that `main.tsx` starts (#621).
+// As in the page that `main.tsx` starts: the keys of an input method do not reach a control (#621), and
+// the click of a finger presses only what its press began on (#663).
 if (typeof document !== 'undefined') {
   leaveKeysToInputMethod();
+  keepClicksToTheirPress();
 }

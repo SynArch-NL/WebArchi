@@ -281,6 +281,11 @@ function ViewEditor({
   const [labelEdit, setLabelEdit] = useState<Rename | undefined>(undefined);
   /** Changes with the viewport while a label is under edit, so that its editor follows it. */
   const [, setViewportTick] = useState(0);
+  // Its editor goes when the user may only read by now, as that of the touch shell does, whose view is
+  // mounted anew: what was typed is dropped with the notice of `model/leaving.ts` (#663).
+  if (labelEdit !== undefined && !workbench.canEdit) {
+    setLabelEdit(undefined);
+  }
   const editingLabel = useRef(false);
   editingLabel.current = labelEdit !== undefined;
   // The installed rules, for drawing connections.

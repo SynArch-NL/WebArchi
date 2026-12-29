@@ -1,6 +1,6 @@
 // What was typed or chosen in a field and is not applied yet when the field goes, for both shells
-// (#571). A press on another object in a view changes the selection before the field loses the focus:
-// the field leaves the page with what it holds, and React hears no blur of a field that it removes.
+// (#571). Where a press changes the selection before the field loses the focus, the field leaves the page
+// with what it holds, and React hears no blur of a field that it removes.
 //
 // - An edit is made only as the user goes to something else. It is then made once, for the object
 //   that it was typed for, as leaving the field does in Archi's property sections
@@ -10,9 +10,11 @@
 //   made it (`useUserSelection`), the tab of the panel or the sheet, the object of a sheet over the
 //   page, the label that is edited in a view, and the open group of the default colours; a control that
 //   stays for several objects names the one that it shows by `of`.
-// - A press on the diagram leaves the focused field before it does anything else, in both shells, though
-//   the engine keeps the browser from moving the focus there (#663): the host of the diagram moves the
-//   focus itself (`ViewEditor.tsx`, `TouchView.tsx`), also for a press that then moves or pinches the view.
+// - A press on the diagram leaves the focused field in both shells, though the engine keeps the browser
+//   from moving the focus there (#663): the host of the diagram moves the focus itself, also for a press
+//   that then moves or pinches the view. The touch shell does so before the engine takes the press
+//   (`TouchView.tsx`), so the field applies by its blur. In the classic shell the engine takes the press
+//   first (`ViewEditor.tsx`): one on another figure changes the selection, and the field goes with it.
 // - What the app does by itself is no such choice: it goes from a view that is gone (`navigate`),
 //   takes what is gone out of the selection, follows a new ID, or selects a new object or opens a new view
 //   once that is there, which it does only when the user did not go on since (`wentOn.ts`, #602).

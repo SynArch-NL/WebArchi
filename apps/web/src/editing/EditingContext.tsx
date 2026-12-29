@@ -114,6 +114,7 @@ import {
 import { knownChangeOf } from './knownChange.ts';
 import { ModelEdits, type AwaitedEdit } from './modelEdits.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
+import { OwnTexts } from './ownTexts.ts';
 import { RelationshipEdits, type GoesBy } from './relationshipEdits.ts';
 
 /** A message about an edit that was not made. */
@@ -219,6 +220,8 @@ export interface EditingActions {
   readonly dropTyping: (typing: Typing) => void;
   /** Whether the user may edit the model now, and not only as the last render found. */
   readonly mayEdit: () => boolean;
+  /** The texts that the own edits give and that what is read may not show yet. */
+  readonly ownTexts: Pick<OwnTexts, 'asked' | 'of'>;
   /**
    * Checks an edit with the app-api's dry run before it runs, as a question that asks first needs
    * (the views that a reconnect changes, what a delete takes along): once the edits handed over so
@@ -512,7 +515,7 @@ const MISSING_CODES: ReadonlySet<string> = new Set([
  * of the app-api with one of its codes for a missing object, such as a read of a concept before
  * its rename (#455). A 404 without such a code, such as a route that does not exist, is not one.
  */
-function isMissing(error: unknown): boolean {
+export function isMissing(error: unknown): boolean {
   return (
     error instanceof AppApiError &&
     error.status === 404 &&
@@ -719,6 +722,8 @@ export function EditingProvider({
     let queued = 0;
     /** Whether an Undo or a Redo was asked for since the last rest (`stepUnread`). */
     let stepped = false;
+    /** The texts that the own edits gave since the last rest, or since the last Undo or Redo. */
+    const ownTexts = new OwnTexts();
     const underWay = () => stack.getState().busy || queued > 0;
     const asked = () => stack.asked() + queued;
     /**
@@ -733,6 +738,9 @@ export function EditingProvider({
     const rest = () => {
       unread &&= !atRest();
       stepped &&= !atRest();
+      if (atRest()) {
+        ownTexts.forget();
+      }
       if (!ended && !underWay() && !unread) {
         setRested((current) => current + 1);
       }
@@ -978,6 +986,7 @@ export function EditingProvider({
     const askStep = () => {
       const asked = steps.asked();
       stepped = true;
+      ownTexts.forget();
       return asked;
     };
     // The versions of this client's own edits, so that an edit in a row with another one of the
@@ -1015,6 +1024,7 @@ export function EditingProvider({
       rest,
       queue,
       askStep,
+      ownTexts,
       viewReads,
       modelEdits,
       follow: (view: HistoryView) => steps.open(view),
@@ -1354,8 +1364,9 @@ export function EditingProvider({
       let ended: (() => void) | undefined;
       /** For the views that open meanwhile: until it is handed over, it waits in the views that it is behind. */
       const awaited = life.modelEdits.began(behind.keys());
-      /** The operation, once it is made: none that is made in its turn adds objects or relationships. */
+      /** The operation, once it is made: none made in its turn adds objects or relationships, or gives a text. */
       let made = typeof operation === 'function' ? undefined : operation;
+      const notMade = made === undefined ? undefined : life.ownTexts.handedOver(made);
       try {
         // One that adds objects counts for every view: an import (#506), and a view's own for a drop
         // after it, which connects to them (#603).
@@ -1379,6 +1390,7 @@ export function EditingProvider({
         };
         return await inTurn(start, behind);
       } catch (error: unknown) {
+        notMade?.();
         if (refused?.(error) === true) {
           return undefined;
         }
@@ -1489,6 +1501,7 @@ export function EditingProvider({
       fieldGoes,
       dropTyping,
       mayEdit: mayEditNow,
+      ownTexts: life.ownTexts,
       dryRun: check,
       takeDropped,
       lastAnswerAt,

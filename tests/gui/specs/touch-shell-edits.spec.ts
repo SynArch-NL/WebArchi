@@ -3,8 +3,8 @@
 // the picker adds an element of the model and a new one, a double tap renames, a selected element
 // moves and resizes while a drag on one that is not selected moves the view, Delete from View and
 // Delete from Model, undo and redo, ARM for a new element in another, and selecting several. A press
-// of a finger outside a label that is edited stores its text (#663). After every flow the export passes
-// Archi's checker.
+// of a finger outside a label that is edited stores its text, and its tap presses only what it began on
+// (#663). After every flow the export passes Archi's checker.
 
 import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
@@ -293,6 +293,47 @@ test('a press outside a label that is edited stores its text, and does what it d
 
   // Each text was sent once, and nothing else was.
   expect(renames).toEqual(['Customer', 'Buyer', 'Patron', 'Policyholder', 'Guest', 'Visitor']);
+});
+
+test('a tap on a control that the action bar comes over presses that control, and not the bar (#663)', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name === 'touch-phone', 'On a phone the bar is docked beside Fit.');
+  await addExisting(page, await onCanvas(page, 40, 40), 'Client', 'Business Actor');
+  await tap(page, await middleOf(page, 'Client'));
+  const bar = page.getByRole('toolbar', { name: /^Actions of / });
+  await expect(bar).toBeVisible();
+
+  // The view is moved until the bar below the figure lies over Fit, in the corner of the view.
+  const fit = await boxOf(page.getByRole('button', { name: 'Fit', exact: true }));
+  const onFit = { x: fit.x + fit.width / 2, y: fit.y + fit.height / 2 };
+  const shown = await boxOf(bar);
+  const from = await onCanvas(page, 200, 160);
+  await drag(page, from, {
+    x: from.x + fit.x + fit.width - shown.width / 2 - (await middleOf(page, 'Client')).x,
+    y: from.y + onFit.y - (shown.y + shown.height / 2),
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        ({ x, y }) => document.elementFromPoint(x, y)?.closest('[role="toolbar"]') != null,
+        onFit,
+      ),
+    )
+    .toBe(true);
+
+  // While the label is edited the bar is away, and Fit can be tapped. The bar comes back as the finger
+  // goes down, before it lifts.
+  await doubleTap(page, await middleOf(page, 'Client'));
+  const label = page.getByRole('textbox', { name: 'Label' });
+  await label.fill('Customer');
+  await expect(bar).toHaveCount(0);
+  const before = await viewRoot(page, VIEW).getAttribute('transform');
+  await tap(page, onFit);
+  await expect(label).toBeHidden();
+  await expect(figure(page, VIEW, 'Customer')).toBeVisible();
+  await expect(viewRoot(page, VIEW)).not.toHaveAttribute('transform', before ?? '');
+  await expect(page.getByRole('menu')).toHaveCount(0);
 });
 
 test('nests a new element in another with ARM, and selects several', async ({ page }) => {

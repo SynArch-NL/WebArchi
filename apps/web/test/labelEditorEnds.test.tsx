@@ -5,6 +5,9 @@
 // label that is edited in its place. The presses here send no blur, and no mouse event that would move the
 // focus, as browsers differ in what they give the focus to; the order of a real browser is held by the GUI
 // flow of `touch-shell-edits.spec.ts`. A press on the view also leaves a field of the details beside it.
+// The click of a finger that ends the edit presses nothing that came under it meanwhile
+// (`pressedClicks.test.tsx` has the rule itself), an editor that opens again goes on with the text that
+// was just stored, and a text that cannot be stored any more is named in the notice of #571.
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Operation, OperationRequest } from '@webarchi/app-api-client';
@@ -17,6 +20,7 @@ import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
+import { gate } from './gate.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { dropped, notices } from './notices.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
@@ -33,6 +37,9 @@ if (layered === undefined || client === undefined) {
 const CLIENT = '4071';
 const INSURANT = '4072';
 const REFERENCE = 'a-reference';
+/** A note of two lines, in a place without figures. */
+const NOTE = 'a-note';
+const NOTED = 'First line\nSecond line';
 /** The concepts of those two, with the names that the view shows. */
 const CONCEPT = { [CLIENT]: '1337', [INSURANT]: '1368' };
 const TYPED = 'Customer';
@@ -43,6 +50,18 @@ useFixtureServer();
 
 let role: 'editor' | 'reader';
 let sent: Operation[];
+/** What the app-api stores: the names of the concepts, the note, and how often each changed. */
+let names: Map<string, string>;
+let noted: string;
+let changes: Map<string, number>;
+const versionOf = (id: string) => `v-${id}-${changes.get(id) ?? 0}`;
+/** The reads of the view answer once it is there. */
+let viewReads: Promise<void>;
+/** Answers an edit in place of the app-api, or makes it wait; the edit is stored when it gives nothing. */
+let answer: (operation: Operation) => Promise<Response | undefined> | Response | undefined;
+/** The answer of the app-api that refuses an edit. */
+const refusal = (status: number, code: string) =>
+  HttpResponse.json({ statusCode: status, code, message: 'refused' }, { status });
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -52,8 +71,22 @@ beforeEach(() => {
   vi.stubGlobal('EventSource', FakeEventSource);
   role = 'editor';
   sent = [];
-  const children = [
+  names = new Map(layered.concepts.map(({ id, name }) => [id, name]));
+  noted = NOTED;
+  changes = new Map();
+  viewReads = Promise.resolve();
+  answer = () => undefined;
+  const children = () => [
     ...(layered.view.children as readonly unknown[]),
+    {
+      eClass: 'DiagramModelNote',
+      id: NOTE,
+      content: noted,
+      features: [],
+      sourceConnections: [],
+      targetConnections: [],
+      bounds: { eClass: 'Bounds', x: 1200, y: 20, width: 185, height: 80 },
+    },
     {
       eClass: 'DiagramModelReference',
       id: REFERENCE,
@@ -70,18 +103,22 @@ beforeEach(() => {
     http.get(`*/api/models/${MODEL}`, () =>
       HttpResponse.json({ ...fixtures.model, access: { role, manage: false } }),
     ),
-    http.get(`*/api/models/${MODEL}/views/:viewId`, ({ params }) =>
-      HttpResponse.json(
+    http.get(`*/api/models/${MODEL}/views/:viewId`, async ({ params }) => {
+      await viewReads;
+      return HttpResponse.json(
         params.viewId === OTHER_VIEW
           ? { ...layered, view: { ...layered.view, id: OTHER_VIEW, name: 'Other', children: [] } }
-          : { ...layered, view: { ...layered.view, children } },
-      ),
-    ),
-    // Every concept of the view by the name that the view shows.
+          : {
+              ...layered,
+              view: { ...layered.view, children: children() },
+              concepts: layered.concepts.map((each) => ({ ...each, name: names.get(each.id) })),
+              versions: { ...layered.versions, [NOTE]: versionOf(NOTE) },
+            },
+      );
+    }),
     http.get(`*/api/models/${MODEL}/concepts/:conceptId`, ({ params }) => {
       const id = String(params.conceptId);
-      const name = layered.concepts.find((concept) => concept.id === id)?.name;
-      return HttpResponse.json({ ...client, id, name, version: `v-${id}` });
+      return HttpResponse.json({ ...client, id, name: names.get(id), version: versionOf(id) });
     }),
     http.get(`*/api/models/${MODEL}/concepts/:conceptId/:list`, () =>
       HttpResponse.json({ items: [] }),
@@ -89,7 +126,30 @@ beforeEach(() => {
     http.post('*/api/models/:modelId/operations', async ({ request }) => {
       const { operation } = (await request.json()) as OperationRequest;
       sent.push(operation);
-      return HttpResponse.json({ ...recorded.renameResult, versions: [], inverse: operation });
+      const other = await answer(operation);
+      if (other !== undefined) {
+        return other;
+      }
+      if (operation.type !== 'rename' && operation.type !== 'setContent') {
+        return HttpResponse.json({ ...recorded.renameResult, versions: [], inverse: operation });
+      }
+      const { target } = operation;
+      if (target.kind === 'model' || operation.expected !== versionOf(target.id)) {
+        return refusal(409, 'ConflictingChange');
+      }
+      changes.set(target.id, (changes.get(target.id) ?? 0) + 1);
+      const expected = versionOf(target.id);
+      const inverse: Operation =
+        operation.type === 'rename'
+          ? { ...operation, name: names.get(target.id) ?? '', expected }
+          : { ...operation, content: noted, expected };
+      if (operation.type === 'rename') {
+        names.set(target.id, operation.name);
+      } else {
+        noted = operation.content;
+      }
+      const versions = [{ target, version: expected }];
+      return HttpResponse.json({ ...recorded.renameResult, versions, inverse });
     }),
   );
 });
@@ -166,6 +226,14 @@ function tap(at: typeof BACKGROUND, on: Element = canvas(), pointer = FINGER) {
   up(on, at, pointer);
 }
 
+/** The finger lifts where something else lies by then, which gets the click of the browser. */
+function liftOver(pressed: Element, under: Element) {
+  const onTop = vi.spyOn(document, 'elementFromPoint').mockReturnValue(under);
+  up(pressed);
+  fireEvent.click(under, { detail: 1 });
+  onTop.mockRestore();
+}
+
 type Shell = 'touch' | 'classic';
 async function show(shell: Shell) {
   window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
@@ -178,9 +246,17 @@ async function show(shell: Shell) {
 }
 
 const editor = () => screen.queryByRole<HTMLTextAreaElement>('textbox', { name: 'Label' });
-/** Edits the label of Client, which a tap selects first, and types in its editor. */
-async function edit(text = TYPED, pointer = FINGER) {
-  tap(pointIn(CLIENT), canvas(), pointer);
+/** Edits a label by a double tap, for which the classic shell waits for the browser's double click. */
+function doubleTap(shell: Shell, at: typeof BACKGROUND) {
+  tap(at);
+  tap(at);
+  if (shell === 'classic') {
+    fireEvent.doubleClick(canvas(), at);
+  }
+}
+/** Edits the label of a figure, which a tap selects first, and types in its editor. */
+async function edit(text = TYPED, pointer = FINGER, id = CLIENT) {
+  tap(pointIn(id), canvas(), pointer);
   await readsSettled();
   fireEvent.keyDown(host() ?? document.body, { key: 'F2' });
   const field = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Label' });
@@ -208,7 +284,7 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
   it.each([
     { way: 'on the background', at: () => BACKGROUND },
     { way: 'on another figure', at: () => pointIn(INSURANT) },
-    { way: 'on its own figure', at: () => pointIn(CLIENT, 100, 50) },
+    { way: 'on its own figure', at: () => pointIn(CLIENT, 80, 20) },
     { way: 'on a control outside the view', on: control },
     { way: 'on a control that keeps the press to itself', on: keepingControl },
     { way: 'of a pen', pointer: { pointerType: 'pen' } as const },
@@ -227,13 +303,7 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
   it('opens for another figure at a double tap, with its own text and none of the first', async () => {
     await show(shell);
     await edit();
-    const at = pointIn(INSURANT);
-    tap(at);
-    tap(at);
-    if (shell === 'classic') {
-      // The browser's own double click opens it there.
-      fireEvent.doubleClick(canvas(), at);
-    }
+    doubleTap(shell, pointIn(INSURANT));
     await waitFor(() => {
       expect(editor()?.value).toBe('Insurant');
     });
@@ -256,12 +326,7 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
   it('stores its text at a press of a view reference, which opens its view', async () => {
     await show(shell);
     await edit();
-    const at = pointIn(REFERENCE, 20, 40);
-    tap(at);
-    tap(at);
-    if (shell === 'classic') {
-      fireEvent.doubleClick(canvas(), at);
-    }
+    doubleTap(shell, pointIn(REFERENCE, 20, 40));
     await waitFor(() => {
       expect(host(OTHER_VIEW)).not.toBeNull();
     });
@@ -320,31 +385,251 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
     expect(editor()).toBeNull();
     await expectSent({ ...RENAMED, name: 'Café' });
   });
+
+  it('drops its text with a notice when the user may only read by now', async () => {
+    await show(shell);
+    await edit();
+    role = 'reader';
+    act(() => {
+      FakeEventSource.opened.at(-1)?.emit('access', {});
+    });
+    await waitFor(() => {
+      expect(editor()).toBeNull();
+    });
+    tap(BACKGROUND);
+    await expectSent();
+    expect(notices()).toEqual([dropped(`Label "${TYPED}"`)]);
+  });
+
+  it.each([
+    {
+      how: 'at a press',
+      end: () => {
+        tap(BACKGROUND);
+      },
+    },
+    {
+      how: 'at Ctrl+Enter',
+      end: (on: Element) => fireEvent.keyDown(on, { key: 'Enter', ctrlKey: true }),
+    },
+    {
+      how: 'at Cmd+Enter',
+      end: (on: Element) => fireEvent.keyDown(on, { key: 'Enter', metaKey: true }),
+    },
+  ])(
+    'keeps the lines of a note, in which Enter adds one, and stores them $how',
+    async ({ end }) => {
+      await show(shell);
+      const field = await edit('One\nTwo', FINGER, NOTE);
+      expect(field.value).toBe('One\nTwo');
+      // Not prevented, so the browser adds the line; the editor stays.
+      expect(fireEvent.keyDown(field, { key: 'Enter' })).toBe(true);
+      expect(editor()).toBe(field);
+      type(field, 'One\nTwo\n\nThree');
+      end(field);
+      expect(editor()).toBeNull();
+      await expectSent({ type: 'setContent', target: { id: NOTE }, content: 'One\nTwo\n\nThree' });
+      expect(notices()).toEqual([]);
+    },
+  );
+
+  const RENAMED_AGAIN = { ...RENAMED, name: 'Customers' };
+  describe.each([
+    { what: 'a name', id: CLIENT, was: 'Client', first: RENAMED, again: RENAMED_AGAIN },
+    {
+      what: 'a note',
+      id: NOTE,
+      was: NOTED,
+      first: { type: 'setContent', target: { id: NOTE }, content: TYPED },
+      again: { type: 'setContent', target: { id: NOTE }, content: 'Customers' },
+    },
+  ])('for $what that was just stored', ({ id, was, first, again }) => {
+    /** Edits the text twice at a double tap on its own figure, the first time stored by `passes`. */
+    async function editTwice(passes: typeof answer) {
+      const answered = gate();
+      answer = async (operation) => {
+        await answered.passed;
+        answer = () => undefined;
+        return passes(operation);
+      };
+      await show(shell);
+      await edit(TYPED, FINGER, id);
+      doubleTap(shell, pointIn(id, 60));
+      await waitFor(() => {
+        expect(editor()).not.toBeNull();
+      });
+      return answered.open;
+    }
+
+    it('begins with the text that was just stored, and stores the next one over it', async () => {
+      const open = await editTwice(() => undefined);
+      expect(editor()?.value).toBe(TYPED);
+      type(editor() ?? document.body, 'Customers');
+      tap(BACKGROUND);
+      open();
+      await expectSent(first, again);
+      expect(notices()).toEqual([]);
+      expect(id === NOTE ? noted : names.get(CONCEPT[CLIENT])).toBe('Customers');
+    });
+
+    it('sends nothing more when that text stays as it is', async () => {
+      const open = await editTwice(() => undefined);
+      open();
+      await readsSettled();
+      expect(editor()?.value).toBe(TYPED);
+      tap(BACKGROUND);
+      await expectSent(first);
+      expect(notices()).toEqual([]);
+    });
+
+    it('stores the next one over the text before it when the first is refused', async () => {
+      const open = await editTwice(() => refusal(400, 'InvalidOperation'));
+      open();
+      await waitFor(() => {
+        expect(notices()).toHaveLength(1);
+      });
+      expect(editor()?.value).toBe(TYPED);
+      type(editor() ?? document.body, 'Customers');
+      tap(BACKGROUND);
+      await expectSent(first, again);
+      expect(notices()).toHaveLength(1);
+      expect(id === NOTE ? noted : names.get(CONCEPT[CLIENT])).toBe('Customers');
+    });
+
+    it('begins with it while no read shows it, and not once an Undo took it back', async () => {
+      await show(shell);
+      await edit(TYPED, FINGER, id);
+      // The view shows neither the edit nor the Undo meanwhile.
+      const read = gate();
+      viewReads = read.passed;
+      tap(BACKGROUND);
+      // The app-api answered, as there is something to undo.
+      const undo = shell === 'touch' ? 'Undo' : /^Undo (Rename|Content)/;
+      const button = await screen.findByRole('button', { name: undo });
+      doubleTap(shell, pointIn(id, 60));
+      await waitFor(() => {
+        expect(editor()?.value).toBe(TYPED);
+      });
+      fireEvent.keyDown(editor() ?? document.body, { key: 'Escape' });
+      fireEvent.click(button);
+      await waitFor(() => {
+        expect(sent).toHaveLength(2);
+      });
+      doubleTap(shell, pointIn(id, 60));
+      await waitFor(() => {
+        expect(editor()?.value).toBe(was);
+      });
+      read.open();
+      await readsSettled();
+    });
+
+    it("begins with someone else's text once a read shows it", async () => {
+      await show(shell);
+      await edit(TYPED, FINGER, id);
+      tap(BACKGROUND);
+      await expectSent(first);
+      const others = 'Someone who buys it';
+      names.set(CONCEPT[CLIENT], others);
+      noted = others;
+      changes.set(id === NOTE ? NOTE : CONCEPT[CLIENT], 2);
+      const lastChange = { ...recorded.renameResult.lastChange, by: 'someone-else' };
+      act(() => {
+        FakeEventSource.opened.at(-1)?.emit('change', { lastChange, operations: ['rename'] });
+      });
+      await readsSettled();
+      doubleTap(shell, pointIn(id, 60));
+      await waitFor(() => {
+        expect(editor()?.value).toBe(others);
+      });
+    });
+  });
+});
+
+/** The address changes as a browser tells of it: by `popstate`, and then by `hashchange`. */
+const goTo = (move: () => void) => {
+  act(move);
+  act(() => {
+    window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+  });
+  act(() => {
+    window.dispatchEvent(new Event('hashchange'));
+  });
+};
+/** The user goes to another view by the address, without a press on the page. */
+async function goToOtherView() {
+  goTo(() => {
+    window.history.replaceState(null, '', `#/models/${MODEL}/views/${OTHER_VIEW}`);
+  });
+  await waitFor(() => {
+    expect(host(OTHER_VIEW)).not.toBeNull();
+  });
+}
+
+describe('the click of the press that ends the edit of a label in the touch shell (#663)', () => {
+  it('does not take the text back when the message with "Undo" comes under the finger', async () => {
+    await show('touch');
+    await edit();
+    down(canvas());
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    liftOver(canvas(), undo);
+    await expectSent(RENAMED);
+    expect(screen.getByRole('button', { name: 'Undo' })).toBe(undo);
+    // A tap that begins on it takes the text back, as ever.
+    tap({ clientX: 200, clientY: 600 }, undo);
+    fireEvent.click(undo, { detail: 1 });
+    await expectSent(RENAMED, { ...RENAMED, name: 'Client' });
+  });
+
+  it('presses the control that the action bar comes over, and no action of the bar', async () => {
+    await show('touch');
+    await edit();
+    const views = screen.getByRole('button', { name: /Choose a View/ });
+    down(views);
+    const more = await screen.findByRole('button', { name: 'More actions' });
+    liftOver(views, more);
+    expect(await screen.findByRole('dialog', { name: 'Views' })).toBeDefined();
+    expect(screen.queryByRole('menu')).toBeNull();
+    await expectSent(RENAMED);
+  });
 });
 
 describe('the label editor of the touch shell whose view goes (#663)', () => {
-  /** The address changes as a browser tells of it: by `popstate`, and then by `hashchange`. */
-  const goTo = (move: () => void) => {
-    act(move);
-    act(() => {
-      window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
-    });
-    act(() => {
-      window.dispatchEvent(new Event('hashchange'));
-    });
-  };
-
   it('stores its text when the user goes to another view without a press', async () => {
     await show('touch');
     await edit();
-    goTo(() => {
-      window.history.replaceState(null, '', `#/models/${MODEL}/views/${OTHER_VIEW}`);
-    });
-    await waitFor(() => {
-      expect(host(OTHER_VIEW)).not.toBeNull();
-    });
+    await goToOtherView();
     await expectSent(RENAMED);
     expect(notices()).toEqual([]);
+  });
+
+  it.each([
+    { found: 'as the edit is sent', answered: 1 },
+    { found: 'as its version is read', answered: 0 },
+  ])('names its text in the notice when its object is found gone $found', async ({ answered }) => {
+    await show('touch');
+    const gone = () => refusal(404, 'ConceptNotFound');
+    if (answered === 0) {
+      server.use(http.get(`*/api/models/${MODEL}/concepts/${CONCEPT[CLIENT]}`, gone));
+    } else {
+      answer = gone;
+    }
+    await edit();
+    await goToOtherView();
+    await waitFor(() => {
+      expect(notices()).toEqual([dropped(`Label "${TYPED}"`)]);
+    });
+    await expectSent(...[RENAMED].slice(0, answered));
+    expect(notices()).toHaveLength(1);
+  });
+
+  it('tells of a refused edit when it was entered at a press, as of any other', async () => {
+    await show('touch');
+    answer = () => refusal(404, 'ConceptNotFound');
+    await edit();
+    tap(BACKGROUND);
+    await expectSent(RENAMED);
+    expect(notices()).toHaveLength(1);
+    expect(notices()).not.toEqual([dropped(`Label "${TYPED}"`)]);
   });
 
   it('drops its text with a notice when the app leaves the view by itself', async () => {
@@ -355,20 +640,6 @@ describe('the label editor of the touch shell whose view goes (#663)', () => {
     });
     await waitFor(() => {
       expect(host()).toBeNull();
-    });
-    await expectSent();
-    expect(notices()).toEqual([dropped(`Label "${TYPED}"`)]);
-  });
-
-  it('drops its text with a notice when the user may only read by now', async () => {
-    await show('touch');
-    await edit();
-    role = 'reader';
-    act(() => {
-      FakeEventSource.opened.at(-1)?.emit('access', {});
-    });
-    await waitFor(() => {
-      expect(editor()).toBeNull();
     });
     await expectSent();
     expect(notices()).toEqual([dropped(`Label "${TYPED}"`)]);
