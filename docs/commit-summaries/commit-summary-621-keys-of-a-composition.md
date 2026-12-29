@@ -43,7 +43,7 @@ No Archi code was ported, and nothing deviates from it: its text fields are the 
 ## Validation
 
 - `pnpm check`: green: 447 test files with 8,397 tests passed and 2 skipped, and the 7 timed files with 32 tests. The run before it had passed the same tests, and ended with an error outside them, from the teardown of `answeredAgain.test.tsx`: a timer that connects to the event stream again ran after the test had taken its fake stream away. That file passes alone, and nothing of it is changed here.
-- On a fresh smoke stack with Trilibre `c20816e`: `pnpm smoke:integration` with 174 of 174 steps, and `editing.spec.ts` with 20 of 20 tests, the new one among them.
+- On a fresh smoke stack with Trilibre `c20816e`: `pnpm smoke:integration` with 174 of 174 steps, and the GUI flows of `editing.spec.ts` and `diagram-editing.spec.ts` with 20 of 20 tests, the new one among them.
 - Not run: the rest of the GUI suite, which CI runs. No other flow sends such a key, and every other key reaches the page as before. WebKit was not run either.
 
 ## Known limitations and follow-up

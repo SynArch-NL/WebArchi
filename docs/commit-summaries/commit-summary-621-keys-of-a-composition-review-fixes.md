@@ -17,7 +17,7 @@ The findings of the agent's own review of pull request #648: one P2 and four P3.
 ## Validation
 
 - `pnpm check` passes, with `main` at `9bdc0a1c` merged in: 8,435 unit and component tests (2 skipped) and the 32 of the performance suite.
-- Not run again: the smoke suite and the GUI flows, which passed before these fixes (Trilibre `c20816e`) and which CI runs. No step of them types in a number field with an input method.
+- Not run again: the smoke suite and the flows of `editing.spec.ts` and `diagram-editing.spec.ts`, which passed before these fixes (Trilibre `c20816e`). CI runs them, with the rest of the GUI suite. No step of them types in a number field with an input method.
 
 ## Known limitations
 

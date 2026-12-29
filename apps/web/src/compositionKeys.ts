@@ -26,7 +26,8 @@ const TAKEN = 229;
 
 /**
  * What Chromium does itself with a key in a field of these types, by the key's name, also when an input
- * method took it: it empties a search field, and steps a number. It leaves such a key alone elsewhere.
+ * method took it: it empties a search field, and steps a number. It leaves such a key alone in the other
+ * fields that take text; a slider or a button still answers it, but an input method composes nothing there.
  */
 const CHROMIUM_ANSWERS: Readonly<Record<string, readonly string[]>> = {
   search: ['Escape'],
