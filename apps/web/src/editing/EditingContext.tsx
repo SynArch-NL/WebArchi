@@ -769,19 +769,21 @@ export function EditingProvider({
       }
     };
     /**
-     * Changes what was read of a query, if anything was. One whose later read failed stays failed, with
-     * its error, which `setQueryData` would take away: this is no answer to that read (#596).
+     * Changes what was read of a query, if anything was, and starts a read of it under way again. One
+     * whose later read failed stays failed, with its error, which `setQueryData` would take away: this is
+     * no answer to that read (#596). But it tells that the app-api answers again, so the read is made
+     * again at once (#607).
      */
     const putIn = <T,>(queryKey: readonly unknown[], change: (current: T) => T) => {
       const query = client.getQueryCache().find<T>({ queryKey });
-      if (query?.state.data === undefined) {
-        return;
-      }
-      const data = change(query.state.data);
-      if (query.state.error === null) {
-        client.setQueryData(queryKey, data);
+      if (query?.state.data === undefined || query.state.error === null) {
+        client.setQueryData<T>(queryKey, (current) =>
+          current === undefined ? current : change(current),
+        );
+        restartUnderWay(queryKey);
       } else {
-        query.setState({ data });
+        query.setState({ data: change(query.state.data) });
+        void readAgain(client, { queryKey, exact: true });
       }
     };
     /**
@@ -801,8 +803,6 @@ export function EditingProvider({
         ...models,
         items: models.items.map((item) => (item.id === modelId ? { ...item, lastChange } : item)),
       }));
-      restartUnderWay(queryKeys.model(modelId));
-      restartUnderWay(queryKeys.models);
     };
     /**
      * Marks what an edit changed as to be read again, which `tryFlush` does once the stack is idle.
@@ -1121,8 +1121,14 @@ export function EditingProvider({
           if (mayBringObjects(data.operations)) {
             objects.changed();
           }
+          const before = client.getQueryData<ModelDetails>(queryKeys.model(modelId))?.lastChange;
           takeLastChange(data.lastChange);
           remote(readsChangedByTypes(data.operations));
+          // An open stream tells of every change, so this one is known when those before it were. After an
+          // own edit they need not be: someone else's may have come before it while the stream was away.
+          if (sameChange(known.current, before)) {
+            known.current = data.lastChange;
+          }
         },
         access: () => {
           remote(ACCESS_READ);
