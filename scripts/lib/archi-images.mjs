@@ -2,9 +2,9 @@
 // the views each has, the recipe that draws them, and the release of Archi it takes, which is the
 // release of the pinned source (ADR-0001). `scripts/make-archi-images.mjs` draws them and records
 // what it drew them from beside them (`RECORD_FILE`): the release, and a SHA-256 of every file that
-// the build got and of every image. `archi-images.test.mjs` compares that with the files as they
-// are, so a changed model, recipe, or font without new images fails, and so does an image that is
-// not the one that was drawn.
+// the build got, of the fonts that it took from elsewhere and the repository has too, and of every
+// image. `archi-images.test.mjs` compares that with the files as they are, so a changed model,
+// recipe, or font without new images fails, and so does an image that is not the one that was drawn.
 
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -22,12 +22,18 @@ export const RECORD_FILE = join(IMAGES_FOLDER, 'drawn-from.json');
 const RECIPE_FOLDER = 'scripts/archi-images';
 /** The font that stands in for Segoe UI. */
 const FONT_FOLDER = 'tests/gui/fixtures/fonts/selawik';
+/**
+ * The faces that stand in for Arial and Times New Roman. The build does not get these files: it draws
+ * in those of Ubuntu's package, and the command takes them over from there (`facesToReplace`).
+ * They are for the browser that draws WebArchi's side (#388).
+ */
+const PACKAGED_FONT_FOLDER = 'tests/gui/fixtures/fonts/liberation';
 
 /**
  * @typedef {object} DrawnFrom
  * @property {string} archi the release of Archi that drew the images
- * @property {Record<string, string>} files the SHA-256 of every file of the build, by its path in
- *   the repository
+ * @property {Record<string, string>} files the SHA-256 of every file of the build, and of the fonts
+ *   that it took from a package, by its path in the repository
  * @property {Record<string, string>} images the SHA-256 of every image, by `<model>/<view ID>.png`
  */
 
@@ -66,6 +72,9 @@ export function allImages() {
   return Object.fromEntries(Object.keys(REFERENCE_MODELS).map((name) => [name, imagesOf(name)]));
 }
 
+/** @param {string} folder a folder of the repository */
+const filesOf = (folder) => readdirSync(join(REPO_ROOT, folder)).sort();
+
 /**
  * The files that the build gets, by their path in the build context, each with its path in the
  * repository: the recipe, the font, and the models. The build gets nothing else, so what is not
@@ -73,8 +82,6 @@ export function allImages() {
  * @returns {Record<string, string>}
  */
 export function buildFiles() {
-  /** @param {string} folder */
-  const filesOf = (folder) => readdirSync(join(REPO_ROOT, folder)).sort();
   return Object.fromEntries([
     ...filesOf(RECIPE_FOLDER).map((file) => [file, `${RECIPE_FOLDER}/${file}`]),
     ...filesOf(FONT_FOLDER).map((file) => [`fonts/${file}`, `${FONT_FOLDER}/${file}`]),
@@ -86,7 +93,19 @@ export function buildFiles() {
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
 /**
- * The release of Archi that draws the images, and the files that the build gets, as they are now.
+ * The SHA-256 of files of the repository, by their path in it.
+ * @param {readonly string[]} files
+ * @returns {Record<string, string>}
+ */
+export const hashesOf = (files) =>
+  Object.fromEntries(files.map((file) => [file, sha256(join(REPO_ROOT, file))]));
+
+/** The files of the fonts that the build takes from a package, by their path in the repository. */
+export const packagedFonts = () =>
+  filesOf(PACKAGED_FONT_FOLDER).map((file) => `${PACKAGED_FONT_FOLDER}/${file}`);
+
+/**
+ * The release of Archi that draws the images, and the files that they are drawn from, as they are now.
  * The hashes are the same on every system: `.gitattributes` gives a text file LF everywhere, as Git
  * stores it.
  * @returns {Pick<DrawnFrom, 'archi' | 'files'>}
@@ -94,9 +113,7 @@ const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest(
 export function sourcesNow() {
   return {
     archi: archiReleaseOf(readFileSync(join(REPO_ROOT, RECIPE_FOLDER, 'Dockerfile'), 'utf8')),
-    files: Object.fromEntries(
-      Object.values(buildFiles()).map((file) => [file, sha256(join(REPO_ROOT, file))]),
-    ),
+    files: hashesOf([...Object.values(buildFiles()), ...packagedFonts()]),
   };
 }
 
@@ -145,6 +162,26 @@ export function replaceImages(drawn, stored, expected) {
     cpSync(join(drawn, name), folder, { recursive: true });
   }
   return changed;
+}
+
+/**
+ * The faces of the package that the images were drawn in that are not the same as the repository's, in
+ * which the browser draws. It fails when the package lacks one that the repository has, so ask it
+ * before anything is replaced.
+ * @param {string} drawnIn the folder with the faces of the package
+ * @param {string} stored the folder with the faces that the repository has of it
+ * @returns {{ face: string, from: string, to: string }[]} each with its file in the package and in the
+ *   repository
+ */
+export function facesToReplace(drawnIn, stored = join(REPO_ROOT, PACKAGED_FONT_FOLDER)) {
+  const faces = readdirSync(stored).filter((file) => file.endsWith('.ttf'));
+  const lacking = faces.filter((face) => !existsSync(join(drawnIn, face)));
+  if (lacking.length > 0) {
+    throw new Error(`The package of the build has no ${lacking.join(', ')}`);
+  }
+  return faces
+    .map((face) => ({ face, from: join(drawnIn, face), to: join(stored, face) }))
+    .filter(({ from, to }) => !readFileSync(from).equals(readFileSync(to)));
 }
 
 /**

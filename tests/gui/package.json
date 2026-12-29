@@ -9,7 +9,6 @@
     "typecheck": "tsc -b",
     "test:gui": "node run-suite.mjs",
     "test:gui:webkit": "playwright test -c playwright.webkit.config.ts",
-    "compare:archi": "playwright test -c playwright.compare.config.ts",
     "measure:view": "playwright test -c playwright.measure.config.ts view-open",
     "measure:drag": "playwright test -c playwright.measure.config.ts drag",
     "measure:touch": "playwright test -c playwright.measure.config.ts touch-shell-gestures --project touch-tablet --project touch-phone"
@@ -18,6 +17,8 @@
     "@playwright/test": "~1.63.0",
     "@types/node": "^24.19.2",
     "@webarchi/archimate-io": "workspace:*",
-    "typescript": "~6.0.3"
+    "@webarchi/notation": "workspace:*",
+    "typescript": "~6.0.3",
+    "vite": "^8.3.8"
   }
 }
