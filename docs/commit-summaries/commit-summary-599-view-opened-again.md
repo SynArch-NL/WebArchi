@@ -23,8 +23,8 @@ No Archi source was ported. Archi's commands change the model at once, so a diag
 
 ## Tests
 
-- `viewOpenedAgain.test.tsx` (new, 38 tests), over the view as stored:
-  - after a drag, its Undo, and its Redo, answered and not read; after an Undo or a Redo asked for once the view was closed, under way and answered; after an Undo that is refused; a read that fails, also after an answer that was lost, and is asked for again; a read under way that is not started again;
+- `viewOpenedAgain.test.tsx` (new, 40 tests), over the view as stored:
+  - after a drag, its Undo, and its Redo, answered and not read; after an Undo or a Redo asked for once the view was closed, under way and answered; after an Undo that is refused; a read that fails, also after an answer that was lost, and is asked for again, which it is not in a view that shows or that is read for the first time; a read under way that is not started again;
   - Delete from View (keep children) after a nesting that is under way, that is not read, and that waited as the view closed; no second connection of a relationship; a drag that waited behind a paste, whose copy comes or fails; a Cut that waited for its copy, which comes or fails; an edit that changes nothing or is refused;
   - at once while a paste waits for its copy, which comes or fails, and while a drop waits for its relationships; also a paste behind a drop, copied before or after the view is opened again; what the view does with its own edits as such an edit is handed over, answered, refused, or loses its answer, and what such an edit does when one of the view loses its answer;
   - at once with nothing made, with an edit in another view, and with one outside the views;
@@ -35,7 +35,7 @@ No Archi source was ported. Archi's commands change the model at once, so a diag
 
 The tests of a nesting make their gesture on the first scene that the view shows, whatever that is. On the code from before, they fail at what is stored: the nested object is deleted, and the relationship has two connections.
 
-On that code, 31 of the 38 tests of the new file fail; the others hold what stays. Each of these changes makes at least one test fail: the reads kept by each editor again, Undo and Redo that do not count or count from when they are asked for, a view that does not follow a step that has not ended, a view that shows itself at once, one that never does, no read after one that was dropped or after an edit that ended, a read under way that is started again, a view that says nothing while it waits after all, a drop that counts while it reads or that never counts again, no waiting edit that counts, one group for all openings of a view, a Cut that does not count from the close on or that never ends, and a paste that counts from when it gets its copy after the close.
+On that code, 31 of the 40 tests of the new file fail; the others hold what stays. Each of these changes makes at least one test fail: the reads kept by each editor again, Undo and Redo that do not count or count from when they are asked for, a view that does not follow a step that has not ended, a view that shows itself at once, one that never does, no read after one that was dropped or after an edit that ended, a read under way that is started again, a view that says nothing while it waits after all, a drop that counts while it reads or that never counts again, no waiting edit that counts, one group for all openings of a view, a Cut that does not count from the close on or that never ends, and a paste that counts from when it gets its copy after the close.
 
 ## Validation
 

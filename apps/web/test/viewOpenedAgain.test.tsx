@@ -32,6 +32,7 @@ import {
   editElsewhere,
   figure,
   FIRST,
+  forgetRead,
   host,
   loads,
   nextTask,
@@ -45,6 +46,7 @@ import {
   startOpening,
   storedAndRead,
   storedUnread,
+  tellChange,
   THIRD,
   types,
   undo,
@@ -266,6 +268,7 @@ describe('a view opened again between an answer and its read (#599)', () => {
       await closeView();
       await startOpening();
       await screen.findByText(/^The view could not be read/);
+      await readsSettled();
       expect(canvas()).toBeNull();
       fails = false;
       // By itself, after a moment.
@@ -273,6 +276,35 @@ describe('a view opened again between an answer and its read (#599)', () => {
       await dragIsStored(stored, FIRST, LAYERED);
     },
   );
+
+  it.each([
+    ['shows', false],
+    ['is read for the first time', true],
+  ])('asks for no failed read again by itself while it %s', async (_what, first) => {
+    await openView();
+    if (first) {
+      await closeView();
+      forgetRead();
+    }
+    let begun = 0;
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => {
+        begun += 1;
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    if (first) {
+      await startOpening();
+    } else {
+      tellChange('setBounds');
+    }
+    await screen.findByText(/^The view could not be read/);
+    await readsSettled();
+    const before = begun;
+    // The first try would come after a second.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1_200)));
+    expect(begun).toBe(before);
+  });
 
   it('keeps an edit of its own when an Undo is refused that only the closed view showed', async () => {
     const stored = await openView();
