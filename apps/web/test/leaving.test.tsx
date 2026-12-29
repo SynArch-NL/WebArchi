@@ -46,6 +46,7 @@ import { useLayoutHeight } from './layoutHeight.ts';
 import { dropped, notices } from './notices.ts';
 import { OWNER, readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { answerNewId, giveNewId, Repair } from './repairId.tsx';
+import { endUnderWay } from './underWay.ts';
 
 useLayoutHeight(2000);
 useFixtureServer();
@@ -106,7 +107,7 @@ beforeEach(() => {
   );
 });
 afterEach(async () => {
-  cleanup();
+  await endUnderWay();
   // What a field that went with the test sent is answered before the next test begins.
   await readsSettled();
   focusManager.setFocused(undefined);

@@ -218,6 +218,11 @@ export interface EditingActions {
   readonly fieldGoes: () => Typing | undefined;
   /** Tells of what was typed in a field that went without an edit (`editing/droppedTyping.ts`). */
   readonly dropTyping: (typing: Typing) => void;
+  /**
+   * Tells that what the user asked for or entered here is not stored, or may not be, when no screen of the
+   * model can: the sign-in screen says so once the user signs out or the session ended (`editMayBeLost`).
+   */
+  readonly mayBeLost: () => void;
   /** Whether the user may edit the model now, and not only as the last render found. */
   readonly mayEdit: () => boolean;
   /**
@@ -1264,6 +1269,12 @@ export function EditingProvider({
     [life],
   );
 
+  /** The session of the user whose editing this is. */
+  const [session] = useState(sessionNow);
+  const mayBeLost = useCallback(() => {
+    editMayBeLost(client, session);
+  }, [client, session]);
+
   /** What waits in the views before it reaches the stack (`queueBehind`). */
   const waits = useRef(new Set<{ readonly owner: object; readonly take: () => Turn }>());
   const queueBehind = useCallback((owner: object, take: () => Turn) => {
@@ -1295,13 +1306,13 @@ export function EditingProvider({
         // It is handed over in this task, or not at all, as when its question went with the screens.
         queueMicrotask(() => {
           if (!handedOver.current.has(edit)) {
-            editMayBeLost(client);
+            mayBeLost();
           }
         });
       });
       return edit;
     },
-    [askedOrder, client],
+    [askedOrder, mayBeLost],
   );
   const stepWaitsForAnswer = useCallback(() => {
     const orders = askedOrder.stepsWaitIn();
@@ -1397,7 +1408,7 @@ export function EditingProvider({
         };
         return await inTurn(start, behind);
       } catch (error: unknown) {
-        editMayBeLost(client);
+        mayBeLost();
         if (refused?.(error) === true) {
           return undefined;
         }
@@ -1415,7 +1426,7 @@ export function EditingProvider({
     },
     [
       stack,
-      client,
+      mayBeLost,
       life,
       notify,
       dropTyping,
@@ -1464,7 +1475,7 @@ export function EditingProvider({
         };
         await objects.during(start());
       } catch (error: unknown) {
-        editMayBeLost(client);
+        mayBeLost();
         notify(failureText('', error, translate.current));
       } finally {
         // Nothing was sent for it: there was nothing to undo or redo.
@@ -1472,7 +1483,7 @@ export function EditingProvider({
         awaited?.end();
       }
     },
-    [stack, client, life, notify, inTurn, askedOrder, objects, shownEdits],
+    [stack, mayBeLost, life, notify, inTurn, askedOrder, objects, shownEdits],
   );
   const report = useCallback(
     (label: string, error: unknown) => {
@@ -1509,6 +1520,7 @@ export function EditingProvider({
       leaving,
       fieldGoes,
       dropTyping,
+      mayBeLost,
       mayEdit: mayEditNow,
       dryRun: check,
       takeDropped,
@@ -1540,6 +1552,7 @@ export function EditingProvider({
       leaving,
       fieldGoes,
       dropTyping,
+      mayBeLost,
       mayEditNow,
       check,
       takeDropped,

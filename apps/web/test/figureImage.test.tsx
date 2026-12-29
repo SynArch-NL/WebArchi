@@ -8,7 +8,7 @@
 // edit that shows it, and an unused image deleted in the gallery.
 
 import { focusManager } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { MAX_IMAGE_BYTES } from '@webarchi/core';
 import { http, HttpResponse } from 'msw';
@@ -27,10 +27,11 @@ import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { gate } from './gate.ts';
 import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { endUnderWay } from './underWay.ts';
 
 useFixtureServer();
-afterEach(() => {
-  cleanup();
+afterEach(async () => {
+  await endUnderWay();
   focusManager.setFocused(undefined);
 });
 

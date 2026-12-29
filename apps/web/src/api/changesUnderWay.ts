@@ -40,6 +40,16 @@ export function editAsked(): () => void {
   };
 }
 
+/**
+ * The session in which the edits were asked for is over, so none of them is sent any more, and nothing waits
+ * for them. Answers whether there was one.
+ */
+export function editsGivenUp(): boolean {
+  const some = edits.size > 0;
+  edits.clear();
+  return some;
+}
+
 /** When every edit is over, and each that waited for one of them; nothing when there is none now. */
 export function editsOver(): Promise<void> | undefined {
   const over = async () => {

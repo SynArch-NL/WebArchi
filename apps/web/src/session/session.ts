@@ -33,7 +33,7 @@ import {
 } from '@webarchi/app-api-client';
 
 import { READ_AGAIN_MS } from '../api/answeredAgain.ts';
-import { changesOver, editAsked, editsOver } from '../api/changesUnderWay.ts';
+import { changesOver, editAsked, editsGivenUp, editsOver } from '../api/changesUnderWay.ts';
 import { api } from '../api/queries.ts';
 import { keepContentOf, onSessionElsewhere } from '../browserStorage.ts';
 import { leaveField } from '../focusMoves.ts';
@@ -155,12 +155,19 @@ let sessionsOver = 0;
 /** A mark of the session that the page has: an edit is sent only in the one that it was made in. */
 export const sessionNow = (): number => sessionsOver;
 
+/** The mark of the session of the user who signed in last, or who the page found signed in. */
+let lastUsers = 0;
+
 /**
  * The session of the page ended, or is another user's: every query but the session's goes, as what
- * the screens read was the user's.
+ * the screens read was the user's. The edits that are not over are not sent any more: the sign-in screen
+ * tells of them, and a sign-out of the next user does not wait for them (#612).
  */
 function dropQueries(client: QueryClient): void {
   sessionsOver += 1;
+  if (editsGivenUp()) {
+    client.setQueryData(LOST_KEY, true);
+  }
   client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
 }
 
@@ -177,6 +184,7 @@ function follow(client: QueryClient, before: SessionState | undefined, now: Sess
     dropQueries(client);
   }
   if (user !== undefined) {
+    lastUsers = sessionsOver;
     client.setQueryData(LOST_KEY, false);
   }
   keepContentOf(user);
@@ -192,12 +200,13 @@ export function editLostOptions() {
 }
 
 /**
- * An edit of this page was not made, or it is not known to be. Without a signed-in user, from the click on
- * a sign-out on, its screens are gone and tell nothing: the sign-in screen does (#612). It does not say
- * what the edit was, as the next user may read it (#571).
+ * An edit that was asked for in the session `session` (`sessionNow`) was not made, or it is not known to be.
+ * Without a signed-in user, from the click on a sign-out on, its screens are gone and tell nothing: the
+ * sign-in screen does (#612). It does not say what the edit was, as the next user may read it (#571); and
+ * once somebody signed in since, it is not told of any more, also not after that session.
  */
-export function editMayBeLost(client: QueryClient): void {
-  if (client.getQueryData<SessionState>(SESSION_KEY)?.kind !== 'signedIn') {
+export function editMayBeLost(client: QueryClient, session: number): void {
+  if (session >= lastUsers && client.getQueryData<SessionState>(SESSION_KEY)?.kind !== 'signedIn') {
     client.setQueryData(LOST_KEY, true);
   }
 }
@@ -210,11 +219,12 @@ export function editMayBeLost(client: QueryClient): void {
  * the order of a view counts by that (`EditingActions.askedIn`).
  */
 export async function forAnEdit<T>(client: QueryClient, flow: Promise<T>): Promise<T> {
+  const session = sessionNow();
   const over = editAsked();
   try {
     return await flow;
   } catch (error: unknown) {
-    editMayBeLost(client);
+    editMayBeLost(client, session);
     throw error;
   } finally {
     over();

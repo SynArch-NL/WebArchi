@@ -8,18 +8,18 @@
 // confirmed is no edit. What a field holds that the sign-out leaves, and what is typed for several objects,
 // is in `leaving.test.tsx`, and an image that is chosen in `figureImage.test.tsx`.
 
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { changesOver, editsOver } from '../src/api/changesUnderWay.ts';
 import { closeFindReplace } from '../src/model/findReplace.ts';
 import { ASK_AGAIN_MS } from '../src/session/Leaving.tsx';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import { useBrowserDialogs } from './browserDialogs.ts';
+import { failReads, notes, returnToWindow } from './failingReads.ts';
 import { ADMIN_PASSWORD, session } from './fixtures/session.ts';
-import { gate, openGates } from './gate.ts';
+import { gate } from './gate.ts';
 import { useHeldTimers } from './heldTimers.ts';
 import {
   click,
@@ -41,6 +41,7 @@ import {
 import { refused } from './mocks/handlers.ts';
 import { server } from './render.tsx';
 import { LAYERED, type StoredView } from './storedView.ts';
+import { endUnderWay } from './underWay.ts';
 import { ARM, CLIENT, holdClient, MAGIC, NEW_CONNECTION } from './viewQuestions.ts';
 
 const USER_KEY = 'webarchi.session.user';
@@ -50,11 +51,7 @@ useBrowserDialogs();
 // What a test that failed leaves is over before the next one, which else waits for it.
 afterEach(async () => {
   act(closeFindReplace);
-  cleanup();
-  openGates();
-  await waitFor(() => {
-    expect([editsOver(), changesOver()]).toEqual([undefined, undefined]);
-  });
+  await endUnderWay();
 });
 /** The fifteen seconds of the wait for the edits, of a try, and between two tries. */
 const { timers, pass } = useHeldTimers(ASK_AGAIN_MS);
@@ -98,6 +95,19 @@ const choose = async (entry = 'Sign Out') => {
   fireEvent.click(screen.getByRole('menuitem', { name: entry }));
   await settled();
 };
+/** Signs in with the password on the sign-in screen, as the user or as `who`. */
+const signInAgain = async (who = session) => {
+  server.use(
+    http.post('*/api/session', () => HttpResponse.json(who)),
+    http.get('*/api/session', () => HttpResponse.json(who)),
+  );
+  fireEvent.change(screen.getByLabelText('E-mail address'), { target: { value: who.user.email } });
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: ADMIN_PASSWORD } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await screen.findByRole('button', { name: `Signed in as ${who.user.displayName}` });
+  await settled();
+};
+const another = { ...session, user: { ...session.user, id: 'other', displayName: 'Another' } };
 const signInShows = () => screen.queryByRole('heading', { name: 'Sign in' }) !== null;
 const signInScreen = () => screen.findByRole('heading', { name: 'Sign in' });
 const waitsForChange = () => screen.queryByText(/A change of yours is still being stored/) !== null;
@@ -628,13 +638,7 @@ describe('the sign-in screen tells of an edit that is not stored (#612)', () => 
     answer.open();
     await signInScreen();
     expect(tells()).toBe(true);
-    fireEvent.change(screen.getByLabelText('E-mail address'), {
-      target: { value: session.user.email },
-    });
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: ADMIN_PASSWORD } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    await screen.findByRole('button', { name: /^Signed in as / });
-    await settled();
+    await signInAgain();
     await choose();
     await signInScreen();
     expect(tells()).toBe(false);
@@ -658,8 +662,7 @@ describe('the sign-in screen tells of an edit that is not stored (#612)', () => 
   it('nor to another user who signed in in another tab meanwhile', async () => {
     const { stored, got } = await signedIn();
     const answer = await fillBehindDrag(stored);
-    const other = { ...session, user: { ...session.user, id: 'other', displayName: 'Another' } };
-    server.use(http.get('*/api/session', () => HttpResponse.json(other)));
+    server.use(http.get('*/api/session', () => HttpResponse.json(another)));
     await elsewhere('other');
     await screen.findByRole('button', { name: 'Signed in as Another' });
     answer.open();
@@ -669,5 +672,78 @@ describe('the sign-in screen tells of an edit that is not stored (#612)', () => 
     await choose();
     await signInScreen();
     expect(tells()).toBe(false);
+  });
+
+  it('nor when that user signs out before the edit of the user before is over', async () => {
+    const { stored, got } = await signedIn();
+    const answer = await fillBehindDrag(stored);
+    server.use(http.get('*/api/session', () => HttpResponse.json(another)));
+    await elsewhere('other');
+    await screen.findByRole('button', { name: 'Signed in as Another' });
+    await choose();
+    // The end is asked for at once, and again after the answer to the drag, which is a call under way.
+    expect(got).toEqual(['setBounds', 'end']);
+    answer.open();
+    await signInScreen();
+    await settled();
+    expect(got).toEqual(['setBounds', 'end', 'end']);
+    expect(tells()).toBe(false);
+  });
+
+  it.each(FLOWS)('when the wait for $what is given up, and to nobody after', async ({ ask }) => {
+    const { got } = await signedIn();
+    const reads = await ask(unavailable);
+    await settled();
+    await choose();
+    pass();
+    await signInScreen();
+    expect(got).toEqual(['end']);
+    expect(tells()).toBe(true);
+    await signInAgain(another);
+    // The next user has edited nothing: no wait, and nothing to tell, also as the read ends by then.
+    await choose();
+    await signInScreen();
+    expect(got).toEqual(['end', 'end']);
+    expect(tells()).toBe(false);
+    reads.open();
+    await settled();
+    expect(got).toEqual(['end', 'end']);
+    expect(tells()).toBe(false);
+  });
+
+  it.each([
+    { how: 'left before the sign-out', left: true, ends: 'the user signs out' },
+    { how: 'left by the sign-out', left: false, ends: 'the user signs out' },
+    { how: 'left before the end', left: true, ends: 'the session ends by itself' },
+    // It was not entered, so it is no edit yet (#571).
+    { how: 'but not one still typed', left: false, ends: 'the session ends by itself' },
+  ])('when it is a text in a panel that could not be read again, $how', async ({ left, ends }) => {
+    const { got } = await signedIn();
+    fireEvent.click(row('Layered View'));
+    const field = await screen.findByLabelText('Documentation:');
+    act(() => {
+      field.focus();
+    });
+    fireEvent.change(field, { target: { value: 'What the layers hold.' } });
+    failReads(new RegExp(`/views/${LAYERED}$`));
+    await returnToWindow();
+    expect(notes()).not.toEqual([]);
+    if (left) {
+      act(() => {
+        field.blur();
+      });
+      await settled();
+    }
+    expect(got).toEqual([]);
+    if (ends === 'the user signs out') {
+      await choose();
+    } else {
+      server.use(http.get('*/api/session', () => refused(401, 'Unauthenticated', 'Sign in first')));
+      await elsewhere(undefined);
+    }
+    await signInScreen();
+    await settled();
+    expect(got).toEqual(ends === 'the user signs out' ? ['end'] : []);
+    expect(tells()).toBe(left || ends === 'the user signs out');
   });
 });

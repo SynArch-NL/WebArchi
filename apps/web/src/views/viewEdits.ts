@@ -142,7 +142,7 @@ import type { HistoryStep, StepOnView } from '../editing/historySteps.ts';
 import type { AwaitedEdit } from '../editing/modelEdits.ts';
 import { canEditWith } from '../model/access.ts';
 import { sinceNow, type WentOn } from '../model/wentOn.ts';
-import { editMayBeLost, forAnEdit } from '../session/session.ts';
+import { forAnEdit } from '../session/session.ts';
 import { useInSight } from '../shells/inSight.tsx';
 import { OperationFailure } from '../editing/operations.ts';
 import { RelationshipEdits, type GoesBy } from '../editing/relationshipEdits.ts';
@@ -1238,7 +1238,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     if (reads.isBlocked()) {
       editing.notice(t('editing.viewFrozen'));
       // One that read before it came here, as a Replace does, may find the user signing out.
-      editMayBeLost(queries);
+      editing.mayBeLost();
       if (adding !== undefined) {
         endAdding(adding, 'dropped');
       }
