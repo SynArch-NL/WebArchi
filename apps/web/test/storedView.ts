@@ -32,6 +32,8 @@ export const SERVICES = '4073';
 const RELATIONS = '408ff6d3';
 /** The note that every import adds to that group. */
 export const IMPORTED_NOTE = 'imported-note';
+/** The note that every paste adds to the view, whatever was copied. */
+export const PASTED_NOTE = 'pasted-note';
 
 type Single = Exclude<Operation, { type: 'compound' }>;
 interface Bounds {
@@ -350,8 +352,14 @@ export function storedView(): StoredView {
       }
       case 'restore': {
         for (const { container, object } of operation.objects) {
-          if (container.kind === 'folder' && 'type' in object) {
+          if (container.kind !== 'folder') {
+            continue;
+          }
+          if ('type' in object) {
             related.set(object.id as string, object as unknown as Related);
+          } else {
+            // An element is there again.
+            related.delete(object.id as string);
           }
         }
         const restored = operation.objects.filter(({ container }) => container.kind !== 'folder');
@@ -481,6 +489,12 @@ export function storedView(): StoredView {
           expected: '',
         } as unknown as Single;
       }
+      case 'paste':
+        addNote(PASTED_NOTE, LAYERED);
+        return {
+          type: 'delete',
+          targets: [{ target: component(PASTED_NOTE), expected: versionOf(PASTED_NOTE) }],
+        };
       default:
         throw new Error(`The stored view knows no ${operation.type}`);
     }
@@ -705,7 +719,8 @@ export function storedView(): StoredView {
         at: new Date(Date.UTC(2026, 0, 1, 0, 0, statuses.length)).toISOString(),
         operation: operation.type,
       };
-      return HttpResponse.json({ ...answer, versions, inverse, lastChange });
+      const pasted = operation.type === 'paste' ? { pasted: [PASTED_NOTE] } : {};
+      return HttpResponse.json({ ...answer, ...pasted, versions, inverse, lastChange });
     }),
   );
   return {

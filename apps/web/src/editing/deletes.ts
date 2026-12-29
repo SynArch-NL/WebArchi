@@ -6,9 +6,9 @@
 
 import type { QueryClient } from '@tanstack/react-query';
 import type { DeleteImpact, Operation, OperationResult } from '@webarchi/app-api-client';
-import { targetOf, type Addressable, type CommandHooks } from '@webarchi/editing';
+import { targetOf, type Addressable } from '@webarchi/editing';
 
-import type { EditingActions } from './EditingContext.tsx';
+import type { EditHooks, EditingActions } from './EditingContext.tsx';
 import { readExpected } from './operations.ts';
 
 type DeleteOperation = Extract<Operation, { type: 'delete' }>;
@@ -76,11 +76,7 @@ export async function prepareDelete(
  * redone, and `after` follows once it was made.
  */
 export function runDelete(
-  run: (
-    label: string,
-    operation: Operation,
-    hooks: CommandHooks<OperationResult>,
-  ) => ReturnType<EditingActions['run']>,
+  run: (label: string, operation: Operation, hooks: EditHooks) => ReturnType<EditingActions['run']>,
   label: string,
   { operation, impact }: PreparedDelete,
   closeViews: (ids: readonly string[]) => void,

@@ -26,7 +26,8 @@
 //   (the edit parts' direct edit), Delete from View (GEF's DeleteAction), and Delete from Model
 //   (DeleteFromModelAction), whose question the shell asks;
 // - new objects are selected once the read that holds them is shown, and the name of a new one
-//   edited then (EDIT_NAME_ON_NEW_OBJECT); a gesture that depends on every child of a container
+//   edited then (EDIT_NAME_ON_NEW_OBJECT), unless the user went on since they asked for them, or for the
+//   Redo that brings them back (`model/wentOn.ts`, #602); a gesture that depends on every child of a container
 //   (Order ▸, Delete from View (keep children)) counts them before that, as Archi does: in its turn
 //   it reads the view itself and is made on that read (ADR-0014, #476), and what is asked for after
 //   it is stored after it, as Archi's command stack holds it (#510); it counts the objects that come
@@ -140,6 +141,7 @@ import type { AskedEdit, Turn } from '../editing/askedOrder.ts';
 import { invalidateModel, type EditingActions } from '../editing/EditingContext.tsx';
 import type { HistoryStep, StepOnView } from '../editing/historySteps.ts';
 import { canEditWith } from '../model/access.ts';
+import { sinceNow, type WentOn } from '../model/wentOn.ts';
 import { useInSight } from '../shells/inSight.tsx';
 import { OperationFailure } from '../editing/operations.ts';
 import { RelationshipEdits, type GoesBy } from '../editing/relationshipEdits.ts';
@@ -224,6 +226,8 @@ type CommandHooksOf = NonNullable<Parameters<EditingActions['run']>[2]>;
 export interface PlaceInOrder {
   /** Aborts when a refusal drops the gesture. */
   readonly dropped: AbortSignal;
+  /** Whether the user went on since the gesture: what it makes is not selected then. */
+  readonly wentOn: WentOn;
   /**
    * Waits until the edits of the view before the gesture that can change a relationship that it goes by,
    * such as one that asks too, are handed over to the command stack or dropped (#609).
@@ -624,13 +628,16 @@ export interface ViewEdits {
   readonly appearance: AppearanceDefaults;
   /** The figure that a new object of an element class gets (DEFAULT_FIGURE_PREFIX). */
   readonly newFigure: (elementType: string | undefined) => number;
-  /** Selects new objects of an edit at once when the view shows them, or else once it does. */
-  readonly selectWhenShown: (ids: readonly string[]) => void;
   /**
-   * Selects new objects of an edit once a read that holds them is shown; with `editName`, whether
-   * the name of the first is edited then.
+   * Selects new objects of an edit at once when the view shows them, or else once it does, unless the
+   * user went on since they were asked for (`wentOn`).
    */
-  readonly selectWhenRead: (ids: readonly string[], editName?: boolean) => void;
+  readonly selectWhenShown: (ids: readonly string[], wentOn: WentOn) => void;
+  /**
+   * Selects new objects of an edit once a read that holds them is shown, unless the user went on; with
+   * `editName`, the name of the first is edited then.
+   */
+  readonly selectWhenRead: (ids: readonly string[], wentOn: WentOn, editName?: boolean) => void;
   /** The plan of ARM's question that is open, for the shell's dialog; nothing when none is. */
   readonly armQuestion: ArmPlan | undefined;
   /** Answers ARM's question that is open with the relationships chosen; none creates none. */
@@ -740,10 +747,12 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   // of the model, so the answer is there when the engine is mounted.
   const readOnly = !canEditWith(model.data?.access);
   // The callbacks of the engine and the edits that wait see the latest of these through this.
+  const inSight = useInSight();
   const latest = useRef({
     concepts,
     view,
     readOnly,
+    inSight,
     applySelection: input.applySelection,
     selectionKnown: input.selectionKnown,
     editName: input.editName,
@@ -754,16 +763,21 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     concepts,
     view,
     readOnly,
+    inSight,
     applySelection: input.applySelection,
     selectionKnown: input.selectionKnown,
     editName: input.editName,
     leaveGone: input.leaveGone,
     closeViews: input.closeViews,
   };
-  /** The new objects to select once the view that holds them is read. */
-  const pendingSelect = useRef<readonly string[]>([]);
-  /** Whether the object selected next edits its name at once (a new object of the palette). */
-  const pendingEdit = useRef(false);
+  /** The new objects to select once the view that holds them is read (`ViewEdits.selectWhenRead`). */
+  const pendingSelect = useRef<
+    | { readonly ids: readonly string[]; readonly wentOn: WentOn; readonly editName: boolean }
+    | undefined
+  >(undefined);
+  const selectWhenRead: ViewEdits['selectWhenRead'] = (ids, wentOn, editName = false) => {
+    pendingSelect.current = { ids, wentOn, editName };
+  };
   /**
    * The edits of the view in the order of the gestures and actions that made them: an edit that
    * waits for ARM's reads or its dialog first (`guardedInOrder`) holds back the edits after it,
@@ -914,7 +928,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   // model's editing says that the view asks (#573). It also lets the reads go that the edits of this view
   // hold: what the user makes in the view in front shows, and this view keeps its scene while an edit of
   // it is under way (`reads`), as one that asks ARM's question or warns before a reconnect is.
-  const asksUnseen = !useInSight() && asking;
+  const asksUnseen = !inSight && asking;
   const { asksUnseen: tellUnseen } = editing;
   const viewName = textOf(view ?? {}, 'name') || t('properties.view');
   useEffect(
@@ -1657,10 +1671,12 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    */
   const placeInOrder = (options?: { readonly adding?: boolean }): PlaceInOrder => {
     const controller = new AbortController();
+    const wentOn = sinceNow();
     if (refusedForStep()) {
       controller.abort();
       return {
         dropped: controller.signal,
+        wentOn,
         earlier: () => Promise.resolve(),
         send: () => Promise.resolve(undefined),
         end: () => undefined,
@@ -1708,6 +1724,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     });
     return {
       dropped: controller.signal,
+      wentOn,
       earlier,
       send: (label, operation, options) => {
         if (!leave()) {
@@ -2241,6 +2258,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * selected once the view is read again. Nothing without the engine, or without the folder.
    */
   const createAt = (what: NewObject, creation: Creation): CreateOutcome => {
+    const wentOn = sinceNow();
     const current = diagram.current;
     if (current === undefined) {
       return 'unready';
@@ -2375,17 +2393,17 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
               ...operation,
               operations: [...operation.operations, ...nested] as typeof operation.operations,
             };
-      pendingSelect.current = [id];
       // Archi edits the name of a new object at once (EDIT_NAME_ON_NEW_OBJECT), not of a junction
       // nor of a legend, whose edit part has no direct edit (LegendEditPart), nor of an element
       // named already.
-      pendingEdit.current =
+      const editName =
         elementType !== 'Junction' &&
         !legend &&
         (what.kind !== 'element' || what.name === undefined);
+      selectWhenRead([id], wentOn, editName);
       void send(guard, t('editing.labels.createDiagramObject'), all, {
-        redone: () => {
-          pendingSelect.current = [id];
+        redone: (wentOn) => {
+          selectWhenRead([id], wentOn);
         },
       });
     };
@@ -2535,6 +2553,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     dragged: DraggedObjects,
     { at, containerId, copy }: { at: Point; containerId: string | undefined; copy: boolean },
   ): Promise<void> => {
+    const wentOn = sinceNow();
     const current = diagram.current;
     if (current === undefined || dragged.modelId !== modelId || refusedForStep()) {
       return Promise.resolve();
@@ -2591,10 +2610,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
                   { type: 'compound' }
                 >['operations'],
               };
-        pendingSelect.current = plan.objectIds;
+        selectWhenRead(plan.objectIds, wentOn);
         void send(guard, label, operation, {
-          redone: () => {
-            pendingSelect.current = plan.objectIds;
+          redone: (wentOn) => {
+            selectWhenRead(plan.objectIds, wentOn);
           },
         });
         resolve();
@@ -2784,20 +2803,13 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       });
   };
 
-  /** Selects new objects of an edit at once when the view shows them, or else once it does. */
-  const selectWhenShown = (ids: readonly string[]) => {
-    pendingSelect.current = ids;
+  const selectWhenShown: ViewEdits['selectWhenShown'] = (ids, wentOn) => {
+    selectWhenRead(ids, wentOn);
     const taken = shown.current;
     // Only the selection: the read shown, and its versions, stay what they are; the scene of a
     // gesture under way has no versions.
     if (taken !== undefined) {
       createdShown.current(taken);
-    }
-  };
-  const selectWhenRead = (ids: readonly string[], editName?: boolean) => {
-    pendingSelect.current = ids;
-    if (editName !== undefined) {
-      pendingEdit.current = editName;
     }
   };
 
@@ -2848,23 +2860,33 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     }
     selectCreated(taken);
   };
-  /** Selects the new objects that wait for a scene that holds them, and edits a new one's name. */
+  /**
+   * Selects the new objects that wait for a scene that holds them, and edits a new one's name; when the
+   * user went on, or is at another view that hides this one, they are only there.
+   */
   const selectCreated = (taken: Scene) => {
     const current = diagram.current;
-    const created = pendingSelect.current.filter(
+    const pending = pendingSelect.current;
+    if (current === undefined || pending === undefined) {
+      return;
+    }
+    const created = pending.ids.filter(
       (id) =>
         taken.objects.some((object) => object.id === id) ||
         taken.connections.some((connection) => connection.id === id),
     );
-    if (current === undefined || created.length === 0) {
+    const [first] = created;
+    if (first === undefined) {
       return;
     }
-    pendingSelect.current = [];
+    pendingSelect.current = undefined;
+    if (pending.wentOn() || !latest.current.inSight) {
+      return;
+    }
     current.select(created);
     latest.current.applySelection(current.selection());
-    if (pendingEdit.current && created[0] !== undefined) {
-      pendingEdit.current = false;
-      latest.current.editName(created[0]);
+    if (pending.editName) {
+      latest.current.editName(first);
     }
   };
   const sceneShown = useRef(onSceneShown);

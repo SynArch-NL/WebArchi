@@ -30,7 +30,8 @@ import {
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { gate, type Gate } from './gate.ts';
+import { OWNER, readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 const i18n = startI18n();
@@ -162,16 +163,19 @@ function newNode(id: string, type: string, name: string, kind: TreeNode['kind'])
 
 /**
  * Answers the creates and their undo as the app-api recorded them, with the client's ID, and
- * the folder with the new object while it exists.
+ * the folder with the new object while it exists. `held` holds the next answer, or the next read of the
+ * folder with the object, until its gate opens.
  */
 function creatingRoutes(
   folder: FolderResponse,
   type: string,
   name: string,
   kind: TreeNode['kind'],
+  held: { answer?: Gate | undefined; read?: Gate | undefined } = {},
 ) {
   const sent: OperationRequest[] = [];
   let created: string | undefined;
+  let createdLast = '';
   server.use(
     http.post('*/api/models/:modelId/operations', async ({ request }) => {
       const body = (await request.json()) as OperationRequest;
@@ -181,28 +185,44 @@ function creatingRoutes(
         created = undefined;
         return HttpResponse.json(recorded.createUndoResult);
       }
-      const id = 'id' in operation && typeof operation.id === 'string' ? operation.id : '';
+      await held.answer?.passed;
+      // A Redo sends what the Undo answered.
+      const id = 'id' in operation && typeof operation.id === 'string' ? operation.id : createdLast;
       created = id;
+      createdLast = id;
       return HttpResponse.json(
         JSON.parse(
           JSON.stringify(recorded.createResult).replaceAll('id-recorded-actor', id),
         ) as OperationResult,
       );
     }),
-    http.get(`*/api/models/:modelId/tree/${folder.folder.id}`, () =>
-      HttpResponse.json(
-        created === undefined
-          ? folder
-          : { ...folder, items: [...folder.items, newNode(created, type, name, kind)] },
-      ),
-    ),
+    http.get(`*/api/models/:modelId/tree/${folder.folder.id}`, async () => {
+      if (created === undefined) {
+        return HttpResponse.json(folder);
+      }
+      await held.read?.passed;
+      const items = [...folder.items, newNode(created, type, name, kind)];
+      return HttpResponse.json({ ...folder, items });
+    }),
   );
   return sent;
 }
 
 function SelectionProbe() {
-  const { selection } = useWorkbench();
-  return <output aria-label="selection">{selection.map((each) => each.label).join(' | ')}</output>;
+  const { selection, select } = useWorkbench();
+  return (
+    <>
+      <output aria-label="selection">{selection.map((each) => each.label).join(' | ')}</output>
+      <button
+        type="button"
+        onClick={() => {
+          select({ id: 'elsewhere', kind: 'element', type: 'BusinessActor', label: 'Elsewhere' });
+        }}
+      >
+        Select elsewhere
+      </button>
+    </>
+  );
 }
 
 function renderTree(openView = vi.fn<(view: OpenView) => void>()) {
@@ -272,7 +292,7 @@ describe('creating in the model tree', () => {
     });
   });
 
-  it('drops a name that is typed in another row as the new one comes, with a notice (#596)', async () => {
+  it('leaves a name that is typed in another row as the new one comes alone (#602)', async () => {
     const sent = creatingRoutes(actors, 'BusinessActor', 'Business Actor', 'element');
     renderTree();
     fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Business' }));
@@ -283,13 +303,12 @@ describe('creating in the model tree', () => {
     fireEvent.input(screen.getByRole('textbox', { name: 'New name' }), {
       target: { value: 'Cust' },
     });
-    await waitFor(() => {
-      expect(screen.getByRole('textbox', { name: 'New name' })).toHaveProperty(
-        'value',
-        'Business Actor',
-      );
-    });
-    expect((await screen.findByRole('alert')).textContent).toContain('New name "Cust"');
+    const field = screen.getByRole('textbox', { name: 'New name' });
+    await screen.findByRole('treeitem', { name: 'Business Actor' });
+    await readsSettled();
+    expect(screen.getByRole('textbox', { name: 'New name' })).toBe(field);
+    expect(field).toHaveProperty('value', 'Cust');
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(sent.map(({ operation }) => operation.type)).toEqual(['createElement']);
   });
 
@@ -317,6 +336,130 @@ describe('creating in the model tree', () => {
       'New ArchiMate View',
     );
     expect(screen.getByRole('button', { name: 'Undo New ArchiMate View' })).toBeTruthy();
+  });
+
+  describe('while the user goes on (#602)', () => {
+    const selected = () => screen.getByRole('status', { name: 'selection' }).textContent;
+    const elsewhere = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Select elsewhere' }));
+    };
+    /** A new actor asked for in the folder of the actors, which is open. */
+    const asked = async (held: Parameters<typeof creatingRoutes>[4]) => {
+      const sent = creatingRoutes(actors, 'BusinessActor', 'Business Actor', 'element', held);
+      renderTree();
+      fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Business' }));
+      fireEvent.doubleClick(await screen.findByRole('treeitem', { name: actors.folder.text }));
+      chooseNew(await screen.findByRole('treeitem', { name: 'Client' }), 'Business Actor');
+      await waitFor(() => {
+        expect(sent).toHaveLength(1);
+      });
+      return sent;
+    };
+    const shows = () => screen.findByRole('treeitem', { name: 'Business Actor' });
+    const leftAlone = async () => {
+      await shows();
+      await readsSettled();
+      expect(selected()).toBe('Elsewhere');
+      expect(screen.queryByRole('textbox', { name: 'New name' })).toBeNull();
+    };
+
+    it.each(['answer', 'read'] as const)(
+      'neither selects nor renames a new object when they did before the %s',
+      async (which) => {
+        const held = { [which]: gate() };
+        await asked(held);
+        if (which === 'read') {
+          // It is stored, and the tree waits for its folder.
+          await screen.findByRole('button', { name: 'Undo New Element' });
+        }
+        elsewhere();
+        held[which]?.open();
+        await leftAlone();
+      },
+    );
+
+    it('selects what a Redo makes again only when they did not', async () => {
+      const held: { answer?: Gate | undefined } = {};
+      await asked(held);
+      fireEvent.keyDown(await screen.findByRole('textbox', { name: 'New name' }), {
+        key: 'Escape',
+      });
+      const undone = async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Undo New Element' }));
+        await waitFor(() => {
+          expect(screen.queryByRole('treeitem', { name: 'Business Actor' })).toBeNull();
+        });
+        await readsSettled();
+      };
+      await undone();
+      elsewhere();
+      fireEvent.click(screen.getByRole('button', { name: 'Redo New Element' }));
+      await waitFor(() => {
+        expect(selected()).toBe('Business Actor');
+      });
+      await undone();
+      held.answer = gate();
+      fireEvent.click(screen.getByRole('button', { name: 'Redo New Element' }));
+      elsewhere();
+      held.answer.open();
+      await leftAlone();
+    });
+
+    it('opens a new view behind the active tab all the same, as that takes nothing from them', async () => {
+      const held = { answer: gate() };
+      const sent = creatingRoutes(
+        views,
+        'ArchimateDiagramModel',
+        'New ArchiMate View',
+        'view',
+        held,
+      );
+      const openView = renderTree();
+      chooseNew(await screen.findByRole('treeitem', { name: 'Views' }), 'ArchiMate View');
+      await waitFor(() => {
+        expect(sent).toHaveLength(1);
+      });
+      elsewhere();
+      held.answer.open();
+      await waitFor(() => {
+        expect(openView).toHaveBeenCalled();
+      });
+      expect(openView.mock.calls[0]?.[0]).toMatchObject({ inactive: true });
+      await readsSettled();
+      expect(selected()).toBe('Elsewhere');
+    });
+
+    it.each([
+      { opens: 'in front when they did not', goesOn: false },
+      { opens: 'behind the active tab when they did', goesOn: true },
+    ])('opens a generated view $opens', async ({ goesOn }) => {
+      const held = { answer: gate() };
+      const sent = creatingRoutes(
+        views,
+        'ArchimateDiagramModel',
+        'Generated View for Client',
+        'view',
+        held,
+      );
+      const openView = renderTree();
+      fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Business' }));
+      fireEvent.doubleClick(await screen.findByRole('treeitem', { name: actors.folder.text }));
+      fireEvent.contextMenu(await screen.findByRole('treeitem', { name: 'Client' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: /^Generate View For/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Generate View' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+      await waitFor(() => {
+        expect(sent).toHaveLength(1);
+      });
+      if (goesOn) {
+        elsewhere();
+      }
+      held.answer.open();
+      await waitFor(() => {
+        expect(openView).toHaveBeenCalled();
+      });
+      expect(openView.mock.calls[0]?.[0]).toMatchObject({ inactive: goesOn });
+    });
   });
 
   it('offers no New ▸ for the model', async () => {

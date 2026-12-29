@@ -47,6 +47,7 @@ import { menuProfiles } from '../model/profiles.ts';
 import type { NewId } from '../model/treeActions.ts';
 import { useCreate, type CreateIn } from '../model/treeCreate.ts';
 import { addressable, useIdChanges } from '../model/idRepair.ts';
+import type { WentOn } from '../model/wentOn.ts';
 import { withChangedId } from '../model/selected.ts';
 import { hrefOf, navigate } from '../routing.ts';
 import { useBackLayer } from '../shells/backLayers.tsx';
@@ -116,7 +117,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     selection: [object],
     made: objectMade,
     select: selectObject,
-  } = useUserSelection(objectKey);
+  } = useUserSelection(objectKey, true);
   /** Shows the sheet of an object, or none; `kept` when the user did not ask for it. */
   const setObject = useCallback(
     (next: ModelObject | undefined, kept?: boolean) => {
@@ -160,7 +161,9 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   /** Generate View For… of an element dropped on the stage without a view; the new view opens. */
   const generate = useGenerateView({
     openView: (view) => {
-      navigate({ screen: 'workbench', modelId, viewId: view.id });
+      if (view.inactive !== true) {
+        navigate({ screen: 'workbench', modelId, viewId: view.id }, true);
+      }
     },
   });
   const editing = useEditingActions();
@@ -245,14 +248,14 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   const create = useCreate({
     profiles,
     onCreated: useCallback(
-      (stored: Expected) => {
+      (stored: Expected, wentOn: WentOn) => {
         if (stored.target.kind === 'model') {
           return;
         }
         const { id } = stored.target;
         const shown = created.current.get(id);
         created.current.delete(id);
-        if (shown !== undefined) {
+        if (shown !== undefined && !wentOn()) {
           setObject({ ...shown, id }, true);
         }
         // A new ArchiMate view gets its viewpoint at the version that its creation answered.
@@ -271,12 +274,16 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     ),
     // Browse shows the new object in its folder, and its sheet opens.
     reveal: useCallback(() => undefined, []),
-    // A new view opens, also when its creation is redone (#174).
+    // A new view opens, also when its creation is redone (#174). It takes the screen, so not once the user
+    // went on: it is in the picker then (#602). Nor does the user go there, so that of two new views the
+    // last one asked for shows.
     openView: useCallback(
-      (view: { readonly id: string }) => {
+      (view: { readonly id: string }, wentOn: WentOn) => {
+        if (wentOn()) {
+          return;
+        }
         setPicking(false);
-        setNewViewOpen(false);
-        navigate({ screen: 'workbench', modelId, viewId: view.id });
+        navigate({ screen: 'workbench', modelId, viewId: view.id }, true);
       },
       [modelId],
     ),
@@ -343,8 +350,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     }
   });
 
-  // The selection belongs to the view: another view starts without one, and the view that a
-  // switch handed over starts with what was selected in it.
+  // The selection belongs to the view: another view starts without one, which is no choice of its own
+  // (`model/wentOn.ts`), and the view that a switch handed over starts with what was selected in it.
   useEffect(() => {
     if (handover !== undefined && !applied.current && handover.viewId === viewId) {
       applied.current = true;
@@ -359,7 +366,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         applied.current = true;
         clearHandover(handover);
       }
-      setSelection([]);
+      setSelection([], true);
     }
     if (viewId !== undefined) {
       rememberView(modelId, viewId);
@@ -889,13 +896,13 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             setAdding({ object: { id: chosen.id, kind: chosen.kind, type: chosen.type }, viewId });
           }
         }}
-        onOpenView={(chosen) => {
+        onOpenView={(chosen, byItself) => {
           // The sheet, and the search or the view picker under it, give way to the view.
-          setObject(undefined);
+          setObject(undefined, byItself);
           setSearching(false);
           closeFolders();
           setPicking(false);
-          navigate({ screen: 'workbench', modelId, viewId: chosen });
+          navigate({ screen: 'workbench', modelId, viewId: chosen }, byItself);
         }}
         onViewsGone={viewsGone}
       />

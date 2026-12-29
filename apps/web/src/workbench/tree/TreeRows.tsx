@@ -55,6 +55,7 @@ import { useTreeFind } from './treeFind.ts';
 import type { Expected } from '../../editing/operations.ts';
 import { newPlaceOf, useCreate } from '../../model/treeCreate.ts';
 import { canMove, pasteable, useMove } from '../../model/treeMove.ts';
+import { sinceNow, type WentOn } from '../../model/wentOn.ts';
 import { nameModelOfDrag, placedOf, useTreeClipboard } from './move.tsx';
 import { useDelete, useDuplicate } from '../../model/removeAndDuplicate.tsx';
 import { useInlineRename } from '../../model/treeRename.ts';
@@ -251,7 +252,9 @@ function inTreeOrder(tree: TreeInstance<TreeItem>, ids: readonly string[]): stri
  * Makes the selection of a tree the selection of the workbench, in the order of the tree, every
  * time the tree sets it, once the data of its items is there. It does so in the commit that shows
  * the rows selected, before the browser takes any input: a selection made after that, such as a
- * right click on a view's background, comes after it and is not taken back by it (#478).
+ * right click on a view's background, comes after it and is not taken back by it (#478). Nor does a
+ * selection that the app made, as of a new object, take back one made elsewhere while its data was read
+ * (#602).
  */
 export function useSelection(
   tree: TreeInstance<TreeItem>,
@@ -270,12 +273,26 @@ export function useSelection(
   // Until the data of every selected item is read, the selection waits.
   const complete = selection.length === data.length;
   const key = selection.map((each) => `${each.kind}:${each.id}`).join();
+  /** The selection that waited for its data, and whether the user went on since. */
+  const waited = useRef<{ readonly serial: number; readonly wentOn: WentOn } | undefined>(
+    undefined,
+  );
   useLayoutEffect(() => {
-    if (state.serial === handled.current || !complete) {
+    const { serial, kept } = state;
+    if (serial === handled.current) {
       return;
     }
-    handled.current = state.serial;
-    select(selection, state.kept);
+    if (!complete) {
+      if (waited.current?.serial !== serial) {
+        waited.current = { serial, wentOn: sinceNow() };
+      }
+      return;
+    }
+    handled.current = serial;
+    if (kept === true && waited.current?.serial === serial && waited.current.wentOn()) {
+      return;
+    }
+    select(selection, kept);
     const [first] = data;
     if (first !== undefined) {
       onSelect?.(first);
@@ -459,11 +476,21 @@ export function TreeRows({
   const client = useQueryClient();
   const model = useModel(modelId);
   const profiles: readonly MenuProfile[] = menuProfiles(modelId, model.data?.profiles);
-  const [pendingRename, setPendingRename] = useState<Expected | undefined>(undefined);
+  const [pendingRename, setPendingRename] = useState<
+    { readonly created: Expected; readonly wentOn: WentOn } | undefined
+  >(undefined);
   const create = useCreate({
     profiles,
-    onCreated: setPendingRename,
-    reveal,
+    onCreated: useCallback((created: Expected, wentOn: WentOn) => {
+      setPendingRename({ created, wentOn });
+    }, []),
+    // It is selected once it is stored, which is no choice of the user, as the copies below.
+    reveal: useCallback(
+      (id: string, path: readonly string[]) => {
+        reveal(id, path, undefined, true);
+      },
+      [reveal],
+    ),
     openView,
     closeViews,
   });
@@ -542,9 +569,9 @@ export function TreeRows({
     }
   });
 
-  // A new object is renamed in place once its row is there.
+  // A new object is renamed in place once its row is there, unless the user went on.
   useEffect(() => {
-    const target = pendingRename?.target;
+    const target = pendingRename?.created.target;
     if (pendingRename === undefined || target === undefined || target.kind === 'model') {
       return;
     }
@@ -554,7 +581,9 @@ export function TreeRows({
       return;
     }
     setPendingRename(undefined);
-    rename.start(data, target.id, pendingRename);
+    if (!pendingRename.wentOn()) {
+      rename.start(data, target.id, pendingRename.created);
+    }
   }, [pendingRename, items, rename, tree]);
 
   const act = (action: TreeActionId) => {
@@ -596,11 +625,12 @@ export function TreeRows({
         const siblings = parent?.getChildren() ?? [];
         const index = siblings.findIndex((each) => each.getId() === first?.getId());
         const next = (index > 0 ? siblings[index - 1] : parent)?.getId();
+        const wentOn = sinceNow();
         remove.start(
           selection.map((item) => item.getItemData()),
           () => {
-            if (next !== undefined && next !== ROOT_ITEM) {
-              treeState.selectOnly(next);
+            if (next !== undefined && next !== ROOT_ITEM && !wentOn()) {
+              treeState.selectOnly(next, true);
             }
           },
         );

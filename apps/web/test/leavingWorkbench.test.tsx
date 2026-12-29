@@ -2,8 +2,9 @@
 
 // What is typed in the Properties while the selection changes by itself (#571), in the whole classic
 // shell: another tab deletes what is selected, the linked tree follows, an object gets its new ID, or a
-// new one is selected as it shows. None of it is a choice of the user, whose next press is one again. What
-// is given up is told in a notice.
+// new one is selected as it shows, which it is only when the user chose nothing since (#602; the new
+// objects of a view are in `newObjects.test.tsx`). None of it is a choice of the user, whose next press is
+// one again. What is given up is told in a notice.
 // The rule itself is held by leaving.test.tsx.
 
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -134,35 +135,46 @@ describe('what is typed in the Properties while another tab deletes what is sele
     expect(notices()).toEqual([dropped('Name "Half a na"')]);
   });
 
-  it('stays when the linked tree selects what the user selected in the view', async () => {
-    const stored = await openView();
-    await open('Business');
-    await open('Actors');
-    await waitFor(() => {
-      expect(row('Client')).toBeTruthy();
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Link to Editor' }));
-    const path = gate();
-    server.use(
-      http.get('*/api/models/:modelId/tree-path/:id', async ({ params }) => {
-        await path.passed;
-        return HttpResponse.json(fixtures.treePaths[String(params.id)]);
-      }),
-    );
-    click('4071');
-    await screen.findByRole('heading', { name: /^Client/ });
-    const field = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name:' });
-    type(field, 'Half a na');
-    path.open();
-    await waitFor(() => {
-      expect(row('Client').getAttribute('aria-selected')).toBe('true');
-    });
-    await readsSettled();
-    expect(field.isConnected).toBe(true);
-    expect(document.activeElement).toBe(field);
-    expect(field.value).toBe('Half a na');
-    expect(stored.sent).toEqual([]);
-  });
+  it.each([
+    ['a name in the Properties', undefined],
+    ['the label in the view', 'Label'],
+  ])(
+    'stays when the linked tree selects what the user selected in the view: %s',
+    async (_what, label) => {
+      const stored = await openView();
+      await open('Business');
+      await open('Actors');
+      await waitFor(() => {
+        expect(row('Client')).toBeTruthy();
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Link to Editor' }));
+      const path = gate();
+      server.use(
+        http.get('*/api/models/:modelId/tree-path/:id', async ({ params }) => {
+          await path.passed;
+          return HttpResponse.json(fixtures.treePaths[String(params.id)]);
+        }),
+      );
+      click('4071');
+      await screen.findByRole('heading', { name: /^Client/ });
+      if (label !== undefined) {
+        fireEvent.keyDown(host(), { key: 'F2' });
+      }
+      const field = await screen.findByRole<HTMLInputElement>('textbox', {
+        name: label ?? 'Name:',
+      });
+      type(field, 'Half a na');
+      path.open();
+      await waitFor(() => {
+        expect(row('Client').getAttribute('aria-selected')).toBe('true');
+      });
+      await readsSettled();
+      expect(field.isConnected).toBe(true);
+      expect(document.activeElement).toBe(field);
+      expect(field.value).toBe('Half a na');
+      expect(stored.sent).toEqual([]);
+    },
+  );
 
   it('stays with its focus for the concepts that are left in the model tree', async () => {
     const stored = await openView();
@@ -295,7 +307,7 @@ describe('what is typed in the Properties while the selection changes by itself 
     expect(stored.sent).toHaveLength(4);
   });
 
-  it('is given up when the linked tree selects the view that came to the front before', async () => {
+  it('stays when the linked tree has read where the view is that came to the front before (#602)', async () => {
     const stored = await openView();
     await openActors();
     link();
@@ -317,13 +329,11 @@ describe('what is typed in the Properties while the selection changes by itself 
     const field = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name:' });
     type(field, HALF);
     path.open();
-    await waitFor(() => {
-      expect(row('Layered View').getAttribute('aria-selected')).toBe('true');
-    });
     await readsSettled();
-    expect(field.isConnected).toBe(false);
+    goesOn(field);
+    expect(row('Layered View').getAttribute('aria-selected')).toBe('false');
     expect(stored.sent).toEqual([]);
-    expect(notices()).toEqual(TOLD);
+    expect(notices()).toEqual([]);
   });
 
   it('stays when one of the concepts selected gets its new ID', async () => {
@@ -380,23 +390,27 @@ describe('what is typed in the Properties while the selection changes by itself 
     expect(notices()).toEqual(TOLD);
   });
 
-  it('is given up when a new object shows, which is then selected', async () => {
+  it('stays when a new object shows that was asked for before it was typed (#602)', async () => {
     const stored = await openView();
+    await select(FIRST);
     const onScreen = await storedUnread(stored, drawNote);
-    click(FIRST);
     const field = await typeName(HALF, async () => {
       await screen.findByRole('heading', { name: /^Client/ });
     });
     onScreen.open();
-    await waitFor(() => {
-      expect(field.isConnected).toBe(false);
-    });
     await readsSettled();
+    goesOn(field);
     expect(singles(stored).map((each) => each.type)).toEqual(['addComponents']);
-    expect(notices()).toEqual(TOLD);
+    expect(notices()).toEqual([]);
   });
 
-  it('is given up when a copy is stored, which the model tree selects', async () => {
+  it.each([
+    { then: 'nothing else', on: undefined, typed: true },
+    { then: 'a press on another', on: 'Customer', typed: true },
+    // The same item again is a choice too.
+    { then: 'a press on the original', on: 'Client', typed: true },
+    { then: 'a press on the original alone', on: 'Client', typed: false },
+  ])('stays when a copy is stored after $then (typed: $typed, #602)', async ({ on, typed }) => {
     await openView();
     await openActors();
     const stored = gate();
@@ -426,16 +440,21 @@ describe('what is typed in the Properties while the selection changes by itself 
     await waitFor(() => {
       expect(sent).toHaveLength(1);
     });
-    fireEvent.click(row('Customer'));
-    const field = await typeName();
+    if (on !== undefined) {
+      fireEvent.click(row(on));
+    }
+    const field = typed ? await typeName() : undefined;
     stored.open();
     await waitFor(() => {
-      expect(row('A copy').getAttribute('aria-selected')).toBe('true');
+      expect(row('A copy').getAttribute('aria-selected')).toBe('false');
     });
     await readsSettled();
-    expect(field.isConnected).toBe(false);
+    expect(row('A copy').getAttribute('aria-selected')).toBe('false');
     expect(sent.map(({ type }) => type)).toEqual(['duplicate']);
-    expect(notices()).toEqual(TOLD);
+    if (field !== undefined) {
+      goesOn(field);
+    }
+    expect(notices()).toEqual([]);
   });
 
   it.each([

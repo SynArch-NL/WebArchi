@@ -60,7 +60,6 @@ import {
   readsChangedBy,
   readsChangedByTypes,
   relationshipsChangedBy,
-  type CommandHooks,
   type EditInTurn,
   type Executor,
   type Expectation,
@@ -99,6 +98,7 @@ import {
   viewOfKey,
 } from '../api/queries.ts';
 import { markDeleted } from '../model/lostAccess.ts';
+import { sinceNow, type WentOn } from '../model/wentOn.ts';
 import { sessionNow } from '../session/session.ts';
 import { AddedObjects } from './addedObjects.ts';
 import { AskedOrder, turnIn, type AskedEdit, type Turn, type ViewOrders } from './askedOrder.ts';
@@ -157,6 +157,15 @@ export interface HistoryLabels {
   readonly redo: string | undefined;
 }
 
+/**
+ * What the screen does after an edit is undone, or made again by a Redo: `wentOn` tells whether the user
+ * went on since they asked for that Redo (`model/wentOn.ts`).
+ */
+export interface EditHooks {
+  readonly undone?: () => void;
+  readonly redone?: (wentOn: WentOn) => void;
+}
+
 /** The functions of the editing, which stay the same while the model is open. */
 export interface EditingActions {
   /**
@@ -181,7 +190,7 @@ export interface EditingActions {
   readonly run: (
     label: string,
     operation: Operation | EditInTurn,
-    hooks?: CommandHooks<OperationResult>,
+    hooks?: EditHooks,
     /** Handles a refusal itself; when it answers true, no notice shows. */
     refused?: (error: unknown) => boolean,
     /**
@@ -1302,11 +1311,13 @@ export function EditingProvider({
   }, []);
   const fieldGoes = useCallback(() => going.current, []);
   const mayEditNow = useCallback(() => mayEdit.current, []);
+  /** Whether the user went on since they asked for the Undo or the Redo whose turn it is. */
+  const wentOnSinceStep = useRef<WentOn>(() => false);
   const run = useCallback(
     async (
       label: string,
       operation: Operation | EditInTurn,
-      hooks?: CommandHooks<OperationResult>,
+      hooks?: EditHooks,
       refused?: (error: unknown) => boolean,
       group?: string,
       shown?: ShownEdit,
@@ -1342,7 +1353,13 @@ export function EditingProvider({
           const adds = made !== undefined && addsObjects(made);
           const inItsTurn: Operation | EditInTurn =
             typeof operation === 'function' ? (left) => (made = operation(left)) : operation;
-          const run = stack.run(label, inItsTurn, hooks, group, edit);
+          const run = stack.run(
+            label,
+            inItsTurn,
+            { ...hooks, redone: () => hooks?.redone?.(wentOnSinceStep.current) },
+            group,
+            edit,
+          );
           return adds ? objects.during(run) : run;
         };
         return await inTurn(start, behind);
@@ -1387,6 +1404,7 @@ export function EditingProvider({
           shownEdits.keep(edit, { ...shownEdits.of(edit), change });
         },
       });
+      const wentOn = sinceNow();
       // The views first: moves by the keys that they report now are an edit asked for before it.
       const onViews = life.askStep();
       const waitsIn = askedOrder.step(which, (step) => stack.next(step)?.edit);
@@ -1399,7 +1417,10 @@ export function EditingProvider({
           }
           const next = stack.next(which);
           onViews.expect(next === undefined ? undefined : stepOf(next));
-          const turn = (entry: HistoryEntry<Operation>) => onViews.begin(stepOf(entry));
+          const turn = (entry: HistoryEntry<Operation>) => {
+            wentOnSinceStep.current = wentOn;
+            return onViews.begin(stepOf(entry));
+          };
           return which === 'undo' ? stack.undo(turn) : stack.redo(turn);
         };
         await objects.during(start());

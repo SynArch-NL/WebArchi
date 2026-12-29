@@ -2,11 +2,11 @@
 // NewElementCommand, NewFolderCommand, NewDiagramCommand), for both shells (ADR-0020): a folder, an
 // element of the layer or of one of its specializations, or a view, at the end of the folder, with
 // Archi's default name, or for an element or a view the name that the touch shell typed, in the
-// folder of the first selected item. The new object is selected and renamed in place; a new view
-// opens without taking the focus. Its redo selects it again and opens a view again; its undo
-// closes the view's tab, and the classic shell's tree then selects the folder (ModelTree.tsx). The
-// client gives the new object its Archi ID, so that a redo creates the same object again
-// (ADR-0014).
+// folder of the first selected item. The new object is selected and renamed in place, unless the user
+// went on (`wentOn.ts`); a new view opens without taking the focus. Its redo selects it again and opens
+// a view again; its undo closes the view's tab, and the classic shell's tree then selects the folder
+// (ModelTree.tsx). The client gives the new object its Archi ID, so that a redo creates the same object
+// again (ADR-0014).
 
 import { createArchiId } from '@webarchi/core';
 import type { Operation } from '@webarchi/app-api-client';
@@ -19,6 +19,7 @@ import type { MenuProfile } from './profiles.ts';
 import type { NewId, NewIn } from './treeActions.ts';
 import type { TreeItem } from './treeItems.ts';
 import type { Placed } from './treeMove.ts';
+import { sinceNow, type WentOn } from './wentOn.ts';
 
 /** The folder that New ▸ creates in, with the folders above it from the top-level folder down. */
 export interface CreateIn {
@@ -60,16 +61,24 @@ export function newPlaceOf(
 /** What a creation does besides the edit, as the shell gives it. */
 export interface CreateInput {
   readonly profiles: readonly MenuProfile[];
-  /** Called with a new object once it is stored, with its version, to rename it in place. */
-  readonly onCreated: (created: Expected) => void;
-  /** Shows the new object: selects it, its folders open, as the model tree reveals it. */
+  /**
+   * Called with a new object once it is stored, with its version, to rename it in place unless the user
+   * went on.
+   */
+  readonly onCreated: (created: Expected, wentOn: WentOn) => void;
+  /**
+   * Shows the new object: selects it, its folders open, as the model tree reveals it; not called when the
+   * user went on.
+   */
   readonly reveal: (id: string, path: readonly string[]) => void;
-  /** Opens a new view behind the active one (`inactive`). */
-  readonly openView: (view: {
-    readonly id: string;
-    readonly label: string;
-    readonly inactive?: boolean;
-  }) => void;
+  /**
+   * Opens a new view: behind the active one (`inactive`), or in its place in a shell that shows one view,
+   * unless the user went on.
+   */
+  readonly openView: (
+    view: { readonly id: string; readonly label: string; readonly inactive?: boolean },
+    wentOn: WentOn,
+  ) => void;
   /** Closes a new view when its creation is undone. */
   readonly closeViews: (ids: readonly string[]) => void;
 }
@@ -131,12 +140,15 @@ export function useCreate(input: CreateInput) {
             : t('editing.labels.createArchimateView');
         view = label;
       }
-      const show = () => {
-        reveal(id, [...folder.path, folder.id]);
+      const show = (wentOn: WentOn) => {
+        if (!wentOn()) {
+          reveal(id, [...folder.path, folder.id]);
+        }
         if (view !== undefined) {
-          openView({ id, label: view, inactive: true });
+          openView({ id, label: view, inactive: true }, wentOn);
         }
       };
+      const wentOn = sinceNow();
       void run(label, operation, {
         redone: show,
         undone: () => {
@@ -151,8 +163,8 @@ export function useCreate(input: CreateInput) {
           created.target.kind !== 'model' &&
           created.target.kind !== 'profile'
         ) {
-          show();
-          onCreated({ target: created.target, expected: created.version });
+          show(wentOn);
+          onCreated({ target: created.target, expected: created.version }, wentOn);
         }
       });
       return id;

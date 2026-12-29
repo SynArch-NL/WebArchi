@@ -57,10 +57,15 @@ import type { TFunction } from 'i18next';
 import { useRef, type RefObject } from 'react';
 
 import { conceptQuery, readQuery, relationsQuery } from '../api/queries.ts';
-import { invalidateModel, type EditingActions } from '../editing/EditingContext.tsx';
+import {
+  invalidateModel,
+  type EditHooks,
+  type EditingActions,
+} from '../editing/EditingContext.tsx';
 import { OperationFailure } from '../editing/operations.ts';
 import type { GoesBy } from '../editing/relationshipEdits.ts';
 import type { MenuEntry } from '../menu/ContextMenu.tsx';
+import { sinceNow } from '../model/wentOn.ts';
 import {
   elementsFirstEntries,
   magicContainerAt,
@@ -493,11 +498,11 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       },
       appearance,
     );
-    selectWhenRead([id]);
+    selectWhenRead([id], place.wentOn);
     void place.send(label, operation, {
       hooks: {
-        redone: () => {
-          selectWhenRead([id]);
+        redone: (wentOn) => {
+          selectWhenRead([id], wentOn);
         },
       },
     });
@@ -583,11 +588,11 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     if (operation === undefined) {
       return false;
     }
-    selectWhenRead([ids.object], editName);
+    selectWhenRead([ids.object], place?.wentOn ?? sinceNow(), editName);
     const label = t('editing.labels.createDiagramObject');
-    const hooks = {
-      redone: () => {
-        selectWhenRead([ids.object]);
+    const hooks: EditHooks = {
+      redone: (wentOn) => {
+        selectWhenRead([ids.object], wentOn);
       },
     };
     void (place === undefined
