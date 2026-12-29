@@ -39,14 +39,17 @@ const HEAP = {
   'healthydata-api': 'WEBARCHI_HEAP_HEALTHYDATA_API',
 };
 
-/** Where a service has its limits. */
-const PLACES = [
-  'logging.options.max-size',
-  'logging.options.max-file',
-  'pids_limit',
-  'mem_limit',
-  'memswap_limit',
-];
+/**
+ * Where a service has its limits, each with the variable that it is by, or how that one begins: which
+ * memory a service has is held by its name, below.
+ */
+const PLACES = {
+  'logging.options.max-size': 'WEBARCHI_LOG_MAX_SIZE',
+  'logging.options.max-file': 'WEBARCHI_LOG_MAX_FILES',
+  pids_limit: 'WEBARCHI_MAX_PROCESSES',
+  mem_limit: 'WEBARCHI_MEMORY_',
+  memswap_limit: 'WEBARCHI_MEMORY_',
+};
 
 /**
  * The places at which the services of a compose file lack a limit that an installation can set.
@@ -56,9 +59,9 @@ const PLACES = [
 function unlimited(compose) {
   const services = /** @type {Record<string, unknown>} */ (valueAt(compose, 'services'));
   return Object.entries(services).flatMap(([name, service]) =>
-    PLACES.filter((place) => !LIMIT.test(String(valueAt(service, place)))).map(
-      (place) => `${name}: ${place}`,
-    ),
+    Object.entries(PLACES)
+      .filter(([place, by]) => !LIMIT.exec(String(valueAt(service, place)))?.[1]?.startsWith(by))
+      .map(([place]) => `${name}: ${place}`),
   );
 }
 
@@ -85,8 +88,11 @@ describe('the limits of the containers in the compose files (#319)', () => {
       'docker-compose.test.yml',
     ]);
     expect(unlimited({ services: { web: { image: 'x', mem_limit: 0 } } })).toEqual(
-      PLACES.map((place) => `web: ${place}`),
+      Object.keys(PLACES).map((place) => `web: ${place}`),
     );
+    // A limit by the variable of another setting is none of its own.
+    const exchanged = { services: { web: { pids_limit: '${WEBARCHI_LOG_MAX_FILES:-5}' } } };
+    expect(unlimited(exchanged)).toContain('web: pids_limit');
   });
 
   it.each(FILES)('are there for every service of %s, with no swap beside the memory', (file) => {
