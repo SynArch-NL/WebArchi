@@ -18,6 +18,8 @@ Now such a key ends or changes the composition alone, and the field goes on. Thi
 
 ## Choices
 
+The owner chose the one listener on 2026-12-29, issue #621, over the two alternatives below: a shared test at each place, as the issue proposed, and a listener that goes by `isComposing` as well.
+
 - **One listener before all controls.** Not chosen: a shared test of the two keys at each place, with a lint rule that refuses `event.key` of Enter and Escape elsewhere. It changes 25 files and asks every new place to use it, and it does not reach React Aria's search field and sheets, which go by `isComposing` alone.
 - **No lint rule,** as a place that tests `event.key` by itself never gets such a key. The header of `compositionKeys.ts` says so.
 - **The key code alone, not `isComposing` as well,** which the dialogs took since #595. A key can come while something is composed and not be the input method's: Chromium then submits the form and cancels the dialog, as at any other Enter and Escape, and it does neither at a key with the code 229. A phone's keyboard can compose every word that is typed, so Done could be such a key, and it has to apply the name.
