@@ -2,7 +2,13 @@
 
 Frozen fixtures for the pixel comparison (`compare/archi-images.spec.ts`, `pnpm compare:archi`): the image that Archi 5.12.1 draws of every view of the reference models, named `<view ID>.png`.
 
-They are of the release that the pinned source is (`archi-master/`, [ADR-0001](../../../../docs/adr/0001-archi-source-as-submodule.md)), so that a drawing that follows the source is compared with what that source draws. A newer release is taken up by an issue of its own, the source and the images together. Update these files only deliberately, in a reviewable commit, and look at every image that changes. `scripts/lib/archi-images.test.mjs` fails in `pnpm check` when a view has no image, when an image has no view, or when the release here, in the recipe, and in the pinned source is not the same.
+They are of the release that the pinned source is (`archi-master/`, [ADR-0001](../../../../docs/adr/0001-archi-source-as-submodule.md)), so that a drawing that follows the source is compared with what that source draws. A newer release is taken up by an issue of its own, the source and the images together. Update these files only deliberately, in a reviewable commit, and look at every image that changes.
+
+`drawn-from.json` says what they were drawn from: the release, and a SHA-256 of every model, of every file of the recipe, of the fonts, and of every image. The command below writes it; never change it by hand. `scripts/lib/archi-images.test.mjs` fails in `pnpm check` when it does not match:
+
+- a model, the recipe, or a font is not the one that the images were drawn from;
+- an image is not the one that was drawn, a view has no image, or an image has no view;
+- the release that drew them, the one named here, and the one of the pinned source are not the same.
 
 | Folder | Model | Views |
 | --- | --- | --- |
@@ -17,7 +23,7 @@ They are of the release that the pinned source is (`archi-master/`, [ADR-0001](.
 pnpm make:archi-images
 ```
 
-The command (`scripts/make-archi-images.mjs`) builds `scripts/archi-images/Dockerfile` and replaces all four folders by what comes out. It needs Docker with BuildKit and the network, no display, and no installation of Archi. In the build:
+The command (`scripts/make-archi-images.mjs`) builds `scripts/archi-images/Dockerfile` and, when every view has its image, replaces all four folders by what comes out. It needs Docker with BuildKit and the network, no display, and no installation of Archi. In the build:
 
 - **Archi** is its Linux build of the release, from Archi's own downloads, held to the SHA-256 that Archi publishes for it.
 - **The command line** of Archi loads a model and writes an HTML report with an image of every view, at scale 1 with a margin of 10 (`HTMLReportExporter`, `DiagramImageFactory`). The images are the files `<model ID>/images/<view ID>.png` of the report, unchanged. Archi draws them with its default drawing preferences: curves and line jumps on connections, and the ghosting of what a viewpoint does not allow.

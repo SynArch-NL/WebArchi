@@ -2,7 +2,7 @@
 // and updates these drawings. Also the image of a whole view, as Archi exports one.
 //
 // Based on Archi (MIT, THIRD_PARTY_NOTICES.md):
-//   com.archimatetool.editor/…/diagram/util/DiagramImageFactory.java     create and
+//   com.archimatetool.editor/…/diagram/util/DiagramImageFactory.java     getFigureBounds and
 //     getMinimumBounds: the extent of the figures with a margin of 10, or 100 by 100 for an empty
 //     view
 //   com.archimatetool.export.svg/…/AbstractExportProvider.java           getViewportBounds, the

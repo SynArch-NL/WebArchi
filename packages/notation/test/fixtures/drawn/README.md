@@ -24,14 +24,17 @@ The 85 files take 359 KiB together: 61 of the elements (116 KiB), 5 of the other
 
 Frozen is what the notation draws, not what is right. Each drawing was looked at beside the image that Archi 5.12.1 drew of the same thing (`tests/gui/fixtures/archi-images/`), the release that is also the pinned source (`archi-master/`, ADR-0001). It was drawn by headless Chromium from the same scene, with the same font, and enlarged. The pixels were marked that differ under the rule of the pixel comparison (`docs/testing.md`: a pixel differs when the other image has no pixel at or next to its place within 24 per colour channel).
 
-The review before it (2026-12-04, #293) compared with the images of Archi 5.5, which draws several figures otherwise than the source that the notation is ported from. With both from one release (#389), 44 of the 48 elements that differed then no longer do, nor does any of the nine views. The last column says what the review found:
+The review before it (2026-12-04, #293) compared with the images of Archi 5.5, which draws several figures otherwise than the source that the notation is ported from. With both from one release (#389), 43 of the 48 elements that differed then no longer do, nor does any of the nine views. The last column says what the review found:
 
 - **as Archi**: every line, curve, and fill lies on the pixels where Archi's lies. What differs is the text, and how the two renderers smooth an edge: Archi's (cairo) draws slanted lines, curves, and corners a little heavier than the browser's.
 - **as the pinned source:** differs from Archi's image, and the source of the same release gives the reason; the row names the class that shows it. No row has this now.
 - **deviates (#n):** differs by more than the above, and the pinned source does not explain it or was not checked for it; the issue holds the work. The drawing is frozen as it is, so that a change to it shows; it is not confirmed as right. The fix of a deviation freezes the file again and changes its row.
 - **no reference:** Archi's images do not hold it; what was looked at instead.
 
-The four elements that deviate do so by half a pixel, in the icon only. In Archi's image, a line of 1 or 1.2 px lies on the middle of a pixel, and a line of 1.5 or 2 px, or a filled shape, on the edge between two. The notation moves a whole icon by half a pixel (`packages/notation/src/icons.ts`), which is right for the first kind only.
+The five elements that deviate do so by half a pixel, for two reasons:
+
+- **In Archi's image, a line of 1 or 1.2 px lies on the middle of a pixel, and a line of 1.5 or 2 px, or a filled shape, on the edge between two.** The notation moves both by half a pixel, which is right for the first kind only: in the icons of Course Of Action, Path, Work Package, and Plateau (`packages/notation/src/icons.ts`), and in figure 2 of Work Package, whose filled arrow head moves with its line (`packages/notation/src/element-figures.ts`).
+- **Archi clips a figure to its bounds.** The lower line of Contract's figure 2 is drawn on the bounds, and ends half a pixel past their right side in the notation (`packages/notation/src/element-figures.ts`). The Business Product View has such a contract, so it deviates too.
 
 The elements were compared in the kitchen sink's element views, at 120 by 55 with the same names; an icon's place was measured as the box of its dark pixels. A view of the demo model was compared with Archi's image of it as a whole. No command of the repository repeats this per element, so the rows record what it found; the measurements of whole views are those of `pnpm compare:archi`, in `docs/measurements/iteration08-archi-images.md`.
 
@@ -55,7 +58,7 @@ Each file holds figure 1 (the box with the icon), figure 2 (the element's own sh
 | `elements/BusinessEvent.svg` | Business Event | as Archi |
 | `elements/BusinessService.svg` | Business Service | as Archi |
 | `elements/BusinessObject.svg` | Business Object | as Archi |
-| `elements/Contract.svg` | Contract | as Archi |
+| `elements/Contract.svg` | Contract | deviates (#391): the lower line of figure 2 ends half a pixel past the right side of the figure, where Archi clips it; its icon and the rest of the figure are as Archi's |
 | `elements/Representation.svg` | Representation | as Archi |
 | `elements/Product.svg` | Product | as Archi |
 | `elements/ApplicationComponent.svg` | Application Component | as Archi |
@@ -94,7 +97,7 @@ Each file holds figure 1 (the box with the icon), figure 2 (the element's own sh
 | `elements/Constraint.svg` | Constraint | as Archi |
 | `elements/Meaning.svg` | Meaning | as Archi |
 | `elements/Value.svg` | Value | as Archi |
-| `elements/WorkPackage.svg` | Work Package | deviates (#391): the filled arrow head of the icon lies half a pixel right of and below Archi's; its line is as Archi's |
+| `elements/WorkPackage.svg` | Work Package | deviates (#391): the filled arrow head lies half a pixel right of and below Archi's, in the icon and in figure 2; the line of both is as Archi's |
 | `elements/Deliverable.svg` | Deliverable | as Archi |
 | `elements/ImplementationEvent.svg` | Implementation Event | as Archi |
 | `elements/Plateau.svg` | Plateau | deviates (#391): the icon's bars lie half a pixel below Archi's and so are grey at their edges, their lines being 2 px wide |
@@ -138,7 +141,7 @@ Each file holds one connection per row, 160 long between two notes, in a part na
 | `views/archisurance/3893.svg` | Technical Infrastructure View | as Archi |
 | `views/archisurance/3944.svg` | Application Structure View | as Archi |
 | `views/archisurance/3965.svg` | Organisation Tree View | as Archi |
-| `views/archisurance/3999.svg` | Business Product View | as Archi |
+| `views/archisurance/3999.svg` | Business Product View | deviates (#391): the lower line of its contract, Travel Insurance Policy, ends half a pixel past the right side of the figure; the rest is as Archi's |
 | `views/archisurance/4025.svg` | Service Realisation View | as Archi |
 | `views/archisurance/4056.svg` | Layered View | as Archi |
 | `views/archisurance/4165.svg` | Actor Cooperation view | as Archi |

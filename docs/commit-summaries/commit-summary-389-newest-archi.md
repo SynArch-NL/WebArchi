@@ -21,7 +21,7 @@ This moves the pinned source and the reference images to that release in one cha
 ### What the figures take over
 
 - **The tab of a group and of a grouping** (`figures.ts`; `GroupFigure`, `GroupingFigure`): Archi 5.12 draws the outline of the tab as a rectangle as wide as its fill. Before, it was three lines whose right one lay a pixel to the left. Both figures now have their three shapes from one function.
-- **An image in a figure with a line of width 3** (`imageRect` in `figure-parts.ts`; `AbstractDiagramModelObjectFigure.applyLineWidthOffset`) lies 1 pixel inside the bounds and not 1.5, as Archi now rounds the offset down. The outline itself does not move.
+- **An image in a figure with a line of width 3** (`imageRect` in `figure-parts.ts`; `AbstractDiagramModelObjectFigure.applyLineWidthOffset`) lies 1 pixel inside the bounds and not 1.5, as Archi now rounds the offset down. The outline itself does not move. The fill of such a figure does move in Archi, and is not taken over: the notation draws fill and outline on one rectangle, so the fill lies half a pixel off, which shows where the line is translucent or dashed (#390).
 
 ### The reference images
 
@@ -34,8 +34,10 @@ This moves the pinned source and the reference images to that release in one cha
 
 Every drawing was put beside the new image, and every row was gone through:
 
-- **Elements:** 57 of the 61 are as Archi. Of the 48 that differed from Archi 5.5's images, 44 no longer do. Four deviate, by half a pixel in the icon alone, and stay with #391: Path, Plateau, and the arrows of Course Of Action and Work Package. Archi's image has a line of 1 or 1.2 pixels on the middle of a pixel, and a line of 1.5 or 2 pixels or a fill on the edge between two; the notation moves the whole icon to the middle.
-- **Views of the demo model:** all 17 are as Archi, the nine that #392 names included.
+- **Elements:** 56 of the 61 are as Archi. Of the 48 that differed from Archi 5.5's images, 43 no longer do. Five deviate, by half a pixel, and stay with #391:
+  - the icons of Path and Plateau, the arrow in the icon of Course Of Action, and the filled arrow head of Work Package, in its icon and in its figure 2. Archi's image has a line of 1 or 1.2 pixels on the middle of a pixel, and a line of 1.5 or 2 pixels or a fill on the edge between two; the notation moves all of them to the middle;
+  - the lower line of Contract's figure 2, which ends half a pixel past the right side of the figure, where Archi clips it.
+- **Views of the demo model:** 16 of the 17 are as Archi, the nine that #392 names included. The Business Product View has a contract with the line above (#391).
 - **Legends:** Archi 5.12.1 draws the one of the kitchen sink's Appearance view, with the same entries at the same places.
 
 Frozen again are the seven drawings that hold a tab, and no other: `elements/Grouping.svg`, `objects/group.svg`, and the views `16fe3cf9`, `3893`, `3999`, `4056`, and `4279`.
@@ -47,10 +49,10 @@ The 37 commits from `fbfa4474` to `release_5.12.1`, by what they mean for the po
 | Commits | What | Here |
 | --- | --- | --- |
 | `141f02530` | the outline of the tab of `GroupFigure` and `GroupingFigure` | taken over |
-| `dd878b123` | `DiagramUtils` becomes `DiagramImageFactory`, `DiagramImageInfo`, and `DPIUtils`; the offset of a figure's bounds is rounded down | the offset is taken over; the size and the extent of an exported image are the same |
+| `dd878b123` | `DiagramUtils` becomes `DiagramImageFactory`, `DiagramImageInfo`, and `DPIUtils`; the offset of a figure's bounds is rounded down | the offset is taken over for an image in a figure, and not for the fill of a figure (#390); the size and the extent of an exported image are the same |
 | `0d5c3ea7c`, `06292efad` | the two abstract classes, and the order of the interfaces | generated |
 | `fd63b151a` | `FigureUtils.getLineDashScale`: dashes are scaled when the zoom is below 100%, on Windows | nothing: the dashes of an SVG scale with the zoom, and at 100% Archi's stay as they were |
-| `9826e95b7` | `FigureImagePreviewFactory`: the previews in a dark theme, and the colour of the chosen one | not taken over: the sizes are the same, and WebArchi has no dark theme |
+| `9826e95b7` | `FigureImagePreviewFactory`: the previews in a dark theme, and the colour of the chosen one | not taken over: the sizes are the same. WebArchi has a dark theme too: the classic shell gives the previews a white background in it, and the touch shell gives them none, which is #655 |
 | `4205321e6` | `ConverterExtendedMetadata` and `UnsupportedModelException`: a file with an unknown class is refused with its own message, at the first such class | nothing: `packages/archimate-io` refuses such a file already and names every unknown class, which stays |
 | `aa39878ec` | `ArchimateResource` and `ArchimateResourceFactory`: where the options for loading and saving are set | nothing: the files are the same |
 | `6c6a5ad24` | Rename always shows in the menu of a view, disabled when it does not apply | nothing: WebArchi's does so already |
@@ -77,8 +79,9 @@ With each of these changes, at least one of them fails: the tab's outline a pixe
 
 ## Known limitations and follow-up
 
-- **#391** has the four icons that lie half a pixel off. Nothing of **#392** is left in the views of the demo model.
-- **#390:** the images show two causes that both versions of Archi have in common. The arrow head of a wide connection is outlined at the width of the connection here, and at one pixel by Archi; and a line of two pixels lies half a pixel lower here.
-- **Not here, and without an issue yet:** Archi adds the strength of an influence to the label of its connection (`InfluenceConnectionFigure.setText`), and WebArchi does not. The images of Archi 5.5 show it too.
+- **#391** has the five elements that lie half a pixel off, as above. Nothing of **#392** is left in the views of the demo model.
+- **#390:** the images show four causes beside the text. The arrow head of a wide connection is outlined at the width of the connection here, and at one pixel by Archi; a line of two pixels lies half a pixel lower here; the fill of a figure lies half a pixel off, as above; and the image of the Connections view of the formatting model is one pixel less high than Archi's. Only the fill at a line width of 3 came with the new release.
+- **#654:** Archi adds the strength of an influence to the label of its connection (`InfluenceConnectionFigure.setText`), and WebArchi does not. The images of Archi 5.5 show it too.
+- **#655:** the previews of the figures have no background in the touch shell's dark theme.
 - **#388:** the comparison still runs by hand. The images' letters are Selawik's, drawn on Linux, so text on Windows is as wide as in the images and not the same to the pixel.
 - The packages of Ubuntu that draw the images are not pinned. The README of the images names the versions that drew these.

@@ -253,6 +253,20 @@ export function imageRect(bounds: Bounds, lineWidth: number, outline = true): Bo
 }
 
 /**
+ * The bounds of a figure as Archi draws an image in them after `applyLineWidthOffset`: that call
+ * translates the graphics too, by half an odd line width, rounded down at scale 1, so with a line
+ * width of 3 the image lies 1 pixel right of and below the bounds, and so does its clip. An even
+ * line width shrinks the rectangle of the outline instead and translates nothing.
+ */
+export function movedBounds(bounds: Bounds, lineWidth: number, outline = true): Bounds {
+  if (!outline || lineWidth % 2 === 0 || bounds.width < 5 || bounds.height < 5) {
+    return bounds;
+  }
+  const offset = Math.floor(lineWidth / 2);
+  return { ...bounds, x: bounds.x + offset, y: bounds.y + offset };
+}
+
+/**
  * The size of an image in one of the nine positions: its natural size, or, when it is larger than
  * the bounds that show it, scaled down to fit in them with its aspect ratio (#215). The side that
  * limits it takes the bounds' size exactly, the other its proportion, rounded. Archi draws it at

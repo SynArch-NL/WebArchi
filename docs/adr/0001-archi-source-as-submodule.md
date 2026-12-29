@@ -30,7 +30,7 @@ The source and the reference images are of one release. A newer release is taken
 ## Consequences
 
 - A new clone uses `git clone --recurse-submodules`, or `git submodule update --init` afterwards.
-- Choosing a different Archi version is a deliberate change: update the submodule commit, rerun the generators, draw the reference images again (`pnpm make:archi-images`), go through what changed in the source since the earlier commit, and list the differences in the commit summary. `scripts/lib/archi-images.test.mjs` fails when the images and the source are not of the same release.
+- Choosing a different Archi version is a deliberate change: update the submodule commit, rerun the generators, draw the reference images again (`pnpm make:archi-images`), go through what changed in the source since the earlier commit, and list the differences in the commit summary. `scripts/lib/archi-images.test.mjs` fails when the release that drew the images is not that of the source, and when a reference model, the recipe, or a font is not the one that they were drawn from; `tests/gui/fixtures/archi-images/drawn-from.json`, which the command writes, holds what they were.
 - The Archi code is never changed inside the submodule. dependency-cruiser forbids imports from `archi-master/`.
 - CI jobs that need Archi source files (from iteration 2) check the submodule out as well.
-- The original zip copy is no longer needed; its content is identical to the submodule.
+- The original zip copy is no longer needed: its content is that of the first pin, `fbfa447`, which is in the history of Archi's repository.
