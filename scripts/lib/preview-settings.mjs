@@ -12,6 +12,8 @@
 //   WEB_FRAME_ANCESTORS, WEB_SESSION_RATE
 //                      the sites that may show the preview in a frame, and the calls of its session
 //                      routes per client (scripts/lib/web-edge-settings.mjs)
+//   LOG_MAX_SIZE, LOG_MAX_FILES, MAX_PROCESSES, MEMORY_*
+//                      what a container may take (scripts/lib/container-limits.mjs)
 //
 // WEBARCHI_PREVIEW_WEB_NAME, when not empty, and WEBARCHI_WEB_TRUSTED_PROXY,
 // WEBARCHI_WEB_FRAME_ANCESTORS, and WEBARCHI_WEB_SESSION_RATE, when set at all, in the environment win
@@ -22,6 +24,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
 
+import {
+  CONTAINER_LIMIT_KEYS,
+  DEFAULT_CONTAINER_LIMITS,
+  containerLimits,
+} from './container-limits.mjs';
 import { refuseRepeatedKey } from './secret-file.mjs';
 import {
   NO_WEB_EDGE_SETTINGS,
@@ -34,6 +41,7 @@ export const PREVIEW_SETTINGS_KEYS = Object.freeze([
   'WEB_NAME',
   'WEB_TRUSTED_PROXY',
   ...WEB_EDGE_SETTINGS_KEYS,
+  ...CONTAINER_LIMIT_KEYS,
 ]);
 /** The name of an action that does not start the preview (stop, down) and has no name (RFC 6761). */
 export const NO_PREVIEW_WEB_NAME = 'preview.invalid';
@@ -99,7 +107,8 @@ export function parsePreviewSettings(text) {
  * The preview's settings. `required` (an action that starts the preview) refuses without its DNS
  * name; otherwise a missing name is `preview.invalid`, so that stop and down still run.
  * @param {{ cacheDir: string, env?: Record<string, string | undefined>, required: boolean }} options
- * @returns {{ webName: string, trustedProxy: string, frameAncestors: string, sessionRate: string }}
+ * @returns {{ webName: string, trustedProxy: string, frameAncestors: string, sessionRate: string,
+ *   limits: Readonly<Record<string, string>> }}
  */
 export function previewSettings({ cacheDir, env = process.env, required }) {
   const file = previewSettingsFile(cacheDir);
@@ -117,6 +126,7 @@ export function previewSettings({ cacheDir, env = process.env, required }) {
       },
       'the preview',
     );
+    const limits = containerLimits(values, 'the preview');
     if (webName === '') {
       if (required) {
         throw new Error(
@@ -127,7 +137,7 @@ export function previewSettings({ cacheDir, env = process.env, required }) {
     } else if (!isDnsName(webName)) {
       throw new Error(`The preview's WEB_NAME is no DNS name: ${webName}`);
     }
-    return { webName: webName || NO_PREVIEW_WEB_NAME, trustedProxy, ...edge };
+    return { webName: webName || NO_PREVIEW_WEB_NAME, trustedProxy, ...edge, limits };
   } catch (error) {
     if (required) {
       throw error;
@@ -137,6 +147,11 @@ export function previewSettings({ cacheDir, env = process.env, required }) {
       `${file} could not be read (${error instanceof Error ? error.message : String(error)}); ` +
         "the preview's settings stay empty for this action",
     );
-    return { webName: NO_PREVIEW_WEB_NAME, trustedProxy: '', ...NO_WEB_EDGE_SETTINGS };
+    return {
+      webName: NO_PREVIEW_WEB_NAME,
+      trustedProxy: '',
+      ...NO_WEB_EDGE_SETTINGS,
+      limits: DEFAULT_CONTAINER_LIMITS,
+    };
   }
 }

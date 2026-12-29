@@ -78,6 +78,7 @@ import {
   bootstrapAdminPassword,
 } from './lib/app-api-secrets.mjs';
 import { clearSignInLimits } from './lib/clear-limits.mjs';
+import { DEFAULT_CONTAINER_LIMITS } from './lib/container-limits.mjs';
 import { inspectVolume, resetDemo as resetDemoInOrder } from './lib/demo-reset.mjs';
 import {
   chooseProfile,
@@ -260,6 +261,8 @@ function composeVariables(state, profile, kind, { keepsCa = false } = {}) {
     // The sites that may show the web in a frame, and the rate of its session routes (#303); the
     // smoke stack has its own site in its compose file, and the web's default rate.
     ...webEdgeEnv(settings ?? hostedSettings ?? NO_WEB_EDGE_SETTINGS),
+    // What a container may take (#319); the smoke stack always runs with the compose file's defaults.
+    ...((settings ?? hostedSettings)?.limits ?? DEFAULT_CONTAINER_LIMITS),
     // The public name of the production stack or the demo, for the web's HSTS header.
     ...(hostedSettings === undefined
       ? {}
