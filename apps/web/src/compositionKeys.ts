@@ -12,17 +12,26 @@
 // The listener is on the document and in the capture phase, before those of React and those on the
 // elements. Another one in that phase, on the document or the window, still hears the key. Those only
 // note that the user typed, or which modifier is held; one that acts on a key does not belong there.
-// What the browser itself does with the key is not prevented, but for one thing (`stopTaken`).
+// What the browser itself does with the key is not prevented, but for the keys of `CHROMIUM_ANSWERS`.
 
 /**
  * The key code of a key that an input method took, whichever key it is. It alone tells one:
- * - Safari has sent the key just after the end of the composition, so that `isComposing` is false
- *   (WebKit's bug 165004, closed in 2026);
+ * - Safari sends the key just after the end of the composition, so that `isComposing` is false. WebKit
+ *   turned the other order on in April 2026 (its bug 311717) and off again in June (317127);
  * - a key within a composition can be one that was not taken, and the browser acts on it as on any
  *   other. The keyboard of a phone can compose every word that is typed, and its Done then comes while
  *   one is under way.
  */
 const TAKEN = 229;
+
+/**
+ * What Chromium does itself with a key in a field of these types, by the key's name, also when an input
+ * method took it: it empties a search field, and steps a number. It leaves such a key alone elsewhere.
+ */
+const CHROMIUM_ANSWERS: Readonly<Record<string, readonly string[]>> = {
+  search: ['Escape'],
+  number: ['ArrowUp', 'ArrowDown'],
+};
 
 function stopTaken(event: KeyboardEvent): void {
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- nothing else tells it
@@ -30,10 +39,11 @@ function stopTaken(event: KeyboardEvent): void {
     return;
   }
   event.stopPropagation();
-  // Chromium empties a search field at any Escape in it, also at one that it leaves alone elsewhere
-  // because an input method took it.
   const { target } = event;
-  if (event.key === 'Escape' && target instanceof HTMLInputElement && target.type === 'search') {
+  if (
+    target instanceof HTMLInputElement &&
+    CHROMIUM_ANSWERS[target.type]?.includes(event.key) === true
+  ) {
     event.preventDefault();
   }
 }

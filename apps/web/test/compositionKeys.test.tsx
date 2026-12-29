@@ -281,11 +281,46 @@ describe('the key of a composition does nothing, and the key itself does', () =>
     });
   });
 
+  it.each(['ArrowUp', 'ArrowDown'])('%s steps no number, which Chromium does itself', (key) => {
+    show(<FontDialog font={FONT} onChoose={does('choose')} onCancel={does('cancel')} />);
+    const size = screen.getByRole('spinbutton');
+    for (const isComposing of [true, false]) {
+      expect(fireEvent.keyDown(size, { key, keyCode: 229, isComposing })).toBe(false);
+    }
+    // A digit that is composed goes on, and so does the key itself.
+    expect(fireEvent.keyDown(size, { key: '1', keyCode: 229, isComposing: true })).toBe(true);
+    expect(fireEvent.keyDown(size, { key })).toBe(true);
+  });
+
   it('applies at the Enter that the input method did not take, such as Done of a phone', () => {
     show(<TextInput label="Name" value="Client" version="v" onCommit={does('commit')} />);
     const field = textbox('Name');
     fireEvent.change(field, { target: { value: 'Typed' } });
     fireEvent.keyDown(field, { key: 'Enter', keyCode: 13, isComposing: true });
     expect(did.mock.calls).toEqual([['commit']]);
+  });
+
+  it.each([
+    {
+      place: 'a dialog',
+      field: () => {
+        show(<FontDialog font={FONT} onChoose={does('choose')} onCancel={does('cancel')} />);
+        return screen.getByRole('combobox', { name: 'Font:' });
+      },
+      cancels: () => did.mock.calls.flat().includes('cancel'),
+    },
+    {
+      place: 'a text of the touch shell',
+      field: () => {
+        show(<TextInput label="Name" value="Client" version="v" onCommit={does('commit')} />);
+        const field = textbox('Name');
+        fireEvent.change(field, { target: { value: 'Typed' } });
+        return field;
+      },
+      cancels: () => textbox('Name').value === 'Client',
+    },
+  ])('gives up $place at the Escape that the input method did not take', ({ field, cancels }) => {
+    fireEvent.keyDown(field(), { key: 'Escape', keyCode: 27, isComposing: true });
+    expect(cancels()).toBe(true);
   });
 });

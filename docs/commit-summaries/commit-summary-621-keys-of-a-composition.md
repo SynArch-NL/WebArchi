@@ -26,7 +26,7 @@ Now such a key ends or changes the composition alone, and the field goes on. Thi
 
 - **React Aria** (`react-aria` 3.53.1, with `react-aria-components` 1.22.1): its search field (Enter searches, Escape empties) and its sheets (Escape closes) leave a key alone while `isComposing` is true. They took the key of a browser that ends the composition first. The library is not changed; the listener comes before it. The web uses no combo box of React Aria, and its menus and lists have no text field.
 - **The forms that submit at Enter** (the login, the own password, the users, and Find/Replace) and **a dialog's `cancel`** are the browser's own. Chromium does neither at a key with the code 229.
-- **The other libraries:** the key listeners of the model tree (`@headless-tree/core`) and of the dock (`dockview-react`) come after this one too, but for the one that closes the dock's own menus at Escape, in which the web has no text field.
+- **The other libraries:** the key listeners of the model tree (`@headless-tree/core`) and of the dock (`dockview-react`) come after this one too, also the one that closes the dock's own menus at Escape.
 - **Listeners that still hear the key:** ARM's question, which follows the Ctrl key, the picker that adds to a view, which remembers whether the user typed, and a field that takes the focus as it shows, which stops doing so at the first key.
 
 ## Archi
