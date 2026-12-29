@@ -70,12 +70,15 @@ export function SaveAsTemplateDialog({
   const model = useModel(modelId);
   const [name, setName] = useState<string | undefined>(undefined);
   const [description, setDescription] = useState<string | undefined>(undefined);
-  // Read as the dialog opens, and not again while it is open: the thumbnails are numbered by them.
+  // Read as the dialog opens, and not again while it is open: the thumbnails are numbered by them. No edit
+  // marks this list as stale, so it goes with the dialog; and what `readQuery` reads for it is tried once
+  // more already, as every read is.
   const read = useQuery({
     queryKey: ['template-views', modelId],
     queryFn: () => viewsOf(client, modelId),
     staleTime: Infinity,
     gcTime: 0,
+    retry: false,
   });
   const views = read.data;
   const [include, setInclude] = useState(true);

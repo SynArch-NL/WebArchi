@@ -234,7 +234,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
           <UntilRead
             read={templates}
             reading={t('templates.newModel.loading')}
-            failed={() => t('templates.newModel.failed')}
+            failed={(message) => t('templates.newModel.failed', { message })}
           />
           <NotReadAgain dialog unanswered={unanswered} />
           <div className={own.managerButtons}>

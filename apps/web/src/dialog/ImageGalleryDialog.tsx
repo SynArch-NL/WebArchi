@@ -172,7 +172,11 @@ export function ImageGalleryDialog({
             </li>
           </ul>
           {/* Without them the list has the open model alone, as if there were no others. */}
-          <UntilRead read={models} failed={(message) => t('library.failed', { message })} />
+          <UntilRead
+            read={models}
+            reading={t('library.loading')}
+            failed={(message) => t('library.failed', { message })}
+          />
           <input
             ref={file}
             type="file"

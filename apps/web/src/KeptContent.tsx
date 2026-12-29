@@ -23,8 +23,9 @@
 // itself. It leaves the focus where it was at a press, so that a field goes on being typed in. When the
 // keys took the focus to it, the focus stays at the place of the note as that goes, and the keys go on
 // from there. It is not given to a control: the answer may come at any moment, and a second Enter on the
-// button would then submit a dialog or go into a text. Without a connection the browser makes the read
-// itself once it is back, so the note says so and has no button then.
+// button would then submit a dialog or go into a text. Nor does an Enter there go to the dialog around it,
+// as the gallery of images takes one from anywhere for its OK. Without a connection the browser makes the
+// read itself once it is back, so the note says so and has no button then.
 //
 // What was never read has no content to keep: `UntilRead.tsx` says so in its place, with the same button.
 
@@ -216,6 +217,12 @@ export function ReadNote({
       onBlur={({ currentTarget }) => {
         // At a change to another window the element keeps the focus of the page.
         setFocused(currentTarget.contains(document.activeElement));
+      }}
+      onKeyDown={(event) => {
+        // It is for the button, or for nothing.
+        if (event.key === 'Enter') {
+          event.stopPropagation();
+        }
       }}
     >
       {text === undefined ? null : (

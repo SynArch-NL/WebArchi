@@ -903,7 +903,7 @@ export const en = {
       gallery: 'Templates',
       size: 'Size',
       loading: 'Loading the templates…',
-      failed: 'The templates cannot be read.',
+      failed: 'The templates could not be read: {{message}}',
       none: 'There are no templates yet: save a model as a template from its model tree.',
       create: 'Create',
       cancel: 'Cancel',

@@ -149,6 +149,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
             // The answer of another text is another read.
             key={query}
             read={directory}
+            reading={t('admin.users.loading')}
             failed={(message) => t('admin.users.failed', { message })}
           />
         )}

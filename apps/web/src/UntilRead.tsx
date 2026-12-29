@@ -30,8 +30,8 @@ export function UntilRead({
   className,
 }: {
   readonly read: FirstRead;
-  /** What is said while it is read for the first time; nothing without it. */
-  readonly reading?: string;
+  /** What is said while it is read for the first time. */
+  readonly reading: string;
   /** What is said when it could not be read, with why. */
   readonly failed: (message: string) => string;
   /** The class of a text in this place, for its room. */
@@ -50,7 +50,7 @@ export function UntilRead({
   const why = offline ? t('session.offline') : failure && messageOf(failure);
   return (
     <>
-      {unread && why === undefined && reading !== undefined ? (
+      {unread && why === undefined ? (
         <p role="status" className={className}>
           {reading}
         </p>
