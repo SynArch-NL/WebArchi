@@ -684,7 +684,11 @@ function boxAround(points: readonly Point[]): Bounds | undefined {
   return { x, y, width: Math.max(...xs) - x + 1, height: Math.max(...ys) - y + 1 };
 }
 
-/** The distance between the connections of a fan (draw2d's FanRouter, its separation). */
+/**
+ * The distance between the connections of a fan (draw2d's FanRouter, its separation). Archi's image
+ * of the fan router's model shows the value (`fan-router/id-view-fans.png` of
+ * tests/gui/fixtures/archi-images/); how it was first found was not recorded (#312).
+ */
 export const FAN_SEPARATION = 10;
 
 /** The two ends of a connection in either direction, which a fan shares. */
@@ -1152,7 +1156,12 @@ export function hiddenConnections(
   return hidden;
 }
 
-/** The grey of a disabled draw2d shape (ColorConstants.buttonDarker), which a faded connection takes. */
+/**
+ * The grey of a disabled draw2d shape (ColorConstants.buttonDarker), which a faded connection takes.
+ * The image that Archi 5.5 drew on Windows of the kitchen sink's viewpoint view shows the value
+ * (`da6638ac:tests/gui/fixtures/archi-5.5/kitchen-sink/id-view-viewpoint.png`); the one that Archi
+ * 5.12.1 drew on Linux has `#acacab` there (#312).
+ */
 const GHOSTED_LINE = '#a0a0a0';
 
 /**

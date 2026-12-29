@@ -172,7 +172,7 @@ export function DetailsSheet({
   const styled = onTabChange !== undefined && components.length > 0;
   const shown = styled ? tab : 'details';
   if (shown === 'style' && components.length > 1) {
-    title = t('touch.details.several', { count: components.length });
+    title = t('touch.details.selection', { count: components.length });
   }
 
   return (

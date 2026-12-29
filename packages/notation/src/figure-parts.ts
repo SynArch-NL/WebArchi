@@ -169,7 +169,9 @@ export const ROUNDED_ARC: Corner = { width: 20, height: 20 };
  * The style of an object that the viewpoint of its view does not allow, as Archi draws a disabled
  * figure (`AbstractDiagramModelObjectFigure.getAlpha`, `getLineAlpha`, `getIconColor`, and the
  * disabled text of draw2d, rebuilt): fill and line at an alpha of at most 100, the icon light grey,
- * and the text grey.
+ * and the text grey. Archi's image of the kitchen sink's viewpoint view shows the grey of the icon
+ * (`kitchen-sink/id-view-viewpoint.png` of tests/gui/fixtures/archi-images/), and the one that
+ * `GHOSTED_LINE` of scene.ts names shows the grey of the text (#312).
  */
 export function ghost(style: FigureStyle): FigureStyle {
   return {

@@ -944,7 +944,8 @@ function nearestWithin<T extends { readonly at: Point }>(
  * Whether a bendpoint moved to a point straightens the line between its neighbours, so that it
  * goes (GEF's BendpointEditPolicy): the point lies within the box of the neighbours widened by the
  * tolerance, and as close to the line between them, unless the neighbours line up horizontally
- * or vertically, when the box decides alone. The tolerance is 7 pixels, in model units.
+ * or vertically, when the box decides alone. The tolerance is 7 pixels, in model units; the source
+ * of that value was not recorded (#312).
  */
 export function straightens(before: Point, after: Point, at: Point, tolerance: number): boolean {
   const inBox =
