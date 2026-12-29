@@ -216,7 +216,7 @@ Limits:
 <!-- Review rules. Keep two or three, specific to this repository. -->
 - Treat committed secrets, tokens, or personal data (also in fixtures and tests) as P0.
 - Treat a generated file that does not match its source (`pnpm generate:check`) as P1.
-- Treat a job in `.github/workflows/ci.yml` that can be skipped without the collecting job `CI result` catching it as P1.
+- Treat a job in `.github/workflows/ci.yml` that can be skipped without the collecting job `CI result` catching it as P1. The one exception is `announce-daily-run`, which announces how the daily run ended and checks nothing; `scripts/lib/ci-workflow.test.mjs` holds it.
 
 ## Changes to Trilibre
 
