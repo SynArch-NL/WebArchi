@@ -342,6 +342,11 @@ export interface DiagramOptions {
    * scene from outside lacks some of it, so that what is left of the user's selection is kept.
    */
   readonly onSelectionChange?: (selection: Selection, kept: boolean) => void;
+  /**
+   * Called when the user chose what is selected already, with a press or a marquee: nothing changes here,
+   * but the user may have selected something outside the diagram since.
+   */
+  readonly onChosenAgain?: (selection: Selection) => void;
   /** Called when a creation gesture ended, in the create mode. */
   readonly onCreate?: (creation: Creation) => void;
   /**
@@ -1331,6 +1336,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     options.onSelectionChange?.(selected, kept);
   };
 
+  /** The user chooses a selection, also the one that there is. */
+  const choose = (next: Selection) => {
+    if (sameSelection(selected, next)) {
+      options.onChosenAgain?.(selected);
+    } else {
+      changeSelection(next);
+    }
+  };
+
   /** Reports the moves by the keys so far, as one change. */
   const flushNudge = () => {
     if (nudgeTimer !== undefined) {
@@ -1697,7 +1711,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     // The selection stays for a drag of all of it; a click alone selects this one (GEF's
     // SelectEditPartTracker selects on the release), or takes it out when selecting several.
     const click = plain && wasSelected ? target.id : undefined;
-    changeSelection(
+    choose(
       click === undefined
         ? pressSelection(selected, target.id, severally ? { toggle: true } : modifiers)
         : { ids: selected.ids, primary: click },
@@ -1770,13 +1784,16 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         startPan(event, client, target);
       } else if (target !== undefined) {
         // A press selects, as in read-only mode; nothing else starts.
-        changeSelection(pressSelection(selected, target.id, modifiersOf(event)));
+        choose(pressSelection(selected, target.id, modifiersOf(event)));
       }
     } else if (mode === 'create') {
       pressToCreate(event, at);
     } else if (mode === 'connect') {
       pressToConnect(event, client, at);
-    } else if (!pressOnHandle(event, client, at)) {
+    } else if (pressOnHandle(event, client, at)) {
+      // What has the handle is selected.
+      choose(selected);
+    } else {
       pressToSelect(event, client, at, target, panning);
     }
   };
@@ -2156,11 +2173,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         showFeedback();
         const rect = rectangleBetween(origin, pointer);
         if (!isClick(rect)) {
-          changeSelection(
+          choose(
             marqueeResult(selected, marqueeSelection(scene, rect, mode === 'marquee'), modifiers),
           );
         } else if (modifiers.toggle !== true && modifiers.extend !== true) {
-          changeSelection(NO_SELECTION);
+          choose(NO_SELECTION);
         }
       },
       cancel: clearCursor,
@@ -2241,7 +2258,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         if (viewer()) {
           options.onSelect?.(tapped);
         } else {
-          changeSelection(
+          choose(
             tapped === undefined
               ? NO_SELECTION
               : pressSelection(selected, tapped.id, { toggle: selectsSeverally(event) }),

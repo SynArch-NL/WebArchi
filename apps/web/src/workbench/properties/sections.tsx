@@ -249,16 +249,16 @@ export function Documentation({
 /**
  * Shows objects in the model tree: their folders open, they are selected, and the first is scrolled
  * to. An object whose place cannot be read, such as one deleted meanwhile, is left out; when none
- * can be read, the first failure is the answer. `kept` for the linked tree, which follows what the
- * user or the app selected elsewhere, unless the user went on while the place was read (#602).
+ * can be read, the first failure is the answer. `linked` for the linked tree, which follows what the
+ * user or the app selected in a view, unless the user went on while the place was read (#602).
  */
 export function useRevealInTree(): (
   ids: string | readonly string[],
-  kept?: boolean,
+  linked?: boolean,
 ) => Promise<void> {
   const { modelId, reveal } = useWorkbench();
   const client = useQueryClient();
-  return async (ids, kept) => {
+  return async (ids, linked = false) => {
     const wentOn = movedSinceNow();
     const all = typeof ids === 'string' ? [ids] : ids;
     const reads = await Promise.allSettled(
@@ -270,8 +270,8 @@ export function useRevealInTree(): (
     });
     const [first, ...others] = found;
     if (first !== undefined) {
-      if (kept !== true || !wentOn()) {
-        reveal(first.id, first.path, others, kept);
+      if (!linked || !wentOn()) {
+        reveal(first.id, first.path, others, linked ? 'linked' : false);
       }
       return;
     }
