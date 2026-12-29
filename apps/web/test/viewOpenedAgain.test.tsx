@@ -727,6 +727,22 @@ describe('a view opened again after an edit elsewhere (#587)', () => {
     await dragIsStored(stored, FIRST, SERVICES);
   });
 
+  it('waits for one that waits itself, behind a drop that reads its relationships', async () => {
+    const stored = await openView();
+    stored.relate('r1', '1202', '1214', 'AssociationRelationship');
+    const relations = stored.holdRelations();
+    drop('1202', OUTSIDE);
+    makeElement();
+    await closeView();
+    await startOpening();
+    await staysLoading();
+    expect(stored.sent).toEqual([]);
+    relations.open();
+    await isShown();
+    expect(types(stored)).toEqual(['addComponents', 'createElement']);
+    await dragIsStored(stored, FIRST, SERVICES);
+  });
+
   it('is read for the first time until it has what is under way', async () => {
     const stored = await openView();
     await closeView();
