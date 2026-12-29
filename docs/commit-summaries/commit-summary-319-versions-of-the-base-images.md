@@ -18,7 +18,7 @@ No part of Archi is ported.
 ## PostgreSQL's data
 
 - **The pin is what the tag gives:** `16-alpine` and `16.16-alpine` had the same digest on 2026-12-29. A host that downloaded an earlier 16 goes to 16.16 with its next update.
-- **A minor version needs no migration.** The notes of 16.16 ask to rebuild btree indexes on `bpchar` columns without a length, GIN indexes, and `gist_trgm_ops` indexes. Trilibre's SQL at `fd524bf` makes btree and hash indexes only, and none on such a column.
+- **A minor version needs no migration.** The notes of 16.16 ask to rebuild btree indexes on `bpchar` columns without a length, GIN indexes, `gist_trgm_ops` indexes, and the index of a TOAST table after a `REINDEX CONCURRENTLY`. Trilibre's SQL at `fd524bf` makes btree and hash indexes only, and none on such a column; OneDB has TOAST tables, but nothing in Trilibre or here runs that command.
 - **The order of texts stays:** the compose files give `initdb` no options, so the database has the C library's collation, PostgreSQL 16's default. In an Alpine image that library is musl, whose `strcoll` is `strcmp`. Trilibre's SQL names no collation. This was read in the sources, not in a running database.
 
 ## Validation

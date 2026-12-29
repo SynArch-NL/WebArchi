@@ -99,21 +99,31 @@ describe('what counts as naming an image', () => {
         'COPY --from=0 /a /b',
         'COPY --chown=1:1 --from=busybox:1 /a /b',
         'RUN --mount=type=bind,from=alpine:3,target=/x true',
+        'RUN --mount=from=alpine:4,target=/x true',
         'FROM scratch',
         'FROM ${BASE}',
       ),
-    ).toEqual(['1 docker/dockerfile:1', '3 node:24', '7 busybox:1', '8 alpine:3', '10 ${BASE}']);
+    ).toEqual([
+      '1 docker/dockerfile:1',
+      '3 node:24',
+      '7 busybox:1',
+      '8 alpine:3',
+      '9 alpine:4',
+      '11 ${BASE}',
+    ]);
   });
 
-  it('is the image of a service in a compose file, but not the one that a stack builds', () => {
+  it('is the image of a service and of a build context in a compose file, but not what a stack builds', () => {
     expect(
       named(
         'infra/docker/docker-compose.new.yml',
         '    image: postgres:16-alpine # the database',
         '    image: webarchi-healthydata:${HEALTHYDATA_REVISION:?start it}',
         '    # image: node:24',
+        '        tools: docker-image://alpine:3',
+        '        # tools: docker-image://alpine:3',
       ),
-    ).toEqual(['1 postgres:16-alpine']);
+    ).toEqual(['1 postgres:16-alpine', '4 alpine:3']);
     expect(named('compose.yaml', 'image: nginx')).toEqual(['1 nginx']);
     expect(named('docs/testing.md', 'image: nginx')).toEqual([]);
   });
@@ -461,8 +471,8 @@ describe('the check', () => {
 
 describe('scripts/base-images.mjs', () => {
   /**
-   * Runs the command on this repository, with a registry of the test and on a day of its own. The
-   * update is not run, as it writes.
+   * Runs the command on this repository, with a registry that gives no answer, so that the update
+   * writes nothing, and on a day of its own.
    * @param {string[]} args
    * @param {{ days?: number, env?: Record<string, string> }} [options]
    */
@@ -498,6 +508,16 @@ describe('scripts/base-images.mjs', () => {
     expect(out).toContain('error: nginx: not compared');
     expect(out).toContain('error: Run "pnpm images:update"');
     expect(status).toBe(1);
+  });
+
+  it('ends with 1 when the update writes nothing, and when the check cannot be made', () => {
+    const update = run(['update']);
+    expect(update.out).toContain('error: Nothing is written: the registry gave no answer');
+    expect(update.status).toBe(1);
+    // The day of the last update is still to come.
+    const check = run(['check'], { days: -1 });
+    expect(check.out).toContain(`error: ${STATE_FILE} has no day of the last update`);
+    expect(check.status).toBe(1);
   });
 
   it('refuses another command', () => {

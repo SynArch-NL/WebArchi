@@ -81,7 +81,7 @@ function inDockerfile(lines) {
       [];
     const from = line.trimStart().startsWith('#')
       ? []
-      : [...line.matchAll(/[\s,-]from=([^\s,]+)/gi)].map(([, name = '']) => name);
+      : [...line.matchAll(/[\s,=-]from=([^\s,]+)/gi)].map(([, name = '']) => name);
     const found = [...(image === undefined ? [] : [image]), ...from].filter(
       (name) => !stages.has(name.toLowerCase()) && !/^\d+$/.test(name),
     );
@@ -108,7 +108,8 @@ function byLine(pattern) {
 /** How each kind of file names its images. */
 const READERS = /** @type {[RegExp, (lines: string[]) => [number, string][]][]} */ ([
   [/dockerfile[^/]*$/i, inDockerfile],
-  [/compose[^/]*\.ya?ml$/i, byLine(/^\s*image:\s*(\S+)/)],
+  // The image of a service, or one that a build gets as a context.
+  [/compose[^/]*\.ya?ml$/i, byLine(/^\s*(?:image:\s*|[^#\s].*docker-image:\/\/)(\S+)/)],
   // The script that reads a CA's volume does so with an image of the compose files.
   [/^scripts\/lib\/pki\.mjs$/, byLine(/'(smallstep\/[^']+)'/)],
 ]);

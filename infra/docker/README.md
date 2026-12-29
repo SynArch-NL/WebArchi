@@ -140,11 +140,12 @@ docker compose -p webarchi-smoke -f infra/docker/docker-compose.test.yml exec -T
 # the demo: pnpm stack:demo:update, both without a session on their host):
 pnpm stack:session pnpm stack:preview:update -- --new-secret session-key
 
-# The CA's provisioner password, from the CA's volume, running or stopped (the image of
-# ca.Dockerfile; <project> is webarchi-preview, webarchi-production or webarchi-demo, <stack>
-# preview, production or demo). It prints nothing.
+# The CA's provisioner password, from the CA's volume, running or stopped, with the image of
+# ca.Dockerfile. Run it in the repository's root; <project> is webarchi-preview,
+# webarchi-production or webarchi-demo, <stack> preview, production or demo. It prints nothing.
 (umask 077; docker run --rm --network none --volume <project>_ca_data:/home/step:ro \
-  --entrypoint cat smallstep/step-ca:0.30.2 /home/step/secrets/password > .cache/<stack>-ca-password)
+  --entrypoint cat "$(sed -n 's/^FROM //p' infra/docker/ca.Dockerfile)" \
+  /home/step/secrets/password > .cache/<stack>-ca-password)
 
 # After --new-secret postgres-password: the new value, which PostgreSQL has in its environment,
 # into the volume too, over the local socket of the running PostgreSQL.
@@ -483,11 +484,13 @@ Every image that a Dockerfile or a compose file of the stacks names is a full ve
 **To update the images,** on the branch of an issue:
 
 1. `pnpm images:update` writes the newest pin of every image in every place that names it, and the day in `infra/docker/base-images.json`. When Docker Hub gives no answer for one of them, it writes nothing.
-2. Read the release notes of a new PostgreSQL version: a minor one needs no migration, but can ask for a `REINDEX` of some kinds of indexes. OneDB has btree and hash indexes.
-3. Run `pnpm check` and the smoke suite, which builds on the new images. After a change of step-cli or lego, try the renewal by hand as well ("Testing renewal" above), which no suite reaches.
+2. Read the release notes of every PostgreSQL version from the old pin to the new one. A minor one needs no migration, but can ask for a `REINDEX` of some kinds of indexes. OneDB has btree and hash indexes, and those of its TOAST tables. When the notes ask for one of these, write it in the pull request and the commit summary, for whoever updates the preview, the demo, and production: after the update, `docker exec <project>-healthydata-postgres-1 psql -X -U onedb -d onedb -c 'REINDEX DATABASE onedb'`, during which nobody can store anything.
+3. Run `pnpm check` and the smoke suite, which builds on the new images. No suite reaches the renewal of a certificate, so try it by hand after a change of step-cli ("Testing renewal" above, on the smoke stack) and of lego, which only the preview has: a rehearsal with `ACME_SERVER=staging` ([docs/testing.md](../../docs/testing.md), "Preview stack").
 4. Open the pull request. A stack gets the images with its next `up` or `update`, which downloads them.
 
 **To move an image to another line or version,** such as a next major version or a newer lego, change it in `LINES` of `scripts/lib/base-images.mjs` and run `pnpm images:update`.
+
+What the check does not see: **a line that its publisher ends.** The newest version of it then stays the newest, and nothing fails. Node 24 gets fixes until April 2028 and PostgreSQL 16 until November 2028; a distribution can end before its Node.js does. Move the line before that.
 
 What the pins do not hold:
 
