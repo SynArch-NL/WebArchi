@@ -509,6 +509,70 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
       expect(id === NOTE ? noted : names.get(CONCEPT[CLIENT])).toBe('Customers');
     });
 
+    it('begins with the last of two texts that wait for another edit, also once the first is sent', async () => {
+      const answers = [gate(), gate()];
+      answer = async () => {
+        await answers[sent.length - 1]?.passed;
+        return undefined;
+      };
+      await show(shell);
+      await edit('Insured', FINGER, INSURANT);
+      await edit(TYPED, FINGER, id);
+      doubleTap(shell, pointIn(id, 60));
+      await waitFor(() => {
+        expect(editor()?.value).toBe(TYPED);
+      });
+      type(editor() ?? document.body, 'Customers');
+      tap(BACKGROUND);
+      expect(sent).toHaveLength(1);
+      answers[0]?.open();
+      await waitFor(() => {
+        expect(sent).toHaveLength(2);
+      });
+      doubleTap(shell, pointIn(id, 60));
+      await waitFor(() => {
+        expect(editor()?.value).toBe('Customers');
+      });
+      fireEvent.keyDown(editor() ?? document.body, { key: 'Escape' });
+      answers[1]?.open();
+      await expectSent({ name: 'Insured' }, first, again);
+      expect(notices()).toEqual([]);
+    });
+
+    it('stores a third text over the two before it, while no read shows either', async () => {
+      await show(shell);
+      await edit(TYPED, FINGER, id);
+      const [read, answered] = [gate(), gate()];
+      viewReads = read.passed;
+      tap(BACKGROUND);
+      await waitFor(() => {
+        expect(changes.size).toBe(1);
+      });
+      answer = async () => {
+        await answered.passed;
+        return undefined;
+      };
+      for (const [text, next] of [
+        [TYPED, 'Customers'],
+        ['Customers', 'Our customers'],
+      ] as const) {
+        doubleTap(shell, pointIn(id, 60));
+        await waitFor(() => {
+          expect(editor()?.value).toBe(text);
+        });
+        type(editor() ?? document.body, next);
+      }
+      tap(BACKGROUND);
+      answered.open();
+      await waitFor(() => {
+        expect(sent).toHaveLength(3);
+      });
+      read.open();
+      await expectSent(first, again, { target: again.target });
+      expect(notices()).toEqual([]);
+      expect(id === NOTE ? noted : names.get(CONCEPT[CLIENT])).toBe('Our customers');
+    });
+
     it('begins with it while no read shows it, and not once an Undo took it back', async () => {
       await show(shell);
       await edit(TYPED, FINGER, id);

@@ -14,7 +14,7 @@ export type TextOf = Pick<LabelEdit, 'field'> & {
 interface OwnText {
   readonly text: string;
   /** The edit that gives it; without one it is not handed over yet: it waits for a read, or its turn. */
-  readonly edit?: object;
+  edit?: object;
   /** When that edit was answered, in the order of events that the reads share. */
   answeredAt?: number;
 }
@@ -33,62 +33,77 @@ const textsOf = (operation: Operation): (readonly [string, string])[] =>
   );
 
 export class OwnTexts {
-  private readonly texts = new Map<string, OwnText>();
+  /** Those of each object in the order in which the user asked for them. */
+  private readonly texts = new Map<string, readonly OwnText[]>();
 
   /** Keeps a text that the user stored, until the answer ends that: its edit has ended by then. */
   asked(of: TextOf, text: string): () => void {
-    const [key, own] = [keyOf(of), { text }];
-    this.texts.set(key, own);
+    const [key, own]: [string, OwnText] = [keyOf(of), { text }];
+    this.texts.set(key, [...this.kept(key), own]);
     return () => {
-      // The one of its edit, or a later one of the same object, stays.
-      if (this.texts.get(key) === own) {
-        this.texts.delete(key);
-      }
+      // Once it is handed over, its edit says how long it counts.
+      this.drop((each) => each === own && each.edit === undefined);
     };
   }
 
-  /** Keeps the texts of an edit handed over. */
+  /** Keeps the texts of an edit handed over, each before those that the user asked for after it. */
   handedOver(edit: object, operation: Operation): void {
     for (const [key, text] of textsOf(operation)) {
-      this.texts.set(key, { text, edit });
+      const kept = this.kept(key);
+      const asked = kept.find((own) => own.edit === undefined && own.text === text);
+      if (asked === undefined) {
+        const handed = kept.filter((own) => own.edit !== undefined);
+        const waiting = kept.filter((own) => own.edit === undefined);
+        this.texts.set(key, [...handed, { text, edit }, ...waiting]);
+      } else {
+        asked.edit = edit;
+      }
     }
   }
 
   /** The edit was made, and its answer came at `at`: a read that begins later shows its texts. */
   made(edit: object, at: number): void {
-    for (const [, own] of this.givenBy(edit)) {
-      own.answeredAt = at;
+    for (const own of [...this.texts.values()].flat()) {
+      if (own.edit === edit) {
+        own.answeredAt = at;
+      }
     }
   }
 
   /** The edit was not made, so what is stored is not what it gives. */
   notMade(edit: object): void {
-    for (const [key] of this.givenBy(edit)) {
-      this.texts.delete(key);
-    }
+    this.drop((own) => own.edit === edit);
   }
 
   /**
-   * What an own edit gives last, unless a read that began at `began`, in the order of events, holds it,
-   * or what someone else made of it since.
+   * What the own edits of a text give, the last one last, but those that a read that began at `began`, in
+   * the order of events, holds, or what someone else made of them since.
    */
-  of(text: TextOf, began: number | undefined): string | undefined {
-    const own = this.texts.get(keyOf(text));
-    const isRead = own?.answeredAt !== undefined && began !== undefined && began > own.answeredAt;
-    return isRead ? undefined : own?.text;
+  of(text: TextOf, began: number | undefined): string[] {
+    const isRead = ({ answeredAt }: OwnText) =>
+      answeredAt !== undefined && began !== undefined && began > answeredAt;
+    return this.kept(keyOf(text))
+      .filter((own) => !isRead(own))
+      .map((own) => own.text);
   }
 
   /** What is read shows those handed over, or an Undo or a Redo may have changed them. */
   forget(): void {
-    for (const [key, { edit }] of this.texts) {
-      if (edit !== undefined) {
-        this.texts.delete(key);
-      }
-    }
+    this.drop((own) => own.edit !== undefined);
   }
 
-  /** The texts of an edit but those that a later one of the same object took the place of. */
-  private givenBy(edit: object): (readonly [string, OwnText])[] {
-    return [...this.texts].filter(([, own]) => own.edit === edit);
+  private kept(key: string): readonly OwnText[] {
+    return this.texts.get(key) ?? [];
+  }
+
+  private drop(gone: (own: OwnText) => boolean): void {
+    for (const [key, kept] of this.texts) {
+      const left = kept.filter((own) => !gone(own));
+      if (left.length === 0) {
+        this.texts.delete(key);
+      } else {
+        this.texts.set(key, left);
+      }
+    }
   }
 }

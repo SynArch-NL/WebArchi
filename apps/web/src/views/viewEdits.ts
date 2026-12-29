@@ -2759,14 +2759,14 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     // A text that the user stored just before is the one to go on with, while the read of this view does
     // not show it yet (#663).
     const own = editing.ownTexts.of(asRead, viewReadStartOf(modelId, viewId, readAt));
-    const edit = own === undefined ? asRead : { ...asRead, text: own };
+    const edit = { ...asRead, text: own.at(-1) ?? asRead.text };
     // The version that the text was read at goes with the edit (ADR-0014): a change by someone
     // else before the commit conflicts, instead of being overwritten with the stale text. A
     // component's version comes with the view. A concept is read once the Undos and Redos under way are
     // stored, and its version is taken only while its name is the one that the view shows: a name that
     // someone changed since the view was read is a conflict at the commit, as for Invert Connection
-    // Direction. An own name may be read or the one before it, whose version the own edit leads on from
-    // (`OwnVersions`). A failed read shows when the edit is committed.
+    // Direction. Each own name may be read or the one before them, whose version the own edits lead on
+    // from (`OwnVersions`). A failed read shows when the edit is committed.
     const { target } = edit;
     const expected: Promise<string> =
       target.kind === 'component'
@@ -2774,7 +2774,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         : afterSteps()
             .then(() => readQuery(queries, { ...conceptQuery(modelId, target.id), staleTime: 0 }))
             .then((read) => {
-              if (read.name !== edit.text && read.name !== asRead.text) {
+              if (![asRead.text, ...own].includes(read.name)) {
                 throw new OperationFailure(409, {
                   code: 'ConflictingChange',
                   message: `${target.id} no longer has the name that the view shows`,

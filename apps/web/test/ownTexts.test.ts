@@ -16,8 +16,12 @@ const write = (content: string) =>
 const EDIT = {};
 
 describe('the texts of the own edits', () => {
-  /** What an editor begins with that a read from before every edit opens. */
-  const of = (texts: OwnTexts, text: Parameters<OwnTexts['of']>[0]) => texts.of(text, 0);
+  /** What an editor begins with that opens on a read that began then, by default before every edit. */
+  const of = (
+    texts: OwnTexts,
+    text: Parameters<OwnTexts['of']>[0],
+    began: number | undefined = 0,
+  ) => texts.of(text, began).at(-1);
 
   it('are those of each part of an edit, by their object', () => {
     const texts = new OwnTexts();
@@ -44,10 +48,10 @@ describe('the texts of the own edits', () => {
     const texts = new OwnTexts();
     const over = texts.asked(CLIENT, 'Customer');
     texts.forget();
-    expect(texts.of(CLIENT, 9)).toBe('Customer');
+    expect(of(texts, CLIENT, 9)).toBe('Customer');
     texts.handedOver(EDIT, rename('Customer'));
     over();
-    expect(texts.of(CLIENT, 9)).toBe('Customer');
+    expect(of(texts, CLIENT, 9)).toBe('Customer');
     texts.forget();
     expect(of(texts, CLIENT)).toBeUndefined();
   });
@@ -56,15 +60,32 @@ describe('the texts of the own edits', () => {
     const texts = new OwnTexts();
     texts.handedOver(EDIT, rename('Customer'));
     // Nothing read by now can hold what is not answered yet.
-    expect(texts.of(CLIENT, 9)).toBe('Customer');
+    expect(of(texts, CLIENT, 9)).toBe('Customer');
     texts.made(EDIT, 5);
-    expect(texts.of(CLIENT, undefined)).toBe('Customer');
-    expect(texts.of(CLIENT, 4)).toBe('Customer');
-    expect(texts.of(CLIENT, 6)).toBeUndefined();
+    expect(texts.of(CLIENT, undefined)).toEqual(['Customer']);
+    expect(of(texts, CLIENT, 4)).toBe('Customer');
+    expect(of(texts, CLIENT, 6)).toBeUndefined();
     // Another view may show what was read before it still.
-    expect(texts.of(CLIENT, 4)).toBe('Customer');
+    expect(of(texts, CLIENT, 4)).toBe('Customer');
     texts.handedOver({}, rename('Customers'));
-    texts.made(EDIT, 7);
-    expect(texts.of(CLIENT, 9)).toBe('Customers');
+    expect(of(texts, CLIENT, 9)).toBe('Customers');
+    expect(texts.of(CLIENT, 4)).toEqual(['Customer', 'Customers']);
+    expect(texts.of(CLIENT, 6)).toEqual(['Customers']);
+  });
+
+  it('are the last one asked for, also while an earlier one is handed over before it', () => {
+    const texts = new OwnTexts();
+    const overs = ['Customer', 'Customers'].map((text) => texts.asked(CLIENT, text));
+    // An edit of another control, whose text the editor of the view did not ask for.
+    texts.handedOver({}, rename('Buyer'));
+    texts.handedOver(EDIT, rename('Customer'));
+    expect(texts.of(CLIENT, 0)).toEqual(['Buyer', 'Customer', 'Customers']);
+    // The last one meets a conflict before it is handed over.
+    overs[1]?.();
+    expect(of(texts, CLIENT)).toBe('Customer');
+    overs[0]?.();
+    expect(of(texts, CLIENT)).toBe('Customer');
+    texts.notMade(EDIT);
+    expect(texts.of(CLIENT, 0)).toEqual(['Buyer']);
   });
 });
