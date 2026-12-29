@@ -9,6 +9,7 @@ import {
   PASSING_CODES,
   PASSING_ONCE_CODES,
   REFUSAL_CODES,
+  MadeOfView,
   ViewReads,
   historyKeeps,
   outcomeOf,
@@ -22,13 +23,13 @@ function clock() {
 
 describe('ViewReads', () => {
   it('shows the first read, whose start is not known', () => {
-    const reads = new ViewReads(clock().now);
+    const reads = new ViewReads(new MadeOfView(clock().now));
     expect(reads.readArrived(undefined)).toBe('show');
   });
 
   it('drops a read that arrives while an edit is under way, and shows the one after the answer', () => {
     const time = clock();
-    const reads = new ViewReads(time.now);
+    const reads = new ViewReads(new MadeOfView(time.now));
     const read0 = time.now();
     expect(reads.readArrived(read0)).toBe('show');
     reads.editStarted(); // drag 1 ended
@@ -50,7 +51,7 @@ describe('ViewReads', () => {
 
   it('holds a read through the preparation of an edit, before it reaches the queue', () => {
     const time = clock();
-    const reads = new ViewReads(time.now);
+    const reads = new ViewReads(new MadeOfView(time.now));
     reads.editStarted(); // the gesture ended; ARM's question is open
     time.tick();
     expect(reads.readArrived(time.now())).toBe('drop');
@@ -62,7 +63,7 @@ describe('ViewReads', () => {
 
   it('asks for a read again when one was dropped and the edits are done without a new one', () => {
     const time = clock();
-    const reads = new ViewReads(time.now);
+    const reads = new ViewReads(new MadeOfView(time.now));
     reads.editStarted();
     time.tick();
     expect(reads.readArrived(time.now())).toBe('drop');
@@ -76,7 +77,7 @@ describe('ViewReads', () => {
 
   it('a refusal after a stored edit counts as an answer: the read before it is not shown', () => {
     const time = clock();
-    const reads = new ViewReads(time.now);
+    const reads = new ViewReads(new MadeOfView(time.now));
     reads.editStarted(); // edit 1
     time.tick();
     const readAfterFirst = time.now();
@@ -93,7 +94,7 @@ describe('ViewReads', () => {
 
   it('a dropped edit is no answer: a read from before the refusal stays stale, one after it shows', () => {
     const time = clock();
-    const reads = new ViewReads(time.now);
+    const reads = new ViewReads(new MadeOfView(time.now));
     reads.editStarted(); // edit 1, refused below
     reads.editStarted(); // edit 2, waiting behind it
     time.tick();
@@ -108,7 +109,7 @@ describe('ViewReads', () => {
 
   it('blocks the view after an outcome that is not known until a read from after it is shown', () => {
     const time = clock();
-    const reads = new ViewReads(time.now);
+    const reads = new ViewReads(new MadeOfView(time.now));
     reads.editStarted();
     time.tick();
     const tooEarly = time.now();
@@ -131,7 +132,7 @@ describe('ViewReads', () => {
 
   it('knows whether a read shows all that the edits left, for a view that opens (#587, #599)', () => {
     const time = clock();
-    const reads = new ViewReads(time.now);
+    const reads = new ViewReads(new MadeOfView(time.now));
     const read = time.now();
     expect(reads.shows(read)).toBe(true);
     reads.editStarted();
@@ -146,8 +147,11 @@ describe('ViewReads', () => {
 
   it('counts what every view shares, and leaves the edits of another view out (#599)', () => {
     const time = clock();
-    const every = new ViewReads(time.now);
-    const [one, other] = [new ViewReads(time.now, every), new ViewReads(time.now, every)];
+    const every = new MadeOfView(time.now);
+    const [one, other] = [
+      new ViewReads(new MadeOfView(time.now, every)),
+      new ViewReads(new MadeOfView(time.now, every)),
+    ];
     const read = time.now();
     time.tick();
     one.editStarted();
@@ -167,8 +171,11 @@ describe('ViewReads', () => {
 
   it('is blocked by itself alone, until a read from after what every view shares (#599)', () => {
     const time = clock();
-    const every = new ViewReads(time.now);
-    const [one, other] = [new ViewReads(time.now, every), new ViewReads(time.now, every)];
+    const every = new MadeOfView(time.now);
+    const [one, other] = [
+      new ViewReads(new MadeOfView(time.now, every)),
+      new ViewReads(new MadeOfView(time.now, every)),
+    ];
     const read = time.now();
     time.tick();
     every.editStarted();
@@ -183,9 +190,29 @@ describe('ViewReads', () => {
     expect(one.isBlocked()).toBe(false);
   });
 
+  it('is not blocked by another editor of the view, whose edits it counts (#599)', () => {
+    const time = clock();
+    const made = new MadeOfView(time.now);
+    const [closed, open] = [new ViewReads(made), new ViewReads(made)];
+    const read = time.now();
+    closed.editStarted();
+    expect(open.edits()).toBe(1);
+    time.tick();
+    expect(open.readArrived(read)).toBe('drop');
+    closed.editEnded('unknown');
+    expect(closed.isBlocked()).toBe(true);
+    expect(open.isBlocked()).toBe(false);
+    // The one that is gone asks for the read that the other dropped.
+    expect(closed.needsRead()).toBe(true);
+    expect(open.readArrived(read)).toBe('drop');
+    time.tick();
+    expect(open.readArrived(time.now())).toBe('show');
+    expect(closed.needsRead()).toBe(false);
+  });
+
   it('a view that the edit itself deleted ends the recovery', () => {
     const time = clock();
-    const reads = new ViewReads(time.now);
+    const reads = new ViewReads(new MadeOfView(time.now));
     reads.editStarted();
     reads.editEnded('unknown');
     expect(reads.readFailed(404)).toBe('gone');

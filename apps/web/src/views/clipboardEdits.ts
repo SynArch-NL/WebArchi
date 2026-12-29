@@ -105,7 +105,7 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
       // The copy waits for the edits asked for before the cut, which then takes its place after
       // them: the copy does not wait for the cut itself.
       const copied = copy();
-      const place = placeInOrder();
+      const place = placeInOrder({ takesAway: true });
       try {
         if (!(await copied)) {
           return;

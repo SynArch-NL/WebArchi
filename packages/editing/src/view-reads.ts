@@ -155,51 +155,82 @@ export function outcomeOf(error: unknown): Extract<EditOutcome, 'refused' | 'unk
 }
 
 /**
- * The reads of one view against its own edits. The editor tells it when an edit of the view
- * starts (its gesture ended with a change, or an action asked for it) and how it ended, and asks
- * what to do with a read, by the time the read began. The times are one order of events: numbers
- * that grow from one event to the next, from a counter or a clock, so that a read that began
- * before an answer has the smaller one; with a clock whose resolution could give both the same
- * number, the caller counts instead.
+ * What was made of a view and what of it was answered, which its reads have to show. The editor tells
+ * it when an edit of the view starts (its gesture ended with a change, or an action asked for it) and
+ * how it ended. The times are one order of events: numbers that grow from one event to the next, from a
+ * counter or a clock, so that a read that began before an answer has the smaller one; with a clock whose
+ * resolution could give both the same number, the caller counts instead.
  *
  * It belongs to the view of the model, not to the editor that shows it (#587, #599): the editing of
  * the model keeps it while the view is closed, so that the edits of an editor that is gone count for
  * the next one. What counts for every view, open or not, is told to one that they share (`every`).
  */
-export class ViewReads {
+export class MadeOfView {
   private readonly now: () => number;
-  private readonly every: ViewReads | undefined;
-  /** The edits of the view under way: from the end of the gesture until the answer. */
+  private readonly every: MadeOfView | undefined;
+  /** The edits under way: from the end of the gesture until the answer. */
   private pending = 0;
   /** When the last edit that may have changed the model was answered. */
   private lastAnswerAt = Number.NEGATIVE_INFINITY;
-  /** Set at an outcome that is not known, until a read from after it is shown or the view is gone. */
-  private blockedSince: number | undefined;
   /** Whether a read was dropped since the last one shown. */
-  private missed = false;
+  missed = false;
 
   /** `every` holds what counts for this view as for every other one: an undo or redo (#566). */
-  constructor(now: () => number = () => performance.now(), every?: ViewReads) {
+  constructor(now: () => number = () => performance.now(), every?: MadeOfView) {
     this.now = now;
     this.every = every;
   }
 
-  /** An edit of the view starts: its gesture ended with a change, or an action asked for it. */
+  /** An edit starts: its gesture ended with a change, or an action asked for it. */
   editStarted(): void {
     this.pending += 1;
   }
 
   /**
-   * An edit of the view ended. `answeredAt` is when its answer came, in the order of events,
-   * before the reads that the answer set off began; without it, now. A dropped edit never reached
-   * the app-api.
+   * An edit ended. `answeredAt` is when its answer came, in the order of events, before the reads that
+   * the answer set off began; without it, now. A dropped edit never reached the app-api.
    */
   editEnded(outcome: EditOutcome, answeredAt?: number): void {
     this.pending = Math.max(0, this.pending - 1);
-    if (outcome === 'dropped') {
-      return;
+    if (outcome !== 'dropped') {
+      this.lastAnswerAt = Math.max(this.lastAnswerAt, answeredAt ?? this.now());
     }
-    this.lastAnswerAt = Math.max(this.lastAnswerAt, answeredAt ?? this.now());
+  }
+
+  /** The number of edits under way, with what counts for every view. */
+  edits(): number {
+    return this.pending + (this.every?.edits() ?? 0);
+  }
+
+  /** When the last of them was answered, with what counts for every view. */
+  answeredLast(): number {
+    return Math.max(this.lastAnswerAt, this.every?.answeredLast() ?? Number.NEGATIVE_INFINITY);
+  }
+}
+
+/**
+ * The reads of one editor of a view against what was made of the view (`MadeOfView`). The editor asks
+ * what to do with a read, by the time the read began. Whether the view takes no change, after an outcome
+ * that is not known, is the editor's own: it stands with the engine that shows the edit, and says nothing
+ * of an editor that was opened after it.
+ */
+export class ViewReads {
+  private readonly made: MadeOfView;
+  /** Set at an outcome that is not known, until a read from after it is shown or the view is gone. */
+  private blockedSince: number | undefined;
+
+  constructor(made: MadeOfView) {
+    this.made = made;
+  }
+
+  /** An edit of this editor starts. */
+  editStarted(): void {
+    this.made.editStarted();
+  }
+
+  /** An edit of this editor ended (`MadeOfView.editEnded`). */
+  editEnded(outcome: EditOutcome, answeredAt?: number): void {
+    this.made.editEnded(outcome, answeredAt);
     if (outcome === 'unknown') {
       this.block();
     }
@@ -207,12 +238,12 @@ export class ViewReads {
 
   /** The view takes no change until it shows a read that began after what was answered so far. */
   block(): void {
-    this.blockedSince = this.answeredLast();
+    this.blockedSince = this.made.answeredLast();
   }
 
   /** The number of edits of the view under way, with what counts for every view. */
   edits(): number {
-    return this.pending + (this.every?.edits() ?? 0);
+    return this.made.edits();
   }
 
   /**
@@ -220,7 +251,7 @@ export class ViewReads {
    * way, and it began after the last answer. A read whose start is not known counts as begun now.
    */
   shows(startedAt: number | undefined): boolean {
-    return this.edits() === 0 && (startedAt === undefined || startedAt >= this.answeredLast());
+    return this.edits() === 0 && (startedAt === undefined || startedAt >= this.made.answeredLast());
   }
 
   /**
@@ -229,10 +260,10 @@ export class ViewReads {
    */
   readArrived(startedAt: number | undefined): ReadDecision {
     if (!this.shows(startedAt)) {
-      this.missed = true;
+      this.made.missed = true;
       return 'drop';
     }
-    this.missed = false;
+    this.made.missed = false;
     this.blockedSince = undefined;
     return 'show';
   }
@@ -267,10 +298,6 @@ export class ViewReads {
    * edits are done, so no read may follow by itself (an edit that changed nothing asks for none).
    */
   needsRead(): boolean {
-    return this.edits() === 0 && this.missed;
-  }
-
-  private answeredLast(): number {
-    return Math.max(this.lastAnswerAt, this.every?.answeredLast() ?? Number.NEGATIVE_INFINITY);
+    return this.edits() === 0 && this.made.missed;
   }
 }

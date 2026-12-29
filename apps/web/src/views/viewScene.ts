@@ -25,7 +25,7 @@ import {
   type SceneView,
   type ViewInput,
 } from '@webarchi/notation';
-import type { ViewReads } from '@webarchi/editing';
+import { ViewReads } from '@webarchi/editing';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
@@ -112,14 +112,18 @@ export function readIfMissed(
 
 /**
  * Whether a view that opens has a read to start from (ADR-0014, #587, #599): one that shows all that the
- * edits of the view and the Undos and Redos left, whoever made them before the view opened (`ViewReads`).
+ * edits of the view and the Undos and Redos left, whoever made them before the view opened (`MadeOfView`).
  * Until then the view is still loading: nothing is made on a scene that an edit has left behind, and none
  * of these edits has to be known to it. Once it shows, `useViewEdits` weighs each read; `startLater` tells
  * that it does not show after all, as an edit from before it opened was handed over meanwhile.
  */
-function useStarted(modelId: string, viewId: string, content: UseQueryResult<ViewContent>) {
+function useStarted(
+  modelId: string,
+  viewId: string,
+  content: UseQueryResult<ViewContent>,
+  reads: ViewReads,
+) {
   const queries = useQueryClient();
-  const reads = useEditingActions().viewReads(viewId);
   const [started, setStarted] = useState(false);
   const { data, dataUpdatedAt } = content;
   const began = viewReadStartOf(modelId, viewId, dataUpdatedAt);
@@ -145,12 +149,14 @@ function useStarted(modelId: string, viewId: string, content: UseQueryResult<Vie
 
 /**
  * A view of a model, read, with what its drawing needs: the read of the view and of the model,
- * its concepts and the views that it refers to by ID, whether it has a read to start from
- * (`started`, `startLater`), and the scene, once everything it waits for is there.
+ * its concepts and the views that it refers to by ID, its reads against its edits (`reads`), whether it
+ * has a read to start from (`started`, `startLater`), and the scene, once everything it waits for is there.
  */
 export function useViewScene(modelId: string, viewId: string) {
   const content = useQuery(viewQuery(modelId, viewId));
-  const { started, startLater } = useStarted(modelId, viewId, content);
+  const { madeOfView } = useEditingActions();
+  const [reads] = useState(() => new ViewReads(madeOfView(viewId)));
+  const { started, startLater } = useStarted(modelId, viewId, content, reads);
   const model = useQuery(modelQuery(modelId));
   const concepts = useMemo(() => conceptsOf(content.data), [content.data]);
   const views = useMemo(() => viewsOf(content.data), [content.data]);
@@ -192,7 +198,7 @@ export function useViewScene(modelId: string, viewId: string) {
           ),
     [content.data, concepts, images, views, arm, fillColours, started, keepScene],
   );
-  return { content, started, startLater, model, concepts, views, scene };
+  return { content, reads, started, startLater, model, concepts, views, scene };
 }
 
 /** A view of a model as `useViewScene` reads it. */

@@ -3,7 +3,7 @@
 // open views show the Undos and Redos is in `afterUndo.test.tsx`, and a view that opens meanwhile in
 // `viewOpenedAgain.test.tsx` and `unseenQuestions.test.tsx`.
 
-import { ViewReads, type EditOutcome } from '@webarchi/editing';
+import { MadeOfView, ViewReads, type EditOutcome } from '@webarchi/editing';
 import type { Scene } from '@webarchi/notation';
 import { describe, expect, it } from 'vitest';
 
@@ -41,7 +41,7 @@ describe('the views that follow an Undo or a Redo (#566, #599)', () => {
   /** The steps, what the reads of every view share, and what each view heard, in its order. */
   const start = () => {
     let at = 0;
-    const everyView = new ViewReads(() => (at += 1));
+    const everyView = new MadeOfView(() => (at += 1));
     const heard: string[] = [];
     const view = (name: string): HistoryView => ({
       group: `view:${name}`,
@@ -55,7 +55,8 @@ describe('the views that follow an Undo or a Redo (#566, #599)', () => {
         };
       },
     });
-    return { steps: new HistorySteps(() => undefined, everyView), everyView, heard, view };
+    const steps = new HistorySteps(() => undefined, everyView);
+    return { steps, reads: new ViewReads(everyView), heard, view };
   };
 
   it('are those that are open as it is asked for, and those that open before it ended', () => {
@@ -77,41 +78,41 @@ describe('the views that follow an Undo or a Redo (#566, #599)', () => {
   });
 
   it('show no read from when it is handed over until one that began after its answer', () => {
-    const { steps, everyView } = start();
+    const { steps, reads } = start();
     const step = steps.asked();
     // It waits for its turn: nothing of it is stored.
-    expect(everyView.shows(0)).toBe(true);
+    expect(reads.shows(0)).toBe(true);
     step.expect(undefined);
-    expect(everyView.shows(0)).toBe(false);
+    expect(reads.shows(0)).toBe(false);
     step.end('stored', 5);
-    expect(everyView.shows(4)).toBe(false);
-    expect(everyView.shows(5)).toBe(true);
+    expect(reads.shows(4)).toBe(false);
+    expect(reads.shows(5)).toBe(true);
   });
 
   it.each(['refused', 'dropped'] as const)(
     'show what was read before one that is %s',
     (outcome) => {
-      const { steps, everyView } = start();
+      const { steps, reads } = start();
       const step = steps.asked();
       step.expect(undefined);
       step.end(outcome, 5);
-      expect(everyView.shows(0)).toBe(true);
+      expect(reads.shows(0)).toBe(true);
     },
   );
 
   it('wait for a read after one that may have been stored, and are not frozen by it', () => {
-    const { steps, everyView } = start();
+    const { steps, reads } = start();
     const step = steps.asked();
     step.expect(undefined);
     step.end('unknown', 5);
-    expect(everyView.shows(4)).toBe(false);
-    expect(everyView.isBlocked()).toBe(false);
+    expect(reads.shows(4)).toBe(false);
+    expect(reads.isBlocked()).toBe(false);
   });
 
   it('count one that ends before it is handed over for nothing', () => {
-    const { steps, everyView } = start();
+    const { steps, reads } = start();
     steps.asked().end('dropped');
-    expect(everyView.edits()).toBe(0);
-    expect(everyView.shows(0)).toBe(true);
+    expect(reads.edits()).toBe(0);
+    expect(reads.shows(0)).toBe(true);
   });
 });

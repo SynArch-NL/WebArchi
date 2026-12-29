@@ -55,7 +55,7 @@ import {
   expectations,
   mayBringObjects,
   OwnVersions,
-  ViewReads,
+  MadeOfView,
   outcomeOf,
   READ_KINDS,
   readsChangedBy,
@@ -241,11 +241,11 @@ export interface EditingActions {
    */
   readonly lastAnswerAt: (group: string) => number | undefined;
   /**
-   * The reads of a view against its edits, and against the Undos and Redos of the model: the same for
-   * every editor of the view while the model is open, in either shell, so that one that opens starts
-   * from what the edits of the one before leave (#587, #599).
+   * What was made of a view, with the Undos and Redos of the model: the same for every editor of the view
+   * while the model is open, in either shell, so that one that opens starts from what the edits of the one
+   * before leave (#587, #599).
    */
-  readonly viewReads: (viewId: string) => ViewReads;
+  readonly madeOfView: (viewId: string) => MadeOfView;
   /**
    * Undoes the edit asked for last that is not undone yet: at once when the command stack has it, and
    * in its turn behind it while it still waits in a view (`AskedOrder`). `redo` redoes the last undone
@@ -967,12 +967,12 @@ export function EditingProvider({
       }
     };
     /** What counts for the reads of every view: the Undos and Redos. */
-    const everyView = new ViewReads(nextEventSequence);
-    const readsOfViews = new Map<string, ViewReads>();
-    const viewReads = (viewId: string): ViewReads => {
-      const reads = readsOfViews.get(viewId) ?? new ViewReads(nextEventSequence, everyView);
-      readsOfViews.set(viewId, reads);
-      return reads;
+    const everyView = new MadeOfView(nextEventSequence);
+    const madeOfViews = new Map<string, MadeOfView>();
+    const madeOfView = (viewId: string): MadeOfView => {
+      const made = madeOfViews.get(viewId) ?? new MadeOfView(nextEventSequence, everyView);
+      madeOfViews.set(viewId, made);
+      return made;
     };
     /** The Undos and Redos, as the open views follow them (#566). */
     const steps = new HistorySteps(dropWaiting, everyView);
@@ -1016,7 +1016,7 @@ export function EditingProvider({
       rest,
       queue,
       askStep,
-      viewReads,
+      madeOfView,
       follow: (view: HistoryView) => steps.open(view),
       stepUnread: () => stepped,
       versionsRead,
@@ -1497,7 +1497,7 @@ export function EditingProvider({
       dryRun: check,
       takeDropped,
       lastAnswerAt,
-      viewReads: life.viewReads,
+      madeOfView: life.madeOfView,
       undo,
       redo,
       queueBehind,
