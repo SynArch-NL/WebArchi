@@ -18,6 +18,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { closeFindReplace } from '../src/model/findReplace.ts';
 import { painterSourceOf, setPainterSource } from '../src/views/formatPainter.ts';
 import * as fixtures from './fixtures/archisurance.ts';
+import { gate } from './gate.ts';
 import {
   AFTER,
   BEFORE,
@@ -36,6 +37,7 @@ import {
   HOLDING,
   holdStaleReads,
   host,
+  nextTask,
   openAgain,
   openView,
   point,
@@ -167,6 +169,36 @@ const paint = (id: string) => {
   click(id);
   fireEvent.click(palette.getByRole('button', { name: /^Select/ }));
 };
+/**
+ * Two Undos at once: of a format, which the view does not show, and of the drag of the third object out of
+ * its group before that. The gate that this gives has the first refused for a reason that passes, so that
+ * it stays in the history, and the second, which the view shows, has nothing to do (#567).
+ */
+const undoWithNothingToDo = async (stored: StoredView) => {
+  const place = drawnPlace(THIRD);
+  await storedAndRead(stored, () => {
+    drag(THIRD, 700, 0);
+  });
+  await storedAndRead(stored, await lineWidth());
+  const refusal = gate();
+  server.use(
+    http.post(
+      '*/api/models/:modelId/operations',
+      async () => {
+        await refusal.passed;
+        return HttpResponse.json(
+          { code: 'WritesDisabled', message: 'The storage takes no changes now' },
+          { status: 503 },
+        );
+      },
+      { once: true },
+    ),
+  );
+  undo();
+  undo();
+  expect(drawnPlace(THIRD)).toEqual(place);
+  return refusal;
+};
 
 /** An own edit that changes where an object is, and what is there before and after it. */
 interface Kind {
@@ -227,6 +259,31 @@ const kinds: readonly Kind[] = [
     before: SERVICES,
     after: SERVICES,
   },
+];
+
+/** How an edit that is under way does not come into the history, and the status of its answer. */
+const notKept: readonly (readonly [string, (stored: StoredView) => void, number])[] = [
+  [
+    'refused',
+    (stored) => {
+      stored.refuse('setFormat');
+    },
+    409,
+  ],
+  [
+    'made without a change',
+    (stored) => {
+      stored.leaveUnchanged('setFormat');
+    },
+    200,
+  ],
+  [
+    'stored without its answer',
+    (stored) => {
+      stored.loseAnswer('setFormat');
+    },
+    0,
+  ],
 ];
 
 describe('a drag right after an Undo or a Redo (#566)', () => {
@@ -420,52 +477,40 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     expect(stored.containerOf(THIRD)).toBe(SERVICES);
   });
 
-  it('is dropped, with a notice, when the edit before the Undo is refused, so that it undoes another', async () => {
-    const stored = await openView();
-    const place = drawnPlace(THIRD);
-    await storedAndRead(stored, () => {
-      drag(THIRD, 700, 0);
-    });
-    const format = await formatInProperties(stored);
-    stored.refuse('setFormat');
-    const store = await format();
-    const undone = stored.holdStore('reparentComponents');
-    undo();
-    // The Undo is expected to be of the format, so the view shows the drag out of the group still.
-    expect(drawnPlace(THIRD)).toEqual({ x: place.x + 700, y: place.y });
-    const second = drawnPlace(SECOND);
-    drag(THIRD, 8, 6);
-    drag(SECOND, 8, 6);
-    store.open();
-    await screen.findByText('The 2 edits of this view after it were not done either.');
-    // It undoes the drag out of the group, and the view shows that, and neither of the two drags.
-    expect(drawnPlace(THIRD)).toEqual(place);
-    expect(drawnPlace(SECOND)).toEqual(second);
-    const onScreen = await storedUnread(stored, async () => {
+  it.each(notKept)(
+    'is stored where it was dropped when the edit that the Undo is of is %s: the Undo does nothing (#567)',
+    async (_how, isNotKept, status) => {
+      const stored = await openView();
+      const place = drawnPlace(THIRD);
+      await storedAndRead(stored, () => {
+        drag(THIRD, 700, 0);
+      });
+      const format = await formatInProperties(stored);
+      isNotKept(stored);
+      const store = await format();
+      undo();
+      // The Undo is of the format, so the drag out of the group from before it stays.
+      expect(drawnPlace(THIRD)).toEqual({ x: place.x + 700, y: place.y });
+      const second = drawnPlace(SECOND);
       drag(THIRD, 8, 6);
-      undone.open();
+      drag(SECOND, 8, 6);
+      store.open();
       await answered(stored, 4);
-    });
-    expect(stored.statuses).toEqual([200, 409, 200, 200]);
-    expect(drawnPlace(THIRD)).toEqual({ x: place.x + 8, y: place.y + 6 });
-    expect(drawnPlace(SECOND)).toEqual(second);
-    expect(types(stored)).toEqual([
-      'reparentComponents',
-      'setFormat',
-      'reparentComponents',
-      'setBounds',
-    ]);
-    expect(stored.containerOf(THIRD)).toBe(SERVICES);
-    expect(stored.placeOf(THIRD)).toEqual({ x: place.x + 8, y: place.y + 6 });
-    onScreen.open();
-  });
+      await readsSettled();
+      expect(types(stored)).toEqual(['reparentComponents', 'setFormat', 'setBounds', 'setBounds']);
+      expect(stored.statuses).toEqual([200, status, 200, 200]);
+      expect(stored.containerOf(THIRD)).toBe(LAYERED);
+      expect(stored.placeOf(THIRD)).toEqual({ x: place.x + 708, y: place.y + 6 });
+      expect(stored.placeOf(SECOND)).toEqual({ x: second.x + 8, y: second.y + 6 });
+      expect(drawnPlace(THIRD)).toEqual(stored.placeOf(THIRD));
+      // The notice of the format is all that is said.
+      expect(notices()).toHaveLength(status === 200 ? 0 : 1);
+    },
+  );
 
-  it.each([
-    ['refused', (stored: StoredView) => stored.refuse, [200, 200, 409, 200, 200, 200]],
-    ['made without a change', (stored: StoredView) => stored.leaveUnchanged, Array(6).fill(200)],
-  ] as const)(
-    'after two Undos behind a format that is %s is stored where it was dropped: both undo an edit further back than expected',
-    async (_how, answering, statuses) => {
+  it.each(notKept)(
+    'after two Undos behind a format that is %s is stored where it was dropped: the first does nothing, and the second undoes the drag before the format (#567)',
+    async (_how, isNotKept, status) => {
       const stored = await openView();
       const [third, before] = [drawnPlace(THIRD), drawnPlace(BEFORE)];
       await storedAndRead(stored, () => {
@@ -475,26 +520,74 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
         drag(THIRD, 700, 0);
       });
       const format = await formatInProperties(stored);
-      answering(stored)('setFormat');
+      isNotKept(stored);
       const store = await format();
       // The second is held, so that the drag is made while it is under way.
-      const second = stored.holdStore('setBounds');
+      const second = stored.holdStore('reparentComponents');
       undo();
       undo();
-      store.open();
-      await sent(stored, 5);
       expect(drawnPlace(THIRD)).toEqual(third);
-      expect(drawnPlace(BEFORE)).toEqual(before);
+      store.open();
+      await sent(stored, 4);
+      expect(drawnPlace(THIRD)).toEqual(third);
       drag(THIRD, 8, 6);
       second.open();
-      await answered(stored, 6);
-      expect(stored.statuses).toEqual(statuses);
+      await answered(stored, 5);
+      expect(types(stored).slice(2)).toEqual(['setFormat', 'reparentComponents', 'setBounds']);
+      expect(stored.statuses).toEqual([200, 200, status, 200, 200]);
       expect(stored.containerOf(THIRD)).toBe(SERVICES);
       expect(stored.placeOf(THIRD)).toEqual({ x: third.x + 8, y: third.y + 6 });
+      expect(stored.placeOf(BEFORE)).toEqual({ x: before.x, y: before.y + 12 });
     },
   );
 
-  it('that is under way when the Undo turns out to be of another edit ends, and nothing stays halfway it', async () => {
+  it('is dropped, with a notice, when the Undo has nothing to do, as the Undo before it was refused and may be tried again', async () => {
+    const stored = await openView();
+    const place = drawnPlace(THIRD);
+    const refusal = await undoWithNothingToDo(stored);
+    drag(THIRD, 8, 6);
+    refusal.open();
+    await screen.findByText('The edit of this view after it was not done either.');
+    expect(drawnPlace(THIRD)).toEqual({ x: place.x + 700, y: place.y });
+    await readsSettled();
+    expect(types(stored)).toEqual(['reparentComponents', 'setFormat']);
+    expect(stored.placeOf(THIRD)).toEqual({ x: place.x + 700, y: place.y });
+    // The history has both, in their order.
+    await storedAndRead(stored, undo);
+    await storedAndRead(stored, undo);
+    expect(types(stored).slice(2)).toEqual(['setFormat', 'reparentComponents']);
+    expect(drawnPlace(THIRD)).toEqual(place);
+  });
+
+  it('that is under way when the Undo turns out to have nothing to do ends, and nothing stays halfway it (#567)', async () => {
+    const stored = await openView();
+    const third = drawnPlace(THIRD);
+    const refusal = await undoWithNothingToDo(stored);
+    const [group, first] = [drawnPlace(SERVICES), drawnPlace(FIRST)];
+    const at = pointIn(SERVICES);
+    const to = { clientX: at.clientX + 100, clientY: at.clientY + 60 };
+    point('pointerdown', at);
+    point('pointermove', to);
+    await waitFor(() => {
+      expect(drawnPlace(SERVICES)).toEqual({ x: group.x + 100, y: group.y + 60 });
+    });
+    // No read puts right what stays.
+    const reads = stored.holdReads();
+    refusal.open();
+    await waitFor(() => {
+      expect(drawnPlace(THIRD)).toEqual({ x: third.x + 700, y: third.y });
+    });
+    expect(drawnPlace(SERVICES)).toEqual(group);
+    point('pointerup', to);
+    drag(FIRST, 8, 6);
+    await answered(stored, 3);
+    expect(types(stored)).toEqual(['reparentComponents', 'setFormat', 'setBounds']);
+    expect(stored.placeOf(SERVICES)).toEqual(group);
+    expect(stored.placeOf(FIRST)).toEqual({ x: first.x + 8, y: first.y + 6 });
+    reads.open();
+  });
+
+  it('that is under way when the edit of the Undo is refused goes on, and is stored', async () => {
     const stored = await openView();
     await storedAndRead(stored, () => {
       drag(THIRD, 700, 0);
@@ -503,24 +596,19 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     stored.refuse('setFormat');
     const store = await format();
     const place = drawnPlace(SERVICES);
-    const inner = drawnPlace(FIRST);
     const at = pointIn(SERVICES);
+    const to = { clientX: at.clientX + 100, clientY: at.clientY + 60 };
     point('pointerdown', at);
-    point('pointermove', { clientX: at.clientX + 100, clientY: at.clientY + 60 });
-    // Expected to be of the format, which the view does not show, so the drag goes on.
+    point('pointermove', to);
     undo();
-    expect(drawnPlace(SERVICES)).toEqual({ x: place.x + 100, y: place.y + 60 });
-    const undone = stored.holdStore('reparentComponents');
     store.open();
-    await sent(stored, 3);
-    expect(drawnPlace(SERVICES)).toEqual(place);
-    point('pointerup', { clientX: at.clientX + 100, clientY: at.clientY + 60 });
-    drag(FIRST, 8, 6);
-    undone.open();
-    await answered(stored, 4);
-    expect(types(stored).slice(2)).toEqual(['reparentComponents', 'setBounds']);
-    expect(stored.placeOf(SERVICES)).toEqual(place);
-    expect(stored.placeOf(FIRST)).toEqual({ x: inner.x + 8, y: inner.y + 6 });
+    await answered(stored, 2);
+    await screen.findByText(/^Line Width was not done/);
+    expect(drawnPlace(SERVICES)).toEqual({ x: place.x + 100, y: place.y + 60 });
+    point('pointerup', to);
+    await answered(stored, 3);
+    expect(types(stored)).toEqual(['reparentComponents', 'setFormat', 'setBounds']);
+    expect(stored.placeOf(SERVICES)).toEqual({ x: place.x + 100, y: place.y + 60 });
   });
 
   it('is stored where it was dropped when an earlier one went back with a painted format that was refused', async () => {
@@ -662,28 +750,25 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     expect(stored.placeOf(THIRD)).toEqual(place);
   });
 
-  it('that waits when the Undo of a format is asked for is dropped, with a notice, when the format is refused and the Undo is of a deletion before it', async () => {
+  it('that waits when the Undo of a format is asked for is stored when the format is refused: the Undo is not of the deletion before it', async () => {
     const stored = await openView();
-    await storedAndRead(stored, () => {
-      drag(THIRD, 700, 0);
-    });
     const place = drawnPlace(THIRD);
     const answer = stored.holdAnswer('delete');
     click(BEFORE);
     fireEvent.keyDown(host(), { key: 'Delete' });
-    await sent(stored, 2);
+    await sent(stored, 1);
     drag(THIRD, 8, 6);
     stored.refuse('setFormat');
     (await lineWidth())();
     undo();
     answer.open();
-    await screen.findByText('The edit of this view after it was not done either.');
-    await answered(stored, 4);
-    expect(types(stored)).toEqual(['reparentComponents', 'delete', 'setFormat', 'restore']);
+    await answered(stored, 3);
     await readsSettled();
-    expect(stored.placeOf(THIRD)).toEqual(place);
-    expect(drawnPlace(THIRD)).toEqual(place);
-    expect(stored.containerOf(BEFORE)).toBe(PROCESSES);
+    expect(types(stored)).toEqual(['delete', 'setFormat', 'setBounds']);
+    expect(stored.statuses).toEqual([200, 409, 200]);
+    expect(stored.placeOf(THIRD)).toEqual({ x: place.x + 8, y: place.y + 6 });
+    expect(drawnPlace(THIRD)).toEqual(stored.placeOf(THIRD));
+    expect(stored.containerOf(BEFORE)).toBeUndefined();
   });
 
   it('that waits is not overtaken by a Redo after the Undo of a format: the Redo makes the format again', async () => {
@@ -1257,12 +1342,28 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     expect(drawnPlace(THIRD)).toEqual(place);
   });
 
-  it('moves by the keys while the Undo is expected to be of another edit are dropped and counted too', async () => {
+  it('moves by the keys after an Undo that turns out to have nothing to do are dropped and counted too (#567)', async () => {
     const stored = await openView();
     const place = drawnPlace(THIRD);
-    await storedAndRead(stored, () => {
-      drag(THIRD, 700, 0);
-    });
+    const refusal = await undoWithNothingToDo(stored);
+    click(THIRD);
+    fireEvent.keyDown(host(), { key: 'ArrowRight' });
+    expect(drawnPlace(THIRD).x).toBeGreaterThan(place.x);
+    refusal.open();
+    expect(
+      await screen.findByText('The edit of this view after it was not done either.'),
+    ).toBeTruthy();
+    // They would be stored once they come to rest.
+    await keysRest();
+    await readsSettled();
+    expect(types(stored)).toEqual(['reparentComponents', 'setFormat']);
+    expect(stored.placeOf(THIRD)).toEqual({ x: place.x + 700, y: place.y });
+    expect(drawnPlace(THIRD)).toEqual(stored.placeOf(THIRD));
+  });
+
+  it('moves by the keys after an Undo are stored when the edit of the Undo is refused', async () => {
+    const stored = await openView();
+    const place = drawnPlace(THIRD);
     const format = await formatInProperties(stored);
     stored.refuse('setFormat');
     const store = await format();
@@ -1270,17 +1371,15 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     click(THIRD);
     fireEvent.keyDown(host(), { key: 'ArrowRight' });
     store.open();
-    expect(
-      await screen.findByText('The edit of this view after it was not done either.'),
-    ).toBeTruthy();
-    await keysRest();
+    await answered(stored, 2);
     await readsSettled();
-    expect(types(stored)).toEqual(['reparentComponents', 'setFormat', 'reparentComponents']);
-    expect(stored.placeOf(THIRD)).toEqual(place);
-    expect(drawnPlace(THIRD)).toEqual(place);
+    expect(types(stored)).toEqual(['setFormat', 'setBounds']);
+    expect(stored.statuses).toEqual([409, 200]);
+    expect(stored.placeOf(THIRD).x).toBeGreaterThan(place.x);
+    expect(drawnPlace(THIRD)).toEqual(stored.placeOf(THIRD));
   });
 
-  it('an Undo behind an own edit that is refused undoes the edit before that one, and the view shows it', async () => {
+  it('an Undo of an own edit that is refused does nothing, and the view shows the edit before that one still (#567)', async () => {
     const stored = await openView();
     const [first, third] = [drawnPlace(FIRST), drawnPlace(THIRD)];
     await storedAndRead(stored, () => {
@@ -1290,19 +1389,25 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     const store = stored.holdStore('setBounds');
     drag(FIRST, 20, 10);
     await sent(stored, 2);
-    // Expected to be of the drag under way.
     undo();
     expect(drawnPlace(FIRST)).toEqual(first);
-    const undone = stored.holdAnswer('setBounds');
+    // The scene is that from before the refused drag without a read, so a drag is built on it.
+    const reads = stored.holdReads();
     store.open();
-    await sent(stored, 3);
+    await screen.findByText(/^Move\/Resize was not done/);
+    await act(nextTask);
     expect(drawnPlace(FIRST)).toEqual(first);
-    expect(drawnPlace(THIRD)).toEqual(third);
+    expect(drawnPlace(THIRD)).toEqual({ x: third.x + 8, y: third.y + 6 });
     drag(FIRST, 8, 6);
-    undone.open();
-    await answered(stored, 4);
-    expect(stored.statuses).toEqual([200, 409, 200, 200]);
+    await answered(stored, 3);
+    reads.open();
+    await readsSettled();
+    expect(stored.statuses).toEqual([200, 409, 200]);
     expect(stored.placeOf(FIRST)).toEqual({ x: first.x + 8, y: first.y + 6 });
+    // The next two undo that drag, and the edit before the refused one.
+    await storedAndRead(stored, undo);
+    await storedAndRead(stored, undo);
+    expect(stored.placeOf(FIRST)).toEqual(first);
     expect(stored.placeOf(THIRD)).toEqual(third);
   });
 

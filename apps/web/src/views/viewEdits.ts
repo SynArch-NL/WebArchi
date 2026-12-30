@@ -110,7 +110,6 @@ import {
   type ChangedRelationships,
   type ChangedConnection,
   type DraggedObjects,
-  type EditKey,
   type EditOutcome,
   type KnownRelationship,
   type LabelEdit,
@@ -439,10 +438,10 @@ interface WaitingShown extends OnScene {
 /** An Undo or a Redo that was asked for and has not ended, as the view shows it (#566). */
 interface ShownStep {
   /**
-   * The edit that the view shows it of, or nothing when nothing is left to undo or redo; it is not
-   * known while the step waits for its turn, or once what it was shown on is gone.
+   * Whether the view shows what it leaves, if that is anything of the view: not while the step waits for
+   * its turn, nor once what it was shown on is gone.
    */
-  of: { readonly edit: EditKey | undefined } | undefined;
+  shown: boolean;
   /** The scene that it was shown on, to go back to. */
   onScene: OnScene | undefined;
   /** Whether what it leaves of the view is another scene than that one. */
@@ -881,7 +880,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    */
   const broughtBack = useRef(new Map<string, string>());
   /** Whether an Undo or a Redo was asked for of which the view does not show yet what it leaves. */
-  const stepWaits = () => [...steps.current].some((step) => step.of === undefined);
+  const stepWaits = () => [...steps.current].some((step) => !step.shown);
   /**
    * Whether a gesture that is built on the scene is not made, with a notice, as an Undo or a Redo
    * before it waits for its turn: the scene is not the one that it will be stored on (#566).
@@ -1065,7 +1064,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     waitingShown.current = [];
     // An Undo or a Redo behind it was shown on a scene that goes: it is shown again in its turn.
     for (const step of steps.current) {
-      step.of = undefined;
+      step.shown = false;
     }
     // ARM's question of a preparation that is dropped closes, with no relationship chosen: its
     // edit is not sent, and the guard ends with the preparation instead of with the user.
@@ -1442,7 +1441,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       current.flush();
       current.cancel();
     }
-    here.of = { edit: step?.edit };
+    here.shown = true;
     here.onScene = undefined;
     here.changes = false;
     here.components = [];
@@ -1493,7 +1492,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const follow = (dropQueued: () => void): StepOnView => {
     diagram.current?.flush();
     const here: ShownStep = {
-      of: undefined,
+      shown: false,
       onScene: undefined,
       changes: false,
       components: [],
@@ -1507,28 +1506,17 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       },
       begin: async (step) => {
         await here.earlier;
-        if (here.of !== undefined && here.of.edit !== step.edit) {
-          // An edit before it was not made, or changed nothing, so it is of another edit than the view
-          // showed, and so is each step asked for after it, which may show its own on the scene
-          // already: what was made meanwhile was made on a scene that never came.
-          const current = diagram.current;
-          const { onScene } = here;
-          if (
-            current !== undefined &&
-            onScene !== undefined &&
-            ([...steps.current].some((each) => each.changes) ||
-              steppedScene(current.scene(), step) !== current.scene())
-          ) {
-            current.flush();
-            dropQueued();
-            const dropped = dropWaiting();
-            current.cancel();
-            goBack(onScene);
-            noticeDropped(dropped);
-          }
-        }
-        if (here.of?.edit !== step.edit) {
+        if (!here.shown) {
+          // The scene that it was shown on is gone, with a refused edit or step before it.
           showStep(here, step);
+        } else if (step === undefined && here.changes && here.onScene !== undefined) {
+          // It does nothing after all: what was made meanwhile was made on a scene that never came.
+          diagram.current?.flush();
+          dropQueued();
+          const dropped = dropWaiting();
+          diagram.current?.cancel();
+          goBack(here.onScene);
+          noticeDropped(dropped);
         }
       },
       shown: () => (diagram.current === undefined ? [] : here.components),
@@ -2506,7 +2494,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * Waits until the edits before a gesture that can change a relationship that it goes by are answered
    * (#609), and answers with what the gesture then reads the relationships: anew after an edit that changed
    * one, and otherwise what was read before too. An Undo or a Redo counts for every gesture (`afterSteps`),
-   * as which edit it is of is known only in its turn; with `anew`, every edit does. Each read has the limit
+   * as what it changes is known only in its turn; with `anew`, every edit does. Each read has the limit
    * of `inTime`: the wait for those edits, which may ask the user, does not count.
    */
   const relationshipsStored = async (anew: boolean, ...by: GoesBy) => {

@@ -1,9 +1,9 @@
 // The Undos and Redos of the open model as its open views follow them (ADR-0014, issue #566). An Undo
 // or a Redo runs in the command stack, outside the views' own edits, but a view shows what it leaves
 // at once, as it shows its own edits, so that a gesture right after it is built on what is stored then.
-// So each open view hears of it when it is asked for, when it is handed over to the stack, with the
-// edit that it is expected to apply to, when its turn comes, with the edit that it does apply to, and
-// when it ended. What a view shows of an edit is kept with the edit (`ShownEdits`), for the steps of it
+// So each open view hears of it when it is asked for, when it is handed over to the stack, which binds it
+// to its edit, when its turn comes, which tells whether there is anything to do (#567), and when it ended.
+// What a view shows of an edit is kept with the edit (`ShownEdits`), for the steps of it
 // that follow, for as long as the history has the edit.
 //
 // From when a step is handed over to the stack, it counts for the reads of every open view (`ViewReads`).
@@ -49,8 +49,6 @@ export class ShownEdits {
 /** An Undo or a Redo of an edit. */
 export interface HistoryStep {
   readonly step: 'undo' | 'redo';
-  /** The edit that it undoes or makes again. */
-  readonly edit: EditKey;
   /** The operation that it sends, when that is known: not while a step of the edit is under way. */
   readonly sends: Operation | undefined;
   /** What the edit's view showed of the edit at once, or of its last step, if it did. */
@@ -61,13 +59,14 @@ export interface HistoryStep {
 
 /** An Undo or a Redo that was asked for, as one open view follows it. */
 export interface StepOnView {
-  /**
-   * It is handed over to the command stack, and is expected to be this step when what waits before it
-   * is made; nothing is left to undo or redo then without one.
-   */
+  /** It is handed over to the command stack, as this step; nothing is left to undo or redo without one. */
   readonly expect: (step: HistoryStep | undefined) => void;
-  /** Its turn came: it is this step, and is sent once this is done. */
-  readonly begin: (step: HistoryStep) => Promise<void>;
+  /**
+   * Its turn came: it is that step, and is sent once this is done. Without one it does nothing, as its
+   * edit was not made or changed nothing, or the step before it was refused; what comes after it waits
+   * for this too.
+   */
+  readonly begin: (step: HistoryStep | undefined) => Promise<void>;
   /** The components that the view shows as the step leaves them. */
   readonly shown: () => readonly string[];
   /**

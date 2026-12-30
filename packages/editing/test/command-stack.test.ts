@@ -429,36 +429,21 @@ describe('what an undo or redo applies to (#566)', () => {
     expect(await dropped).toBeInstanceOf(DroppedEdit);
   });
 
-  it('is told in its turn, before it is sent, when an edit before it was not made', async () => {
-    const { stack, go, run } = held((operation) =>
-      operation === 'b' ? new Error('refused') : operation !== 'c',
-    );
+  it('is told in its turn, before it is sent, with what the step sends by then', async () => {
+    const { stack, go, run } = held();
     void run('a');
-    void run('b').catch(() => undefined);
     const told: unknown[] = [];
-    expect(stack.next('undo')).toEqual({ edit: keyOf('b') });
-    const undone = stack.undo((entry) => {
+    const turn = (entry: unknown) => {
       told.push(entry);
       return Promise.resolve();
-    });
-    await go();
-    await undone;
-    expect(told).toMatchObject([{ edit: keyOf('a'), reverse: 'not a' }]);
-    // An edit that changes nothing is not kept either.
-    void stack.redo();
-    void run('c');
-    expect(stack.next('undo')).toEqual({ edit: keyOf('c') });
-    await go();
-    expect(stack.next('undo')).toMatchObject({ edit: keyOf('a') });
-    // With nothing to undo, nothing is told.
-    void stack.undo();
-    const nothing = stack.undo((entry) => {
-      told.push(entry);
-      return Promise.resolve();
-    });
+    };
+    expect(stack.next('undo')).toEqual({ edit: keyOf('a') });
+    void stack.undo(turn);
+    // With nothing to undo, that is told.
+    const nothing = stack.undo(turn);
     await go();
     expect(await nothing).toBeUndefined();
-    expect(told).toHaveLength(1);
+    expect(told).toMatchObject([{ edit: keyOf('a'), reverse: 'not a' }, undefined]);
   });
 
   it('is told apart by its key alone: of two edits with the same operation each has its own', async () => {
@@ -508,8 +493,8 @@ describe('what an undo or redo applies to (#566)', () => {
           const { stack, go, run } = held();
           const expected: unknown[] = [];
           const told: unknown[] = [];
-          const turn = (entry: { readonly edit: object }) => {
-            told.push(entry.edit);
+          const turn = (entry: { readonly edit: object } | undefined) => {
+            told.push(entry?.edit);
             return Promise.resolve();
           };
           for (const [index, step] of sequence.entries()) {
@@ -518,10 +503,7 @@ describe('what an undo or redo applies to (#566)', () => {
             } else if (step === 'wait') {
               await go();
             } else {
-              const next = stack.next(step);
-              if (next !== undefined) {
-                expected.push(next.edit);
-              }
+              expected.push(stack.next(step)?.edit);
               void (step === 'undo' ? stack.undo(turn) : stack.redo(turn));
             }
           }
