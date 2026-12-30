@@ -718,6 +718,11 @@ export const en = {
     typing: '{{field}} "{{text}}"',
     laterDropped: 'The {{count}} edits of this view after it were not done either.',
     laterDroppedOne: 'The edit of this view after it was not done either.',
+    // An Undo or a Redo made elsewhere while the view waits for an answer (issue #567).
+    stepDropped:
+      "The {{count}} edits that waited in the view '{{view}}' were not done: an Undo or a Redo changed what they were made on.",
+    stepDroppedOne:
+      "The edit that waited in the view '{{view}}' was not done: an Undo or a Redo changed what it was made on.",
     childrenNotRead:
       '{{label}} was not done: the view could not be read again after the changes before it.',
     viewFrozen:

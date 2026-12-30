@@ -278,6 +278,11 @@ export const holdStaleReads = (stored: StoredView) => holdStaleReadsBy(client, s
 export const types = (stored: StoredView) => stored.sent.map((operation) => operation.type);
 /** Where the view draws an object now, if it does. */
 export const drawnAt = (id: string) => figure(id)?.getAttribute('transform');
+/** The same as it is stored. */
+export const storedAt = (stored: StoredView, id: string) => {
+  const { x, y } = stored.placeOf(id);
+  return `translate(${String(x)} ${String(y)})`;
+};
 /** Tells of a change that another tab made, by the types of its operations. */
 export const tellChange = (...operations: string[]) => {
   FakeEventSource.opened.at(-1)?.emit('change', {

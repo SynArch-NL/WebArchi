@@ -769,6 +769,8 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       end: moved.end,
       component: moved.componentId,
     };
+    const after = (scene: Scene) =>
+      reconnectedScene(scene, moved.connectionId, moved.end, moved.componentId, storedSizeOf);
     return new Promise((resolve) => {
       edits.guardedInOrder(
         label,
@@ -794,23 +796,13 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
             }
           }
           // On the scene as it is now, with the edits before the reconnect that it shows already.
-          const onScene = edits.show(
-            (scene) =>
-              reconnectedScene(
-                scene,
-                moved.connectionId,
-                moved.end,
-                moved.componentId,
-                storedSizeOf,
-              ),
-            guard,
-          );
-          void edits.send(guard, label, operation, undefined, onScene);
+          void edits.send(guard, label, operation, undefined, edits.show(after, guard));
           resolve();
         },
         () => {
           resolve();
         },
+        { after },
       );
     });
   };
@@ -868,6 +860,11 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       return Promise.resolve();
     }
     const label = t('editing.labels.invertConnection');
+    const after = (scene: Scene) =>
+      invertedScene(
+        scene,
+        relationships.map(({ id }) => id),
+      );
     return new Promise((resolve) => {
       edits.guardedInOrder(
         label,
@@ -895,14 +892,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
             invalidateModel(queries, modelId);
             return;
           }
-          const onScene = edits.show(
-            (scene) =>
-              invertedScene(
-                scene,
-                relationships.map(({ id }) => id),
-              ),
-            guard,
-          );
+          const onScene = edits.show(after, guard);
           void edits.send(
             guard,
             label,
@@ -921,6 +911,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
         () => {
           resolve();
         },
+        { after },
       );
     });
   };

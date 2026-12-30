@@ -5,28 +5,39 @@
 // random one of what a user does there: drags, gestures that read or ask before their edit is known,
 // Undos, Redos, and another tab, while the reads are answered or refused late, some edits are refused or
 // lose their answer, and a question waits behind the other tab. A step that waits for what waits for it is
-// found so in whatever shape it comes. At the end the Layered View shows what is stored. The cases that are
-// known by name are in `asideEdits.test.tsx`, and the line without a view is in
+// found so in whatever shape it comes. At the end the Layered View shows what is stored.
+//
+// The second kind of sequence holds the reads for the screen, which would correct it: what a view draws is what
+// is stored also before them. In each round the view asks behind the other tab, with edits before the one that
+// asks and behind it, of the same few objects in and out of their group, and Undos and Redos are made
+// meanwhile.
+//
+// The cases that are known by name are in `asideEdits.test.tsx`, and the line without a view is in
 // `packages/editing/test/line.test.ts`, with a random test of its own.
 
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 
+import type * as QueriesModule from '../src/api/queries.ts';
 import { setPainterSource } from '../src/views/formatPainter.ts';
 import { useBrowserDialogs } from './browserDialogs.ts';
 import { gate, type Gate } from './gate.ts';
 import {
   allSettled,
+  click,
   drag,
   drawnAt,
   drop,
   figure,
   FIRST,
+  host,
   nextTask,
   OUTSIDE,
+  pointIn,
   redo,
   SECOND,
+  storedAt,
   THIRD,
   undo,
   useLayeredView,
@@ -45,7 +56,7 @@ import {
   showLayered,
   showOther,
 } from './secondView.ts';
-import type { StoredView } from './storedView.ts';
+import { LAYERED, SERVICES, type StoredView } from './storedView.ts';
 import {
   ARCHISURANCE,
   association,
@@ -56,6 +67,24 @@ import {
   type Kind,
   useTool,
 } from './viewQuestions.ts';
+
+/** How many reads of a view the gestures make themselves at the moment, apart from those for the screen. */
+const byGestures = vi.hoisted(() => ({ reads: 0 }));
+vi.mock('../src/api/queries.ts', async (load) => {
+  const actual = await load<typeof QueriesModule>();
+  return {
+    ...actual,
+    // Only the edits call it from outside its module.
+    readView: async (...args: Parameters<typeof actual.readView>) => {
+      byGestures.reads += 1;
+      try {
+        return await actual.readView(...args);
+      } finally {
+        byGestures.reads -= 1;
+      }
+    },
+  };
+});
 
 useLayeredView();
 useBrowserDialogs();
@@ -118,7 +147,7 @@ const answerWith = (random: (below: number) => number) => {
     fireEvent.click(answers[random(answers.length)] ?? document.body);
   }
 };
-const pause = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+const pause = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
 const asks = (kind: Kind) => () => {
   if (figure(CLIENT) !== null && figure(ARCHISURANCE) !== null) {
     kind.ask();
@@ -130,22 +159,27 @@ const dragged = (id: string) => () => {
   }
 };
 /** Whether nothing waits any more: what was asked for is over, and neither view asks a question. */
-const allIsOver = async () => {
+const allIsOver = async (rest = settle) => {
   const line = { isOver: false };
   void allSettled().then(() => {
     line.isOver = true;
   });
-  await settle();
+  await rest();
   const isAsked = [LAYERED_NAME, OTHER_NAME].some((view) => asking(view) !== undefined);
   return line.isOver && question() === null && !isAsked;
 };
-/** Where the Layered View draws the services, and where they are stored. */
-const shownPlaces = () => [FIRST, SECOND, THIRD].map(drawnAt);
-const storedPlaces = (stored: StoredView) =>
-  [FIRST, SECOND, THIRD].map((id) => {
-    const { x, y } = stored.placeOf(id);
-    return `translate(${String(x)} ${String(y)})`;
-  });
+/** That the Layered View draws the group of the services and what it holds where they are stored. */
+const expectAsStored = (
+  stored: StoredView,
+  log: readonly string[],
+  added: Iterable<string> = [],
+) => {
+  const ids = [SERVICES, FIRST, SECOND, THIRD, ...added];
+  const places = ids.map((id) =>
+    stored.containerOf(id) === undefined ? undefined : storedAt(stored, id),
+  );
+  expect({ log, drawn: ids.map(drawnAt) }).toEqual({ log, drawn: places });
+};
 
 it.each(Array.from({ length: 24 }, (_, seed) => seed))(
   'all that two views ask for is over in the end, whatever they ask: sequence %i (#567)',
@@ -244,7 +278,7 @@ it.each(Array.from({ length: 24 }, (_, seed) => seed))(
     // The Layered View shows what is stored, and the next edit goes out.
     await show('layered');
     await settle();
-    expect({ log, drawn: shownPlaces() }).toEqual({ log, drawn: storedPlaces(stored) });
+    expectAsStored(stored, log);
     await show('other');
     const before = ofOther.length;
     dragOther();
@@ -252,6 +286,119 @@ it.each(Array.from({ length: 24 }, (_, seed) => seed))(
       expect(ofOther).toHaveLength(before + 1);
     });
     await settle();
+  },
+  20_000,
+);
+
+it.each(Array.from({ length: 24 }, (_, seed) => seed))(
+  'a view draws what is stored, before any read, after an Undo made elsewhere while it asks: sequence %i (#567)',
+  async (seed) => {
+    const random = randomFrom(seed);
+    const opened = gate();
+    opened.open();
+    const stored = await openBoth(opened);
+    const log: string[] = [];
+    const given = new Set([...stored.childrenOf(LAYERED), FIRST, SECOND, THIRD]);
+    /** What was added to the view, also when it is there no more. */
+    const added = new Set<string>();
+    const drawnOfAdded = () => {
+      for (const id of stored.childrenOf(LAYERED)) {
+        if (!given.has(id)) {
+          added.add(id);
+        }
+      }
+      return [...added].filter((id) => figure(id) !== null);
+    };
+    /** Drags an object out of its container, and one that is out into the group. */
+    const draggedOver = (id: string) => () => {
+      if (figure(id) !== null && figure(SERVICES) !== null) {
+        const from = pointIn(id);
+        const to = from.clientX < 0 ? pointIn(SERVICES) : OUTSIDE;
+        drag(id, to.clientX - from.clientX, to.clientY - from.clientY);
+      }
+    };
+    const often = {
+      drag: dragged(FIRST),
+      dragOver: draggedOver(FIRST),
+      dragThird: dragged(THIRD),
+      dragThirdOver: draggedOver(THIRD),
+    };
+    const edits = {
+      ...often,
+      dragSecond: dragged(SECOND),
+      dragGroup: dragged(SERVICES),
+      dragAdded: () => {
+        dragged(drawnOfAdded().at(-1) ?? FIRST)();
+      },
+      drop: () => {
+        drop('1202', OUTSIDE);
+      },
+      deleteGroup: () => {
+        if (figure(SERVICES) !== null) {
+          click(SERVICES);
+          fireEvent.keyDown(host(), { key: 'Delete' });
+        }
+      },
+    };
+    const steps = {
+      undo,
+      redo,
+      refused: () => {
+        const types = ['setBounds', 'reparentComponents', 'delete', 'restore'] as const;
+        stored.refuse(types[random(types.length)] ?? 'setBounds');
+      },
+    };
+    const make = async (
+      count: number,
+      of: readonly Readonly<Record<string, () => void>>[],
+      rest: () => Promise<void>,
+    ) => {
+      const all = of.flatMap((each) => Object.entries(each));
+      for (let made = 0; made < count; made += 1) {
+        const [name, one] = all[random(all.length)] ?? ['wait', () => undefined];
+        log.push(name);
+        one();
+        await rest();
+      }
+    };
+    const tick = () => act(nextTask);
+    const untilOver = async () => {
+      let isOver = false;
+      for (let waited = 0; waited < 40 && !isOver; waited += 1) {
+        answerWith(random);
+        isOver = await allIsOver(pause);
+      }
+      expect({ isOver, log }).toEqual({ isOver: true, log });
+    };
+
+    for (let round = 0; round < 3; round += 1) {
+      await make(1 + random(2), [edits, often], settle);
+      // From here on nothing corrects what the edits and the steps leave on the screen.
+      let isHeld = true;
+      const reads = stored.holdReadsWhile(() => isHeld && byGestures.reads === 0);
+      const { letAllGo } = holdEach();
+      const services = [figure(SECOND), figure(THIRD)];
+      const mayNest = !services.includes(null) && stored.containerOf(THIRD) !== SECOND;
+      log.push(mayNest ? 'nest' : 'connect');
+      (mayNest ? nest : asks(NEW_CONNECTION))();
+      await make(random(3), [edits, often], tick);
+      log.push('turn');
+      await showOther();
+      letAllGo();
+      await pause();
+      await make(1 + random(2), [steps, { undo }, { undo }], random(2) === 0 ? pause : tick);
+      log.push('turn');
+      await showLayered();
+      await untilOver();
+      // The user goes on, on what the screen shows.
+      await make(random(3), [often, steps, { undo }], tick);
+      await untilOver();
+      expectAsStored(stored, log, drawnOfAdded());
+      isHeld = false;
+      reads.open();
+      await settle();
+      expectAsStored(stored, log, drawnOfAdded());
+    }
   },
   20_000,
 );

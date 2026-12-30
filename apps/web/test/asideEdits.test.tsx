@@ -27,21 +27,29 @@ import { clearCopy } from '../src/views/clipboard.ts';
 import { useBrowserDialogs } from './browserDialogs.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import { conflictError } from './fixtures/operations.ts';
-import { gate } from './gate.ts';
+import { gate, type Gate } from './gate.ts';
 import {
   AFTER,
   bringToFront,
   canvas,
+  choose,
   click,
   drag,
   drawnAt,
   drop,
+  figure,
   FIRST,
   host,
   nextTask,
   OUTSIDE,
+  pointIn,
+  redo,
+  SECOND,
   storedAndRead,
+  storedAt,
+  tellChange,
   THIRD,
+  turnRound,
   types,
   undo,
   useLayeredView,
@@ -58,14 +66,16 @@ import {
   nestOther,
   openBoth,
   OTHER_NAME,
+  secondView,
   settle,
   showLayered,
   showOther,
 } from './secondView.ts';
-import type { StoredView } from './storedView.ts';
+import { LAYERED, SERVICES, type StoredView } from './storedView.ts';
 import {
   ARM,
   association,
+  CLIENT,
   holdClient,
   MAGIC_OF_SERVICES,
   nest,
@@ -96,11 +106,38 @@ const holdRelationsOf = (concept: string) => {
   );
   return read;
 };
+/** Answers what is copied once the gate is opened: a note. The test leaves no copy. */
+const answerCopies = (copied: Gate) => {
+  onTestFinished(clearCopy);
+  server.use(
+    http.post('*/api/models/:modelId/views/:viewId/snapshot', async () => {
+      await copied.passed;
+      return HttpResponse.json({
+        model: fixtures.MODEL_ID,
+        viewClass: 'ArchimateDiagramModel',
+        objects: [
+          {
+            eClass: 'DiagramModelNote',
+            id: 'copied-note',
+            content: 'A note',
+            bounds: { eClass: 'Bounds', x: 0, y: 0, width: 80, height: 60 },
+          },
+        ],
+        connections: [],
+        concepts: [],
+        profiles: [],
+      } satisfies CopySnapshot);
+    }),
+  );
+};
 /**
  * Asks ARM's question for a nesting of the Layered View behind the other tab, after `before` was stored and
  * read; `after` is made right after the nesting.
  */
-const askBehind = async (before?: () => void, after: () => void = () => undefined) => {
+const askBehind = async (
+  before?: () => void,
+  after: () => void | Promise<void> = () => undefined,
+) => {
   const reads = gate();
   const stored = await openBoth(reads);
   if (before !== undefined) {
@@ -109,7 +146,7 @@ const askBehind = async (before?: () => void, after: () => void = () => undefine
   const was = drawnAt(THIRD);
   nest();
   const nested = drawnAt(THIRD);
-  after();
+  await after();
   await showOther();
   reads.open();
   await found(LAYERED_NAME);
@@ -182,30 +219,10 @@ describe('an Undo waits for what is before it in the line, and for nothing else 
   });
 
   it('nor does a paste before the edit that asks wait for the answer', async () => {
-    onTestFinished(clearCopy);
     const reads = gate();
     const stored = await openBoth(reads);
     const copied = gate();
-    server.use(
-      http.post('*/api/models/:modelId/views/:viewId/snapshot', async () => {
-        await copied.passed;
-        return HttpResponse.json({
-          model: fixtures.MODEL_ID,
-          viewClass: 'ArchimateDiagramModel',
-          objects: [
-            {
-              eClass: 'DiagramModelNote',
-              id: 'copied-note',
-              content: 'A note',
-              bounds: { eClass: 'Bounds', x: 0, y: 0, width: 80, height: 60 },
-            },
-          ],
-          connections: [],
-          concepts: [],
-          profiles: [],
-        } satisfies CopySnapshot);
-      }),
-    );
+    answerCopies(copied);
     click(FIRST);
     fireEvent.keyDown(host(), { key: 'c', ctrlKey: true });
     fireEvent.keyDown(host(), { key: 'v', ctrlKey: true });
@@ -225,47 +242,94 @@ describe('an Undo waits for what is before it in the line, and for nothing else 
   });
 });
 
-describe('an Undo made elsewhere while a view asks behind another tab (#567)', () => {
-  const moveThird = () => {
-    drag(THIRD, 8, 6);
-  };
+/** Moves an object a little, or out of its container. */
+const move = (id: string) => () => {
+  drag(id, 8, 6);
+};
+const takeOut = (id: string) => () => {
+  const at = pointIn(id);
+  drag(id, OUTSIDE.clientX - at.clientX, OUTSIDE.clientY - at.clientY);
+};
+/** That the Layered View draws the services where they are stored. */
+const expectDrawnAsStored = (stored: StoredView) => {
+  const services = [FIRST, SECOND, THIRD];
+  expect(services.map(drawnAt)).toEqual(services.map((id) => storedAt(stored, id)));
+};
+const chooseRouter = async (name: string) => {
+  await choose(FIRST, ['View menu', /^Connection Router/]);
+  const routers = await screen.findByRole('menu', { name: 'Connection Router' });
+  fireEvent.click(within(routers).getByRole('menuitemradio', { name }));
+};
 
-  it('is done before the edits that wait there, which the view shows on what it leaves', async () => {
-    const { stored, was, nested } = await askBehind(moveThird);
+describe('an Undo made elsewhere of what the edits that wait behind another tab have nothing to do with (#567)', () => {
+  it('is done before them, and the view shows them on what it leaves', async () => {
+    const { stored, was, nested } = await askBehind(move(FIRST));
+    // From here on no read corrects what the view draws.
+    const reads = stored.holdReads();
     undo();
     await statuses(stored, 200, 200);
     await showLayered();
     await screen.findByRole('dialog', { name: ARM.title });
-    // The nesting comes after the Undo of the move, so it is where the user left it.
-    expect(drawnAt(THIRD)).toBe(nested);
-    const reads = stored.holdReads();
+    expect([FIRST, THIRD].map(drawnAt)).toEqual([storedAt(stored, FIRST), nested]);
     await answer(ARM.title, 'None');
     await act(nextTask);
-    // A drag before the view is read again is of the figure as it is stored then.
     drag(THIRD, 8, 6);
-    const dragged = drawnAt(THIRD);
     await statuses(stored, 200, 200, 200, 200);
-    reads.open();
-    await settle();
-    expect(drawnAt(THIRD)).toBe(dragged);
+    expectDrawnAsStored(stored);
     undo();
-    await waitFor(() => {
-      expect(drawnAt(THIRD)).toBe(nested);
-    });
     await statuses(stored, 200, 200, 200, 200, 200);
-    // And the Undo of the nesting goes back to what the Undo of the move left, not to the move.
+    expect(drawnAt(THIRD)).toBe(nested);
+    // The Undo of the nesting goes back to what the Undo of the move left, not to the move.
     undo();
     await statuses(stored, 200, 200, 200, 200, 200, 200);
-    expect(drawnAt(THIRD)).not.toBe(was);
-    const left = drawnAt(THIRD);
+    expect(drawnAt(THIRD)).toBe(was);
+    expectDrawnAsStored(stored);
+    reads.open();
     await settle();
-    expect(drawnAt(THIRD)).toBe(left);
+    expectDrawnAsStored(stored);
   });
 
-  it.each(['refused', 'lost'] as const)(
-    'and %s takes nothing away of what waits there: the question stays, and its edit is stored with the answer',
-    async (outcome) => {
-      const { stored, nested } = await askBehind(moveThird);
+  it('keeps what they store known: the router that one of them set is chosen back before a read', async () => {
+    const { stored } = await askBehind(move(FIRST), () => chooseRouter('Manhattan'));
+    const reads = stored.holdReads();
+    undo();
+    await statuses(stored, 200, 200);
+    await showLayered();
+    await answer(ARM.title, 'None');
+    await statuses(stored, 200, 200, 200, 200);
+    await chooseRouter('Manual');
+    await statuses(stored, 200, 200, 200, 200, 200);
+    expect(stored.sent.slice(-2)).toMatchObject([
+      { type: 'setConnectionRouter', connectionRouterType: 2 },
+      { type: 'setConnectionRouter', connectionRouterType: 0 },
+    ]);
+    reads.open();
+    await settle();
+  });
+
+  it('is what a refusal of one of them goes back to', async () => {
+    const { stored, was } = await askBehind(move(FIRST));
+    const reads = stored.holdReads();
+    undo();
+    await statuses(stored, 200, 200);
+    await showLayered();
+    stored.refuse('reparentComponents');
+    await answer(ARM.title, 'None');
+    await statuses(stored, 200, 200, 409);
+    await act(nextTask);
+    expect(drawnAt(THIRD)).toBe(was);
+    expectDrawnAsStored(stored);
+    reads.open();
+    await settle();
+  });
+
+  it.each([
+    ['refused', 409],
+    ['lost', 0],
+  ] as const)(
+    'and that is %s takes nothing away of them: the question stays, and its edit is stored with the answer',
+    async (outcome, status) => {
+      const { stored, nested } = await askBehind(move(FIRST));
       if (outcome === 'refused') {
         stored.refuse('setBounds');
       } else {
@@ -276,18 +340,316 @@ describe('an Undo made elsewhere while a view asks behind another tab (#567)', (
         expect(messages()).toHaveLength(2);
       });
       await settle();
-      expect(messages().join(' ')).not.toContain('was not done either');
+      expect(messages().join(' ')).not.toMatch(/not done/);
       expect(asking(LAYERED_NAME)).toBeDefined();
       await showLayered();
       await screen.findByRole('dialog', { name: ARM.title });
       expect(drawnAt(THIRD)).toBe(nested);
       await answer(ARM.title, 'None');
-      await waitFor(() => {
-        expect(types(stored).at(-1)).toBe('reparentComponents');
+      await statuses(stored, 200, status, 200);
+      expect([types(stored).at(-1), stored.containerOf(THIRD)]).toEqual([
+        'reparentComponents',
+        SECOND,
+      ]);
+      await settle();
+      expectDrawnAsStored(stored);
+    },
+  );
+});
+
+/** A step made elsewhere that has to do with what waits: what was made before it, and what waits. */
+interface Meeting {
+  readonly name: string;
+  readonly before: (stored: StoredView) => void | Promise<void>;
+  readonly waits: (stored: StoredView, reads: Gate) => void | Promise<void>;
+  /** How many edits wait. */
+  readonly count: number;
+  readonly title?: string;
+  readonly redone?: boolean;
+}
+const nestAnd =
+  (next: (stored: StoredView) => void | Promise<void>) => async (view: StoredView) => {
+    nest();
+    await next(view);
+  };
+const press = (id: string, key: string, ctrlKey = false) => {
+  click(id);
+  fireEvent.keyDown(host(), { key, ctrlKey });
+};
+/** Connects two services by another user's hand, which the view shows. */
+const connectServices = async (stored: StoredView) => {
+  stored.relate('r1', '1202', '1226', 'AssociationRelationship');
+  stored.byAnother.connect('c1', SECOND, FIRST, 'r1');
+  tellChange('addComponents');
+  await waitFor(() => {
+    expect(figure('c1')).not.toBeNull();
+  });
+};
+const meetings: readonly Meeting[] = [
+  {
+    name: 'puts an object back in the container that it was dragged out of, and a drag of it waits',
+    before: takeOut(FIRST),
+    waits: nestAnd(move(FIRST)),
+    count: 2,
+  },
+  { name: 'moves the object whose nesting waits', before: move(THIRD), waits: nest, count: 1 },
+  {
+    name: 'takes an object away, and a drag of it waits',
+    before: () => {
+      drop('1202', OUTSIDE);
+    },
+    waits: nestAnd((stored) => {
+      move(stored.childrenOf(LAYERED).at(-1) ?? '')();
+    }),
+    count: 2,
+  },
+  {
+    name: 'puts an object back in a container, and a Delete from View of that waits',
+    before: takeOut(FIRST),
+    waits: nestAnd(() => {
+      press(SERVICES, 'Delete');
+    }),
+    count: 2,
+  },
+  {
+    name: 'puts an object back in a container, and a Cut of that waits, which does not show yet',
+    before: takeOut(FIRST),
+    waits: (_stored, reads) => {
+      answerCopies(reads);
+      nest();
+      press(SERVICES, 'x', true);
+    },
+    count: 2,
+  },
+  {
+    name: 'moves the object that a reconnect goes to, which asks its question and does not show yet',
+    before: move(CLIENT),
+    waits: (_stored, dryRun) => {
+      reconnects(dryRun);
+      RECONNECT.ask();
+    },
+    count: 1,
+    title: RECONNECT.title,
+  },
+  {
+    name: 'moves an object at the end of a connection, and a turn of that waits, which does not show yet',
+    before: async (stored) => {
+      await connectServices(stored);
+      move(FIRST)();
+    },
+    waits: nestAnd(() => turnRound('c1')),
+    count: 2,
+  },
+  {
+    name: 'sets the Connection Router, and another choice of it waits',
+    before: () => chooseRouter('Manhattan'),
+    waits: nestAnd(() => chooseRouter('Manual')),
+    count: 2,
+  },
+  {
+    name: 'is a Redo, which takes an object out of its container again, and a drag of it waits',
+    before: async (stored) => {
+      takeOut(FIRST)();
+      await statuses(stored, 200);
+      undo();
+    },
+    waits: nestAnd(move(FIRST)),
+    count: 2,
+    redone: true,
+  },
+];
+
+describe('an Undo or a Redo made elsewhere that has to do with an edit that waits behind another tab (#567)', () => {
+  /** Makes what waits, behind the other tab, and then the step elsewhere, with the reads of the view held. */
+  const meet = async ({ before, waits, redone = false }: Meeting) => {
+    const [opened, reads] = [gate(), gate()];
+    opened.open();
+    const stored = await openBoth(opened);
+    await storedAndRead(stored, () => before(stored));
+    secondView(reads);
+    await waits(stored, reads);
+    await showOther();
+    reads.open();
+    await found(LAYERED_NAME);
+    const held = stored.holdReads();
+    return { stored, held, sent: stored.sent.length, step: redone ? redo : undo };
+  };
+  const notice = (count: number) =>
+    count === 1
+      ? `The edit that waited in the view '${LAYERED_NAME}' was not done: an Undo or a Redo changed what it was made on.`
+      : `The ${String(count)} edits that waited in the view '${LAYERED_NAME}' were not done: an Undo or a Redo changed what they were made on.`;
+
+  it.each(meetings)('$name: all that waits is dropped, with a notice', async (meeting) => {
+    const { stored, held, sent, step } = await meet(meeting);
+    step();
+    await waitFor(() => {
+      expect(stored.statuses).toHaveLength(sent + 1);
+    });
+    expect(messages()).toEqual([expect.stringContaining(notice(meeting.count))]);
+    await showLayered();
+    await act(nextTask);
+    expect(screen.queryByRole('dialog', { name: meeting.title ?? ARM.title })).toBeNull();
+    // Without a read, the view draws what is stored, and its next edit is made on that.
+    expectDrawnAsStored(stored);
+    move(SECOND)();
+    await waitFor(() => {
+      expect(stored.statuses).toHaveLength(sent + 2);
+    });
+    expect(stored.statuses.at(-1)).toBe(200);
+    expectDrawnAsStored(stored);
+    held.open();
+    await settle();
+    expectDrawnAsStored(stored);
+    expect(messages()).toHaveLength(1);
+  });
+
+  it.each([
+    ['refused', 409],
+    ['lost', 0],
+  ] as const)(
+    'drops them also when it is %s in its turn: they do not come back',
+    async (outcome, status) => {
+      const { stored, held, sent, step } = await meet({
+        name: '',
+        before: takeOut(FIRST),
+        waits: nestAnd(move(FIRST)),
+        count: 2,
       });
+      if (outcome === 'refused') {
+        stored.refuse('reparentComponents');
+      } else {
+        stored.loseAnswer('reparentComponents');
+      }
+      step();
+      await waitFor(() => {
+        expect(stored.statuses.at(-1)).toBe(status);
+      });
+      await waitFor(() => {
+        expect(messages().length).toBeGreaterThan(1);
+      });
+      expect(messages().join(' ')).toContain(notice(2));
+      if (outcome === 'lost') {
+        // What is stored is known with the next read, and until then the view takes no change.
+        held.open();
+        await settle();
+      }
+      await showLayered();
+      await act(nextTask);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expectDrawnAsStored(stored);
+      move(FIRST)();
+      await waitFor(() => {
+        expect(stored.statuses).toHaveLength(sent + 2);
+      });
+      expect(stored.statuses.at(-1)).toBe(200);
+      held.open();
+      await settle();
+      expectDrawnAsStored(stored);
+    },
+  );
+
+  it.each<readonly [string, Meeting['before']]>([
+    [
+      'was handed over',
+      async (stored) => {
+        await connectServices(stored);
+        await storedAndRead(stored, () => turnRound('c1'));
+      },
+    ],
+    [
+      'came to nothing',
+      async () => {
+        server.use(
+          http.post(
+            '*/api/models/:modelId/views/:viewId/snapshot',
+            () => new HttpResponse(null, { status: 503 }),
+          ),
+        );
+        press(FIRST, 'x', true);
+        await waitFor(() => {
+          expect(messages()).toEqual([expect.stringContaining('Cut was not done')]);
+        });
+      },
+    ],
+  ])(
+    'leaves what waits when it has to do only with an edit before that, which %s',
+    async (_, first) => {
+      const { stored, held, sent, step } = await meet({
+        name: '',
+        before: async (view) => {
+          await first(view);
+          await storedAndRead(view, move(FIRST));
+        },
+        waits: nest,
+        count: 1,
+      });
+      step();
+      await waitFor(() => {
+        expect(stored.statuses).toHaveLength(sent + 1);
+      });
+      expect(messages().join(' ')).not.toContain('waited in the view');
+      await showLayered();
+      await answer(ARM.title, 'None');
+      await waitFor(() => {
+        expect(stored.statuses).toHaveLength(sent + 2);
+      });
+      expectDrawnAsStored(stored);
+      held.open();
       await settle();
     },
   );
+
+  it('drops them once, also when the next one, which has to do with them too, comes at once', async () => {
+    const { stored } = await meet({
+      name: '',
+      before: async (view) => {
+        await storedAndRead(view, move(CLIENT));
+        await storedAndRead(view, move(CLIENT));
+      },
+      waits: (_, dryRun) => {
+        reconnects(dryRun);
+        RECONNECT.ask();
+      },
+      count: 1,
+    });
+    // Both wait for an edit of the view in front that still reads.
+    const ofOther = answerOther();
+    const ofDropped = holdRelationsOf('1202');
+    drop('1202', OUTSIDE, document.querySelector<HTMLElement>('[data-view="4165"]') ?? undefined);
+    undo();
+    undo();
+    undo();
+    ofDropped.open();
+    await statuses(stored, 200, 200, 200, 200);
+    expect(ofOther).toHaveLength(2);
+    expect(messages()).toEqual([expect.stringContaining(notice(1))]);
+  });
+
+  it('drops them also when it has nothing to do in its turn, as its edit changed nothing', async () => {
+    const reads = gate();
+    const stored = await openBoth(reads);
+    const store = stored.holdStore('setBounds');
+    stored.leaveUnchanged('setBounds');
+    move(THIRD)();
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['setBounds']);
+    });
+    nest();
+    await showOther();
+    reads.open();
+    await found(LAYERED_NAME);
+    undo();
+    await waitFor(() => {
+      expect(messages()).toEqual([expect.stringContaining(notice(1))]);
+    });
+    store.open();
+    await statuses(stored, 200);
+    await showLayered();
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(stored.statuses).toEqual([200]);
+    expectDrawnAsStored(stored);
+  });
 });
 
 describe('a step made elsewhere that comes to nothing while a view asks behind another tab (#567)', () => {
@@ -348,6 +710,92 @@ describe('a step made elsewhere that comes to nothing while a view asks behind a
     await statuses(stored, 200, 200);
     expect(types(stored)).toEqual(['setBounds', 'reparentComponents']);
     await settle();
+  });
+});
+
+describe('a view that came back behind an Undo made elsewhere (#567)', () => {
+  it('stores its answer once that is refused, where it draws it, also while it asks the next one out of sight', async () => {
+    const ofClient = gate();
+    const { stored } = await askBehind(takeOut(FIRST), () => {
+      holdClient(ofClient);
+      NEW_CONNECTION.ask();
+    });
+    ofClient.open();
+    const refusal = stored.holdStore('reparentComponents');
+    stored.refuse('reparentComponents');
+    undo();
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['reparentComponents', 'reparentComponents']);
+    });
+    await showLayered();
+    await answer(ARM.title, 'None');
+    await screen.findByRole('dialog', { name: NEW_CONNECTION.title });
+    await showOther();
+    await found(LAYERED_NAME);
+    const reads = stored.holdReads();
+    refusal.open();
+    await statuses(stored, 200, 409, 200);
+    expect(messages().join(' ')).not.toMatch(/not done/);
+    await showLayered();
+    expectDrawnAsStored(stored);
+    await answer(NEW_CONNECTION.title, 'New');
+    await statuses(stored, 200, 409, 200, 200);
+    expectDrawnAsStored(stored);
+    reads.open();
+    await settle();
+    expectDrawnAsStored(stored);
+  });
+
+  it('loses what it made on that once it is refused, also when it is behind the other tab again', async () => {
+    const { stored } = await askBehind(takeOut(FIRST));
+    const refusal = stored.holdStore('reparentComponents');
+    stored.refuse('reparentComponents');
+    undo();
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['reparentComponents', 'reparentComponents']);
+    });
+    await showLayered();
+    await screen.findByRole('dialog', { name: ARM.title });
+    move(FIRST)();
+    await showOther();
+    await found(LAYERED_NAME);
+    const reads = stored.holdReads();
+    refusal.open();
+    await statuses(stored, 200, 409);
+    await waitFor(() => {
+      expect(messages().join(' ')).toContain('The 2 edits that waited');
+    });
+    await showLayered();
+    await act(nextTask);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(stored.statuses).toEqual([200, 409]);
+    expectDrawnAsStored(stored);
+    reads.open();
+    await settle();
+  });
+
+  it('shows it below what it stored of its answer, also when that waits for an edit elsewhere', async () => {
+    const { stored } = await askBehind(takeOut(FIRST), move(FIRST));
+    const ofOther = answerOther();
+    const ofDropped = holdRelationsOf('1202');
+    drop('1202', OUTSIDE, document.querySelector<HTMLElement>('[data-view="4165"]') ?? undefined);
+    undo();
+    undo();
+    await showLayered();
+    await answer(ARM.title, 'None');
+    await act(nextTask);
+    const reads = stored.holdReads();
+    ofDropped.open();
+    await waitFor(() => {
+      expect(ofOther).toHaveLength(2);
+    });
+    await statuses(stored, 200, 200);
+    expect(messages()).toEqual([expect.stringContaining('The 2 edits that waited')]);
+    expectDrawnAsStored(stored);
+    reads.open();
+    await settle();
+    expect(stored.statuses).toEqual([200, 200]);
+    expectDrawnAsStored(stored);
   });
 });
 

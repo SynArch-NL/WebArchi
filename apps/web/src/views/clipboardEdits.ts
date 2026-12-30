@@ -122,24 +122,20 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
       // The copy waits for the edits asked for before the cut, which then takes its place after
       // them: the copy does not wait for the cut itself.
       const copied = readCopy();
-      const place = placeInOrder();
+      // The view shows it at once when its turn comes (#448), on the scene as it is then.
+      const place = placeInOrder({ after: (scene) => ({ scene: deletedScene(scene, ids) }) });
       const label = t('editing.labels.cut');
       try {
         if (!(await copied)) {
           return;
         }
-        // The view shows it at once when its turn comes (#448), on the scene as it is then.
-        void place.send(
-          label,
-          {
-            type: 'delete',
-            targets: ids.map((id) => ({
-              target: { kind: 'component' as const, id },
-              expected: versionOf(id),
-            })),
-          },
-          { after: (scene) => ({ scene: deletedScene(scene, ids) }) },
-        );
+        void place.send(label, {
+          type: 'delete',
+          targets: ids.map((id) => ({
+            target: { kind: 'component' as const, id },
+            expected: versionOf(id),
+          })),
+        });
       } catch (error: unknown) {
         place.fail(label, error);
       } finally {

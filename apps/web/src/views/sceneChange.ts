@@ -178,6 +178,25 @@ export function sceneChange(before: Scene, after: Scene): SceneChange | undefine
 
 const SIDES = ['before', 'after'] as const;
 
+/** The components that those of a change stand in or end at, before it or after it. */
+const groundOf = (change: SceneChange): ReadonlySet<string | undefined> =>
+  new Set(
+    SIDES.flatMap((side) => [
+      ...[...change[side].objects.values()].map(({ object }) => object.parentId),
+      ...[...change[side].connections.values()].flatMap((each) => [each.sourceId, each.targetId]),
+    ]),
+  );
+
+/**
+ * Whether two changes have to do with each other (#567): one of them changes a component that the other
+ * changes too, or that a component of the other stands in or ends at, or both change the router. Otherwise
+ * each leaves the same whichever is made first, but for the order of children, which no version tells of.
+ */
+export const changesMeet = (one: SceneChange, other: SceneChange): boolean =>
+  (one.after.router !== undefined && other.after.router !== undefined) ||
+  one.ids.some((id) => other.ids.includes(id) || groundOf(other).has(id)) ||
+  other.ids.some((id) => groundOf(one).has(id));
+
 /**
  * Whether a change knows all that another one of the same edit does: the same components on each of its
  * sides, and each of the children of a container. What a step of the edit changed on the screen may
