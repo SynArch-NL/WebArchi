@@ -1,9 +1,11 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
+import { bundledLicences } from './licences/plugin.ts';
+
 // Local development server. The preview and smoke stacks serve the production build via nginx.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), bundledLicences()],
   server: {
     port: 5272,
     strictPort: true,

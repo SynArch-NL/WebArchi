@@ -1,6 +1,6 @@
 // What the web serves (nginx, infra/docker/): the application with its scripts, styles, and icons, the
-// app-api behind /api, and the images and the imports of a model through it; how it compresses and
-// revalidates them; its certificate; and its security headers.
+// licences of what it passes on, the app-api behind /api, and the images and the imports of a model
+// through it; how it compresses and revalidates them; its certificate; and its security headers.
 
 import { readFileSync } from 'node:fs';
 
@@ -239,6 +239,47 @@ export async function webSteps({
       sizes.push(`${path} ${(await response.arrayBuffer()).byteLength} bytes`);
     }
     return sizes.join(', ');
+  });
+
+  // The licences of what the web gives a browser (#666, ADR-0023): the file that the build wrote of the
+  // packages in the bundle, and this repository's own two, as text that a browser shows. What the
+  // first holds is the unit tests' (apps/web/test/licences.test.ts).
+  await step('web serves the licences of what it passes on', async () => {
+    const read = async (/** @type {string} */ name) => {
+      const path = `/licences/${name}`;
+      const response = await anonymous.fetch(`${webUrl}${path}`, {
+        headers: { 'accept-encoding': 'gzip' },
+        signal: AbortSignal.timeout(readBudgetMs),
+      });
+      const body = await response.text();
+      return { path, response, body };
+    };
+    const packages = await read('packages.txt');
+    const files = [packages, await read('LICENSE'), await read('THIRD_PARTY_NOTICES.md')];
+    for (const { path, response } of files) {
+      assert(response.ok, `${path} answered HTTP ${response.status}`);
+      const type = response.headers.get('content-type');
+      assert(type === 'text/plain; charset=utf-8', `${path} is served as ${type}`);
+      const encoding = response.headers.get('content-encoding');
+      assert(encoding === 'gzip', `${path} is encoded as ${encoding}`);
+      const kept = response.headers.get('cache-control');
+      assert(kept === 'no-cache', `${path} says Cache-Control: ${kept}`);
+    }
+    const named = [...packages.body.matchAll(/^(\S+) \S+\nLicence: \S/gm)].map(([, name]) => name);
+    for (const name of ['react-dom', 'dockview-core', '@headless-tree/core']) {
+      assert(named.includes(name), `${packages.path} does not name ${name}`);
+    }
+    for (const { path, body } of files.slice(1)) {
+      const own = readFileSync(
+        new URL(`../../../${path.slice('/licences/'.length)}`, import.meta.url),
+        'utf8',
+      );
+      assert(body === own, `${path} is not the file of this repository`);
+    }
+    // The application does not answer for a file that is not there.
+    const missing = await read('no-such-file.txt');
+    assert(missing.response.status === 404, `${missing.path} answered ${missing.response.status}`);
+    return `${named.length} packages, ${files.map(({ path, body }) => `${path} ${body.length}`).join(', ')} characters`;
   });
 
   await step('web proxies /api to the app-api', async () => {

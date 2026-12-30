@@ -28,6 +28,7 @@ FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc201
 ENV NODE_ENV=production
 WORKDIR /repo
 COPY --from=install /repo ./
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
 USER node
 EXPOSE 3200
 CMD ["node", "apps/app-api/src/server.ts"]

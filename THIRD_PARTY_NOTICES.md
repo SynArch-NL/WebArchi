@@ -4,6 +4,8 @@ WebArchi contains code and data derived from the third-party works below. Each e
 
 WebArchi itself is licensed under `AGPL-3.0-only` (`LICENSE`, [ADR-0023](docs/adr/0023-licence.md)). The parts derived from these works keep their own licences within it.
 
+The packages that WebArchi installs are not named here. Those whose code is in the web's bundle are in `licences/packages.txt`, a file that the web's build writes and the web serves, each with its licence text.
+
 ## Archi
 
 - **Project:** Archi, <https://github.com/archimatetool/archi>

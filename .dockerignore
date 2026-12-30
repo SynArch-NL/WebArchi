@@ -15,7 +15,9 @@ archi-master
 **/test-results
 **/playwright-report
 docs
-*.md
+AGENTS.md
+CONTRIBUTING.md
+README.md
 **/.env
 **/.env.*
 .claude

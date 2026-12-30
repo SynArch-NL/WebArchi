@@ -328,6 +328,21 @@ describe("the headers of the web's answers (apps/web/nginx.conf, #303)", () => {
     ]);
   });
 
+  it('leave the licences to themselves: text of their own location, without the application', () => {
+    const licences = conf.filter(
+      ({ within }) =>
+        within.at(-1)?.name === 'location' && within.at(-1)?.args.join(' ') === '/licences/',
+    );
+    expect(licences.map(({ name, args }) => [name, ...args])).toEqual([
+      // No type by a file's name, so that LICENSE and a `.md` are text as the rest is (#666).
+      ['types'],
+      ['default_type', 'text/plain'],
+      ['charset', 'utf-8'],
+      ['gzip_types', 'text/plain'],
+      ['try_files', '$uri', '=404'],
+    ]);
+  });
+
   it('limit the calls of the session routes alone, and never the read or the end of a session', () => {
     const limited = named('include').filter(({ args }) => args[0]?.endsWith('session-limit.conf'));
     expect(limited.map(({ within }) => within.map(({ args }) => args.join(' ')))).toEqual([

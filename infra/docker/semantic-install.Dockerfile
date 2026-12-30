@@ -19,6 +19,7 @@ COPY packages/model-rdf/src packages/model-rdf/src
 COPY packages/healthydata-client/src packages/healthydata-client/src
 COPY packages/semantic-install/src packages/semantic-install/src
 COPY packages/semantic-install/assets packages/semantic-install/assets
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
 
 USER node
 CMD ["node", "packages/semantic-install/src/cli.ts", "install"]
