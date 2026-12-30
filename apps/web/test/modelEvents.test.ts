@@ -3,7 +3,8 @@
 // The event stream of an open model as the web follows it (ADR-0019): the messages handed to their
 // handlers, the stream's ID on the tab's writes to the model and on nothing else, a lost connection
 // that the browser restores, a refusal that reads the model again and tries later with a growing
-// wait, the end of a deleted model's stream, and the comparison of last changes.
+// wait, the end of a deleted model's stream, and the comparison of last changes. What each answer to a
+// read of the model says that it holds goes to the same handlers (#656).
 
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
@@ -19,7 +20,7 @@ import {
 } from '../src/api/modelEvents.ts';
 import { getApiModelsByModelId, postApiModelsByModelIdOperations } from '@webarchi/app-api-client';
 
-import { api } from '../src/api/queries.ts';
+import { api, nextEventSequence } from '../src/api/queries.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 
 const CHANGE = {
@@ -36,6 +37,7 @@ function recorder() {
     access: () => calls.push('access'),
     deleted: () => calls.push('deleted'),
     refused: () => calls.push('refused'),
+    read: (last) => calls.push(`read ${last?.operation ?? 'null'}`),
   };
   return { calls, handlers };
 }
@@ -67,6 +69,7 @@ beforeAll(() => {
 });
 afterEach(() => {
   server.resetHandlers();
+  server.events.removeAllListeners();
   vi.useRealTimers();
 });
 afterAll(() => {
@@ -122,6 +125,59 @@ describe('following a model', () => {
       body: { operation },
     });
     expect(seen).toEqual(['S2', null, null, null]);
+  });
+
+  it('tells what each answer to a read of the model holds, and when the read began', async () => {
+    const holds = new Map([
+      ['m1', JSON.stringify(CHANGE)],
+      ['m2', JSON.stringify(CHANGE)],
+    ]);
+    server.use(
+      http.get('*/api/models/:modelId', ({ params }) => {
+        const held = holds.get(String(params.modelId));
+        return HttpResponse.json(
+          {},
+          held === undefined ? {} : { headers: { 'x-webarchi-last-change': held } },
+        );
+      }),
+    );
+    const told: [last: unknown, before: boolean, after: boolean][] = [];
+    const { handlers } = recorder();
+    let [before, after] = [0, 0];
+    const stop = followModel(
+      'm1',
+      { ...handlers, read: (last, began) => told.push([last, began > before, began < after]) },
+      { connect: (url) => new FakeEventSource(url) },
+    );
+    const read = async (modelId: string) => {
+      before = nextEventSequence();
+      const call = getApiModelsByModelId({ client: api, path: { modelId } });
+      // The request has begun once its interceptors ran, before any answer.
+      await new Promise<void>((resolve) => {
+        server.events.on('request:start', () => {
+          after = nextEventSequence();
+          resolve();
+        });
+      });
+      expect((await call).data).toEqual({});
+    };
+    await read('m1');
+    holds.set('m1', 'null');
+    await read('m1');
+    expect(told).toEqual([
+      [CHANGE, true, true],
+      [null, true, true],
+    ]);
+    // Not of another model, nor without the header or with one that is no JSON, nor after the end.
+    await read('m2');
+    holds.delete('m1');
+    await read('m1');
+    holds.set('m1', 'not JSON');
+    await read('m1');
+    stop();
+    holds.set('m1', 'null');
+    await read('m1');
+    expect(told).toHaveLength(2);
   });
 
   it('waits for the browser after a lost connection, and says again on the next hello', () => {

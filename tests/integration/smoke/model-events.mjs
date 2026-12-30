@@ -269,6 +269,13 @@ export async function modelEventSteps(context) {
       );
       const second = await readerStream.next(EVENT_BUDGET_MS);
       assert(second !== 'end' && second.event === 'change', 'the reader missed the second edit');
+      // What a read holds passes nginx too (#656).
+      const { response } = await reader.getJson(`${webUrl}/api/models/${model.id}/tree`);
+      const holds = response.headers.get('x-webarchi-last-change');
+      assert(
+        holds === JSON.stringify(second.data.lastChange),
+        `the tree read after the second edit holds ${holds}`,
+      );
       return `the reader heard the edit ${latency} ms after it was sent`;
     },
   );

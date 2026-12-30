@@ -52,7 +52,9 @@ export const ModelEventMessage = Type.Union(
               'also knows the last change of a `change` that it followed, and that of its own write ' +
               'when the stream that the write named was still open at the answer and has told no ' +
               '`access` since. One that came with a read of the model alone says nothing of the ' +
-              'changes before it, so the client does not know it.',
+              'changes before it, so the client does not know it. The reads with which a client opens ' +
+              'a model may hold different changes: each names the last change that its answer holds ' +
+              'in the header `x-webarchi-last-change`, as JSON, `null` when it has none.',
           }),
         }),
       },

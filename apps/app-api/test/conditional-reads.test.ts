@@ -1,15 +1,17 @@
 // Conditional reads (performance plan F9, #77): a read answers an ETag made of the app-api's
 // release, the model's own triples, and the caller's access; the same read with that ETag in
 // If-None-Match answers 304 after one call, the read of the model's own triples; and a read that
-// is answered in full reads those triples no more often than before.
+// is answered in full reads those triples no more often than before. From the same triples, either
+// answer names the last change that it holds (ADR-0019, #656).
 
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
 import { RDF_TERMS } from '@webarchi/core';
-import { XSD_STRING, literal, modelIri } from '@webarchi/model-rdf';
+import { XSD_DATE_TIME, XSD_STRING, iri, literal, modelIri } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
+import { LAST_CHANGE_HEADER, lastChangeHeader } from '../src/models/last-change.ts';
 import { namesAny, namesToken, readToken } from '../src/routes/read-token.ts';
 import { BASE_IRI, operate, operationsApp, versionOf } from './operations-app.ts';
 
@@ -50,6 +52,14 @@ const READS = [
   `/api/models/m1/views/${LAYERED_VIEW}`,
   '/api/models/m1/search?text=customer',
 ] as const;
+
+const SOMEONE = `${BASE_IRI}user/someone`;
+/** What every write of a model replaces of the model itself. */
+const LAST_CHANGE_TERMS: readonly string[] = [
+  RDF_TERMS.lastChangedAt,
+  RDF_TERMS.lastChangedBy,
+  RDF_TERMS.lastOperation,
+];
 
 /** The app over Archisurance, counting the reads of the model's own triples. */
 async function appCountingOwnReads() {
@@ -97,6 +107,29 @@ describe('conditional reads (performance plan F9, #77)', () => {
     }
   });
 
+  it('names the last change that the answer holds, in full and as 304', async () => {
+    const { app } = await appCountingOwnReads();
+    const named = async (url: string) => {
+      const inFull = await app.inject({ url });
+      const headers = { 'if-none-match': String(inFull.headers.etag) };
+      const unchanged = await app.inject({ url, headers });
+      expect([inFull.statusCode, unchanged.statusCode], url).toEqual([200, 304]);
+      expect(unchanged.headers[LAST_CHANGE_HEADER], url).toBe(inFull.headers[LAST_CHANGE_HEADER]);
+      return JSON.parse(String(inFull.headers[LAST_CHANGE_HEADER])) as unknown;
+    };
+    for (const url of ALL_READS) {
+      expect(await named(url), url).toBeNull();
+    }
+    const expected = await versionOf(app, { kind: 'model' });
+    const target = { kind: 'model' } as const;
+    const renamed = await operate(app, { type: 'rename', target, name: 'Renamed', expected });
+    const { lastChange } = renamed.json<{ lastChange: unknown }>();
+    expect(lastChange).toMatchObject({ operation: 'rename' });
+    for (const url of ALL_READS) {
+      expect(await named(url), url).toEqual(lastChange);
+    }
+  });
+
   it('answers in full, with a new ETag, once the model has changed', async () => {
     const { app } = await appCountingOwnReads();
     const url = `/api/models/m1/views/${LAYERED_VIEW}`;
@@ -134,6 +167,7 @@ describe('conditional reads (performance plan F9, #77)', () => {
       });
       expect(missing.statusCode, ifNoneMatch).toBe(404);
       expect(missing.headers.etag, ifNoneMatch).toBeUndefined();
+      expect(missing.headers[LAST_CHANGE_HEADER], ifNoneMatch).toBeUndefined();
     }
     const tree = await app.inject({
       url: '/api/models/m1/tree',
@@ -143,7 +177,7 @@ describe('conditional reads (performance plan F9, #77)', () => {
     expect(tree.headers.etag).not.toBe(modelEtag);
   });
 
-  it('answers the ETag of the state that a read repeated after a write settles on', async () => {
+  it('answers the ETag and the last change of the state that a read repeated after a write settles on', async () => {
     // A rename of the model lands while the view is read, after its first read of the model's
     // own triples: the read is repeated, and its answer is of the state after the rename.
     const model = encodeURIComponent(modelIri(BASE_IRI, 'm1'));
@@ -170,6 +204,9 @@ describe('conditional reads (performance plan F9, #77)', () => {
     };
     const repeated = await app.inject({ url });
     expect(repeated.statusCode).toBe(200);
+    expect(JSON.parse(String(repeated.headers[LAST_CHANGE_HEADER]))).toMatchObject({
+      operation: 'rename',
+    });
     expect(pending.write).toBeUndefined();
     const again = await app.inject({
       url,
@@ -180,7 +217,8 @@ describe('conditional reads (performance plan F9, #77)', () => {
 
   it('answers no ETag for a read that writes interrupted at both attempts', async () => {
     // A write lands before the second and before the third read of the model's own triples, the
-    // checks of the two attempts: the answer may mix two states, so no ETag names it.
+    // checks of the two attempts: the answer may mix two states, so no ETag names it. It holds the
+    // state that the second attempt began from, whose last change it names.
     const model = modelIri(BASE_IRI, 'm1');
     const ownReads = `subjectValue=${encodeURIComponent(model)}&`;
     let writing = false;
@@ -188,9 +226,16 @@ describe('conditional reads (performance plan F9, #77)', () => {
     const { app, healthyData } = await operationsApp([['m1', archisurance()]], {
       beforeCall: (request) => {
         if (writing && request.url.includes(ownReads) && ++own > 1) {
-          const write = literal(`write ${String(own)}`, XSD_STRING);
+          const at = literal(`2026-12-30T10:00:0${String(own)}.000Z`, XSD_DATE_TIME);
+          healthyData.remove(({ predicate }) => LAST_CHANGE_TERMS.includes(predicate));
           healthyData.insert([
-            { subject: model, predicate: RDF_TERMS.lastOperation, object: write },
+            { subject: model, predicate: RDF_TERMS.lastChangedAt, object: at },
+            { subject: model, predicate: RDF_TERMS.lastChangedBy, object: iri(SOMEONE) },
+            {
+              subject: model,
+              predicate: RDF_TERMS.lastOperation,
+              object: literal('rename', XSD_STRING),
+            },
           ]);
         }
         return Promise.resolve();
@@ -203,6 +248,11 @@ describe('conditional reads (performance plan F9, #77)', () => {
     expect(response.statusCode).toBe(200);
     expect(own).toBe(3);
     expect(response.headers.etag).toBeUndefined();
+    expect(JSON.parse(String(response.headers[LAST_CHANGE_HEADER]))).toEqual({
+      by: SOMEONE,
+      at: '2026-12-30T10:00:02.000Z',
+      operation: 'rename',
+    });
   });
 
   it('reads the model itself no more often for a read answered in full', async () => {
@@ -222,6 +272,13 @@ describe('conditional reads (performance plan F9, #77)', () => {
       [`/api/models/m1/views/${LAYERED_VIEW}`]: 2,
       '/api/models/m1/search?text=customer': 2,
     });
+  });
+
+  it('writes the last change in ASCII, as a header holds it', () => {
+    const lastChange = { by: 'https://example.org/é/𝄞', at: 'now', operation: 'rename' };
+    expect(lastChangeHeader(lastChange)).toMatch(/^[ -~]+$/);
+    expect(JSON.parse(lastChangeHeader(lastChange))).toEqual(lastChange);
+    expect(lastChangeHeader(undefined)).toBe('null');
   });
 
   it('makes the token of the release, the model, and the access, and compares it weakly', () => {

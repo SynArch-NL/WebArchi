@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-17
-- Amended: 2026-12-05 (issue #383): what a stream tells while it checks the caller's access, `deleted` included ("What a stream tells during a check"); 2026-12-26 (issue #580): the last change is also compared when the open model is answered after a failed read; 2026-12-29 (issue #586): what the last change of a `hello` is compared with, and `access` when the app-api stops during a check
+- Amended: 2026-12-05 (issue #383): what a stream tells while it checks the caller's access, `deleted` included ("What a stream tells during a check"); 2026-12-26 (issue #580): the last change is also compared when the open model is answered after a failed read; 2026-12-29 (issue #586): what the last change of a `hello` is compared with, and `access` when the app-api stops during a check; 2026-12-30 (issue #656): the reads of a model name the last change that their answer holds, and the first reads of a model that opens are compared by it
 
 ## Context
 
@@ -62,14 +62,21 @@ With these:
 - **The last change that the web knows** (issue #586) is one of which it has read what it and every change before it changed, or has it read again (`apps/web/src/editing/knownChange.ts`). A change becomes known in three ways only:
   - the stream tells of it;
   - it is an own edit, answered while the stream that it named is still open, as that stream told of the changes before it. When the stream tells `access`, the own edits since the last change that it told are not known any more: it held changes back during that check, and drops them if it ends;
-  - it is compared with the one known, and everything is read again when it is another one: at a `hello`; at the first answer about the model as it opens; and at the first answer after a read of the model that failed (issue #580), as the stream may open only later.
+  - it is compared with the one known, and everything is read again when it is another one: at a `hello`; at the first reads of a model as it opens (below); and at the first answer after a read of the model that failed (issue #580), as the stream may open only later.
+- **The first reads of a model that opens** (issue #656) are made beside one another, before the tab knows any change, so someone else's change can come between them. Every conditional read of a model ([ADR-0011](0011-read-models-over-healthydata.md)) names the last change that its answer holds, in the header `x-webarchi-last-change`: the `LastChange` as JSON, or `null` for a model that was never changed. That change and every change before it are in the answer.
+  - The first answer makes its change known. A read that began before that has to hold the same one. When it holds another, everything is read again at once, before the stream opens or after it.
+  - A read that begins later holds what is known at least, so it is not compared: a second view, a folder, or the properties, also while the stream is not open yet. What it holds beyond that, the stream tells, or the next `hello` finds.
+  - A model that nobody changes is read once, as before. An own edit that is known is not taken for a change that was missed.
+  - The app-api takes the header from the model's own triples that the check of the read asks for, so it costs no call. The validation has its last change in the body, and the Validator compares that itself.
+  - **Not chosen: the last change in the body of every read.** It changes the contract of eighteen routes for what one header says of all.
+  - **Not chosen: the web compares the time of the last change with that of its reads.** An edit takes its time before it is stored, and the clocks differ, so a change would be missed or suspected without a reason.
+  - **Not chosen: the first reads one after the other,** the model first. Every opening would wait longer.
 - **An own edit that is answered after a read of the model failed puts all of this in doubt** (issue #607), until an answer that came after that failure is compared. The storage is in trouble then, and may have stored a change without an answer for the app-api, which no stream tells. From that edit on nothing becomes known until the next comparison, which has everything read again.
 - **A last change that reaches the web in another way says nothing of the changes before it,** so it is not known, and the next `hello` finds what was missed. That is one that comes with a read of the model alone, as at a refusal of the stream, on a return to the window, or by a panel; and that of an own edit made while the stream was away. After such an edit everything is read again once, also when nothing was missed.
   - **What is known stays while the model is closed,** for as long as the web keeps what it read of the model: that shows when the model opens again, and no stream told of the changes meanwhile.
   - **Not chosen: comparing every read of the model while the stream is away.** It shows what was missed up to a minute earlier, but has everything read again after each own edit made in that time.
   - **Not chosen: the change before it in the answer of an operation.** It would tell exactly whether an own edit hides one of someone else, but adds to the contract of [ADR-0014](0014-operations-api.md) what spares one read after a lost connection.
 - **What the web still misses:**
-  - a change that comes between the first reads of a model that opens. The first answer about the model counts as known, also when the view or the model tree was read before that change ([#656](https://github.com/SynArch-NL/WebArchi/issues/656));
   - a change that an open stream did not tell, when a later one becomes known after it: one held back during a check as the connection broke, which no `access` tells, or one stored without an answer for the app-api.
 - **A refused stream reads the model again,** so a session or a grant that ended shows as on any read. A `deleted` stream sends the user back to the library with "<model> was deleted."
 

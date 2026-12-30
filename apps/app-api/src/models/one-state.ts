@@ -26,6 +26,8 @@ export function stateOf(own: readonly StoredTriple[]): string {
 /** What a read of one state gives. */
 export interface OneState<T> {
   readonly value: T;
+  /** The model's own triples as the read, or its repeat, began: the value is of that state or a later one. */
+  readonly from: readonly StoredTriple[];
   /** The model's own triples after the read. */
   readonly own: readonly StoredTriple[];
   /** Whether they are those from before it: a write came in between at every attempt otherwise. */
@@ -48,7 +50,7 @@ export async function readOneState<T>(
   readOwn: () => Promise<readonly StoredTriple[]>,
   run: () => Promise<T>,
 ): Promise<OneState<T>> {
-  let state = stateOf(before);
+  let from = before;
   for (let attempt = 1; ; attempt++) {
     const result = await run().then(
       (value) => ({ ok: true as const, value }),
@@ -60,13 +62,13 @@ export async function readOneState<T>(
       },
     );
     const own = await readOwn();
-    const after = stateOf(own);
-    if (after === state || attempt === READ_ATTEMPTS) {
+    const settled = stateOf(own) === stateOf(from);
+    if (settled || attempt === READ_ATTEMPTS) {
       if (!result.ok) {
         throw result.error;
       }
-      return { value: result.value, own, settled: after === state };
+      return { value: result.value, from, own, settled };
     }
-    state = after;
+    from = own;
   }
 }

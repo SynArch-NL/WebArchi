@@ -30,6 +30,7 @@ import {
   ProfilesResponse,
   LabelPreviewQuery,
   LabelPreviewResponse,
+  type LastChange,
   ModelDetails,
   ModelParams,
   RelationsResponse,
@@ -49,6 +50,7 @@ import {
   VersionsQuery,
   VersionsResponse,
 } from '../models/read-contract.ts';
+import { LAST_CHANGE_HEADER, lastChangeHeader } from '../models/last-change.ts';
 import {
   ModelReadError,
   type ModelReadErrorCode,
@@ -140,7 +142,8 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
    * Answers a read conditionally (performance plan F9, #77). Its ETag follows from the app-api's
    * release, the model's own triples that the read begins from, and the caller's access
    * (`read-token.ts`). When the request names it in `If-None-Match`, the read ends after that one
-   * call and the answer is `304`; otherwise the read goes on, and costs no call more.
+   * call and the answer is `304`; otherwise the read goes on, and costs no call more. Either answer names
+   * the last change that it holds, from the same triples (ADR-0019, #656).
    */
   async function answerConditionally<T>(
     request: FastifyRequest,
@@ -152,6 +155,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     const tokenOf = (fingerprint: string) =>
       readToken({ release: deps.release, url: request.url, fingerprint, access });
     let token: string | undefined;
+    let held: string | undefined;
     const question = {
       unchanged: (fingerprint: string) => {
         token = tokenOf(fingerprint);
@@ -160,11 +164,18 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       settled: (fingerprint: string | undefined) => {
         token = fingerprint === undefined ? undefined : tokenOf(fingerprint);
       },
+      holds: (lastChange: LastChange | undefined) => {
+        held = lastChangeHeader(lastChange);
+      },
     };
-    const kept = (to: FastifyReply) =>
-      token === undefined
+    const kept = (to: FastifyReply) => {
+      if (held !== undefined) {
+        to.header(LAST_CHANGE_HEADER, held);
+      }
+      return token === undefined
         ? to
         : to.header('etag', token).header('cache-control', 'private, no-cache');
+    };
     try {
       const value = await answer(request, reply, () => reader.conditional(modelId, question, read));
       if (value === undefined) {

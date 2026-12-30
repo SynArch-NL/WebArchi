@@ -4,7 +4,7 @@
 import type { LastChange } from '@webarchi/app-api-client';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { queryKeys } from '../src/api/queries.ts';
+import { nextEventSequence, queryKeys } from '../src/api/queries.ts';
 import { createQueryClient } from '../src/api/queryClient.ts';
 import { KnownChange, knownChangeOf } from '../src/editing/knownChange.ts';
 
@@ -213,6 +213,71 @@ describe('an answer about the model that is compared', () => {
     expect(known.answered(FIRST, 0)).toBe(true);
     breaks();
     expect(opens('S2', SECOND)).toBe(true);
+  });
+});
+
+describe('the first reads of a model that opens (#656)', () => {
+  /** When reads began: with the opening of the model, and once a change was known. */
+  let early: number;
+  const later = () => nextEventSequence();
+  beforeEach(() => {
+    early = nextEventSequence();
+  });
+
+  it('make known what the first of them holds, and the others that hold it miss nothing', () => {
+    expect([known.read(FIRST, early), known.read(FIRST, early)]).toEqual([false, false]);
+    expect(known.answered(FIRST, 0)).toBe(false);
+    expect(opens('S1', FIRST)).toBe(false);
+    expect(known.read(FIRST, early)).toBe(false);
+  });
+
+  it.each([
+    ['a later one', FIRST, SECOND, { later: SECOND, before: FIRST }],
+    ['one before it', SECOND, FIRST, { later: SECOND, before: FIRST }],
+    ['one, and the first none', null, FIRST, { later: FIRST, before: null }],
+    ['none, and the first one', FIRST, null, { later: FIRST, before: null }],
+  ])(
+    'miss a change when another holds %s, and the later is known then',
+    (_, one, other, expected) => {
+      known.read(one, early);
+      expect(known.read(other, early)).toBe(true);
+      expect(known.answered(expected.later, 0)).toBe(false);
+      // What is read again holds it, so only an answer from before still tells of something missed.
+      expect(known.read(expected.later, later())).toBe(false);
+      expect(known.read(expected.before, early)).toBe(true);
+      expect(opens('S1', expected.later)).toBe(false);
+    },
+  );
+
+  it('are compared with a `hello` that came before all of them', () => {
+    opens('S1', SECOND);
+    expect(known.read(SECOND, early)).toBe(false);
+    expect(known.read(FIRST, early)).toBe(true);
+  });
+
+  it('leave what a later read holds beyond the change known to the stream, or to the next `hello`', () => {
+    known.read(FIRST, early);
+    expect(known.read(SECOND, later())).toBe(false);
+    expect(opens('S1', SECOND)).toBe(true);
+    known.told(THIRD);
+    // A read that began before what the stream told, and that it did not concern.
+    expect(known.read(SECOND, later())).toBe(false);
+  });
+
+  it('miss nothing by an own edit while one is under way, from before it or after it', () => {
+    known.read(FIRST, early);
+    opens('S1', FIRST);
+    known.own(SECOND, 'S1');
+    expect([known.read(FIRST, early), known.read(SECOND, early)]).toEqual([false, false]);
+    known.own(THIRD, 'S1');
+    expect(known.read(FIRST, early)).toBe(false);
+  });
+
+  it('are found by the `hello` when the times of two changes lie the other way round', () => {
+    // The later change of the two has the earlier time.
+    known.read(SECOND, early);
+    expect(known.read(FIRST, early)).toBe(true);
+    expect(opens('S1', FIRST)).toBe(true);
   });
 });
 

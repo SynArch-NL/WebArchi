@@ -197,6 +197,11 @@ export interface ConditionalQuestion {
   unchanged(fingerprint: string): boolean;
   /** The state the answer is of, or `undefined` when the read settled on none. */
   settled(fingerprint: string | undefined): void;
+  /**
+   * The last change that the answer holds, with every change before it (ADR-0019), or none for a model
+   * that was never changed: told as the read begins, and again when it was repeated.
+   */
+  holds(lastChange: LastChange | undefined): void;
 }
 
 export interface ModelReader {
@@ -532,13 +537,15 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     const conditional = store?.model === model && !store.asked ? store : undefined;
     if (conditional !== undefined) {
       conditional.asked = true;
+      conditional.question.holds(lastChangeOf(before).lastChange);
       if (conditional.question.unchanged(stateOf(before))) {
         throw new ReadUnchanged();
       }
     }
-    const { value, own, settled } = await readOneState(before, readOwn, run);
+    const { value, from, own, settled } = await readOneState(before, readOwn, run);
     // The state the answer is of, for its ETag: none when the reads did not settle on one.
     conditional?.question.settled(settled ? stateOf(own) : undefined);
+    conditional?.question.holds(lastChangeOf(from).lastChange);
     return value;
   }
 

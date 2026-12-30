@@ -28,6 +28,7 @@ import type { MetamodelService } from './metamodel/service.ts';
 import type { ModelCatalog } from './models/catalog.ts';
 import { STREAM_HEADER, withChangeOrigin } from './models/changes.ts';
 import type { ModelImporter } from './models/import.ts';
+import { LAST_CHANGE_HEADER } from './models/last-change.ts';
 import type { ModelEditor } from './models/operations.ts';
 import type { ModelReader } from './models/reader.ts';
 import { loggerOptions, type LogStream } from './request-log.ts';
@@ -135,6 +136,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
         // The seconds to wait after a 429, which the shared client reads.
         'retry-after',
         'server-timing',
+        LAST_CHANGE_HEADER,
         SESSION_HEADER,
       ],
       credentials: false,

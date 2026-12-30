@@ -1254,6 +1254,12 @@ export function EditingProvider({
         refused: () => {
           remote(ACCESS_READ);
         },
+        // The first reads of a model that opens did not all hold the same change.
+        read: (last, began) => {
+          if (known.read(last, began)) {
+            readMissed();
+          }
+        },
       }),
     [modelId, known, readMissed, remote, reread, takeLastChange, objects],
   );
