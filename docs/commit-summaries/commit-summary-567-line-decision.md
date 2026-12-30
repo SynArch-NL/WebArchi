@@ -13,7 +13,7 @@ An Undo that is pressed while the last edit is still being saved **does nothing*
 ## Validation
 
 - `pnpm docs:check` and Prettier.
-- CHECKMERGED
+- `pnpm check` passes with `main` at `657c83b9` merged in, which has the change of #663: 9,499 unit and component tests (2 skipped) and the 32 of the performance suite.
 - The smoke suite was not run here: it runs in the pull request's CI, with Trilibre at its current `main`.
 
 ## Known limitations
