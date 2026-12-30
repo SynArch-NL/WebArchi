@@ -250,6 +250,9 @@ const takeOut = (id: string) => () => {
   const at = pointIn(id);
   drag(id, OUTSIDE.clientX - at.clientX, OUTSIDE.clientY - at.clientY);
 };
+/** The points of the line that the Layered View draws for a connection. */
+const lineOf = (id: string) =>
+  canvas()?.querySelector(`[data-id="${id}"] polyline`)?.getAttribute('points');
 /** That the Layered View draws the services where they are stored. */
 const expectDrawnAsStored = (stored: StoredView) => {
   const services = [FIRST, SECOND, THIRD];
@@ -625,6 +628,34 @@ describe('an Undo or a Redo made elsewhere that has to do with an edit that wait
     expect(messages()).toEqual([expect.stringContaining(notice(1))]);
   });
 
+  it('drops one that was answered while it waited itself, and nothing is drawn of that', async () => {
+    const { stored, held } = await meet({
+      name: '',
+      before: move(CLIENT),
+      waits: (_, dryRun) => {
+        reconnects(dryRun);
+        RECONNECT.ask();
+      },
+      count: 1,
+    });
+    // It waits for an edit of the view in front that still reads.
+    answerOther();
+    const ofDropped = holdRelationsOf('1202');
+    drop('1202', OUTSIDE, document.querySelector<HTMLElement>('[data-view="4165"]') ?? undefined);
+    undo();
+    undo();
+    await showLayered();
+    await answer(RECONNECT.title, 'Yes');
+    ofDropped.open();
+    await statuses(stored, 200, 200);
+    expect(messages()).toEqual([expect.stringContaining(notice(1))]);
+    const drawn = lineOf(SERVING);
+    held.open();
+    await settle();
+    expect(lineOf(SERVING)).toBe(drawn);
+    expect(types(stored)).toEqual(['setBounds', 'setBounds']);
+  });
+
   it('drops them also when it has nothing to do in its turn, as its edit changed nothing', async () => {
     const reads = gate();
     const stored = await openBoth(reads);
@@ -807,45 +838,59 @@ describe('a view that came back behind an Undo made elsewhere (#567)', () => {
 });
 
 describe('what goes by the line while a view asks behind another tab (#567)', () => {
-  it('its question closes when its edit is dropped as an Undo that it came back behind is refused', async () => {
-    const dryRun = gate();
-    const reads = gate();
-    reads.open();
-    const stored = await openBoth(reads);
-    await storedAndRead(stored, () => {
-      drag(FIRST, 8, 6);
-    });
-    const line = () =>
-      canvas()?.querySelector(`[data-id="${SERVING}"] polyline`)?.getAttribute('points');
-    const before = line();
-    const sent = reconnects(dryRun);
-    RECONNECT.ask();
-    await showOther();
-    dryRun.open();
-    await found(LAYERED_NAME);
-    stored.refuse('setBounds');
-    const refusal = stored.holdStore('setBounds');
-    undo();
-    await waitFor(() => {
-      expect(types(stored)).toEqual(['setBounds', 'setBounds']);
-    });
-    // Back in the line, the reconnect comes after the Undo, whose result its view shows.
-    await showLayered();
-    await screen.findByRole('dialog', { name: RECONNECT.title });
-    await settle();
-    refusal.open();
-    await waitFor(() => {
+  it.each([
+    ['its question closes', undefined],
+    ['nothing is drawn of it, although it was answered,', 'Yes'],
+  ])(
+    '%s when its edit is dropped as an Undo that it came back behind is refused',
+    async (_what, button) => {
+      const dryRun = gate();
+      const reads = gate();
+      reads.open();
+      const stored = await openBoth(reads);
+      await storedAndRead(stored, () => {
+        drag(FIRST, 8, 6);
+      });
+      const before = lineOf(SERVING);
+      const sent = reconnects(dryRun);
+      RECONNECT.ask();
+      await showOther();
+      dryRun.open();
+      await found(LAYERED_NAME);
+      stored.refuse('setBounds');
+      const refusal = stored.holdStore('setBounds');
+      undo();
+      await waitFor(() => {
+        expect(types(stored)).toEqual(['setBounds', 'setBounds']);
+      });
+      // Back in the line, the reconnect comes after the Undo, whose result its view shows.
+      await showLayered();
+      await screen.findByRole('dialog', { name: RECONNECT.title });
+      await settle();
+      // From here on no read corrects what the view draws.
+      const ofView = stored.holdReads();
+      if (button !== undefined) {
+        await answer(RECONNECT.title, button);
+      }
+      refusal.open();
+      await waitFor(() => {
+        expect(messages().join(' ')).toContain(
+          'The edit of this view after it was not done either.',
+        );
+      });
       expect(screen.queryByRole('dialog', { name: RECONNECT.title })).toBeNull();
-    });
-    await settle();
-    expect(messages().join(' ')).toContain('The edit of this view after it was not done either.');
-    expect(sent).toEqual(['setBounds']);
-    expect(line()).toBe(before);
-    // The view goes on, and says no more that it asks something.
-    await showOther();
-    await settle();
-    expect(asking(LAYERED_NAME)).toBeUndefined();
-  });
+      await act(nextTask);
+      expect(lineOf(SERVING)).toBe(before);
+      ofView.open();
+      await settle();
+      expect(sent).toEqual(['setBounds']);
+      expect(lineOf(SERVING)).toBe(before);
+      // The view goes on, and says no more that it asks something.
+      await showOther();
+      await settle();
+      expect(asking(LAYERED_NAME)).toBeUndefined();
+    },
+  );
 
   it('a refusal in the view in front leaves that view editable, also with an Undo aside with the other one', async () => {
     const { stored } = await askBehind(undefined, undo);

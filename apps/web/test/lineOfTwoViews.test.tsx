@@ -287,7 +287,6 @@ it.each(Array.from({ length: 24 }, (_, seed) => seed))(
     });
     await settle();
   },
-  20_000,
 );
 
 it.each(Array.from({ length: 24 }, (_, seed) => seed))(
@@ -400,5 +399,4 @@ it.each(Array.from({ length: 24 }, (_, seed) => seed))(
       expectAsStored(stored, log, drawnOfAdded());
     }
   },
-  20_000,
 );

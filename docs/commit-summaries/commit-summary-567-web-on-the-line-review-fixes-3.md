@@ -1,4 +1,4 @@
-# Commit summary: the third review of the web on the one line, and the owner's answers (#567)
+# Commit summary: the third review fixes of the web on the one line, and the owner's answers (#567)
 
 Refs #567. The third review of pull request #675 looked at [the second review fixes](commit-summary-567-web-on-the-line-review-fixes-2.md). It found nothing wrong in the code, and left two small findings. The owner answered the two questions that were open on the issue. Only a test and documents change.
 
@@ -21,7 +21,7 @@ Nothing ported.
 ## Validation
 
 - `pnpm check`: green. 474 test files, 9,660 tests passed and 4 skipped; performance suite: 7 files, 32 tests.
-- The smoke suite and the GUI suite: no code changed. The pull request's CI runs both in full.
+- The smoke suite and the GUI suite did not run, as no code changed. The pull request's CI ran both in full for this commit, with Trilibre `main` at `fd524bf`: green.
 
 ## Known limitations
 

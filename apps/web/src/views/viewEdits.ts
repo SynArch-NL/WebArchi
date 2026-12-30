@@ -508,7 +508,9 @@ export interface ViewEdits {
    * place (`placeInOrder`), asks first; every such question is asked through this. The answer is `none`
    * when the view closes before the user answers, and at once when it has closed already, also when
    * the other shell takes the view over: nobody can answer the question then, and all that was
-   * asked for after its edit would wait for ever (#510).
+   * asked for after its edit would wait for ever (#510). It is `none` too when the edit was dropped, also
+   * after the user answered: by an Undo or a Redo before it, as that is refused or changes what the edit
+   * was made on.
    *
    * One question of the view is asked at a time, whatever it opens (#619): the next one once the one
    * before it is answered or ended, and not at all when the edit that asks (`by`) has been dropped by
@@ -771,10 +773,10 @@ function useAsk(): {
     });
     last.current = answer;
     // An Undo or a Redo made elsewhere may still wait before an edit that stepped aside for its question. The
-    // view shows it before what waits (`showStep`), so the edit goes on once it is over.
+    // view shows it before what waits (`showStep`), so the edit goes on once it is over, unless that drops it.
     return answer.then(async (answered) => {
       await asked.before(({ step }) => step !== 'run');
-      return answered;
+      return dropped.aborted ? none : answered;
     });
   };
   return { ask, asks };
