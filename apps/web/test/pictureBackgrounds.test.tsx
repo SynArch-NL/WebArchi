@@ -90,22 +90,38 @@ function pageBehind(image: Element): string {
   throw new Error('Nothing is behind the image');
 }
 
+/** An attribute of a tag as the notation writes it. */
+const attribute = (tag: string, name: string) => tag.split(` ${name}="`)[1]?.split('"')[0];
+
 /** The colours of the name in the picture of a figure, and the colour that is behind the figure. */
 function readPicture(image: HTMLImageElement) {
   const source = decodeURIComponent(image.src.replace(/^data:image\/svg\+xml;charset=utf-8,/u, ''));
-  const svg = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement;
-  const names = [...svg.querySelectorAll('text')].map(
-    (text) => text.closest('[fill]')?.getAttribute('fill') ?? '',
-  );
+  // Read tag by tag, with the fill that each open element gives its texts.
+  const tags = source.match(/<[^>]*>/gu) ?? [];
+  const names: string[] = [];
+  const fills: string[] = [];
+  for (const tag of tags) {
+    if (tag.startsWith('</')) {
+      fills.pop();
+      continue;
+    }
+    const fill = attribute(tag, 'fill') ?? fills.at(-1) ?? '';
+    if (tag.startsWith('<text ')) {
+      names.push(fill);
+    }
+    if (!tag.endsWith('/>')) {
+      fills.push(fill);
+    }
+  }
   // A background of the picture's own covers all of it, and lets nothing through.
-  const [first] = svg.children;
-  const area = ['x', 'y', 'width', 'height'].map((name) => first?.getAttribute(name)).join(' ');
+  const [svg = '', first = ''] = tags;
+  const area = ['x', 'y', 'width', 'height'].map((name) => attribute(first, name)).join(' ');
   const own =
-    first?.localName === 'rect' &&
-    area === svg.getAttribute('viewBox') &&
-    ['opacity', 'fill-opacity'].every((name) => first.getAttribute(name) === null)
-      ? first.getAttribute('fill')
-      : null;
+    first.startsWith('<rect ') &&
+    area === attribute(svg, 'viewBox') &&
+    ['opacity', 'fill-opacity'].every((name) => attribute(first, name) === undefined)
+      ? attribute(first, 'fill')
+      : undefined;
   return { names, behind: own ?? pageBehind(image) };
 }
 
