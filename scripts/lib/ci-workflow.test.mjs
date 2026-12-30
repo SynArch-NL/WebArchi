@@ -540,18 +540,22 @@ describe('what the jobs check', () => {
     expect(command('Stop smoke stack')).toBe(scripts['stack:test:down']);
   });
 
-  it('audits the dependencies in the daily run and a run by hand, with the script of the repository', () => {
+  it('audits the dependencies and the base images in the daily run and a run by hand, with the scripts of the repository', () => {
     const audit = jobOf('dependency-audit');
     expect(audit.if).toBe("github.event_name != 'pull_request'");
     expect(audit.needs).toBeUndefined();
     const steps = projectSteps('dependency-audit');
     expect(stepKey(steps[0] ?? {})).toBe('actions/checkout');
-    // The checkout, the setup, and the audit as a command and nothing else.
-    expect(steps.slice(1).filter((step) => !isSetupStep(step))).toEqual([
+    // The checkout, the setup, and the two audits, each a command and nothing else; the second one
+    // runs whatever the first one found (#319).
+    const audits = [
       { run: 'pnpm audit:dependencies' },
-    ]);
-    expect(steps.at(-1)).toEqual({ run: 'pnpm audit:dependencies' });
+      { run: 'pnpm images:check', if: '!cancelled()' },
+    ];
+    expect(steps.slice(1).filter((step) => !isSetupStep(step))).toEqual(audits);
+    expect(steps.slice(-2)).toEqual(audits);
     expect(scripts['audit:dependencies']).toBe('node scripts/audit-dependencies.mjs');
+    expect(scripts['images:check']).toBe('node scripts/base-images.mjs check');
     expect(workflow.on.schedule).toEqual([{ cron: '0 5 * * *' }]);
   });
 
@@ -824,6 +828,8 @@ describe('what may be skipped or may fail', () => {
       "changes: Check out the Archi submodule for the documents' paths": DOCS_ONLY,
       'changes: actions/setup-node': DOCS_ONLY,
       'changes: Check the paths in the documents': DOCS_ONLY,
+      // The second audit, so that a finding of the first one does not hide its own.
+      'dependency-audit: pnpm images:check': '!cancelled()',
       // What ends a job: the evidence and the stack. No step that checks anything.
       "checks: Keep the images of the views that differ from Archi's":
         "failure() && steps.compare-archi.outcome == 'failure'",

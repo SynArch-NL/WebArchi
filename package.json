@@ -35,6 +35,8 @@
     "generate:exchange-xsd": "node scripts/generate-exchange-xsd.mjs",
     "generate:check": "node scripts/generate-check.mjs",
     "audit:dependencies": "node scripts/audit-dependencies.mjs",
+    "images:check": "node scripts/base-images.mjs check",
+    "images:update": "node scripts/base-images.mjs update",
     "healthydata:sync": "node scripts/healthydata-sync.mjs",
     "healthydata:check": "node scripts/healthydata-check.mjs",
     "healthydata:fingerprint": "node scripts/healthydata-fingerprint.mjs",

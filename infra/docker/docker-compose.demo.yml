@@ -187,7 +187,7 @@ services:
   # sidecars fetch the root over net-ca and check it against this value.
   ca-fingerprint:
     <<: *container
-    image: smallstep/step-cli:0.31.0
+    image: smallstep/step-cli:0.31.0@sha256:107e8497646c0e7c06cc5b6fd6fa13b5d2001909df6d7da3706b8541ed42bddf
     # Root owns the volume that it writes; the CA's files, which it reads, are open to the CA's own
     # user alone (DAC_OVERRIDE).
     user: root
@@ -333,7 +333,7 @@ services:
   # new volume only; no volume of before W6 remains (infra/docker/README.md, "PostgreSQL").
   healthydata-schema:
     <<: *container
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     # Root, as its sidecar's key is.
     user: root
     depends_on:

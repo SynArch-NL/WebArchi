@@ -1,6 +1,6 @@
 # WebArchi web: production build served by nginx, which proxies /api/ to the app-api.
 # Build context: repository root.
-FROM node:24-bookworm-slim AS build
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 WORKDIR /repo
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable pnpm
@@ -30,7 +30,7 @@ RUN pnpm --filter @webarchi/web build
 # certificate changes, and passes nginx's error log through a filter that cuts the queries from it
 # (web-error-log.sh); the container runs with init: true so that the watcher's processes are reaped
 # (infra/docker/README.md, "The web").
-FROM nginx:stable-alpine
+FROM nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY infra/docker/pki/wait-for-files.sh /pki/wait-for-files.sh
 COPY infra/docker/web-config.sh /pki/web-config.sh

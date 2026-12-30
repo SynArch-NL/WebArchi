@@ -5,8 +5,8 @@ name: CI
 # (docs/testing.md, "CI"). A pull request goes back to draft before a push and is marked ready after
 # its last commit, so every head that can merge gets one run; a push to a ready pull request gets
 # none, and its required check stays missing until it is marked ready again. The daily run
-# checks `main` as it is merged, with the checks job, and audits the dependencies; a run by hand runs
-# the same jobs on the branch it is started on. A pull request has no audit, so that an advisory
+# checks `main` as it is merged, with the checks job, and audits the dependencies and the versions of
+# the base images; a run by hand runs the same jobs on the branch it is started on. A pull request has no audit, so that an advisory
 # published overnight does not stop an unrelated change. A red daily run opens an issue, which the
 # next green one closes (the last job).
 # Every action is pinned by the commit of the release named behind it
@@ -287,6 +287,8 @@ jobs:
   # production dependency fails the job from the level `moderate`, those against development
   # dependencies are reported and fail nothing (scripts/audit-dependencies.mjs; docs/testing.md,
   # "CI"). It reads the lockfile and asks the package registry, so it installs nothing.
+  # The base images of the stacks are dependencies too: a pin that is behind fails the job once the
+  # last update of the pins is four weeks ago (scripts/base-images.mjs).
   dependency-audit:
     name: Audit of the dependencies
     if: github.event_name != 'pull_request'
@@ -302,6 +304,10 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - run: pnpm audit:dependencies
+
+      # Whatever the audit found, so that neither hides the other.
+      - run: pnpm images:check
+        if: '!cancelled()'
 
   # Whether the author of a pull request signed the contributor licence agreement (ADR-0024;
   # scripts/check-contributor-agreement.mjs; docs/testing.md, "CI"), also when the pull request

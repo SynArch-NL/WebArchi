@@ -134,21 +134,21 @@ Visual comparison with Archi exports: pixel diffs differ because of font renderi
 - **TypeScript project references** (`tsc -b`) for incremental type checks. Only add Turborepo when tasks become noticeably slow.
 - **No build step for Node code:** Node 24 runs the TypeScript sources of the app-api, the semantic installation, and the workspace packages directly (type stripping). The code therefore uses erasable syntax only (`erasableSyntaxOnly`) and `.ts` import extensions; `pnpm typecheck` does the type checking. The workspace packages export their TypeScript sources, so the app-api, the web app (through Vite), and the tests share one source without a package build. Only the web app is bundled.
 - Pin versions through `.nvmrc`/`engines` and `packageManager`; `.gitattributes` with `eol=lf`; Renovate for dependency updates.
-- **What is pinned, and who updates it** (the owner, 2026-12-29, issue #312: recorded as it works now). Every update is made by hand, through an issue and a pull request, and nothing reports a newer version as such: Renovate is [#92](https://github.com/SynArch-NL/WebArchi/issues/92). An advisory against an npm package does come to notice: the daily run of CI (`pnpm audit:dependencies`) fails on one against a production dependency and names the others, and GitHub's Dependabot has reported one too (#528). Fixed base images, with a routine for their updates, are part of [#319](https://github.com/SynArch-NL/WebArchi/issues/319).
+- **What is pinned, and who updates it** (the owner, 2026-12-29, issues #312 and #319). Every update is made by hand, through an issue and a pull request. The daily run of CI says when the base images of the stacks are due (`pnpm images:check`), and `pnpm images:update` writes them; nothing else reports a newer version as such: Renovate is [#92](https://github.com/SynArch-NL/WebArchi/issues/92). An advisory against an npm package does come to notice: the daily run of CI (`pnpm audit:dependencies`) fails on one against a production dependency and names the others, and GitHub's Dependabot has reported one too (#528).
 
   | What | Where it stands | What decides the version |
   | --- | --- | --- |
   | npm packages | `pnpm-lock.yaml` | Fixed. |
   | Node.js of local work and of CI | `.nvmrc` | Fixed to a minor version. |
-  | Node.js of the images | `node:24-bookworm-slim` in the Dockerfiles | Follows major version 24, apart from `.nvmrc`. |
-  | nginx | `nginx:stable-alpine` in `apps/web/Dockerfile` | Follows nginx's stable releases. |
-  | PostgreSQL | `postgres:16-alpine` in `infra/docker/postgres.Dockerfile` and the compose files | Follows major version 16, as Trilibre's own stack does. A next one needs a migration of the data, as a step of its own (`AGENTS.md`). |
-  | step-ca and step-cli | `infra/docker/ca.Dockerfile`; `infra/docker/cert-sidecar.Dockerfile`, the compose files, and `scripts/lib/pki.mjs` | Fixed, to the releases of Trilibre's own stack. The places of step-cli move together. |
-  | lego | `infra/docker/acme-sidecar.Dockerfile` | Fixed to a release of version 4: version 5 has another command line. |
-  | mailpit, of the smoke stack only | `infra/docker/docker-compose.test.yml` | Fixed. |
+  | Node.js of the images | The Dockerfiles, by version and digest | The newest release of major version 24 at each update, apart from `.nvmrc`. |
+  | nginx | `apps/web/Dockerfile`, by version and digest | nginx's newest stable release at each update. |
+  | PostgreSQL | `infra/docker/postgres.Dockerfile` and the compose files, by version and digest | The newest release of major version 16 at each update, the major version of Trilibre's own stack. A next one needs a migration of the data, as a step of its own (`AGENTS.md`). |
+  | step-ca and step-cli | `infra/docker/ca.Dockerfile`; `infra/docker/cert-sidecar.Dockerfile`, the compose files, and `scripts/lib/pki.mjs` | Fixed, to the releases of Trilibre's own stack; their digest follows at each update. |
+  | lego | `infra/docker/acme-sidecar.Dockerfile` | Fixed to a release of version 4, as version 5 has another command line; its digest follows. |
+  | mailpit, of the smoke stack only | `infra/docker/docker-compose.test.yml` | Fixed; its digest follows. |
   | Archi and Ubuntu, of the drawing of Archi's images only | `scripts/archi-images/Dockerfile` | Archi fixed, with its checksum; Ubuntu follows 24.04. |
 
-  The stack scripts build without `--pull`, and a stack reports the revisions that it runs, not its images. So two builds of one commit can stand on different releases of Node.js, nginx, or PostgreSQL.
+  Two builds of one commit stand on the same base images, but for the image of Trilibre, whose own Dockerfile follows tags. The stack scripts build without `--pull`, so a host keeps the image of such a tag that it has.
 - **ADRs** in `docs/adr/` (light MADR format) for the decisions that touch the architecture, a contract, security, or the long-term direction; a fixed format keeps them traceable. The ADR index in `docs/adr/README.md` is the entry point for every decision.
 
 ## 8. Stack summary

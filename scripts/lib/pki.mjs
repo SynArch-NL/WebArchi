@@ -216,7 +216,8 @@ export function compareFingerprints({ stack, pinned, actual, established = false
  * files' `ca-fingerprint`, which reads the same file from the same volume, so that the host has it
  * already (a unit test keeps the two in step).
  */
-export const CA_VOLUME_READER_IMAGE = 'smallstep/step-cli:0.31.0';
+export const CA_VOLUME_READER_IMAGE =
+  'smallstep/step-cli:0.31.0@sha256:107e8497646c0e7c06cc5b6fd6fa13b5d2001909df6d7da3706b8541ed42bddf';
 
 /** The root certificate in the CA's volume, which the CA mounts at /home/step ({@link CA_ROOT_PATH}). */
 export const CA_ROOT_IN_VOLUME = 'certs/root_ca.crt';

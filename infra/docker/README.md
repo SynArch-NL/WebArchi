@@ -8,7 +8,7 @@ The two local stacks, `webarchi-preview` (`docker-compose.preview.yml`) and `web
 | `docker-compose.production.yml` | The production stack: the preview's layout without the test scripts' client, the published ports of the app-api and Trilibre, and the ACME sidecar |
 | `docker-compose.demo.yml` | The demo stack: production's file with other names, port, subnets, profile and cookie, and nothing else (`scripts/lib/demo-stack.test.mjs`) |
 | `semantic-install.Dockerfile` | The one-shot installation of the semantic assets |
-| `postgres.Dockerfile` | `postgres:16-alpine` with `pki/wait-for-files.sh`, `pki/pg-hba.sh` and the init scripts `pki/10-onedb-schema.sh`, `pki/20-onedb-roles.sh` (W6) and `pki/30-pg-hba.sh` |
+| `postgres.Dockerfile` | PostgreSQL 16 on Alpine with `pki/wait-for-files.sh`, `pki/pg-hba.sh` and the init scripts `pki/10-onedb-schema.sh`, `pki/20-onedb-roles.sh` (W6) and `pki/30-pg-hba.sh` |
 | `cert-sidecar.Dockerfile` | `smallstep/step-cli` with `pki/issue-and-renew.sh` |
 | `ca.Dockerfile` | `smallstep/step-ca` with `pki/ca-entrypoint.sh` (W5c) |
 | `pki/issue-and-renew.sh`, `pki/wait-for-files.sh`, `pki/pg-hba.sh`, `pki/10-onedb-schema.sh`, `pki/20-onedb-roles.sh`, `pki/30-pg-hba.sh`, `pki/ca-entrypoint.sh` | Trilibre's PKI and init scripts, copied unchanged (below) |
@@ -140,11 +140,12 @@ docker compose -p webarchi-smoke -f infra/docker/docker-compose.test.yml exec -T
 # the demo: pnpm stack:demo:update, both without a session on their host):
 pnpm stack:session pnpm stack:preview:update -- --new-secret session-key
 
-# The CA's provisioner password, from the CA's volume, running or stopped (the image of
-# ca.Dockerfile; <project> is webarchi-preview, webarchi-production or webarchi-demo, <stack>
-# preview, production or demo). It prints nothing.
+# The CA's provisioner password, from the CA's volume, running or stopped, with the image of
+# ca.Dockerfile. Run it in the repository's root; <project> is webarchi-preview,
+# webarchi-production or webarchi-demo, <stack> preview, production or demo. It prints nothing.
 (umask 077; docker run --rm --network none --volume <project>_ca_data:/home/step:ro \
-  --entrypoint cat smallstep/step-ca:0.30.2 /home/step/secrets/password > .cache/<stack>-ca-password)
+  --entrypoint cat "$(sed -n 's/^FROM //p' infra/docker/ca.Dockerfile)" \
+  /home/step/secrets/password > .cache/<stack>-ca-password)
 
 # After --new-secret postgres-password: the new value, which PostgreSQL has in its environment,
 # into the volume too, over the local socket of the running PostgreSQL.
@@ -464,6 +465,38 @@ To see what a container has:
 ```bash
 docker inspect -f '{{.Config.User}} +{{.HostConfig.CapAdd}} -{{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}} read-only={{.HostConfig.ReadonlyRootfs}}' webarchi-production-app-api-1
 ```
+
+## The base images
+
+Every image that a Dockerfile or a compose file of the stacks names is a full version with the digest of its index over all architectures, `nginx:1.x.y-alpine@sha256:…` (#319, [ADR-0018](../../docs/adr/0018-production-stack.md)). So every stack, and CI, builds one commit on the same images. `scripts/lib/base-images.test.mjs` fails for one without a version or a digest, and for one image in two versions.
+
+| Image | Used by | Its pin follows |
+| --- | --- | --- |
+| `node` | the app-api, the build of the web, the semantic installation, the mock provider | Node 24, on Debian bookworm |
+| `nginx` | the web | the stable releases, those with an even second number |
+| `postgres` | PostgreSQL and the schema service | PostgreSQL 16. A next major version needs a migration of the data |
+| `smallstep/step-ca`, `smallstep/step-cli` | the CA; its sidecars, `ca-fingerprint`, and the script that reads a CA's volume | held at the versions of Trilibre's own stack, whose scripts they run |
+| `goacme/lego` | the ACME sidecar of the preview | held: version 5 has another command line |
+| `axllent/mailpit` | the smoke stack | held |
+
+**`pnpm images:check`** asks Docker Hub what it has, without a login and without Docker, and says which pins are behind. Of an image that is held at a version, only the digest follows; the check names a newer version without failing for it. The daily run of CI runs the check, and is red when a pin is behind and the last update of the pins was four weeks ago or longer ([docs/testing.md](../../docs/testing.md#ci), "CI").
+
+**To update the images,** on the branch of an issue:
+
+1. `pnpm images:update` writes the newest pin of every image in every place that names it, and the day in `infra/docker/base-images.json`. When Docker Hub gives no answer for one of them, it writes nothing.
+2. Read the release notes of every PostgreSQL version from the old pin to the new one. A minor one needs no migration, but can ask for a `REINDEX` of some kinds of indexes. OneDB has btree and hash indexes, and those of its TOAST tables. When the notes ask for one of these, write it in the pull request and the commit summary, for whoever updates the preview, the demo, and production: after the update, `docker exec <project>-healthydata-postgres-1 psql -X -U onedb -d onedb -c 'REINDEX DATABASE onedb'`, during which nobody can store anything.
+3. Run `pnpm check` and the smoke suite, which builds on the new images. No suite reaches the renewal of a certificate, so try it by hand after a change of step-cli ("Testing renewal" above, on the smoke stack) and of lego, which only the preview has: a rehearsal with `ACME_SERVER=staging` ([docs/testing.md](../../docs/testing.md), "Preview stack").
+4. Open the pull request. A stack gets the images with its next `up` or `update`, which downloads them.
+
+**To move an image to another line or version,** such as a next major version or a newer lego, change it in `LINES` of `scripts/lib/base-images.mjs` and run `pnpm images:update`.
+
+What the check does not see: **a line that its publisher ends.** The newest version of it then stays the newest, and nothing fails. Node 24 gets fixes until April 2028 and PostgreSQL 16 until November 2028; a distribution can end before its Node.js does. Move the line before that.
+
+What the pins do not hold:
+
+- **Trilibre's image.** Its Dockerfile belongs to Trilibre, and names its base image by a tag until [SynArch-NL/Trilibre#352](https://github.com/SynArch-NL/Trilibre/issues/352) is done.
+- **Packages of a distribution** (`apk`, `apt`). No Dockerfile of a stack installs any: what an image has of its distribution comes with the image, so its fixes arrive with a newer build of the same version, which is why the digests follow too.
+- **The drawing of Archi's reference images** (`scripts/archi-images/Dockerfile`), which runs by hand and in no stack. It draws with packages that it installs from Ubuntu on that day, which a digest would not hold, and it checks Archi by its checksum.
 
 ## The production stack
 
