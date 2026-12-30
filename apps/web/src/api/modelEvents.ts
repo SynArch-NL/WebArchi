@@ -3,8 +3,8 @@
 // keeps the stream open: it connects again after a lost connection, and after a refusal (a session
 // or a grant that ended, a deleted model, too many tabs) a while later. The stream's ID goes with
 // every write of the tab to its model (`x-webarchi-stream`), so that the app-api does not tell the
-// tab of its own edits. Every answer to a read of the model names the last change that it holds
-// (`x-webarchi-last-change`), which this module hands on too (#656).
+// tab of its own edits. The answers to most reads of the model name the last change that they
+// hold (`x-webarchi-last-change`), which this module hands on too (#656).
 
 import { pathSegment, type LastChange, type ModelEventMessage } from '@webarchi/app-api-client';
 
@@ -89,7 +89,7 @@ api.interceptors.request.use((request, options) => {
   return request;
 });
 
-// Every answer to a read of a model names the last change that it holds.
+// The answer to a conditional read of a model names the last change that it holds.
 api.interceptors.response.use((response, request, options) => {
   const read = readers.get(modelOf(options) ?? '');
   const began = callsBegan.get(request);

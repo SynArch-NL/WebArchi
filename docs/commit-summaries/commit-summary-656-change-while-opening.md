@@ -21,7 +21,7 @@ Both shells have it, as the open model around them holds the editing and the str
 
 ## Choices
 
-- **A header on the conditional reads,** as nothing in the answers told it: only the model and the validation have a last change, and the `ETag` cannot be compared between two addresses. Not chosen: the last change in the body of every read, which changes the contract of eighteen routes; and the time of the last change against that of the reads, as an edit takes its time before it is stored and the clocks differ.
+- **A header on the conditional reads,** as nothing in the answers told it: only the model and the validation have a last change, and the `ETag` cannot be compared between two addresses. Not chosen: the last change in the body of every read, which changes the contract of seventeen routes; and the time of the last change against that of the reads, as an edit takes its time before it is stored and the clocks differ.
 - **Everything is read again when the first reads differ, and at once.** Not chosen: only the reads with the older change, which needs what each query holds beside what the tab knows, for what is one read of the open workbench in a rare moment; and to wait for the `hello`, which can take minutes to come, and which can also have come before the last of the first reads.
 - **The later of the two changes is known then, by their times.** Two edits stored at the same moment can have them the other way round. The next `hello` then differs, and everything is read once more; nothing is missed.
 

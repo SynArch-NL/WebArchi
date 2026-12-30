@@ -199,7 +199,8 @@ export interface ConditionalQuestion {
   settled(fingerprint: string | undefined): void;
   /**
    * The last change that the answer holds, with every change before it (ADR-0019), or none for a model
-   * that was never changed: told as the read begins, and again when it was repeated.
+   * that was never changed: told as the read begins, unless the model is missing then, and again when a
+   * repeated read has its answer. A refusal so names the change from which the first attempt began.
    */
   holds(lastChange: LastChange | undefined): void;
 }
@@ -537,7 +538,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     const conditional = store?.model === model && !store.asked ? store : undefined;
     if (conditional !== undefined) {
       conditional.asked = true;
-      conditional.question.holds(lastChangeOf(before).lastChange);
+      if (isModel(before)) {
+        conditional.question.holds(lastChangeOf(before).lastChange);
+      }
       if (conditional.question.unchanged(stateOf(before))) {
         throw new ReadUnchanged();
       }

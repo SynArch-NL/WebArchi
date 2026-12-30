@@ -2,7 +2,8 @@
 // release, the model's own triples, and the caller's access; the same read with that ETag in
 // If-None-Match answers 304 after one call, the read of the model's own triples; and a read that
 // is answered in full reads those triples no more often than before. From the same triples, either
-// answer names the last change that it holds (ADR-0019, #656).
+// answer names the last change that it holds, and so does one that says that an object of the model is not
+// there (ADR-0019, #656).
 
 import { readFileSync } from 'node:fs';
 
@@ -160,6 +161,7 @@ describe('conditional reads (performance plan F9, #77)', () => {
     });
     expect(anyTree.statusCode).toBe(304);
     expect(anyTree.headers.etag).toMatch(/^"[\w-]+"$/);
+    expect(anyTree.headers[LAST_CHANGE_HEADER]).toBe('null');
     for (const ifNoneMatch of [undefined, '*', modelEtag]) {
       const missing = await app.inject({
         url: '/api/models/m1/views/no-such-view',
@@ -167,7 +169,8 @@ describe('conditional reads (performance plan F9, #77)', () => {
       });
       expect(missing.statusCode, ifNoneMatch).toBe(404);
       expect(missing.headers.etag, ifNoneMatch).toBeUndefined();
-      expect(missing.headers[LAST_CHANGE_HEADER], ifNoneMatch).toBeUndefined();
+      // Someone else may be adding the view: the refusal says which change it still holds.
+      expect(missing.headers[LAST_CHANGE_HEADER], ifNoneMatch).toBe('null');
     }
     const tree = await app.inject({
       url: '/api/models/m1/tree',
@@ -175,6 +178,14 @@ describe('conditional reads (performance plan F9, #77)', () => {
     });
     expect(tree.statusCode).toBe(200);
     expect(tree.headers.etag).not.toBe(modelEtag);
+  });
+
+  it('names no last change of a model that is there no more, as none is not the same as never changed', async () => {
+    const { app, healthyData } = await appCountingOwnReads();
+    healthyData.remove(({ subject }) => subject === modelIri(BASE_IRI, 'm1'));
+    const missing = await app.inject({ url: '/api/models/m1' });
+    expect(missing.json()).toMatchObject({ code: 'ModelNotFound' });
+    expect(missing.headers[LAST_CHANGE_HEADER]).toBeUndefined();
   });
 
   it('answers the ETag and the last change of the state that a read repeated after a write settles on', async () => {

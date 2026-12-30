@@ -40,6 +40,8 @@ const change = (second: number): LastChange => ({
 let stored: LastChange | null;
 /** Whether someone else gave a folder and a concept of the view another name. */
 let renamed: boolean;
+/** Whether the view that the model opens with is not there, as before someone else brought it back. */
+let gone: boolean;
 /** The reads of the model that were asked for, and the answers that arrived, each by its path. */
 let asked: string[];
 let answered: string[];
@@ -51,7 +53,7 @@ beforeEach(() => {
   window.localStorage.clear();
   FakeEventSource.opened.length = 0;
   vi.stubGlobal('EventSource', FakeEventSource);
-  [stored, renamed, asked, answered] = [change(1), false, [], []];
+  [stored, renamed, gone, asked, answered] = [change(1), false, false, [], []];
   onTheWay = new Map();
   onTheWayBack = new Map();
   // The app-api, which names in every answer about the model the last change that the answer holds.
@@ -84,6 +86,12 @@ beforeEach(() => {
       return HttpResponse.json({ items: first === undefined ? [] : [theirs(first), ...others] });
     }),
     http.get(`*/api/models/:modelId/views/${LAYERED}`, () => {
+      if (gone) {
+        return HttpResponse.json(
+          { statusCode: 404, code: 'ViewNotFound', error: 'Not Found', message: 'No such view' },
+          { status: 404 },
+        );
+      }
       const view = fixtures.views[LAYERED];
       const [first, ...others] = view?.concepts ?? [];
       return HttpResponse.json({
@@ -200,6 +208,40 @@ describe.each(['classic', 'touch'] as const)('a model that opens in the %s shell
     },
   );
 
+  it('shows a change that a first read under way does not hold, which the `hello` finds', async () => {
+    const answerView = hold(onTheWayBack, VIEW);
+    await openModel(shell);
+    await arrived(MODEL);
+    someoneElseChanges();
+    hello();
+    // The read from before the change is taken back, and made again.
+    answerView();
+    await theirsShow(shell);
+  });
+
+  it('reads nothing again for a first read that holds what was known first, once the stream told of a change that it does not concern', async () => {
+    const answerView = hold(onTheWayBack, VIEW);
+    await openModel(shell);
+    await arrived(MODEL);
+    hello();
+    await waitFor(() => {
+      expect(times(VIEW)).toBe(1);
+    });
+    stored = change(2);
+    act(() => {
+      stream()?.emit('change', { lastChange: stored, operations: ['setAppearanceDefaults'] });
+    });
+    await waitFor(() => {
+      expect(times(MODEL)).toBe(2);
+    });
+    answerView();
+    await arrived(VIEW);
+    await readsSettled();
+    expect(firstReads[shell].map(times)).toEqual(
+      firstReads[shell].map((path) => (path === MODEL ? 2 : 1)),
+    );
+  });
+
   it('shows a change that only a folder read later holds, once the stream opens after a refusal', async () => {
     await openModel(shell);
     await arrived(...firstReads[shell]);
@@ -247,4 +289,20 @@ describe.each(['classic', 'touch'] as const)('a model that opens in the %s shell
     // The access alone, as after any stream that opens again.
     expect(asked).toEqual([MODEL]);
   });
+});
+
+// The touch shell closes a view that is not there, says so, and offers the list, which has the view again.
+it('shows a view in the classic shell that someone else brings back, whose read was refused before that', async () => {
+  gone = true;
+  const others = [MODEL, TREE].map((path) => hold(onTheWay, path));
+  await openModel('classic');
+  await arrived(VIEW);
+  gone = false;
+  someoneElseChanges();
+  others.forEach((read) => {
+    read();
+  });
+  await arrived(MODEL, TREE);
+  hello();
+  await theirsShow('classic');
 });

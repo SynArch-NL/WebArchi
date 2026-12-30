@@ -244,10 +244,21 @@ describe('the first reads of a model that opens (#656)', () => {
       expect(known.answered(expected.later, 0)).toBe(false);
       // What is read again holds it, so only an answer from before still tells of something missed.
       expect(known.read(expected.later, later())).toBe(false);
-      expect(known.read(expected.before, early)).toBe(true);
+      expect(known.read(other, early)).toBe(other === expected.before);
       expect(opens('S1', expected.later)).toBe(false);
     },
   );
+
+  it('miss nothing when they hold the one known first, whatever the stream told since', () => {
+    known.read(FIRST, early);
+    opens('S1', FIRST);
+    known.told(SECOND);
+    expect(known.read(FIRST, early)).toBe(false);
+    known.told(THIRD);
+    expect(known.read(FIRST, early)).toBe(false);
+    breaks();
+    expect(opens('S2', THIRD)).toBe(false);
+  });
 
   it('are compared with a `hello` that came before all of them', () => {
     opens('S1', SECOND);

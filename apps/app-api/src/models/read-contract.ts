@@ -522,7 +522,8 @@ export const ImageNotModified = Type.Unsafe<undefined>({
 /** The answer of a conditional read whose ETag the request named (performance plan F9, #77). */
 export const ReadNotModified = Type.Unsafe<undefined>({
   description:
-    'No body: the answer would be the one of the ETag that the request named in If-None-Match.',
+    'No body: the answer would be the one of the ETag that the request named in If-None-Match. As in ' +
+    'full, it names the last change of the model that it holds in the header x-webarchi-last-change.',
 });
 
 export const ViewImageQuery = Type.Object({

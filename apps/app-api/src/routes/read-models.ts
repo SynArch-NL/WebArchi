@@ -143,7 +143,8 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
    * release, the model's own triples that the read begins from, and the caller's access
    * (`read-token.ts`). When the request names it in `If-None-Match`, the read ends after that one
    * call and the answer is `304`; otherwise the read goes on, and costs no call more. Either answer names
-   * the last change that it holds, from the same triples (ADR-0019, #656).
+   * the last change that it holds, from the same triples (ADR-0019, #656), and so does one that says that
+   * an object of the model is not there, as someone else may be adding it.
    */
   async function answerConditionally<T>(
     request: FastifyRequest,
@@ -155,7 +156,6 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     const tokenOf = (fingerprint: string) =>
       readToken({ release: deps.release, url: request.url, fingerprint, access });
     let token: string | undefined;
-    let held: string | undefined;
     const question = {
       unchanged: (fingerprint: string) => {
         token = tokenOf(fingerprint);
@@ -165,17 +165,13 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         token = fingerprint === undefined ? undefined : tokenOf(fingerprint);
       },
       holds: (lastChange: LastChange | undefined) => {
-        held = lastChangeHeader(lastChange);
+        void reply.header(LAST_CHANGE_HEADER, lastChangeHeader(lastChange));
       },
     };
-    const kept = (to: FastifyReply) => {
-      if (held !== undefined) {
-        to.header(LAST_CHANGE_HEADER, held);
-      }
-      return token === undefined
+    const kept = (to: FastifyReply) =>
+      token === undefined
         ? to
         : to.header('etag', token).header('cache-control', 'private, no-cache');
-    };
     try {
       const value = await answer(request, reply, () => reader.conditional(modelId, question, read));
       if (value === undefined) {

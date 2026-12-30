@@ -18,8 +18,10 @@
 // As a model opens nothing is known, and its first reads are made beside one another. Each answer names the
 // last change that it holds, and the first of them makes that one known. A read that began before it was
 // known may have been answered from the state before, or after, another change: when it holds another one,
-// everything is read again (`read`, #656). A read that began later holds the known change and every change
-// before it, so it is not compared: what it holds beyond that, the stream tells, or the next `hello` finds.
+// everything is read again (`read`, #656). A read that holds that first one, or that began later, holds it
+// and every change before it, so it misses nothing: what came after it, the stream tells, or the next
+// `hello` finds. An answer that says that an object is not there holds a change too, as someone else may
+// have added the object since.
 //
 // An own edit that is answered after a read of the model failed, and before an answer that came after that
 // failure is compared, leaves all of this in doubt (#607). The storage is in trouble then, and may have
@@ -37,8 +39,8 @@ export class KnownChange {
   private last: LastChange | null | undefined;
   /** The one known before the own edits since. */
   private beforeOwn: LastChange | null | undefined;
-  /** When the first one became known, in the order of events. */
-  private since = 0;
+  /** The first one that became known, and when, in the order of events. */
+  private first: { readonly last: LastChange | null; readonly at: number } | undefined;
   /** Whether an own edit was answered after a read of the model failed, and nothing was compared since. */
   private inDoubt = false;
   /** How many reads of the model had failed before the last answer that was compared. */
@@ -81,11 +83,14 @@ export class KnownChange {
    * two users stored them at once: then the next `hello` finds another one, and everything is read once more.
    */
   read(last: LastChange | null, began: number): boolean {
-    if (this.last === undefined) {
+    if (this.first === undefined) {
       this.knows(last);
       return false;
     }
-    if (began > this.since || !this.differs(last) || sameChange(this.beforeOwn, last)) {
+    if (began > this.first.at || sameChange(this.first.last, last)) {
+      return false;
+    }
+    if (!this.differs(last) || sameChange(this.beforeOwn, last)) {
       return false;
     }
     if ((last?.at ?? '') > (this.last?.at ?? '')) {
@@ -121,9 +126,7 @@ export class KnownChange {
   }
 
   private knows(last: LastChange | null): void {
-    if (this.last === undefined) {
-      this.since = nextEventSequence();
-    }
+    this.first ??= { last, at: nextEventSequence() };
     this.last = last;
     this.beforeOwn = last;
     this.inDoubt = false;

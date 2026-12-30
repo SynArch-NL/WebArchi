@@ -1,7 +1,7 @@
 // The last change of a model (ADR-0009, ADR-0014): who changed it, when, and with which operation,
 // from the values of the model resource's triples. The read of a model and its validation answer
-// it the same way, so that a client can compare the two. The other reads of a model's content name the
-// one that their answer holds in a header (ADR-0019).
+// it the same way, so that a client can compare the two. The conditional reads of a model name the one
+// that their answer holds in a header (ADR-0019), the read of the model among them.
 
 import { RDF_TERMS } from '@webarchi/core';
 
