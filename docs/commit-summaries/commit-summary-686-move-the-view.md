@@ -46,7 +46,7 @@ Nothing ported. Archi's help describes the space bar after a click on the view, 
 ## Validation
 
 - `pnpm check`: green, 9,909 tests. After it only the numbers in this summary changed.
-- On the smoke stack with Trilibre `main` at `fd524bf`: 174 of 174 smoke steps, and 146 GUI tests, none failed. They are the two new flows and every flow that presses or drags on a view, in 21 files. The pull request's CI runs the whole suite.
+- On the smoke stack with Trilibre `main` at `fd524bf`: 174 of 174 smoke steps, and 146 GUI tests, none failed. They are 21 files: the two with the new flows, and most of those that press or drag on a view. Others that click on a view, such as `live-updates` and `find-replace`, were not run here. The pull request's CI runs the whole suite.
 - Not run: Firefox and Safari. The pinch in Safari on a Mac is written from descriptions of its events, and was not tried on one.
 
 ## Known limitations
