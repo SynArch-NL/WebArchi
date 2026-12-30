@@ -18,7 +18,7 @@ No test run writes them. After freezing, look at every file that changed (each i
 - **No IDs of a run.** The IDs in the markup come from the IDs in the demo model's file and from the small views that `drawings.ts` builds.
 - **Not frozen** (#393): every element is drawn at one size, 120 by 55, with its text centred, so a figure at another size or with another text alignment is not held (the branches of `figurePosition` for a figure taller than its ratio and for left-aligned text, Material's width in a tall box); nor is a label placed beside its connection; nor the formats of an object (gradients, opacity, line styles, fonts), the ghosting by a viewpoint, images, curves and line jumps beyond what the demo model's views hold, Manhattan routing, and what the browser's engine adds (selection, handles, the grid). A change to any of these passes `pnpm check`.
 
-The 85 files take 359 KiB together: 61 of the elements (116 KiB), 5 of the other objects (8 KiB), 2 of the connections (7 KiB), and 17 views (228 KiB, the largest 31 KiB).
+The 85 files take 360 KiB together: 61 of the elements (116 KiB), 5 of the other objects (8 KiB), 2 of the connections (8 KiB), and 17 views (228 KiB, the largest 31 KiB).
 
 ## What the review found (2026-12-29)
 
@@ -36,7 +36,7 @@ The five elements that deviate do so by half a pixel, for two reasons:
 - **In Archi's image, a line of 1 or 1.2 px lies on the middle of a pixel, and a line of 1.5 or 2 px, or a filled shape, on the edge between two.** The notation moves both by half a pixel, which is right for the first kind only: in the icons of Course Of Action, Path, Work Package, and Plateau (`packages/notation/src/icons.ts`), and in figure 2 of Work Package, whose filled arrow head moves with its line (`packages/notation/src/element-figures.ts`).
 - **Archi clips a figure to its bounds.** The lower line of Contract's figure 2 is drawn on the bounds, and ends half a pixel past their right side in the notation (`packages/notation/src/element-figures.ts`). The Business Product View has such a contract, so it deviates too.
 
-What else differs from Archi's images shows in no file here: the arrow head of a wide connection and a line of two pixels (#390), and the strength of an influence in its label (#654), which none holds; and the fill of a figure, which lies half a pixel off behind a translucent or dashed line (#390). Only the grouping has such a line here, a dashed one, and its fill is white.
+What else differs from Archi's images shows in no file here: the arrow head of a wide connection and a line of two pixels (#390), which none holds; and the fill of a figure, which lies half a pixel off behind a translucent or dashed line (#390). Only the grouping has such a line here, a dashed one, and its fill is white.
 
 The elements were compared in the kitchen sink's element views, at 120 by 55 with the same names; an icon's place was measured as the box of its dark pixels. A view of the demo model was compared with Archi's image of it as a whole. No command of the repository repeats this per element, so the rows record what it found; the measurements of whole views are those of `pnpm compare:archi`, in `docs/measurements/iteration08-archi-images.md`.
 
@@ -124,7 +124,7 @@ Each file holds one connection per row, 160 long between two notes, in a part na
 
 | File | Connections | Finding |
 | --- | --- | --- |
-| `connections/relationships.svg` | Every relationship, the access relationship in its four types, the association plain and directed, an influence with a label | as Archi (the ends compared in the kitchen sink's Relationships view and the demo model's views; the label's place follows the measured text) |
+| `connections/relationships.svg` | Every relationship, the access relationship in its four types, the association plain and directed, and the influence twice: with a name and its strength behind it, and with a strength alone, which begins behind the space that Archi puts before it (#654) | as Archi (the ends and the strength alone compared in the kitchen sink's Relationships view, the ends in the demo model's views too; a name with a strength is in none of Archi's images and follows the pinned source, `InfluenceConnectionFigure`; the label's place follows the measured text) |
 | `connections/plain.svg` | The plain connection: solid, dashed, dotted, each arrow at each end, and dashed with two arrows | as Archi (the line styles and the three arrows compared in the formatting model's Connections view) |
 
 ### Views of the demo model

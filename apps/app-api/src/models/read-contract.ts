@@ -377,6 +377,13 @@ const NotationFields = {
   accessType: Type.Optional(
     Type.String({ description: 'Of an access relationship: write, read, access, or readWrite.' }),
   ),
+  strength: Type.Optional(
+    Type.String({
+      description:
+        'Of an influence relationship; a view shows it behind the name in the label of its ' +
+        'connection, unless the label holds it already.',
+    }),
+  ),
   directed: Type.Optional(Type.Boolean({ description: 'Of an association relationship.' })),
   junctionType: Type.Optional(Type.String({ description: 'Of a junction: and or or.' })),
 };
@@ -397,7 +404,7 @@ export const ConceptDetails = Type.Object(
     source: Type.Optional(ConceptRef),
     target: Type.Optional(ConceptRef),
     accessType: NotationFields.accessType,
-    strength: Type.Optional(Type.String({ description: 'Of an influence relationship.' })),
+    strength: NotationFields.strength,
     directed: NotationFields.directed,
     junctionType: NotationFields.junctionType,
     version: Version,

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="220" height="460" viewBox="-10 -10 220 460">
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="490" viewBox="-10 -10 220 490">
   <g data-drawing="composition" transform="translate(0 0)">
     <g stroke="#000000" stroke-width="1">
       <polyline points="20.5,10.5 180.5,10.5" fill="none"/>
@@ -54,11 +54,11 @@
       <polyline points="173.5,253.5 180.5,250.5 173.5,247.5" fill="none" stroke="#000000"/>
     </g>
   </g>
-  <g data-drawing="influence, with a label" transform="translate(0 0)">
+  <g data-drawing="influence, with a name and a strength" transform="translate(0 0)">
     <g>
       <defs>
         <clipPath id="webarchi-label-c9">
-          <path d="M 0 253 H 200 V 308 H 0 Z M 95 273 h 10 v 15 h -10 Z" clip-rule="evenodd"/>
+          <path d="M 0 253 H 200 V 308 H 0 Z M 76 273 h 49 v 15 h -49 Z" clip-rule="evenodd"/>
         </clipPath>
       </defs>
       <g stroke="#000000" stroke-width="1">
@@ -66,7 +66,7 @@
         <polyline points="173.5,283.5 180.5,280.5 173.5,277.5" fill="none" stroke="#000000"/>
       </g>
       <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
-        <text x="96" y="285">+</text>
+        <text x="77" y="285">helps ++</text>
       </g>
     </g>
   </g>
@@ -97,6 +97,22 @@
     <g stroke="#000000" stroke-width="1">
       <polyline points="20.5,430.5 180.5,430.5" fill="none"/>
       <polyline points="180.5,430.5 171.5,426.5" fill="none" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="influence, with a strength alone" transform="translate(0 0)">
+    <g>
+      <defs>
+        <clipPath id="webarchi-label-c15">
+          <path d="M 0 433 H 200 V 488 H 0 Z M 90 453 h 20 v 15 h -20 Z" clip-rule="evenodd"/>
+        </clipPath>
+      </defs>
+      <g stroke="#000000" stroke-width="1">
+        <polyline points="20.5,460.5 180.5,460.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-c15)"/>
+        <polyline points="173.5,463.5 180.5,460.5 173.5,457.5" fill="none" stroke="#000000"/>
+      </g>
+      <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+        <text x="91" y="465">&#160;++</text>
+      </g>
     </g>
   </g>
 </svg>

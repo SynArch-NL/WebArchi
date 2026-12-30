@@ -66,6 +66,7 @@ import {
   svgBytes,
   triplesToObjects,
 } from '@webarchi/model-rdf';
+import { labelWithStrength } from '@webarchi/notation';
 import { RE2JS } from 're2js';
 
 import type {
@@ -690,6 +691,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       ...(object.eClass === 'AccessRelationship' && accessType !== undefined
         ? { accessType: accessType === 'unspecified' ? 'access' : accessType }
         : {}),
+      ...(object.eClass === 'InfluenceRelationship' ? { strength: text(object, 'strength') } : {}),
       ...(object.eClass === 'AssociationRelationship'
         ? { directed: values.directed === true }
         : {}),
@@ -1596,9 +1598,6 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             ...(sourceRef === undefined ? {} : { source: sourceRef }),
             ...(targetRef === undefined ? {} : { target: targetRef }),
             ...notationFields(object),
-            ...(object.eClass === 'InfluenceRelationship'
-              ? { strength: text(object, 'strength') }
-              : {}),
             version: storedVersion(concept, [...own, ...triplesOf(contents)]),
           };
         }),
@@ -1803,7 +1802,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           // The view with the component's expression in place of its own, and without the
           // expressions of the other components: only this label is rendered, and only what its
           // expression reaches is read.
-          const found = { component: false };
+          const found: { component?: ModelObject } = {};
           const withExpression = (container: ModelObject): ModelObject => {
             const values = fields(container);
             const visit = (name: string) =>
@@ -1816,7 +1815,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
                 : []
             ).filter((feature) => feature.name !== LABEL_EXPRESSION);
             const isTarget = text(container, 'id') === componentId;
-            found.component ||= isTarget;
+            if (isTarget) {
+              found.component = container;
+            }
             return {
               ...values,
               ...visit('children'),
@@ -1827,7 +1828,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             } as unknown as ModelObject;
           };
           const previewed = withExpression(object);
-          if (!found.component) {
+          if (found.component === undefined) {
             throw new ModelReadError(
               'ObjectNotFound',
               `No component ${componentId} in view ${viewId} of model ${modelId}`,
@@ -1837,7 +1838,18 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             expression === ''
               ? {}
               : await viewLabels(model, own, previewed, referenceGraphs, profiles);
-          return { text: labels[componentId] ?? null };
+          const label = labels[componentId];
+          if (label === undefined) {
+            return { text: null };
+          }
+          // The view shows the strength of an influence behind what the expression gives.
+          const relationshipId = text(found.component, 'archimateRelationship');
+          const [relationship] = shallow(
+            model,
+            referenceGraphs.filter(({ subject }) => archiIdOf(model, subject) === relationshipId),
+          ).values();
+          const strength = relationship === undefined ? '' : text(relationship, 'strength');
+          return { text: labelWithStrength(label, strength) };
         }),
       ),
 

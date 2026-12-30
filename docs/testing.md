@@ -1057,7 +1057,7 @@ pnpm measure:archi
 
 A number that goes up needs a reason in the commit summary. A newer Chromium, which a newer Playwright brings, may move many of them a little: measure again in the pull request that takes it.
 
-**Known differences** are in the tolerance of their views until they are fixed: the arrow heads of wide connections, lines of two pixels, and fills ([#390](https://github.com/SynArch-NL/WebArchi/issues/390)), five icons and figures ([#391](https://github.com/SynArch-NL/WebArchi/issues/391)), and the strength of an influence ([#654](https://github.com/SynArch-NL/WebArchi/issues/654)). A fix lowers the numbers of the views that show it, and the comparison asks for that. The sketch view has the largest one, as its figures are not drawn yet.
+**Known differences** are in the tolerance of their views until they are fixed: the arrow heads of wide connections, lines of two pixels, and fills ([#390](https://github.com/SynArch-NL/WebArchi/issues/390)), and five icons and figures ([#391](https://github.com/SynArch-NL/WebArchi/issues/391)). A fix lowers the numbers of the views that show it, and the comparison asks for that. The sketch view has the largest one, as its figures are not drawn yet.
 
 **What it does not hold** is how Windows draws the letters of Segoe UI itself, which is what most users of Archi see: the images have Selawik's letters, drawn on Linux. A label breaks in the same places, as far as the two fonts are equally wide, but its pixels are not those of Windows.
 

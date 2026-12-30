@@ -6,6 +6,7 @@ import {
   DEFAULT_ID_PREFIX,
   buildScene,
   drawScene,
+  drawConnectionLabel,
   drawSceneConnection,
   idSafe,
   layoutConnectionLabel,
@@ -205,6 +206,29 @@ describe('connection labels', () => {
             { source: at(310, 150, 120, 55) },
           ),
     ).toEqual(at(444, 190 + 28 + 4, 54, 15));
+  });
+
+  // An SVG text drops the spaces that it begins with and draws a run as one; draw2d draws them all.
+  it('keep every space of a line that shows, as wide as it was measured', () => {
+    const drawn = (text: string, alignment: number) => {
+      const placed = label(`${text}\nthe longest line`, 1, alignment);
+      const group =
+        placed === undefined ? undefined : drawConnectionLabel(placed, at(10, 0, placed.width, 30));
+      const [line] = group?.children ?? [];
+      return line && [line.text, line.attributes.x];
+    };
+    const wide = 'the longest line'.length * 6;
+    expect(drawn(' ++', 1)).toEqual(['\u00a0++', 10]);
+    expect(drawn(' ++', 2)).toEqual(['\u00a0++', 10 + (wide - 18) / 2]);
+    expect(drawn(' ++', 4)).toEqual(['\u00a0++', 10 + wide - 18]);
+    expect(drawn('   ++', 1)).toEqual(['\u00a0\u00a0 ++', 10]);
+    expect(drawn('   ++', 2)).toEqual(['\u00a0\u00a0 ++', 10 + (wide - 30) / 2]);
+    expect(drawn('   ++', 4)).toEqual(['\u00a0\u00a0 ++', 10 + wide - 30]);
+    expect(drawn('Effect:  ++', 1)).toEqual(['Effect:\u00a0 ++', 10]);
+    // An export writes such a space so that it can be seen.
+    expect(svgMarkup({ tag: 'text', attributes: {}, text: '\u00a0++' })).toBe(
+      '<text>&#160;++</text>',
+    );
   });
 
   it('leave the line out under them, and are drawn with their connection', () => {

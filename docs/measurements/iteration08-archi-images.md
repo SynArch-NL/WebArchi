@@ -595,4 +595,10 @@ Without Selawik in the place of Segoe UI, or without `fonts.conf`, the compariso
 - **What shows nothing** passes: the missing element is a junction of which its view shows nothing, the five labels are of small interfaces in the Actor Cooperation view that have no room for them, and in the two views of the fan router some connections lie under others, with their arrow heads and labels.
 - **Small arrow heads and dashes** pass where they differ in a few pixels only, as at a junction or on a line of a few dashes.
 - **One pixel** is mostly forgiven for a label, as the measure accepts a like pixel next to its place. So a shift of a whole view by one pixel is held by its lines and figures and not by its text.
-- **Differences that the images have already** are within the tolerance: those of #390, #391, and #654, and the sketch view. A second fault in the same pixels does not count twice. What #655 is about, the pictures of the figures in the touch shell, is in no view, so no tolerance holds it.
+- **Differences that the images have already** are within the tolerance: those of #390 and #391, and the sketch view. A second fault in the same pixels does not count twice. What #655 is about, the pictures of the figures in the touch shell, is in no view, so no tolerance holds it.
+
+### The strength of an influence (2026-12-30, issue #654)
+
+The label of an influence shows its strength as in Archi. One view of the reference models has an influence with a strength, `++` without a name: `kitchen-sink/id-view-relationships`, which went from 2,081 differing pixels to 2,071, 1.71% both times. The other 37 views did not change.
+
+Archi's label is a space and the strength there, and Archi draws the space, so that `++` lies 3 pixels right of where the label begins. An SVG text drops the spaces that it begins with. Drawn so, the view had 2,089 differing pixels, more than without the strength. With the text begun behind the space, no pixel of the label differs.

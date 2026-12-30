@@ -6,6 +6,8 @@
 //     setText (the name when it is visible), setLabelLocator (the middle with a gap of 5, or an
 //     end), setLabelFontColor (black by default), and clipTextLabel (the line is left out under
 //     the label, which is one pixel wider on each side: CONNECTION_LABEL_CLIPPED, the default)
+//   com.archimatetool.editor/…/diagram/figures/connections/InfluenceConnectionFigure.java
+//     setText (the strength behind the name); no other relationship's figure changes the text
 // Rebuilt from the behaviour of draw2d (EPL-2.0), without its code:
 //   - the label is a flow of text as wide as its longest line, one line per line break;
 //   - in the middle (ConnectionLocator): centred on the middle of the route's points, or moved
@@ -65,6 +67,13 @@ export interface ConnectionLabel {
   readonly alignment: number;
 }
 
+/**
+ * The text of a visible label with the strength of an influence behind it, unless the text holds it
+ * already. Without a name it is the space and the strength, as in Archi.
+ */
+export const labelWithStrength = (text: string, strength = ''): string =>
+  text.includes(strength) ? text : `${text} ${strength}`;
+
 /** The label of a connection's text, or nothing for no text. */
 export function layoutConnectionLabel(
   text: string,
@@ -81,9 +90,12 @@ export function layoutConnectionLabel(
   if (text === '') {
     return undefined;
   }
-  const lines = text
-    .split(/\r\n|\r|\n/)
-    .map((line) => ({ text: line, width: Math.ceil(measure.width(line, options.font)) }));
+  const lines = text.split(/\r\n|\r|\n/).map((line) => ({
+    // An SVG text drops the spaces that it begins with and draws a run of them as one, which draw2d
+    // draws all: no-break spaces, which are as wide, stay.
+    text: line.replace(/^ | (?= )/g, '\u00a0'),
+    width: Math.ceil(measure.width(line, options.font)),
+  }));
   const lineHeight = measure.lineHeight(options.font);
   return {
     ...options,

@@ -162,6 +162,51 @@ describe('the scene of a view', () => {
     ]);
   });
 
+  // Archi's InfluenceConnectionFigure.setText.
+  it.each([
+    { way: 'behind the name', name: 'helps', strength: '++', shown: 'helps ++' },
+    { way: 'alone, behind a space, without a name', name: '', strength: '++', shown: ' ++' },
+    { way: 'not without a strength', name: 'helps', strength: '', shown: 'helps' },
+    { way: 'not when the name is hidden', name: 'helps', strength: '++', hidden: true, shown: '' },
+    { way: 'not when the name holds it', name: 'a ++ b', strength: '+', shown: 'a ++ b' },
+    { way: 'behind an expression', name: 'n', strength: '++', label: 'by', shown: 'by ++' },
+    { way: 'not when an expression gives it', name: 'n', strength: '++', label: '++', shown: '++' },
+    {
+      way: 'alone, as an expression gives nothing',
+      name: 'n',
+      strength: '+',
+      label: '',
+      shown: ' +',
+    },
+  ])('shows the strength of an influence $way', ({ name, strength, hidden, label, shown }) => {
+    const view: ViewInput = {
+      id: 'v',
+      children: [
+        element('a', 'actor', at(0, 0, 120, 55), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'c',
+              source: 'a',
+              target: 'r',
+              archimateRelationship: 'influence',
+              features: hidden === true ? [{ name: 'nameVisible', value: 'false' }] : [],
+            },
+          ],
+        }),
+        element('r', 'role', at(300, 0, 120, 55)),
+      ],
+    };
+    const { connections } = buildScene(
+      view,
+      new Map([...CONCEPTS, ['influence', { type: 'InfluenceRelationship', name, strength }]]),
+      APPROXIMATE_MEASURE,
+      { labels: new Map(label === undefined ? [] : [['c', label]]) },
+    );
+    expect(connections[0]?.text).toBe(shown);
+    expect(connections[0]?.label === undefined).toBe(shown === '');
+  });
+
   it('counts the objects the notation draws as placeholders', () => {
     expect(
       scene({
@@ -469,6 +514,7 @@ function conceptsOf(index: ModelIndex): Map<string, SceneConcept> {
         ...(object.eClass === 'AccessRelationship'
           ? { accessType: ACCESS_NAMES[Number(fields.accessType ?? 0)] ?? 'write' }
           : {}),
+        ...(typeof fields.strength === 'string' ? { strength: fields.strength } : {}),
         ...(object.eClass === 'AssociationRelationship'
           ? { directed: fields.directed === true }
           : {}),

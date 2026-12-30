@@ -55,10 +55,11 @@ const ESCAPES: Readonly<Record<string, string>> = {
   '<': '&lt;',
   '>': '&gt;',
   '"': '&quot;',
+  '\u00a0': '&#160;',
 };
 
 function escape(text: string): string {
-  return text.replace(/[&<>"]/g, (character) => ESCAPES[character] ?? character);
+  return text.replace(/[&<>"\u00a0]/g, (character) => ESCAPES[character] ?? character);
 }
 
 /** The SVG text of an element, for tests, exports, and engines that take markup. */

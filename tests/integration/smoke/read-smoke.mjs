@@ -288,6 +288,8 @@ function notationOf(concept) {
       return { junctionType: str(concept, 'type') === 'or' ? 'or' : 'and' };
     case 'AccessRelationship':
       return { accessType: ACCESS_TYPE_NAMES[concept.accessType ?? 0] };
+    case 'InfluenceRelationship':
+      return { strength: str(concept, 'strength') };
     case 'AssociationRelationship':
       return { directed: concept.directed === true };
     default:
@@ -648,9 +650,9 @@ export async function readSmokeSteps({
             item.specializationImage === specializationImageOf(index.byId.get(item.id), model),
             `view ${view.name} gives ${item.id} another specialization image than its file`,
           );
-          const { accessType, directed, junctionType } = item;
+          const { accessType, strength, directed, junctionType } = item;
           const actual = Object.fromEntries(
-            Object.entries({ accessType, directed, junctionType }).filter(
+            Object.entries({ accessType, strength, directed, junctionType }).filter(
               ([, value]) => value !== undefined,
             ),
           );
