@@ -6,10 +6,11 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { useEditingActions, useUndoKeys } from '../src/editing/EditingContext.tsx';
-import { UndoRedo } from '../src/editing/EditingControls.tsx';
+import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
 import { ExchangeDialogs } from '../src/exchange/ExchangeDialogs.tsx';
 import {
   closeExchangeDialog,
@@ -17,7 +18,7 @@ import {
   openModelImport,
 } from '../src/exchange/exchangeDialogs.ts';
 import { modelImportOptions } from '../src/exchange/importModel.ts';
-import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
+import { WorkbenchProvider, type ModelAccess } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { gate } from './gate.ts';
@@ -211,6 +212,11 @@ describe('the import of another model into the open model', () => {
   });
 });
 
+const IMPORTS = [
+  { type: 'importModel', open: openModelImport, name: 'other.archimate' },
+  { type: 'importCsv', open: openCsvImport, name: 'elements.csv' },
+];
+
 describe('an import that still reads its file (#567)', () => {
   /** An edit before it, and the keys of an Undo. */
   function Edit() {
@@ -226,11 +232,6 @@ describe('an import that still reads its file (#567)', () => {
       </button>
     );
   }
-
-  const IMPORTS = [
-    { type: 'importModel', open: openModelImport, name: 'other.archimate' },
-    { type: 'importCsv', open: openCsvImport, name: 'elements.csv' },
-  ];
 
   /** Makes an edit, and asks for the import of a file that is read once `read` is there. */
   const startImport = async (
@@ -300,5 +301,45 @@ describe('an import that still reads its file (#567)', () => {
     await waitFor(() => {
       expect(sent).toEqual(['setPurpose', type, 'delete']);
     });
+  });
+});
+
+describe('an import by a user who may only read the model by the time of the press (#678)', () => {
+  /** The dialogs of an owner, and a button that makes the user a reader. */
+  function WithAccess() {
+    const [access, setAccess] = useState<ModelAccess>(OWNER);
+    return (
+      <WorkbenchProvider access={access} modelId={fixtures.MODEL_ID}>
+        <Notices />
+        <button
+          onClick={() => {
+            setAccess({ role: 'reader', manage: false });
+          }}
+        >
+          Make reader
+        </button>
+        <ExchangeDialogs modelId={fixtures.MODEL_ID} />
+      </WorkbenchProvider>
+    );
+  }
+
+  it.each(IMPORTS)('tells so once, and closes: $type', async ({ open: openImport, name }) => {
+    const sent = routes(() => HttpResponse.json(recorded.renameResult));
+    renderWithProviders(<WithAccess />);
+    act(() => {
+      openImport(fixtures.MODEL_ID, 'Archisurance');
+    });
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(dialog.querySelector('input[type="file"]') ?? dialog, {
+      target: { files: [new File(['"ID"'], name)] },
+    });
+    fireEvent.click(screen.getByText('Make reader'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByText('You may read this model, not change it.')).toBeTruthy();
+    expect(sent).toEqual([]);
   });
 });
