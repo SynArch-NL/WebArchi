@@ -141,7 +141,12 @@ import {
 } from '../api/queries.ts';
 import { prepareDelete, runDelete, type DeleteQuestion } from '../editing/deletes.ts';
 import type { AskedEdit, Turn } from '../editing/askedOrder.ts';
-import { invalidateModel, viewGroup, type EditingActions } from '../editing/EditingContext.tsx';
+import {
+  invalidateModel,
+  isMissing,
+  viewGroup,
+  type EditingActions,
+} from '../editing/EditingContext.tsx';
 import type { HistoryStep, StepOnView } from '../editing/historySteps.ts';
 import type { AwaitedEdit } from '../editing/modelEdits.ts';
 import { canEditWith } from '../model/access.ts';
@@ -784,6 +789,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const latest = useRef({
     concepts,
     view,
+    readAt: content.dataUpdatedAt,
     readOnly,
     inSight,
     applySelection: input.applySelection,
@@ -795,6 +801,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   latest.current = {
     concepts,
     view,
+    readAt: content.dataUpdatedAt,
     readOnly,
     inSight,
     applySelection: input.applySelection,
@@ -2696,12 +2703,12 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       editing.notice(t('editing.viewFrozen'));
       return undefined;
     }
-    const { concepts: known, view: stored } = latest.current;
+    const { concepts: known, view: stored, readAt } = latest.current;
     // An Undo shows an object again before the view has read it, and its text comes with that read.
     if (componentIn(stored ?? {}, id) === undefined) {
       return undefined;
     }
-    const edit = labelEditOf(current.scene(), id, {
+    const asRead = labelEditOf(current.scene(), id, {
       conceptName: (conceptId) => known.get(conceptId)?.name ?? '',
       componentText: (componentId, field) =>
         textOf(componentIn(stored ?? {}, componentId) ?? {}, field),
@@ -2733,31 +2740,41 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         };
       },
     });
-    if (edit === undefined || refusedForStep()) {
+    if (asRead === undefined || refusedForStep()) {
       return undefined;
     }
     current.cancel();
+    // A text that the user stored just before is the one to go on with, while the read of this view does
+    // not show it yet (#663).
+    const readFrom = viewReadStartOf(modelId, viewId, readAt);
+    const own = editing.ownTexts.of(asRead, readFrom);
+    const edit = { ...asRead, text: own.at(-1) ?? asRead.text };
     // The version that the text was read at goes with the edit (ADR-0014): a change by someone
     // else before the commit conflicts, instead of being overwritten with the stale text. A
     // component's version comes with the view. A concept is read once the Undos and Redos under way are
     // stored, and its version is taken only while its name is the one that the view shows: a name that
     // someone changed since the view was read is a conflict at the commit, as for Invert Connection
-    // Direction. A failed read shows when the edit is committed.
+    // Direction. Each own name may be read or the one before them, whose version the own edits lead on
+    // from (`OwnVersions`), and so may those of the Undos and Redos that this waited for. A failed read
+    // shows when the edit is committed.
     const { target } = edit;
     const expected: Promise<string> =
       target.kind === 'component'
         ? Promise.resolve(versionOf(target.id))
-        : afterSteps()
-            .then(() => readQuery(queries, { ...conceptQuery(modelId, target.id), staleTime: 0 }))
-            .then((read) => {
-              if (read.name !== edit.text) {
-                throw new OperationFailure(409, {
-                  code: 'ConflictingChange',
-                  message: `${target.id} no longer has the name that the view shows`,
-                });
-              }
-              return read.version;
+        : afterSteps().then(async () => {
+            const names = [asRead.text, ...own, ...editing.ownTexts.of(asRead, readFrom)];
+            const read = await readQuery(queries, {
+              ...conceptQuery(modelId, target.id),
+              staleTime: 0,
             });
+            if (!names.includes(read.name)) {
+              throw new OperationFailure(409, {
+                code: 'ConflictingChange',
+                message: `${target.id} no longer has the name that the view shows`,
+              });
+            }
+            return read.version;
+          });
     expected.catch(() => undefined);
     return { ...edit, expected };
   };
@@ -2765,20 +2782,37 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const label = t(
       edit.field === 'content' ? 'editing.labels.setContent' : 'editing.labels.rename',
     );
+    // An editor that goes without a press or a blur, as the user goes to another view in the touch shell
+    // (`model/leaving.ts`, #571).
+    const goes = editing.fieldGoes();
+    /** Tells of its text as dropped when the app-api finds the object gone, and not of a refused edit. */
+    const dropped = (error: unknown) => {
+      if (goes === undefined || !isMissing(error)) {
+        return false;
+      }
+      editing.dropTyping(goes);
+      return true;
+    };
+    // From now on, as the edit may wait for the read of its version and for its turn (#663).
+    const over = editing.ownTexts.asked(edit, text);
     // The read that the editor began counts as an edit only from here on: until then, nothing is entered.
-    forAnEdit(queries, edit.expected).then(
-      (version) => {
-        void runEdit(label, labelEditOperation(edit, text, version));
-      },
-      (error: unknown) => {
-        editing.report(label, error);
-        // A conflict found before the edit was sent: the model is read again, as after one that
-        // the app-api answers.
-        if (error instanceof OperationFailure && error.status === 409) {
-          invalidateModel(queries, modelId);
-        }
-      },
-    );
+    void forAnEdit(queries, edit.expected)
+      .then(
+        (version) => runEdit(label, labelEditOperation(edit, text, version), undefined, dropped),
+        (error: unknown) => {
+          if (dropped(error)) {
+            invalidateModel(queries, modelId);
+            return;
+          }
+          editing.report(label, error);
+          // A conflict found before the edit was sent: the model is read again, as after one that
+          // the app-api answers.
+          if (error instanceof OperationFailure && error.status === 409) {
+            invalidateModel(queries, modelId);
+          }
+        },
+      )
+      .finally(over);
   };
 
   /**

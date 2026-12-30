@@ -1311,6 +1311,7 @@ describe('a new object in a view of the touch shell (#602)', () => {
       way: 'a paste from the menu',
       shows: 'A note',
       make: async (svg: SVGSVGElement) => {
+        fireEvent.pointerDown(svg, { clientX: 1, clientY: 1, button: 2, pointerType: 'mouse' });
         fireEvent.contextMenu(svg, { clientX: 1, clientY: 1 });
         fireEvent.click(await screen.findByRole('menuitem', { name: 'Paste' }));
       },

@@ -44,9 +44,9 @@ import { isOutsideViewpoint } from '../model/treeItems.ts';
 import { newEntries, type NewId } from '../model/treeActions.ts';
 import type { CreateIn } from '../model/treeCreate.ts';
 import { canGoInto, canMove, parentOf, useMove, type Placed } from '../model/treeMove.ts';
+import { keepBrowserMenuAway } from './browserMenu.ts';
 import { cls } from './classes.ts';
 import { PointMenu, type MenuEntry } from './PointMenu.tsx';
-import { swallowAfterLongPress } from './swallowClicks.ts';
 
 /** What a release beside the folder view does with an item: add it to the view, or generate one. */
 export type OutsideAction = 'view' | 'generate';
@@ -318,7 +318,7 @@ export function Browse({
       press.current = undefined;
     }
   };
-  // A press under way ends with the folder view, before its long press would swallow a later tap.
+  // A press under way ends with the folder view, before its long press would open a menu.
   useEffect(() => clearPress, []);
   /** The items whose rows the folder view shows: none while a failure is in their place. */
   const shown = failed === undefined ? items : undefined;
@@ -369,8 +369,7 @@ export function Browse({
         timer: window.setTimeout(() => {
           press.current = undefined;
           longPressed.current = true;
-          // The click after the release, and the browser's own menu, stay out of the menu.
-          swallowAfterLongPress();
+          keepBrowserMenuAway();
           setMenu({ at, item });
         }, LONG_PRESS_MS),
       };
@@ -525,7 +524,7 @@ export function Browse({
                   if (press.current !== undefined) {
                     clearPress();
                     longPressed.current = true;
-                    swallowAfterLongPress();
+                    keepBrowserMenuAway();
                   }
                   openMenu(event, item);
                 }}

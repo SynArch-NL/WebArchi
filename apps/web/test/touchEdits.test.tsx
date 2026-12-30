@@ -3,12 +3,13 @@
 // The edits of the touch shell's view (#171): the canvas's and the selection's menus for an editor
 // and for a reader, the picker from `Add…`, and the message after an edit that offers "Undo".
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import { delay, http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
+import { EditingProvider } from '../src/editing/EditingContext.tsx';
 import { recentTypes } from '../src/touch/newEntries.ts';
 import { LabelEditor } from '../src/views/LabelEditor.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
@@ -934,21 +935,20 @@ describe('the label editor in place', () => {
       target: { kind: 'component' as const, id: 'o' },
       field: 'name' as const,
       text: 'Client',
-      value: 'Client',
       multiLine: false,
       bounds: { x: 0, y: 0, width: 120, height: 55 },
       textAlignment: 2,
     };
     const shown = (minFontPixels?: number) => {
-      const { container, unmount } = render(
-        <LabelEditor
-          edit={edit}
-          viewport={{ x: 0, y: 0, k: 0.3 }}
-          {...(minFontPixels === undefined ? {} : { minFontPixels })}
-          onChange={() => undefined}
-          onCommit={() => undefined}
-          onCancel={() => undefined}
-        />,
+      const { container, unmount } = renderWithProviders(
+        <EditingProvider modelId={MODEL} canEdit>
+          <LabelEditor
+            edit={edit}
+            viewport={{ x: 0, y: 0, k: 0.3 }}
+            {...(minFontPixels === undefined ? {} : { minFontPixels })}
+            onEnd={() => undefined}
+          />
+        </EditingProvider>,
       );
       const style = container.querySelector('textarea')?.style;
       const size = [style?.width, style?.height, style?.fontSize];

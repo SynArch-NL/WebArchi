@@ -2,37 +2,52 @@
 // LabelDirectEditManager and MultiLineTextDirectEditManager): a text area over the object's bounds
 // at the viewport's scale, with the focus and the text selected; Enter commits a name, Ctrl+Enter a
 // content, Escape cancels, a blur commits. In the touch shell, back cancels too (#220).
+//
+// A press anywhere outside it commits as well, with a finger, a pen, or a mouse, before the press does
+// anything else (#663). The editor hears that press itself and waits for no blur: the diagram keeps the
+// browser from moving the focus at a press on it, and browsers differ in what a finger's press on a
+// control gives the focus to. The start of the press counts, so one that goes on to move or pinch the
+// view commits too. The selection handles of a phone are the browser's own and no press on the page.
+//
+// An editor that goes otherwise follows the rule of the fields (`model/leaving.ts`, #571): one that
+// another label takes the place of, or whose view the user leaves, commits, and one whose view goes by
+// itself drops its text with a notice.
 
 import type { Viewport } from '@webarchi/diagram';
 import { toScreen } from '@webarchi/diagram';
-import type { LabelEdit } from '@webarchi/editing';
+import { nameText, type LabelEdit } from '@webarchi/editing';
 import { fontPixels, parseFont } from '@webarchi/notation';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useBackLayer } from '../shells/backLayers.tsx';
+import { Place, useTyping } from '../model/leaving.ts';
 import styles from './LabelEditor.module.css';
 
-export function LabelEditor({
-  edit,
-  viewport,
-  minFontPixels,
-  onChange,
-  onCommit,
-  onCancel,
-}: {
-  edit: LabelEdit & { value: string };
+interface LabelEditorProps {
+  edit: LabelEdit;
   viewport: Viewport;
   /**
    * The smallest size of the editor's font, in pixels, which the touch shell asks for: a phone
    * zooms the page into a field with a smaller one. The figure's font at the scale without it.
    */
   minFontPixels?: number;
-  onChange: (value: string) => void;
-  onCommit: () => void;
-  onCancel: () => void;
-}) {
+  /** The editor ends, once: with the text to store, or with nothing when it is given up or unchanged. */
+  onEnd: (text: string | undefined) => void;
+}
+
+/** The editor of a label, each label with one of its own: the label is a place of the user's choice. */
+export function LabelEditor(props: LabelEditorProps) {
+  const { id } = props.edit;
+  return (
+    <Place at={id}>
+      <Editor key={id} {...props} />
+    </Place>
+  );
+}
+
+function Editor({ edit, viewport, minFontPixels, onEnd }: LabelEditorProps) {
   const { t } = useTranslation();
+  const [value, setValue] = useState(edit.text);
   const field = useRef<HTMLTextAreaElement>(null);
   const ended = useRef(false);
   useEffect(() => {
@@ -47,14 +62,34 @@ export function LabelEditor({
       return;
     }
     ended.current = true;
-    if (commit) {
-      onCommit();
-    } else {
-      onCancel();
-    }
+    onEnd(commit && value !== edit.text ? value : undefined);
   };
-  useBackLayer(true, () => {
-    end(false);
+  const store = () => {
+    end(true);
+  };
+  const giveUp = useTyping(true, {
+    held: () =>
+      ended.current || value === edit.text
+        ? undefined
+        : { field: t('views.labelEditor'), text: value },
+    leave: store,
+    giveUp: () => {
+      end(false);
+    },
+    left: () => false,
+    stands: () => true,
+  });
+  // Set anew at every render, with the text as it is by then.
+  useLayoutEffect(() => {
+    const pressed = (event: PointerEvent) => {
+      if (event.target !== field.current) {
+        store();
+      }
+    };
+    document.addEventListener('pointerdown', pressed, true);
+    return () => {
+      document.removeEventListener('pointerdown', pressed, true);
+    };
   });
   const topLeft = toScreen(viewport, { x: edit.bounds.x, y: edit.bounds.y });
   const { k } = viewport;
@@ -68,7 +103,7 @@ export function LabelEditor({
       ref={field}
       className={styles.labelEditor}
       aria-label={t('views.labelEditor')}
-      value={edit.value}
+      value={value}
       rows={edit.multiLine ? 3 : 1}
       wrap={edit.multiLine ? 'soft' : 'off'}
       style={{
@@ -89,21 +124,21 @@ export function LabelEditor({
         color: edit.fontColour ?? '#000000',
       }}
       onChange={(event) => {
-        onChange(event.currentTarget.value);
+        // A name is one line, without what XML cannot hold.
+        const text = event.currentTarget.value;
+        setValue(edit.multiLine ? text : nameText(text));
       }}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === 'Escape') {
           event.preventDefault();
-          end(false);
+          giveUp();
         } else if (event.key === 'Enter' && (!edit.multiLine || event.ctrlKey || event.metaKey)) {
           event.preventDefault();
-          end(true);
+          store();
         }
       }}
-      onBlur={() => {
-        end(true);
-      }}
+      onBlur={store}
       onPointerDown={(event) => {
         event.stopPropagation();
       }}
