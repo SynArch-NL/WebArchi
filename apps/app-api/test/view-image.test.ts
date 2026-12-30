@@ -152,10 +152,12 @@ describe('the strength of an influence in the label of its connection (#654)', (
       ).json<{ text: string | null }>().text;
     try {
       // The influence has no name: the strength stands alone, behind Archi's space.
-      expect(await labels()).toEqual(['++']);
+      expect(await labels()).toEqual(['&#160;++']);
       expect(await preview('id-rc-influence', 'by ${type}')).toBe('by Influence relation ++');
       expect(await preview('id-rc-influence', '${strength}${strength}')).toBe('++++');
       expect(await preview('id-rc-influence', '')).toBeNull();
+      // An expression that gives nothing leaves the strength alone, as in the view.
+      expect(await preview('id-rc-influence', '${documentation}')).toBe(' ++');
       expect(await preview('id-rc-influence-plain', '${type}')).toBe('Influence relation');
       expect(await preview('id-rc-access-read', '${type}')).toBe('Access relation');
 

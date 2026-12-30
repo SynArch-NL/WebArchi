@@ -208,26 +208,27 @@ describe('connection labels', () => {
     ).toEqual(at(444, 190 + 28 + 4, 54, 15));
   });
 
-  // An SVG text drops the spaces that it begins with, and draw2d draws them.
-  it('begin behind the spaces in front of a line, whichever way the lines are aligned', () => {
-    const drawn = (alignment: number) => {
-      const placed = label(' ++\nlonger', 1, alignment);
+  // An SVG text drops the spaces that it begins with and draws a run as one; draw2d draws them all.
+  it('keep every space of a line that shows, as wide as it was measured', () => {
+    const drawn = (text: string, alignment: number) => {
+      const placed = label(`${text}\nthe longest line`, 1, alignment);
       const group =
         placed === undefined ? undefined : drawConnectionLabel(placed, at(10, 0, placed.width, 30));
-      return group?.children?.map(({ text, attributes }) => [text, attributes.x]);
+      const [line] = group?.children ?? [];
+      return line && [line.text, line.attributes.x];
     };
-    expect(drawn(1)).toEqual([
-      ['++', 10 + 6],
-      ['longer', 10],
-    ]);
-    expect(drawn(2)).toEqual([
-      ['++', 10 + 9 + 6],
-      ['longer', 10],
-    ]);
-    expect(drawn(4)).toEqual([
-      ['++', 10 + 18 + 6],
-      ['longer', 10],
-    ]);
+    const wide = 'the longest line'.length * 6;
+    expect(drawn(' ++', 1)).toEqual(['\u00a0++', 10]);
+    expect(drawn(' ++', 2)).toEqual(['\u00a0++', 10 + (wide - 18) / 2]);
+    expect(drawn(' ++', 4)).toEqual(['\u00a0++', 10 + wide - 18]);
+    expect(drawn('   ++', 1)).toEqual(['\u00a0\u00a0 ++', 10]);
+    expect(drawn('   ++', 2)).toEqual(['\u00a0\u00a0 ++', 10 + (wide - 30) / 2]);
+    expect(drawn('   ++', 4)).toEqual(['\u00a0\u00a0 ++', 10 + wide - 30]);
+    expect(drawn('Effect:  ++', 1)).toEqual(['Effect:\u00a0 ++', 10]);
+    // An export writes such a space so that it can be seen.
+    expect(svgMarkup({ tag: 'text', attributes: {}, text: '\u00a0++' })).toBe(
+      '<text>&#160;++</text>',
+    );
   });
 
   it('leave the line out under them, and are drawn with their connection', () => {

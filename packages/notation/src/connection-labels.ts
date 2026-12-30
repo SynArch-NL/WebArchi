@@ -50,12 +50,7 @@ const BESIDE = 4;
 
 /** The label of a connection, laid out once; it is placed along the route when drawn. */
 export interface ConnectionLabel {
-  /** A line with its width, and where its text begins behind the spaces in front of it. */
-  readonly lines: readonly {
-    readonly text: string;
-    readonly width: number;
-    readonly indent: number;
-  }[];
+  readonly lines: readonly { readonly text: string; readonly width: number }[];
   readonly width: number;
   readonly height: number;
   readonly lineHeight: number;
@@ -95,16 +90,12 @@ export function layoutConnectionLabel(
   if (text === '') {
     return undefined;
   }
-  // An SVG text drops the spaces that it begins with, which draw2d draws: the text begins behind them.
-  const lines = text.split(/\r\n|\r|\n/).map((line) => {
-    const shown = line.replace(/^ +/, '');
-    const spaces = line.slice(0, line.length - shown.length);
-    return {
-      text: shown,
-      width: Math.ceil(measure.width(line, options.font)),
-      indent: Math.round(measure.width(spaces, options.font)),
-    };
-  });
+  const lines = text.split(/\r\n|\r|\n/).map((line) => ({
+    // An SVG text drops the spaces that it begins with and draws a run of them as one, which draw2d
+    // draws all: no-break spaces, which are as wide, stay.
+    text: line.replace(/^ | (?= )/g, '\u00a0'),
+    width: Math.ceil(measure.width(line, options.font)),
+  }));
   const lineHeight = measure.lineHeight(options.font);
   return {
     ...options,
@@ -190,7 +181,7 @@ export function drawConnectionLabel(label: ConnectionLabel, bounds: Bounds): Svg
       return {
         tag: 'text',
         attributes: {
-          x: x + line.indent + dx,
+          x: x + dx,
           y: bounds.y + index * label.lineHeight + label.ascent + dy,
           ...(fill === undefined ? {} : { fill }),
         },

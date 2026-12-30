@@ -74,9 +74,10 @@ const ESCAPES: Readonly<Record<string, string>> = {
   '<': '&lt;',
   '>': '&gt;',
   '"': '&quot;',
+  '\u00a0': '&#160;',
 };
 const escaped = (text: string) =>
-  text.replace(/[&<>"]/gu, (character) => ESCAPES[character] ?? character);
+  text.replace(/[&<>"\u00a0]/gu, (character) => ESCAPES[character] ?? character);
 
 function attributeText(name: string, value: string | number): string {
   if (typeof value === 'number') {
