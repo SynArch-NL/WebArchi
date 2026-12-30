@@ -10,6 +10,9 @@ import { closeExchangeDialog, useExchangeDialog } from './exchangeDialogs.ts';
 
 export function ExchangeDialogs({ modelId }: { readonly modelId?: string }) {
   const state = useExchangeDialog();
+  const close = () => {
+    closeExchangeDialog(state);
+  };
   switch (state.open) {
     case 'exportExchange':
       return (
@@ -17,7 +20,7 @@ export function ExchangeDialogs({ modelId }: { readonly modelId?: string }) {
           key={state.modelId}
           modelId={state.modelId}
           modelName={state.modelName}
-          onClose={closeExchangeDialog}
+          onClose={close}
         />
       );
     case 'exportCsv':
@@ -26,28 +29,20 @@ export function ExchangeDialogs({ modelId }: { readonly modelId?: string }) {
           key={state.modelId}
           modelId={state.modelId}
           modelName={state.modelName}
-          onClose={closeExchangeDialog}
+          onClose={close}
         />
       );
     case 'importCsv':
       return state.modelId === modelId ? (
-        <ImportCsvDialog key={state.modelId} onClose={closeExchangeDialog} />
+        <ImportCsvDialog key={state.modelId} onClose={close} />
       ) : null;
     case 'importModel':
       return state.modelId === modelId ? (
-        <ImportModelDialog
-          key={state.modelId}
-          modelName={state.modelName}
-          onClose={closeExchangeDialog}
-        />
+        <ImportModelDialog key={state.modelId} modelName={state.modelName} onClose={close} />
       ) : null;
     case 'saveAsTemplate':
       return state.modelId === modelId ? (
-        <SaveAsTemplateDialog
-          key={state.modelId}
-          modelId={state.modelId}
-          onClose={closeExchangeDialog}
-        />
+        <SaveAsTemplateDialog key={state.modelId} modelId={state.modelId} onClose={close} />
       ) : null;
     case 'none':
       return null;

@@ -77,8 +77,14 @@ export function openSaveAsTemplate(modelId: string, modelName: string): void {
   set({ open: 'saveAsTemplate', modelId, modelName });
 }
 
-export function closeExchangeDialog(): void {
-  set({ open: 'none' });
+/**
+ * Closes the dialog, or only `which` when that is given: an import that is answered after the user left its
+ * model leaves the dialog that they opened since (#678).
+ */
+export function closeExchangeDialog(which = state): void {
+  if (which === state) {
+    set({ open: 'none' });
+  }
 }
 
 forgetAtSessionEnd(closeExchangeDialog);

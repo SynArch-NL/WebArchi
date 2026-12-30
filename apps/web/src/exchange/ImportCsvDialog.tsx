@@ -59,7 +59,7 @@ export function ImportCsvDialog({ onClose }: { onClose: () => void }) {
       return;
     }
     let refused: string | undefined;
-    const result = await editing.run(
+    await editing.run(
       t('exchange.importModel.label'),
       { type: 'importCsv', ...texts },
       undefined,
@@ -76,7 +76,8 @@ export function ImportCsvDialog({ onClose }: { onClose: () => void }) {
     );
     if (refused !== undefined) {
       setFailure(refused);
-    } else if (result !== undefined) {
+    } else {
+      // Made, or not for a user who may only read by now, which `run` tells itself (#678).
       onClose();
     }
   };
