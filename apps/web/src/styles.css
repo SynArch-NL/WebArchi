@@ -137,10 +137,11 @@ a {
   }
 }
 
-/* Archi's icons are drawn in black for a light background; in the dark theme they keep a light
-   backing, so that they stay legible. */
+/* Archi's icons are drawn in black for a light background, and so may the image of a specialization
+   be; in the dark theme they keep a light backing, so that they stay legible. */
 @media (prefers-color-scheme: dark) {
-  img[data-class-icon] {
+  img[data-class-icon],
+  img[data-specialization-icon] {
     border-radius: 2px;
     background: #dfe3ea;
   }

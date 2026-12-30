@@ -261,7 +261,7 @@ The touch shell is complete when every row has its place (the user's requirement
 | Administration | `touch-shell-account` (New User…, Edit…, the own address); the other actions by `touchAccount.test.tsx`, and the current password by `ownAccountConfirmed.test.tsx`. |
 | Live updates | The open model's event stream is the shared one above both shells (`OpenModel`), which `live-updates.spec.ts` covers; the stream kept at a switch by `touchShell.test.tsx`. |
 | Keyboard | The keys of each function in its unit tests: `touchEdits.test.tsx`, `touchStyle.test.tsx`, `touchMenus.test.tsx`, `touchTools.test.tsx`. |
-| Theme | The touch shell's styles take the web app's colour variables of the light and the dark scheme; the canvas of a view is white in both shells, as the drawing of a view is Archi's. |
+| Theme | The touch shell's styles take the web app's colour variables of the light and the dark scheme; the canvas of a view is white in both shells, as the drawing of a view is Archi's, and so are the pictures of the figures to choose from and the image of an object (#655). |
 
 ### 2.8 Two shells in one web app (A1)
 
