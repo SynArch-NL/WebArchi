@@ -1,14 +1,16 @@
 // Find/Replace in a model (Archi: TreeModelViewerFindReplaceProvider), for both shells: the app-api
 // reads the matches of the model in the order of the tree (the find read), and the shell selects and
 // shows them. Replace renames the selected object when its name matches, and otherwise finds the
-// next one; Replace All renames every match as one "Rename". A replace renames from the names that
-// the versions it expects are read with (`readCurrent`), so that it never overwrites a rename made
-// by someone else meanwhile. Find All shows at most the find read's maximum of matches, and says so
+// next one; Replace All renames every match as one "Rename". A replace has its place in the line from when
+// the user asks for it (#567), and finds and reads in its turn: it renames from the names that the versions
+// it expects are read with (`readCurrent`), so that it never overwrites a rename made by someone else
+// meanwhile. Find All shows at most the find read's maximum of matches, and says so
 // when there are more. The classic shell's model tree (`workbench/tree/treeFind.ts`) and the touch
 // shell's model each give the selection and what showing a match is.
 
 import type { Operation } from '@webarchi/app-api-client';
 import { matchesInTree, replacedText, type TreeFindCandidate } from '@webarchi/core';
+import { together, type EditInTurn } from '@webarchi/editing';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,11 +20,11 @@ import { useEditingActions } from '../editing/EditingContext.tsx';
 import { readCurrent } from '../editing/operations.ts';
 import {
   MAX_REPLACE_ALL,
+  replaceInTurn,
   setFindProvider,
   type FindParameters,
   type FindProvider,
 } from './findReplace.ts';
-import { forAnEdit } from '../session/session.ts';
 
 /** A match of the find read. */
 export type FindMatch = Awaited<ReturnType<typeof findInModel>>['matches'][number];
@@ -88,36 +90,8 @@ export function useModelFind(owner: string, input: ModelFindInput): void {
     });
     return { operations, matching };
   };
-  const renameAll = async (operations: Extract<Operation, { type: 'rename' }>[]) => {
-    const [only] = operations;
-    if (operations.length === 1 && only !== undefined) {
-      await run(t('editing.labels.rename'), only);
-    } else if (operations.length > 1) {
-      await run(t('editing.labels.rename'), { type: 'compound', operations });
-    }
-  };
-
-  const replaceAll = async (parameters: FindParameters) => {
-    const { matches, total } = await findInModel(modelId, parameters, null);
-    if (matches.length === 0) {
-      return false;
-    }
-    if (total > MAX_REPLACE_ALL || total > matches.length) {
-      throw new Error(t('findReplace.tooMany', { limit: MAX_REPLACE_ALL, total }));
-    }
-    const { operations } = await renames(
-      parameters,
-      matches.map((match) => ({
-        id: match.id,
-        kind: match.kind,
-        name: match.name,
-        ...(match.folderType === undefined ? {} : { folderType: match.folderType }),
-      })),
-    );
-    await renameAll(operations);
-    show(matches);
-    return true;
-  };
+  const rename = (make: EditInTurn) =>
+    replaceInTurn((refused) => run(t('editing.labels.rename'), make, undefined, refused));
 
   const provider: FindProvider = {
     scope: 'tree',
@@ -144,15 +118,39 @@ export function useModelFind(owner: string, input: ModelFindInput): void {
       ) {
         return provider.find(parameters);
       }
-      const { operations, matching } = await forAnEdit(client, renames(parameters, [candidate]));
-      if (matching === 0) {
-        // Its name no longer matches, as someone else changed it: on to the next match.
-        return provider.find(parameters);
-      }
-      await renameAll(operations);
-      return true;
+      let left: number | undefined;
+      await rename(async () => {
+        const { operations, matching } = await renames(parameters, [candidate]);
+        left = matching;
+        return together(operations);
+      });
+      // Its name no longer matches, as someone else changed it: on to the next match.
+      return left === 0 ? provider.find(parameters) : true;
     },
-    replaceAll: (parameters) => forAnEdit(client, replaceAll(parameters)),
+    replaceAll: async (parameters) => {
+      let found: readonly FindMatch[] = [];
+      await rename(async () => {
+        const { matches, total } = await findInModel(modelId, parameters, null);
+        if (total > MAX_REPLACE_ALL || total > matches.length) {
+          throw new Error(t('findReplace.tooMany', { limit: MAX_REPLACE_ALL, total }));
+        }
+        const { operations } = await renames(
+          parameters,
+          matches.map((match) => ({
+            id: match.id,
+            kind: match.kind,
+            name: match.name,
+            ...(match.folderType === undefined ? {} : { folderType: match.folderType }),
+          })),
+        );
+        found = matches;
+        return together(operations);
+      });
+      if (found.length > 0) {
+        show(found);
+      }
+      return found.length > 0;
+    },
   };
   const latest = useRef(provider);
   latest.current = provider;

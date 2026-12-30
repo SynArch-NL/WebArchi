@@ -602,6 +602,34 @@ describe('Find/Replace in the model tree', () => {
     });
   });
 
+  it('goes on to the next match when someone else gave the selected one a name that does not match', async () => {
+    await openWorkbench();
+    const reads = findRoute();
+    const sent = editRoutes();
+    server.use(
+      http.get('*/api/models/:modelId/versions', () =>
+        HttpResponse.json({
+          items: [{ target: { kind: 'concept', id: '1337' }, version: 'v-2', name: 'Buyer' }],
+          missing: [],
+        }),
+      ),
+    );
+    fireEvent.click(row('Layered View'));
+    fireEvent.keyDown(row('Layered View'), { key: 'f', ctrlKey: true });
+    await screen.findByRole('dialog', { name: 'Find/Replace' });
+    fill('Find:', 'Client');
+    fill('Replace With:', 'Patron');
+    press('Find');
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+    press('Replace');
+    await waitFor(() => {
+      expect(reads).toHaveLength(2);
+    });
+    expect(sent).toEqual([]);
+  });
+
   it('renames every match as one edit with Replace All', async () => {
     await openWorkbench();
     const reads = findRoute();

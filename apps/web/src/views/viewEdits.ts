@@ -112,6 +112,7 @@ import {
   type ChangedRelationships,
   type ChangedConnection,
   type DraggedObjects,
+  type EditInTurn,
   type EditKey,
   type EditOutcome,
   type KnownRelationship,
@@ -144,7 +145,6 @@ import {
 } from '../api/queries.ts';
 import { prepareDelete, runDelete, type DeleteQuestion } from '../editing/deletes.ts';
 import {
-  invalidateModel,
   isMissing,
   viewGroup,
   type AskedAs,
@@ -155,7 +155,6 @@ import {
 import type { HistoryStep, StepOnView } from '../editing/historySteps.ts';
 import { canEditWith } from '../model/access.ts';
 import { sinceNow, type WentOn } from '../model/wentOn.ts';
-import { forAnEdit } from '../session/session.ts';
 import { useInSight } from '../shells/inSight.tsx';
 import { OperationFailure } from '../editing/operations.ts';
 import { EDIT_ANSWER_MEASURE, EDIT_SHOWN_MEASURE, measuredSince } from './timeline.ts';
@@ -455,8 +454,8 @@ interface ShownStep {
   components: readonly string[];
 }
 
-/** A label under direct edit, with the version that its rename expects (ADR-0014). */
-export type Rename = LabelEdit & { readonly expected: Promise<string> };
+/** A label under direct edit, with what makes its edit to `text` (ADR-0014). */
+export type Rename = LabelEdit & { readonly to: (text: string) => Operation | EditInTurn };
 
 /** What a shell gives the edits of its view. */
 export interface ViewEditsInput {
@@ -524,12 +523,16 @@ export interface ViewEdits {
    * notice.
    */
   readonly asksUnseen: boolean;
-  /** Runs an edit of the view in turn, under its guard; nothing when it was dropped or not started. */
+  /**
+   * Runs an edit of the view in turn, under its guard; nothing when it was dropped or not started. One that
+   * is made in its turn (`EditInTurn`) adds no objects; `known` is what is known of it before.
+   */
   readonly runEdit: (
     label: string,
-    operation: Operation,
+    operation: Operation | EditInTurn,
     hooks?: CommandHooksOf,
-    refused?: (error: unknown) => boolean,
+    refused?: (error: unknown, sent: boolean) => boolean,
+    known?: Operation,
   ) => Promise<OperationResult | undefined>;
   /**
    * Prepares an edit in turn, under its guard from now on, for an edit that reads or asks first:
@@ -586,10 +589,10 @@ export interface ViewEdits {
   readonly send: (
     guard: Guard,
     label: string,
-    operation: Operation,
+    operation: Operation | EditInTurn,
     hooks?: CommandHooksOf,
     onScene?: OnScene,
-    refused?: (error: unknown) => boolean,
+    refused?: (error: unknown, sent: boolean) => boolean,
   ) => Promise<OperationResult | undefined>;
   /** Waits until all that was asked for so far is done, as the snapshot of a copy does. */
   readonly settled: () => Promise<void>;
@@ -599,13 +602,6 @@ export interface ViewEdits {
    * may then ask `dropped`.
    */
   readonly answered: (guard: Guard) => Promise<void>;
-  /**
-   * Waits for the Undos and Redos under way, whose result the view shows already (#566), before a
-   * preparation reads what its edit is built on, and answers how fresh the read has to be: with one
-   * of them not read yet, what was read before may be from before it, and it stays so while the
-   * preparation itself holds back the reads after the edits. Without one it waits for nothing.
-   */
-  readonly afterSteps: () => Promise<{ readonly staleTime?: 0 }>;
   /**
    * Whether an edit that is built on what the view shows is not made, with a notice, as an Undo or a
    * Redo before it waits for its turn (#566). `afterSteps` does not wait for that one: an edit that
@@ -1204,10 +1200,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const send = (
     guard: Guard,
     label: string,
-    operation: Operation,
+    operation: Operation | EditInTurn,
     hooks?: CommandHooksOf,
     onScene?: OnScene,
-    refused?: (error: unknown) => boolean,
+    refused?: (error: unknown, sent: boolean) => boolean,
   ): Promise<OperationResult | undefined> => {
     leaveWaiting(onScene);
     // A preparation that outlived a refusal, or that ends while the view takes no change, hands
@@ -1218,7 +1214,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     }
     handOver(guard);
     const back = onScene ?? (diagram.current === undefined ? undefined : sceneNow(diagram.current));
-    const connections = connectionsChangedBy(operation);
+    const connections = typeof operation === 'function' ? [] : connectionsChangedBy(operation);
     if (connections.length > 0) {
       guard.adding ??= beginAdding(false);
       guard.adding.connections = connections;
@@ -1228,15 +1224,16 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         label,
         operation,
         hooks,
-        (error) => {
-          const outcome = outcomeOf(error);
+        (error, sent) => {
+          const outcome = sent ? outcomeOf(error) : 'dropped';
           endGuard(guard, outcome);
           if (outcome === 'dropped') {
-            // The refusal before it said so, and took the engine back.
-            return true;
+            // The refusal before it said so, and took the engine back; or it was not made in its turn, and
+            // what waits behind it goes on.
+            return outcomeOf(error) === outcome || refused?.(error, sent) === true;
           }
           const dropped = afterFailure(error, outcome, back);
-          const handled = refused?.(error) === true;
+          const handled = refused?.(error, sent) === true;
           noticeDropped(dropped);
           return handled;
         },
@@ -1376,9 +1373,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    */
   const runEdit = (
     label: string,
-    operation: Operation,
+    operation: Operation | EditInTurn,
     hooks?: CommandHooksOf,
-    refused?: (error: unknown) => boolean,
+    refused?: (error: unknown, sent: boolean) => boolean,
+    known = typeof operation === 'function' ? undefined : operation,
   ): Promise<OperationResult | undefined> =>
     new Promise((resolve) => {
       guardedInOrder(
@@ -1389,7 +1387,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         () => {
           resolve(undefined);
         },
-        { adding: addsObjects(operation) ? beginAdding() : undefined, operation },
+        {
+          adding: known !== undefined && addsObjects(known) ? beginAdding() : undefined,
+          changed: [],
+          operation: known,
+        },
       );
     });
   /**
@@ -2810,32 +2812,37 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const edit = { ...asRead, text: own.at(-1) ?? asRead.text };
     // The version that the text was read at goes with the edit (ADR-0014): a change by someone
     // else before the commit conflicts, instead of being overwritten with the stale text. A
-    // component's version comes with the view. A concept is read once the Undos and Redos under way are
-    // stored, and its version is taken only while its name is the one that the view shows: a name that
-    // someone changed since the view was read is a conflict at the commit, as for Invert Connection
-    // Direction. Each own name may be read or the one before them, whose version the own edits lead on
-    // from (`OwnVersions`), and so may those of the Undos and Redos that this waited for. A failed read
-    // shows when the edit is committed.
+    // component's version comes with the view.
     const { target } = edit;
-    const expected: Promise<string> =
-      target.kind === 'component'
-        ? Promise.resolve(versionOf(target.id))
-        : afterSteps().then(async () => {
-            const names = [asRead.text, ...own, ...editing.ownTexts.of(asRead, readFrom)];
-            const read = await readQuery(queries, {
-              ...conceptQuery(modelId, target.id),
-              staleTime: 0,
-            });
-            if (!names.includes(read.name)) {
-              throw new OperationFailure(409, {
-                code: 'ConflictingChange',
-                message: `${target.id} no longer has the name that the view shows`,
-              });
-            }
-            return read.version;
+    if (target.kind === 'component') {
+      const version = versionOf(target.id);
+      return { ...edit, to: (text) => labelEditOperation(edit, text, version) };
+    }
+    // A concept is read with the editor when no own edit gives it a name that the view does not show, so
+    // that its rename goes out at once: the version counts while the name is the one that the view shows.
+    // Otherwise it is read in the turn of the rename, which all own edits before it are stored by: its name
+    // is the one that the last of them left, or that the view shows. Any other is someone else's, and a
+    // conflict, as for Invert Connection Direction.
+    const query = conceptQuery(modelId, target.id);
+    const early = own.length > 0 ? undefined : readQuery(queries, { ...query, staleTime: 0 });
+    early?.catch(() => undefined);
+    const to =
+      (text: string): EditInTurn =>
+      async (_left, movedOn) => {
+        const first = await early?.catch(() => undefined);
+        if (first?.name === asRead.text) {
+          return movedOn(labelEditOperation(edit, text, first.version));
+        }
+        const { name, version } = await readAnew(queries, query);
+        if (name !== (editing.ownTexts.stored(asRead, readFrom) ?? asRead.text)) {
+          throw new OperationFailure(409, {
+            code: 'ConflictingChange',
+            message: `${target.id} no longer has the name that the view shows`,
           });
-    expected.catch(() => undefined);
-    return { ...edit, expected };
+        }
+        return labelEditOperation(edit, text, version);
+      };
+    return { ...edit, to };
   };
   const rename = (edit: Rename, text: string) => {
     const label = t(
@@ -2852,26 +2859,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       editing.dropTyping(goes);
       return true;
     };
-    // From now on, as the edit may wait for the read of its version and for its turn (#663).
-    const over = editing.ownTexts.asked(edit, text);
-    // The read that the editor began counts as an edit only from here on: until then, nothing is entered.
-    void forAnEdit(queries, edit.expected)
-      .then(
-        (version) => runEdit(label, labelEditOperation(edit, text, version), undefined, dropped),
-        (error: unknown) => {
-          if (dropped(error)) {
-            invalidateModel(queries, modelId);
-            return;
-          }
-          editing.report(label, error);
-          // A conflict found before the edit was sent: the model is read again, as after one that
-          // the app-api answers.
-          if (error instanceof OperationFailure && error.status === 409) {
-            invalidateModel(queries, modelId);
-          }
-        },
-      )
-      .finally(over);
+    void runEdit(label, edit.to(text), undefined, dropped, labelEditOperation(edit, text, ''));
   };
 
   /**
@@ -3178,7 +3166,13 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   }, [contentError, opens, refetchContent, viewId, reads]);
 
   const answered = ({ asked }: Pick<Guard, 'asked'>) => asked.before();
-  const afterSteps: ViewEdits['afterSteps'] = async () => {
+  /**
+   * Waits for the Undos and Redos under way, whose result the view shows already (#566), before a
+   * preparation reads what its edit is built on, and answers how fresh the read has to be: with one
+   * of them not read yet, what was read before may be from before it, and it stays so while the
+   * preparation itself holds back the reads after the edits. Without one it waits for nothing.
+   */
+  const afterSteps = async (): Promise<{ readonly staleTime?: 0 }> => {
     if (!editing.stepUnread()) {
       return {};
     }
@@ -3205,7 +3199,6 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     send,
     settled: editing.allSettled,
     answered,
-    afterSteps,
     refusedForStep,
     dropped: (guard) => wasDropped(guard.dropped),
     placeInOrder,

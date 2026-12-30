@@ -32,6 +32,7 @@ import {
   OUTSIDE,
   pointIn,
   redo,
+  row,
   SECOND,
   storedAndRead,
   tellChange,
@@ -41,44 +42,32 @@ import {
   undo,
   useLayeredView,
 } from './layeredView.tsx';
+import { notices } from './notices.ts';
+import {
+  documentBoth,
+  dropImage,
+  hold,
+  ownImage,
+  READ_FIRST,
+  replaceIn,
+  type GoOn,
+} from './readFirst.ts';
+import { holdReadLimits } from './readLimits.ts';
 import { readsSettled, server } from './render.tsx';
 import { LAYERED, SERVICES, type StoredView } from './storedView.ts';
 import {
   ARM,
+  CLIENT,
   MAGIC,
-  nest,
   NEW_CONNECTION,
   RECONNECT,
+  nest,
   reconnects,
   useTool,
 } from './viewQuestions.ts';
 
 useLayeredView();
 
-/** Holds what a gesture reads, and has the app-api answer it, or refuse it, once it is let go. */
-const hold = (
-  method: 'get' | 'post',
-  path: string,
-  answer: () => Response | undefined,
-  /** Of the operations, only those of this type. */
-  type?: string,
-) => {
-  const held = gate();
-  let refused = false;
-  server.use(
-    http[method](`*/api/models/:modelId/${path}`, async ({ request }) => {
-      if (type !== undefined && !(await request.clone().text()).includes(`"type":"${type}"`)) {
-        return undefined;
-      }
-      await held.passed;
-      return refused ? new HttpResponse(null, { status: 503 }) : answer();
-    }),
-  );
-  return (how: 'answered' | 'refused') => {
-    refused = how === 'refused';
-    held.open();
-  };
-};
 const relations = () =>
   hold('get', 'concepts/:conceptId/relations', () => HttpResponse.json({ items: [] }));
 /** Adds a note, and holds the reads of the view after it. */
@@ -119,9 +108,7 @@ interface Preparation {
   /** What the view has before it. */
   readonly given?: (stored: StoredView) => Promise<void>;
   /** Makes the gesture, whose reads are held, until the answer is called. */
-  readonly start: (
-    stored: StoredView,
-  ) => ((how: 'answered' | 'refused') => void) | Promise<(how: 'answered' | 'refused') => void>;
+  readonly start: (stored: StoredView) => GoOn | Promise<GoOn>;
   /** What it stores when all goes well. */
   readonly stores: string;
   /** It reads the view itself, as a note before it does not show yet. */
@@ -390,6 +377,187 @@ describe.each(preparations)('behind $name (#567)', ({ given, start, stores, afte
       await sends(sent, ...BEHIND);
     },
   );
+});
+
+describe.each(READ_FIRST)(
+  'behind $name, which reads first (#567)',
+  ({ given, start, stores, inView = false, leave, limits = [10] }) => {
+    const openGiven = async () => {
+      const stored = await openView();
+      await given?.(stored);
+      return stored;
+    };
+    const started = async () => {
+      await openGiven();
+      const goOn = await start();
+      return { goOn, sent: sending() };
+    };
+    /** Why it was not made, in a notice or in the dialog of the replace. */
+    const told = () =>
+      [
+        ...notices(),
+        ...[...document.querySelectorAll('[role="dialog"] [role="status"]')].map(
+          (each) => each.textContent,
+        ),
+      ].filter((text) => /It starts|did not answer in time/.test(text ?? ''));
+
+    it('an edit made elsewhere is stored after it, with the Undos and the Redos of both', async () => {
+      const { goOn, sent } = await started();
+      editBehind();
+      undo();
+      undo();
+      redo();
+      redo();
+      await pause();
+      expect(sent).toEqual([]);
+      goOn('answered');
+      await sends(sent, stores, ...BEHIND, 'delete', stores, stores, 'restore');
+      expect(told()).toEqual([]);
+    });
+
+    it('they go out when what it reads is refused, which is told once, and its Undo does nothing', async () => {
+      const { goOn, sent } = await started();
+      undo();
+      redo();
+      drag(THIRD, 10, 5);
+      editBehind();
+      goOn('refused');
+      await sends(sent, 'setBounds', ...BEHIND);
+      expect(told()).toHaveLength(1);
+    });
+
+    it('they go out when it never gets its answer, within the limit', async () => {
+      const set = holdReadLimits();
+      const { goOn, sent } = await started();
+      editBehind();
+      await pause();
+      expect(sent).toEqual([]);
+      await set.pass(limits.length);
+      await waitFor(() => {
+        expect(sent).toEqual(BEHIND);
+      });
+      goOn('answered');
+      await sends(sent, ...BEHIND);
+      expect(set.set).toEqual(limits.map((seconds) => seconds * 1000));
+      expect(told()).toHaveLength(1);
+      // It was certainly not made, as nothing was sent.
+      expect(told()[0]).not.toContain('is not known');
+    });
+
+    it('it is stored all the same, and they after it, when the user leaves', async () => {
+      const { goOn, sent } = await started();
+      editBehind();
+      await leave();
+      goOn('answered');
+      await sends(sent, stores, ...BEHIND);
+    });
+
+    it(`a refusal of an edit of the view before it ${inView ? 'drops it' : 'is not of it'}`, async () => {
+      const stored = await openGiven();
+      stored.refuse('setBounds');
+      const store = stored.holdStore('setBounds');
+      drag(FIRST, 8, 6);
+      await waitFor(() => {
+        expect(types(stored)).toEqual(['setBounds']);
+      });
+      const goOn = await start();
+      const sent = sending();
+      editBehind();
+      store.open();
+      await pause();
+      expect(sent).toEqual(inView ? BEHIND : []);
+      goOn('answered');
+      await sends(sent, ...(inView ? [] : [stores]), ...BEHIND);
+      expect(told()).toEqual([]);
+    });
+  },
+);
+
+describe('a connection drawn that still reads (#567)', () => {
+  it('has a drag of its view after it, with the Undo and the Redo of that, and an edit made elsewhere', async () => {
+    const stored = await openView();
+    const place = stored.placeOf(FIRST);
+    const goOn = relations();
+    NEW_CONNECTION.ask();
+    // Once the tool is put away.
+    await act(nextTask);
+    drag(FIRST, 8, 6);
+    undo();
+    redo();
+    const sent = sending();
+    editBehind();
+    await pause();
+    expect(sent).toEqual([]);
+    goOn('answered');
+    await sends(sent, 'compound', 'setBounds', 'setBounds', 'setBounds', ...BEHIND);
+    expect(stored.placeOf(FIRST)).toEqual({ x: place.x + 8, y: place.y + 6 });
+  });
+});
+
+describe('what reads first, and what it was asked for by (#567)', () => {
+  it('gives an image to the object as an own edit left it that was under way when the file was chosen', async () => {
+    const stored = await openView();
+    await ownImage(stored);
+    const answer = stored.holdAnswer('setBounds');
+    drag(CLIENT, 8, 6);
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['setBounds']);
+    });
+    const known = {
+      dryRun: true,
+      changed: false,
+      valid: true,
+      versions: [],
+      image: 'images/a.png',
+    };
+    hold('post', 'operations', () => HttpResponse.json(known), 'addImage')('answered');
+    await dropImage();
+    answer.open();
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200, 200]);
+    });
+    expect(types(stored)).toEqual(['setBounds', 'setFormat']);
+    expect(notices()).toEqual([]);
+  });
+
+  it('leaves nothing in the history when it finds nothing to do, and no step behind it does anything', async () => {
+    const stored = await openView();
+    await storedAndRead(stored, () => {
+      drag(FIRST, 8, 6);
+    });
+    await storedAndRead(stored, () => {
+      drag(SECOND, 8, 6);
+    });
+    await storedAndRead(stored, undo);
+    const goOn = hold('get', 'find', () => HttpResponse.json({ matches: [], total: 0 }));
+    const sent = sending();
+    await replaceIn(row('Layered View'), 'Replace All');
+    undo();
+    redo();
+    await pause();
+    goOn('answered');
+    expect(await screen.findByText(/not found/i)).toBeTruthy();
+    await pause();
+    expect(sent).toEqual([]);
+    expect(notices()).toEqual([]);
+    // What was there before it is undone and made again as before.
+    redo();
+    undo();
+    undo();
+    await sends(sent, 'setBounds', 'setBounds', 'setBounds');
+    expect(stored.statuses).toEqual([200, 200, 200, 200, 200, 200]);
+  });
+
+  it('a field of several objects shows what was typed while it reads', async () => {
+    await openView();
+    const goOn = await documentBoth();
+    const shown = () => screen.getByLabelText<HTMLTextAreaElement>('Documentation:').value;
+    await pause();
+    expect(shown()).toBe('What both do.');
+    const sent = sending();
+    goOn('answered');
+    await sends(sent, 'compound');
+  });
 });
 
 describe('when a refusal drops a gesture that still reads (#567)', () => {

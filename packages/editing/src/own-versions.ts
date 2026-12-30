@@ -73,8 +73,15 @@ export interface Wholes extends Formats {
 /** What the own edits left of a value that was read, and its version (`OwnVersions.left`). */
 export type Left = OwnVersions['left'];
 
-/** An edit of a part of a value that is stored as a whole, which is made when its turn comes. */
-export type EditInTurn = (left: Left) => Operation;
+/**
+ * An edit that is made when its turn comes: one of a part of a value that is stored as a whole, or one that
+ * reads first (#567). `movedOn` moves what expects a version that was read before on over the own edits since
+ * (`OwnVersions.rebase`). Nothing for an edit that comes to nothing.
+ */
+export type EditInTurn = (
+  left: Left,
+  movedOn: (operation: Operation) => Operation,
+) => Operation | undefined | Promise<Operation | undefined>;
 
 /** What is read, as when no own edit changed it since. */
 export const AS_READ: Left = (_target, version, value) => ({ value, version });

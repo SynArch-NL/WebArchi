@@ -8,8 +8,9 @@
 // - what a replace changes (createCommand): the content of a note, or the name that the component
 //   shows: its concept's, the view's of a view reference (DiagramModelReference.setName), or its
 //   own. A concept that the view shows more than once is renamed once.
-// A replace reads the versions of the concepts and views that the components show, then the view
-// again, so that it changes the texts as they are, not as they were when the view was read, and a
+// A replace has its place in the line from when the user asks for it (#567), and reads in its turn: the
+// versions of the concepts and views that the components show, then the view again, so that it changes the
+// texts as they are, not as they were when the view was read, and a
 // rename by someone else after the versions were read conflicts instead of being overwritten
 // (ADR-0014).
 
@@ -24,19 +25,18 @@ import {
   type ViewFindCandidate,
   type ViewFindSource,
 } from '@webarchi/core';
-import { useQueryClient } from '@tanstack/react-query';
-import { componentIn } from '@webarchi/editing';
+import { componentIn, together, type EditInTurn } from '@webarchi/editing';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { readVersions } from '../editing/operations.ts';
 import {
   MAX_REPLACE_ALL,
+  replaceInTurn,
   setFindProvider,
   type FindParameters,
   type FindProvider,
 } from '../model/findReplace.ts';
-import { forAnEdit } from '../session/session.ts';
 
 /** An operation of a compound edit. */
 type Step = Extract<Operation, { type: 'compound' }>['operations'][number];
@@ -129,8 +129,6 @@ export interface ViewFindHost {
     { readonly view: AnyDiagramModel; readonly source: ViewFindSource } | undefined;
   /** Whether a replace is not made, with a notice, as an Undo waits (`ViewEdits.refusedForStep`). */
   readonly refusedForStep: () => boolean;
-  /** Waits for the Undos and Redos under way, before a replace reads (`ViewEdits.afterSteps`). */
-  readonly afterSteps: () => Promise<unknown>;
   /** The view read again, with the versions of its components. */
   readonly readAgain: () => Promise<ViewContent>;
   /** Whether a connection of the view is hidden, as a nested connection is. */
@@ -140,13 +138,17 @@ export interface ViewFindHost {
   /** Selects components and shows the first, as the workbench's selection too. */
   readonly select: (ids: readonly string[]) => void;
   readonly modelId: string;
-  readonly run: (label: string, operation: Operation) => Promise<unknown>;
+  /** Runs an edit of the view that is made in its turn (`ViewEdits.runEdit`). */
+  readonly run: (
+    label: string,
+    make: EditInTurn,
+    refused: (error: unknown, sent: boolean) => boolean,
+  ) => Promise<unknown>;
 }
 
 /** Registers the provider of a view under `owner` for the Find/Replace dialog. */
 export function useViewFind(owner: string, host: ViewFindHost): void {
   const { t } = useTranslation();
-  const client = useQueryClient();
 
   const candidates = (parameters: FindParameters): ViewFindCandidate[] => {
     const shown = host.shown();
@@ -159,12 +161,8 @@ export function useViewFind(owner: string, host: ViewFindHost): void {
   const matching = (parameters: FindParameters) => (candidate: ViewFindCandidate) =>
     matchesInView(candidate, parameters.text, optionsOf(parameters));
 
-  /** Replaces the text of the components `ids`, as one edit, reading the view again first. */
-  const replaceIn = async (parameters: FindParameters, ids: readonly string[]) => {
-    if (host.refusedForStep()) {
-      return;
-    }
-    await host.afterSteps();
+  /** The edit that replaces the text of the components `ids`, of the view read again. */
+  const replacing = async (parameters: FindParameters, ids: readonly string[]) => {
     // The versions of the concepts and views that the components show are read first, the view
     // after them: a rename by someone else in between makes the edit conflict (409) instead of
     // being overwritten from a name read before it.
@@ -181,9 +179,6 @@ export function useViewFind(owner: string, host: ViewFindHost): void {
       findSourceOf(content, host.hidden),
       parameters,
     );
-    if (changes.length === 0) {
-      return;
-    }
     if (changes.length > MAX_REPLACE_ALL) {
       throw new Error(t('findReplace.tooMany', { limit: MAX_REPLACE_ALL, total: changes.length }));
     }
@@ -203,12 +198,13 @@ export function useViewFind(owner: string, host: ViewFindHost): void {
           : { type: 'rename', target: change.target, name: change.value, expected },
       ];
     });
-    const [only] = operations;
-    const label = t('editing.labels.replaceText');
-    if (operations.length === 1 && only !== undefined) {
-      await host.run(label, only);
-    } else if (operations.length > 1) {
-      await host.run(label, { type: 'compound', operations });
+    return together(operations);
+  };
+  const replaceIn = async (parameters: FindParameters, ids: readonly string[]) => {
+    if (!host.refusedForStep()) {
+      await replaceInTurn((refused) =>
+        host.run(t('editing.labels.replaceText'), () => replacing(parameters, ids), refused),
+      );
     }
   };
 
@@ -239,7 +235,7 @@ export function useViewFind(owner: string, host: ViewFindHost): void {
       if (candidate === undefined || !matching(parameters)(candidate)) {
         return provider.find(parameters);
       }
-      await forAnEdit(client, replaceIn(parameters, [candidate.id]));
+      await replaceIn(parameters, [candidate.id]);
       return true;
     },
     replaceAll: async (parameters) => {
@@ -250,7 +246,7 @@ export function useViewFind(owner: string, host: ViewFindHost): void {
         return false;
       }
       host.select(ids);
-      await forAnEdit(client, replaceIn(parameters, ids));
+      await replaceIn(parameters, ids);
       return true;
     },
   };

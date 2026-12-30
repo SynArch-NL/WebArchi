@@ -2,8 +2,8 @@
 // (AbstractECorePropertySection), for both shells (ADR-0020): an edit applies to every selected
 // object that the section shows, under the command's label. The object that the panel shows, the
 // first, expects the version of the read that the panel shows, so that a change by someone else
-// since conflicts; the others, which the panel does not show, expect their versions as they are
-// when the edit is made.
+// since conflicts; the others, which the panel does not show, expect their versions as they are in the
+// edit's turn, which reads them (#567).
 // The edits of the fields are pure builders that a shell hands to `useEditSelection` under the
 // command's label: the name (FolderSection.isNameEditable keeps a top-level folder's), the
 // documentation, the model's purpose (ArchimateModelSection), the specialization
@@ -15,15 +15,17 @@
 import { useQueryClient } from '@tanstack/react-query';
 import type { Operation } from '@webarchi/app-api-client';
 import { compareLabels } from '@webarchi/core';
-import { targetOf } from '@webarchi/editing';
+import { targetOf, together, type EditInTurn } from '@webarchi/editing';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { distinctObjects } from '../editing/deletes.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { readExpected, type Expected } from '../editing/operations.ts';
-import { forAnEdit } from '../session/session.ts';
 import type { SelectedObject } from './selected.ts';
+
+/** One operation of a compound. */
+type SingleOperation = Extract<Operation, { type: 'compound' }>['operations'][number];
 
 /** Whether a selected object keeps its name: a top-level folder (FolderSection.isNameEditable). */
 export function keepsName(selected: SelectedObject): boolean {
@@ -59,7 +61,7 @@ export function useEditSelection(input: EditSelectionInput) {
   const { t } = useTranslation();
   const { modelId, selection, canEdit } = input;
   const client = useQueryClient();
-  const { run, report, notice, leaving, fieldGoes, dropTyping } = useEditingActions();
+  const { run, ask, notice, fieldGoes, dropTyping } = useEditingActions();
   return useCallback(
     (label: string, version: string, build: BuildEdit) => {
       const goes = fieldGoes();
@@ -86,42 +88,38 @@ export function useEditSelection(input: EditSelectionInput) {
       // someone else since then conflicts; the others, which the panel does not show, expect
       // their versions as they are now.
       const shown = first !== undefined && first === selection[0] ? firstTarget : undefined;
-      // A field that goes gives its edit to the objects that are left (`model/leaving.ts`, #571); any
-      // other edit is refused as a whole when one is gone.
-      const send = (operation: Operation) => {
-        if (goes === undefined) {
-          void run(label, operation);
-        } else {
-          leaving(() => void run(label, operation), goes);
-        }
-      };
       const others = shown === undefined ? objects : objects.slice(1);
-      const reads = readExpected(modelId, client, others, { leaveOutGone: goes !== undefined });
-      forAnEdit(client, reads).then(
-        (read) => {
-          const expected =
-            shown === undefined ? read : [{ target: shown, expected: version }, ...read];
-          const operations = expected.flatMap((each) => {
+      const editOf = (expected: readonly Expected[]) =>
+        together(
+          expected.flatMap((each) => {
             const selected = objects.find((object) => sameTarget(targetOf(object), each.target));
             const operation = selected === undefined ? undefined : build(each, selected);
-            return operation === undefined ? [] : [operation];
-          });
-          const [only] = operations;
-          if (operations.length === 1 && only !== undefined) {
-            send(only);
-          } else if (operations.length > 1) {
-            send({
-              type: 'compound',
-              operations: operations as Extract<Operation, { type: 'compound' }>['operations'],
-            });
-          }
-        },
-        (error: unknown) => {
-          report(label, error);
-        },
+            return operation === undefined ? [] : [operation as SingleOperation];
+          }),
+        );
+      const make: EditInTurn = async (_left, movedOn) => {
+        // A field that goes gives its edit to the objects that are left (`model/leaving.ts`, #571); any
+        // other edit is refused as a whole when one is gone.
+        const leaveOutGone = goes !== undefined;
+        const read = await readExpected(modelId, client, others, { leaveOutGone });
+        const operation = editOf(
+          shown === undefined ? read : [{ target: shown, expected: version }, ...read],
+        );
+        return operation && movedOn(operation);
+      };
+      // What it sets is known at once, and the versions are not.
+      const operation = editOf(
+        objects.flatMap((each) => {
+          const target = targetOf(each);
+          return target === undefined ? [] : [{ target, expected: '' }];
+        }),
       );
+      if (operation !== undefined) {
+        const asked = ask(undefined, { operation });
+        void run(label, make, undefined, undefined, undefined, undefined, asked);
+      }
     },
-    [modelId, client, selection, run, report, leaving, fieldGoes, dropTyping, canEdit, notice, t],
+    [modelId, client, selection, run, ask, fieldGoes, dropTyping, canEdit, notice, t],
   );
 }
 

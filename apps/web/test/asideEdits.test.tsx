@@ -54,6 +54,7 @@ import {
   undo,
   useLayeredView,
 } from './layeredView.tsx';
+import { editLabel, typeName } from './readFirst.ts';
 import { renderWithProviders, server } from './render.tsx';
 import {
   answerOther,
@@ -215,6 +216,25 @@ describe('an Undo waits for what is before it in the line, and for nothing else 
     await answer(NEW_CONNECTION.title, 'New');
     await statuses(stored, 200, 200);
     expect(types(stored)).toEqual(['addComponents', 'compound']);
+    await settle();
+  });
+
+  it('nor for a rename in place behind the question, which is stored after the answer', async () => {
+    const { stored } = await askBehind([], async () => {
+      (await editLabel())('answered');
+      typeName(screen.getByRole('textbox', { name: 'Label' }));
+    });
+    const other = answerOther();
+    dragOther();
+    undo();
+    await waitFor(() => {
+      expect(other).toHaveLength(2);
+    });
+    expect(stored.sent).toEqual([]);
+    await showLayered();
+    await answer(ARM.title, 'None');
+    await statuses(stored, 200, 200);
+    expect(types(stored)).toEqual(['reparentComponents', 'rename']);
     await settle();
   });
 

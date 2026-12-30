@@ -478,7 +478,6 @@ export function TouchView({
             source: findSourceOf(content.data, hiddenConnection),
           },
     refusedForStep: () => edits.refusedForStep(),
-    afterSteps: () => edits.afterSteps(),
     // A read of its own, not one under way that began before the versions were read.
     readAgain: () => readView(modelId, viewId),
     hidden: hiddenConnection,
@@ -495,7 +494,7 @@ export function TouchView({
       select.current(engine.selection().ids);
     },
     modelId,
-    run: (label, operation) => edits.runEdit(label, operation),
+    run: (label, make, refused) => edits.runEdit(label, make, undefined, refused),
   });
   // Order, Align, Match, Default Size, the router; Cut, Copy, and Paste: both shells' edits.
   // The view as read last, which an edit after a wait, such as a paste after its copy, reads.

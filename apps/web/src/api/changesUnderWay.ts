@@ -24,10 +24,7 @@ export function changesOver(): Promise<unknown> | undefined {
 /** The edits of this page that are not over, of whatever model. */
 const edits = new Set<Promise<void>>();
 
-/**
- * An edit is asked for: from here on it is under way or waits, until the answer is called. One that reads
- * before it is handed over counts from the user's word on (`forAnEdit` in session/session.ts).
- */
+/** An edit is asked for: from here on it is under way or waits, until the answer is called. */
 export function editAsked(): () => void {
   let end: () => void = () => undefined;
   const edit = new Promise<void>((resolve) => {

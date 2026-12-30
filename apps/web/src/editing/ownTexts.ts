@@ -14,10 +14,10 @@ export type TextOf = Pick<LabelEdit, 'field' | 'text'> & {
 interface OwnText {
   /** Nothing for the text as read. */
   text: string | undefined;
-  /** The edit or the step that gives it; without one it has no place yet, as it waits for a read. */
-  gives?: object;
+  /** The edit or the step that gives it. */
+  readonly gives: object;
   /** The edit that this is, or is a step of. */
-  of?: object;
+  readonly of: object;
   /** When it was answered, in the order of events that the reads share. */
   answeredAt?: number;
 }
@@ -41,27 +41,15 @@ const textsOf = (operation: Operation): (readonly [string, string])[] =>
   );
 
 export class OwnTexts {
-  /**
-   * Those of each object, in the order in which the command stack does what gives them (#567); those without
-   * a place come last.
-   */
+  /** Those of each object, in the order in which the command stack does what gives them (#567). */
   private readonly texts = new Map<string, readonly OwnText[]>();
+  /** The one that was stored last of each object, also once what is read shows it. */
+  private readonly last = new Map<string, OwnText>();
 
-  /** Keeps a text that the user stored, until the answer ends that: its edit has ended by then. */
-  asked(of: Omit<TextOf, 'text'>, text: string): () => void {
-    const [key, own]: [string, OwnText] = [keyOf(of), { text }];
-    this.texts.set(key, [...this.kept(key), own]);
-    return () => {
-      // Once it has a place, its edit says how long it counts.
-      this.drop((each) => each === own && each.gives === undefined);
-    };
-  }
-
-  /** The texts of an edit that has its place now. */
+  /** The texts of an edit that has its place now, as far as they are known. */
   given(edit: object, operation: Operation): void {
     for (const [key, text] of textsOf(operation)) {
-      const asked = this.kept(key).find((own) => own.gives === undefined && own.text === text);
-      this.place(key, Object.assign(asked ?? { text }, { gives: edit, of: edit }));
+      this.texts.set(key, [...this.kept(key), { text, gives: edit, of: edit }]);
     }
   }
 
@@ -83,26 +71,36 @@ export class OwnTexts {
             return at < 0 ? [] : [[key, kept[at - 1]?.text] as const];
           });
     for (const [key, text] of texts) {
-      this.place(key, { text, gives: step, of: edit });
+      this.texts.set(key, [...this.kept(key), { text, gives: step, of: edit }]);
     }
   }
 
-  /** The step is sent as this operation, which tells its texts for certain. */
-  stepSent(step: object, operation: Operation): void {
+  /**
+   * The edit, or the step of it, is sent as this operation, which tells its texts for certain. One that was
+   * not known before comes before those that wait behind it.
+   */
+  sent(gives: object, of: object, operation: Operation): void {
     for (const [key, text] of textsOf(operation)) {
-      for (const own of this.kept(key)) {
-        if (own.gives === step) {
-          own.text = text;
-        }
+      const kept = this.kept(key);
+      const known = kept.find((own) => own.gives === gives);
+      const waits = kept.findIndex(({ answeredAt }) => answeredAt === undefined);
+      if (known !== undefined) {
+        known.text = text;
+      } else {
+        const at = waits < 0 ? kept.length : waits;
+        this.texts.set(key, kept.toSpliced(at, 0, { text, gives, of }));
       }
     }
   }
 
   /** The edit was made, and its answer came at `at`: a read that begins later shows its texts. */
   made(edit: object, at: number): void {
-    for (const own of [...this.texts.values()].flat()) {
-      if (own.gives === edit) {
-        own.answeredAt = at;
+    for (const [key, kept] of this.texts) {
+      for (const own of kept) {
+        if (own.gives === edit) {
+          own.answeredAt = at;
+          this.last.set(key, own);
+        }
       }
     }
   }
@@ -124,19 +122,18 @@ export class OwnTexts {
       .map((own) => own.text ?? text.text);
   }
 
+  /**
+   * What the last own edit of a text that was stored left, when a read that began at `began` does not hold
+   * it: for an edit in its turn, before which all is answered.
+   */
+  stored(of: Omit<TextOf, 'text'>, began: number | undefined): string | undefined {
+    const last = this.last.get(keyOf(of));
+    return (began ?? Infinity) < (last?.answeredAt ?? 0) ? last?.text : undefined;
+  }
+
   /** What is read shows those that were answered. */
   forget(): void {
     this.drop((own) => own.answeredAt !== undefined);
-  }
-
-  /** Puts a text behind those that have their place. */
-  private place(key: string, own: OwnText): void {
-    const others = this.kept(key).filter((each) => each !== own);
-    this.texts.set(key, [
-      ...others.filter(({ gives }) => gives !== undefined),
-      own,
-      ...others.filter(({ gives }) => gives === undefined),
-    ]);
   }
 
   private kept(key: string): readonly OwnText[] {
