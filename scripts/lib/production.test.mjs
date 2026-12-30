@@ -102,7 +102,8 @@ describe('the root .dockerignore (#321)', () => {
     expect(tracked.status).toBe(0);
     const files = tracked.stdout.split('\n').filter((file) => file !== '');
     expect(files.length).toBeGreaterThan(500);
-    // Documentation at any depth stays in; only the root's `*.md` and `docs` are left out.
+    // Documentation at any depth stays in; only `docs` and the Markdown files of the root that no image
+    // takes are left out.
     expect(files.filter((file) => leftOutOfBuild(file, patterns))).toEqual([]);
   });
 

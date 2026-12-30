@@ -19,7 +19,7 @@ Whoever opens WebArchi gets the code of the web's packages, and now their licenc
 ## Choices
 
 - **A plugin of our own, not Vite's `build.license`.** Vite's option writes a package without a text into its file as if nothing were missing, leaves out the code that the build tools add, and takes one file of a package that ships more, such as the second licence of DOMPurify.
-- **The build is the check,** not a separate script: what is in the bundle is known there only, and both CI and every image build the web.
+- **The build is the check,** not a separate script: what is in the bundle is known there only, and both CI and the web's image build it.
 - **The web serves `LICENSE` and `THIRD_PARTY_NOTICES.md` too.** The issue asks for them in the image. The bundle and the icons hold parts derived from Archi, whose licence asks for its notice with every copy as the packages' licences do.
 - **The images of the CA, its sidecars, and PostgreSQL** hold neither file: they are published images with entrypoint scripts, and none of the works in the notices is in them.
 

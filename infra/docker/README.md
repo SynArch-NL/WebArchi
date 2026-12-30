@@ -174,7 +174,15 @@ nginx serves TLS on port 443 with the files in its `web_certs` volume, `tls.crt`
 
 **The licences** (#666, ADR-0023). Under `/licences/` the web serves, as plain text and to anyone, `packages.txt`, `LICENSE`, and `THIRD_PARTY_NOTICES.md`. The web's build writes the first from the packages whose code it puts into the bundle (`apps/web/licences/plugin.ts`); the other two are the repository's, copied into the image. No page loads them, and a file that is not there is a `404`, not the application.
 
-The build stops when a package comes into the bundle without a licence text. Read the text at the package's own source then, and list it with its address in `apps/web/licences/listed.ts`; the build also stops when a listed text is not needed any more. Every image with this repository's code holds `LICENSE` and `THIRD_PARTY_NOTICES.md` (`scripts/lib/image-licences.test.mjs`).
+The build stops, and says why, in these cases:
+
+- **A package ships no licence text, or declares no licence.** Read both at the package's own source, check the licence against ADR-0023, and list it with its address in `LISTED` of `apps/web/licences/listed.ts`.
+- **A listed text is not needed any more,** or the package declares another licence than the one listed. Take it off the list, or read it again.
+- **The compiler adds a helper that it does not know.** Add the package that the message names to the web's development dependencies, and name it in `BUILD_TOOLS` of `apps/web/licences/plugin.ts`.
+
+It does not see code that a package copied from another project. For a new package, look in the comments of its built files for another project or a build tool (`Copyright`, `adapted from`, `#region`, `@babel/helpers`), and list a notice that the package does not ship in `COPIED` of `listed.ts`.
+
+The web's, the app-api's, the installation's, and the mock provider's image hold `LICENSE` and `THIRD_PARTY_NOTICES.md` (`scripts/lib/image-licences.test.mjs`).
 
 **The error log** (#352): nginx's error log, the container's standard error, names a request by its request line and the upstream's address, both with the query, which may hold a sign-in's code and state or the name of an imported file. The entrypoint therefore makes a named pipe (`/run/web-error-log`), starts `web-error-log.sh` on it, which writes every line on to the container's standard error with the query cut from those two fields, and starts nginx with its standard error on the pipe; the image's `/var/log/nginx/error.log` is a link to `/dev/stderr`, so nginx's error log goes there, also after a reload. nginx opens that file anew at every reload, an open that waits while the pipe has no reader, so the filter's shell stays the pipe's reader and starts awk anew should awk end (`docs/testing.md`, "Where a query can still reach a log"). The access log, on the standard output, has a format of its own without the query (`docs/testing.md`, "A running stack's log").
 

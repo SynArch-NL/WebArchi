@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { build, type Plugin } from 'vite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { ListedLicence } from '../licences/listed.ts';
+import type { CopiedCode, ListedLicence } from '../licences/listed.ts';
 import { bundledLicences, PACKAGES_FILE } from '../licences/plugin.ts';
 
 let root = '';
@@ -48,13 +48,17 @@ function addPackage(name: string, files: Record<string, string>, manifest: objec
 }
 
 /** Builds the project, and reads the file that the plugin wrote. */
-async function packagesFile(main: string, listed: readonly ListedLicence[], more: Plugin[] = []) {
+async function packagesFile(
+  main: string,
+  listed: readonly ListedLicence[],
+  { copied = [], more = [] }: { copied?: readonly CopiedCode[]; more?: Plugin[] } = {},
+) {
   write('main.js', main);
   await build({
     root,
     configFile: false,
     logLevel: 'silent',
-    plugins: [bundledLicences(listed), ...more],
+    plugins: [bundledLicences(listed, copied), ...more],
   });
   return readFileSync(join(root, 'dist', PACKAGES_FILE), 'utf8');
 }
@@ -75,6 +79,13 @@ const LISTED: ListedLicence = {
   licence: 'MIT',
   source: 'https://example.org/bare/LICENSE',
   text: 'The text of bare',
+};
+
+const COPIED: CopiedCode = {
+  packages: ['ships'],
+  code: 'a function of another project',
+  source: 'https://example.org/another/LICENSE',
+  text: 'The text of another',
 };
 
 describe('the licences of the packages in the bundle', () => {
@@ -122,8 +133,47 @@ describe('the licences of the packages in the bundle', () => {
     );
   });
 
+  it('takes the listed licence for a package that declares none, beside the text that it ships', async () => {
+    addPackage('bare', { LICENSE: 'Its text' }, { license: undefined });
+    const file = await packagesFile(use('bare'), [LISTED]);
+    expect(named(file)).toContain('bare 1.2.3: MIT');
+    expect(file).toContain('\nIts text\n');
+    expect(file).toContain(
+      'The package declares no licence. This one is from https://example.org/',
+    );
+  });
+
+  it('names a package in each version that is in it', async () => {
+    addPackage('ships', { LICENSE: 'The text of 1' });
+    addPackage('holds', { LICENSE: 'The text of holds' });
+    addPackage(
+      'holds/node_modules/ships',
+      { LICENSE: 'The text of 2' },
+      { name: 'ships', version: '2.0.0' },
+    );
+    write('node_modules/holds/index.js', `export { text } from 'ships';`);
+    const file = await packagesFile(use('ships', 'holds'), []);
+    expect(named(file)).toEqual(expect.arrayContaining(['ships 1.2.3: MIT', 'ships 2.0.0: MIT']));
+    expect(file).toContain('\nThe text of 1\n');
+    expect(file).toContain('\nThe text of 2\n');
+  });
+
+  it('gives the notice of code that a package copied, beside its own text', async () => {
+    addPackage('ships', { LICENSE: 'The text of ships' });
+    const file = await packagesFile(use('ships'), [], { copied: [COPIED] });
+    expect(file).toContain(
+      '\nThe text of ships\n\n---\n\nThe package holds a function of another project. The licence ' +
+        'of that code is from https://example.org/another/LICENSE\n\nThe text of another\n',
+    );
+    // The code is looked for again when the package goes.
+    await expect(packagesFile('console.log(1);', [], { copied: [COPIED] })).rejects.toThrow(
+      'ships is listed and not in the bundle',
+    );
+  });
+
   it.each([
     ['ships no licence text', {}, {}, []],
+    ['ships no licence text', { LICENSE: ' \n' }, {}, []],
     ['declares no licence', { LICENSE: 'The text of bare' }, { license: undefined }, []],
     ['ships a licence text, so the listed one can go', { LICENSE: 'Its text' }, {}, [LISTED]],
     ['is listed under MIT', {}, { license: 'BUSL-1.1' }, [LISTED]],
@@ -138,12 +188,28 @@ describe('the licences of the packages in the bundle', () => {
     );
   });
 
-  it('sees every style, as none of the web imports another, which Vite would put in unseen', () => {
-    const src = join(import.meta.dirname, '../src');
-    const styles = globSync('**/*.css', { cwd: src });
-    expect(styles.length).toBeGreaterThan(10);
+  // Vite puts the code of these in without a module of the bundle, so the plugin does not see it: a style
+  // that imports another or takes its classes, a small file that a style or a script names, and a worker.
+  it('sees what the web puts in, which goes none of the ways known to pass unseen', () => {
+    const web = join(import.meta.dirname, '..');
+    const { dependencies } = JSON.parse(readFileSync(join(web, 'package.json'), 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+    const own = Object.keys(dependencies).filter((name) => name.startsWith('@webarchi/'));
+    const sources = [web, ...own.map((name) => join(web, '../../packages', name.slice(10)))];
+    const holding = (files: string, way: RegExp) => {
+      const paths = sources.flatMap((folder) =>
+        globSync(`src/**/*.${files}`, { cwd: folder }).map((path) => join(folder, path)),
+      );
+      expect(paths.length).toBeGreaterThan(10);
+      return paths.filter((path) => way.test(readFileSync(path, 'utf8')));
+    };
+    expect(holding('css', /@import|url\(|image-set\(|composes:[^;]*\bfrom\b/)).toEqual([]);
     expect(
-      styles.filter((path) => readFileSync(join(src, path), 'utf8').includes('@import')),
+      holding(
+        '{ts,tsx}',
+        /new (?:Shared)?Worker\(|[?&](?:shared)?worker\b|new URL\([^;]*import\.meta\.url/,
+      ),
     ).toEqual([]);
   });
 
@@ -153,8 +219,8 @@ describe('the licences of the packages in the bundle', () => {
       resolveId: (id) => (id === 'tool/helper' ? '\0tool/helper.js' : undefined),
       load: (id) => (id === '\0tool/helper.js' ? `export const text = 'code';` : undefined),
     };
-    await expect(packagesFile(use('tool/helper'), [], [tool])).rejects.toThrow(
-      'No package is known for "\\u0000tool/helper.js"',
+    await expect(packagesFile(use('tool/helper'), [], { more: [tool] })).rejects.toThrow(
+      'No package is known for "\\u0000tool/helper.js": name tool in BUILD_TOOLS',
     );
   });
 });
