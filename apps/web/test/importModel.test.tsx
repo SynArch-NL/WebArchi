@@ -14,6 +14,7 @@ import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
 import { ExchangeDialogs } from '../src/exchange/ExchangeDialogs.tsx';
 import {
   closeExchangeDialog,
+  openCsvExport,
   openCsvImport,
   openModelImport,
 } from '../src/exchange/exchangeDialogs.ts';
@@ -343,3 +344,59 @@ describe('an import by a user who may only read the model by the time of the pre
     expect(sent).toEqual([]);
   });
 });
+
+it.each(IMPORTS)(
+  'an import that is answered after the user left its model leaves another dialog open (#678): $type',
+  async ({ open: openImport, name }) => {
+    const answer = gate();
+    let answered = 0;
+    server.use(
+      http.post('*/api/models/:modelId/operations', async () => {
+        await answer.passed;
+        answered += 1;
+        return HttpResponse.json(recorded.renameResult);
+      }),
+    );
+    function Leaving() {
+      const [left, setLeft] = useState(false);
+      return left ? (
+        <ExchangeDialogs />
+      ) : (
+        <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+          <button
+            onClick={() => {
+              setLeft(true);
+            }}
+          >
+            Leave
+          </button>
+          <ExchangeDialogs modelId={fixtures.MODEL_ID} />
+        </WorkbenchProvider>
+      );
+    }
+    renderWithProviders(<Leaving />);
+    act(() => {
+      openImport(fixtures.MODEL_ID, 'Archisurance');
+    });
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(dialog.querySelector('input[type="file"]') ?? dialog, {
+      target: { files: [new File(['"ID"'], name)] },
+    });
+    // Import Model closes only without its Status Log.
+    for (const box of within(dialog).queryAllByRole('checkbox', { name: /^Show Status Dialog/ })) {
+      fireEvent.click(box);
+    }
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+    fireEvent.click(screen.getByText('Leave'));
+    act(() => {
+      openCsvExport(fixtures.MODEL_ID, 'Archisurance');
+    });
+    const other = screen.getByRole('dialog');
+    answer.open();
+    await waitFor(() => {
+      expect(answered).toBe(1);
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.queryByRole('dialog')).toBe(other);
+  },
+);
