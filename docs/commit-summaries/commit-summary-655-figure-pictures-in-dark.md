@@ -32,4 +32,4 @@ The image gallery, the templates, the Specializations Manager's preview, the cla
 ## Known limitations
 
 - With forced colours, the image of an object and the icons lie on the background that the browser forces. The repository has no rules for forced colours.
-- The touch shell does not mark the chosen figure on the screen, only for assistive technology: its style looks for `aria-pressed`, and the choice has `aria-checked`. It did so before this change, and is not in the issue.
+- The touch shell does not mark the chosen figure on the screen, only for assistive technology: its style looks for `aria-pressed`, and the choice has `aria-checked`. It did so before this change, and is not in the issue: #681.

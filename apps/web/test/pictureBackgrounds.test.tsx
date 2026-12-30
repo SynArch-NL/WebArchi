@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 
 // What is behind the pictures that are drawn for a light background, in the light and the dark
-// theme (#655): the figures to choose from in both shells, the image of an object in the touch
-// shell's `Style`, and the icon of a specialization. The application's own stylesheets are in the
+// theme (#655): the figures to choose from and the image of an object in both shells, and the icon of
+// a specialization. The application's own stylesheets are in the
 // document, under the names that this run gives the classes of a CSS module: a test without them
 // could not tell one theme from the other.
 
@@ -21,9 +21,11 @@ import { AppearanceDefaultsSection } from '../src/touch/ModelSettings.tsx';
 import { StyleField } from '../src/touch/StyleFields.tsx';
 import touchStyles from '../src/touch/Touch.module.css';
 import { FiguresTab } from '../src/workbench/properties/AppearanceDefaultsTabs.tsx';
+import { ImageChooser } from '../src/workbench/properties/figureImageSections.tsx';
 import panelStyles from '../src/workbench/properties/PropertiesPanel.module.css';
+import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
-import { readsSettled, renderWithProviders, useFixtureServer } from './render.tsx';
+import { OWNER, readsSettled, renderWithProviders, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
 
@@ -172,6 +174,19 @@ const IMAGES: readonly { readonly place: string; readonly element: ReactElement 
       />
     ),
   },
+  {
+    place: "the preview of an image in the classic shell's Properties",
+    element: (
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+        <ImageChooser
+          label="Image:"
+          path="images/own.svg"
+          preview={{ shown: 'images/own.svg' }}
+          onImage={() => undefined}
+        />
+      </WorkbenchProvider>
+    ),
+  },
   { place: 'the icon of a specialization', element: <MenuIcon icon={`${IMAGE_ICON}/own.svg`} /> },
 ];
 
@@ -201,9 +216,16 @@ describe.each(['light', 'dark'])('in the %s theme', (scheme) => {
     }
   });
 
-  it.each(IMAGES)('shows what is black in $place', async ({ element }) => {
+  it.each(IMAGES)('shows what is black in $place, or its name', async ({ element }) => {
     const image = (await show(element)).querySelector('img');
-    expect(image).not.toBeNull();
-    expect(contrast('#000000', pageBehind(image as Element))).toBeGreaterThanOrEqual(READABLE);
+    if (image === null) {
+      throw new Error('no image');
+    }
+    expect(contrast('#000000', pageBehind(image))).toBeGreaterThanOrEqual(READABLE);
+    // The browser writes the name of an image that it cannot show in the colour of the text.
+    if (image.alt !== '') {
+      const { color } = window.getComputedStyle(image);
+      expect(contrast(color, pageBehind(image))).toBeGreaterThanOrEqual(READABLE);
+    }
   });
 });
