@@ -9,7 +9,7 @@
 //   them, as one "Cut";
 // - Paste and Paste Special: the copy held, at the point pressed or another 10 on, as one
 //   "Paste"; the pasted objects are selected, unless the user went on (`model/wentOn.ts`).
-// A cut, and a paste right after a copy, hold their place in the view's order while they wait for
+// A cut, and a paste right after a copy, hold their place in the line of the edits while they wait for
 // the copy's read (`PlaceInOrder`, #498): an edit made meanwhile is sent after them. A paste counts
 // as an edit that adds objects from when it is asked for (#476). The copy's read has a time limit; when
 // it fails, neither is made, which a notice says (#574).
@@ -75,9 +75,9 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
     // The copy forgets the point pressed at once: a press after it, while the snapshot is read,
     // is where the next paste goes.
     pressed.current = undefined;
-    // A move by the keys that still rests is made now, and the snapshot is read once the edits
-    // under way are done, so that the copy holds them: an edit waiting for its question is handed
-    // over (`settled` of the view's edits), and the command stack has run what it was handed.
+    // A move by the keys that still rests is made now, and the snapshot is read once all that was asked
+    // for so far is done, so that the copy holds it; what waits behind a question out of sight does not
+    // count, and is not in the copy (`settled` of the view's edits, #567).
     diagram.current?.flush();
     const before = settled();
     await holdCopyOf(
@@ -122,24 +122,20 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
       // The copy waits for the edits asked for before the cut, which then takes its place after
       // them: the copy does not wait for the cut itself.
       const copied = readCopy();
-      const place = placeInOrder();
+      // The view shows it at once when its turn comes (#448), on the scene as it is then.
+      const place = placeInOrder({ after: (scene) => ({ scene: deletedScene(scene, ids) }) });
       const label = t('editing.labels.cut');
       try {
         if (!(await copied)) {
           return;
         }
-        // The view shows it at once when its turn comes (#448), on the scene as it is then.
-        void place.send(
-          label,
-          {
-            type: 'delete',
-            targets: ids.map((id) => ({
-              target: { kind: 'component' as const, id },
-              expected: versionOf(id),
-            })),
-          },
-          { after: (scene) => ({ scene: deletedScene(scene, ids) }) },
-        );
+        void place.send(label, {
+          type: 'delete',
+          targets: ids.map((id) => ({
+            target: { kind: 'component' as const, id },
+            expected: versionOf(id),
+          })),
+        });
       } catch (error: unknown) {
         place.fail(label, error);
       } finally {

@@ -5,8 +5,16 @@ import { describe, expect, it } from 'vitest';
 
 import { OwnTexts } from '../src/editing/ownTexts.ts';
 
-const CLIENT = { target: { kind: 'concept', id: 'client' }, field: 'name' } as const;
-const NOTE = { target: { kind: 'component', id: 'note' }, field: 'content' } as const;
+const CLIENT = {
+  target: { kind: 'concept', id: 'client' },
+  field: 'name',
+  text: 'As read',
+} as const;
+const NOTE = {
+  target: { kind: 'component', id: 'note' },
+  field: 'content',
+  text: 'As read',
+} as const;
 const expected = 'v1';
 const rename = (name: string) =>
   ({ type: 'rename', target: CLIENT.target, name, expected }) as const;
@@ -25,10 +33,11 @@ describe('the texts of the own edits', () => {
 
   it('are those of each part of an edit, by their object', () => {
     const texts = new OwnTexts();
-    texts.handedOver(EDIT, { type: 'compound', operations: [rename('Customer'), write('Noted')] });
+    texts.given(EDIT, { type: 'compound', operations: [rename('Customer'), write('Noted')] });
     expect(of(texts, CLIENT)).toBe('Customer');
     expect(of(texts, NOTE)).toBe('Noted');
     expect(of(texts, { ...CLIENT, target: { kind: 'concept', id: 'insurant' } })).toBeUndefined();
+    texts.made(EDIT, 5);
     texts.forget();
     expect(of(texts, CLIENT)).toBeUndefined();
   });
@@ -36,29 +45,31 @@ describe('the texts of the own edits', () => {
   it('go when their edit is not made, but not a later one of the same object', () => {
     const texts = new OwnTexts();
     const later = {};
-    texts.handedOver(EDIT, rename('Customer'));
-    texts.handedOver(later, rename('Customer'));
+    texts.given(EDIT, rename('Customer'));
+    texts.given(later, rename('Customer'));
     texts.notMade(EDIT);
     expect(of(texts, CLIENT)).toBe('Customer');
     texts.notMade(later);
     expect(of(texts, CLIENT)).toBeUndefined();
   });
 
-  it('stay while their edit waits to be handed over, whatever is read meanwhile', () => {
+  it('stay while their edit waits, for a read or in its place, whatever is read meanwhile', () => {
     const texts = new OwnTexts();
     const over = texts.asked(CLIENT, 'Customer');
     texts.forget();
     expect(of(texts, CLIENT, 9)).toBe('Customer');
-    texts.handedOver(EDIT, rename('Customer'));
+    texts.given(EDIT, rename('Customer'));
     over();
+    texts.forget();
     expect(of(texts, CLIENT, 9)).toBe('Customer');
+    texts.made(EDIT, 5);
     texts.forget();
     expect(of(texts, CLIENT)).toBeUndefined();
   });
 
   it('count for a read that began before the answer, and not for one that began after it', () => {
     const texts = new OwnTexts();
-    texts.handedOver(EDIT, rename('Customer'));
+    texts.given(EDIT, rename('Customer'));
     // Nothing read by now can hold what is not answered yet.
     expect(of(texts, CLIENT, 9)).toBe('Customer');
     texts.made(EDIT, 5);
@@ -67,7 +78,7 @@ describe('the texts of the own edits', () => {
     expect(of(texts, CLIENT, 6)).toBeUndefined();
     // Another view may show what was read before it still.
     expect(of(texts, CLIENT, 4)).toBe('Customer');
-    texts.handedOver({}, rename('Customers'));
+    texts.given({}, rename('Customers'));
     expect(of(texts, CLIENT, 9)).toBe('Customers');
     expect(texts.of(CLIENT, 4)).toEqual(['Customer', 'Customers']);
     expect(texts.of(CLIENT, 6)).toEqual(['Customers']);
@@ -76,12 +87,12 @@ describe('the texts of the own edits', () => {
   it('are those of an Undo too, after the edits before it and before those that wait behind it', () => {
     const texts = new OwnTexts();
     const [step, later] = [{}, {}];
-    texts.handedOver(EDIT, rename('Customer'));
+    texts.given(EDIT, rename('Customer'));
     texts.made(EDIT, 5);
-    texts.handedOver({}, write('Noted'));
+    texts.given({}, write('Noted'));
     texts.asked(CLIENT, 'Our customers');
-    texts.handedOver(later, rename('Customers'));
-    texts.stepSent(step, rename('Client'));
+    texts.stepAsked(step, { edit: EDIT, reverse: rename('Client') });
+    texts.given(later, rename('Customers'));
     expect(texts.of(CLIENT, 0)).toEqual(['Customer', 'Client', 'Customers', 'Our customers']);
     // Only what the step gives another text changes.
     expect(texts.of(NOTE, 0)).toEqual(['Noted']);
@@ -95,19 +106,43 @@ describe('the texts of the own edits', () => {
   it('are not those of an Undo that is refused', () => {
     const texts = new OwnTexts();
     const step = {};
-    texts.handedOver(EDIT, rename('Customer'));
+    texts.given(EDIT, rename('Customer'));
     texts.made(EDIT, 5);
-    texts.stepSent(step, rename('Client'));
+    texts.stepAsked(step, { edit: EDIT, reverse: rename('Client') });
     texts.notMade(step);
     expect(texts.of(CLIENT, 0)).toEqual(['Customer']);
+  });
+
+  it('are the one from before the edit for an Undo that waits for the answer to it, until it is sent', () => {
+    const texts = new OwnTexts();
+    const [later, undo, redo] = [{}, {}, {}];
+    texts.given(EDIT, rename('Customer'));
+    texts.given(later, rename('Customers'));
+    texts.stepAsked(undo, { edit: later });
+    expect(texts.of(CLIENT, 0)).toEqual(['Customer', 'Customers', 'Customer']);
+    texts.stepAsked(redo, { edit: later });
+    expect(texts.of(CLIENT, 0)).toEqual(['Customer', 'Customers', 'Customer', 'Customers']);
+    texts.stepSent(undo, rename('Buyer'));
+    expect(texts.of(CLIENT, 0)).toEqual(['Customer', 'Customers', 'Buyer', 'Customers']);
+  });
+
+  it('are the text as read for an Undo of the first own edit of it that waits for the answer', () => {
+    const texts = new OwnTexts();
+    texts.given(EDIT, { type: 'compound', operations: [rename('Customer'), write('Noted')] });
+    texts.stepAsked({}, { edit: EDIT });
+    expect(texts.of(CLIENT, 0)).toEqual(['Customer', 'As read']);
+    expect(texts.of(NOTE, 0)).toEqual(['Noted', 'As read']);
+    // There may be nothing to undo.
+    texts.stepAsked({}, undefined);
+    expect(texts.of(NOTE, 0)).toEqual(['Noted', 'As read']);
   });
 
   it('are the last one asked for, also while an earlier one is handed over before it', () => {
     const texts = new OwnTexts();
     const overs = ['Customer', 'Customers'].map((text) => texts.asked(CLIENT, text));
     // An edit of another control, whose text the editor of the view did not ask for.
-    texts.handedOver({}, rename('Buyer'));
-    texts.handedOver(EDIT, rename('Customer'));
+    texts.given({}, rename('Buyer'));
+    texts.given(EDIT, rename('Customer'));
     expect(texts.of(CLIENT, 0)).toEqual(['Buyer', 'Customer', 'Customers']);
     // The last one meets a conflict before it is handed over.
     overs[1]?.();

@@ -49,7 +49,7 @@ describe('the views that follow an Undo or a Redo (#566, #599)', () => {
         heard.push(`${name} follows`);
         return {
           expect: () => heard.push(`${name} expects`),
-          begin: () => Promise.resolve(),
+          begin: () => heard.push(`${name} begins`),
           shown: () => [],
           end: (outcome: EditOutcome) => heard.push(`${name} ends ${outcome}`),
         };

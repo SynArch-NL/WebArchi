@@ -402,9 +402,9 @@ function ViewEditor({
   >(undefined);
   const [chosenRelationship, setChosenRelationship] = useState<string | undefined>(undefined);
   /** Archi's warning before a reconnect that affects other views, with the answer. */
-  const [reconnectQuestion, setReconnectQuestion] = useState<
-    ((proceed: boolean) => void) | undefined
-  >(undefined);
+  const [reconnectQuestion, setReconnectQuestion] = useState<{
+    readonly answer: (proceed: boolean) => void;
+  }>();
   /** A menu of the Magic Connector, at the pointer, with what its items make. */
   const [magicMenu, setMagicMenu] = useState<
     | {
@@ -521,9 +521,13 @@ function ViewEditor({
           resolve(undefined);
         });
       }),
-    askReconnect: () =>
+    askReconnect: (dropped) =>
       new Promise<boolean>((resolve) => {
-        setReconnectQuestion(() => resolve);
+        setReconnectQuestion({ answer: resolve });
+        whenDropped(dropped, () => {
+          setReconnectQuestion((open) => (open?.answer === resolve ? undefined : open));
+          resolve(false);
+        });
       }),
   });
 
@@ -1729,11 +1733,11 @@ function ViewEditor({
           question={t('views.reconnect.question')}
           onConfirm={() => {
             setReconnectQuestion(undefined);
-            reconnectQuestion(true);
+            reconnectQuestion.answer(true);
           }}
           onCancel={() => {
             setReconnectQuestion(undefined);
-            reconnectQuestion(false);
+            reconnectQuestion.answer(false);
           }}
         />
       )}

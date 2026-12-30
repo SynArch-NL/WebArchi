@@ -18,7 +18,7 @@
 // The rules, the connections, and the questions' data are the classic shell's
 // (`views/connectionEdits.ts`, `@webarchi/editing`'s Magic Connector); a new element named in the
 // picker is not edited in place, as with the picker of T3.
-// - `⊕`'s gesture holds its place in the view's order from the moment it is made while it reads,
+// - `⊕`'s gesture holds its place in the line of the edits from the moment it is made while it reads,
 //   asks, or has its picker open (`PlaceInOrder`, #498), so an edit after it is sent after it. A
 //   refusal of an edit of the view meanwhile drops the gesture, as it drops the edits that wait
 //   (#457): the picker or the question closes, and nothing is made. So does the close of the view,
@@ -77,7 +77,7 @@ export interface ConnectPicking {
   readonly containerId: string | undefined;
   /** Where the picker opens, in the window, on a wide screen. */
   readonly client: { readonly x: number; readonly y: number } | undefined;
-  /** The gesture's place in the view's order (`PlaceInOrder`): a refusal closes the picker. */
+  /** The gesture's place in the line of the edits (`PlaceInOrder`): a refusal closes the picker. */
   readonly gesture: PlaceInOrder;
 }
 
@@ -256,13 +256,13 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     source: string,
     target: string,
     options: readonly RelationshipOption[],
-    dropped: AbortSignal,
+    gesture: PlaceInOrder,
   ): Promise<RelationshipOption | undefined> =>
     options.length > 1
       ? edits.ask(
-          () => questions.askRelationship(source, target, options, dropped),
+          () => questions.askRelationship(source, target, options, gesture.dropped),
           undefined,
-          () => wasDropped(dropped),
+          gesture,
         )
       : options[0];
 
@@ -298,7 +298,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       );
       return undefined;
     }
-    const option = await chosenOf(nameOf(source), nameOf(target, targetName), options, dropped);
+    const option = await chosenOf(nameOf(source), nameOf(target, targetName), options, gesture);
     return wasDropped(dropped) ? undefined : option;
   };
 
@@ -411,11 +411,13 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     void edits
       .ask(
         () => {
-          setPicking(opens);
+          if (openPicker.current?.gesture === gesture) {
+            setPicking(opens);
+          }
           return picked;
         },
         undefined,
-        () => openPicker.current?.gesture !== gesture,
+        gesture,
       )
       .then(() => {
         endPicker(gesture);
@@ -592,7 +594,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       nameOf(opened.source),
       name === '' ? (entry.profile?.name ?? defaultName(entry.elementType)) : name,
       options,
-      dropped,
+      opened.gesture,
     );
     const scene = sceneNow();
     // The question closed with the gesture, or with the view: it makes nothing.

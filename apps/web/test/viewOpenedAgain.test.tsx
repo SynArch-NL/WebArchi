@@ -9,7 +9,7 @@
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { QueryClient } from '@tanstack/react-query';
-import type { CopySnapshot } from '@webarchi/app-api-client';
+import type { CopySnapshot, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 
@@ -61,6 +61,7 @@ import {
   storedView,
   type StoredView,
 } from './storedView.ts';
+import { RECONNECT, reconnects } from './viewQuestions.ts';
 
 useLayeredView();
 
@@ -569,13 +570,25 @@ describe('a view opened again while an edit of it is under way or waits (#587)',
 });
 
 describe('a view opened again while a gesture that only adds objects waits for what it adds (#587)', () => {
-  /** Opens the view again: it shows itself at once, and takes a gesture. */
+  /**
+   * Opens the view again: it shows itself at once, and takes a gesture, which waits for the one that waits
+   * already; the answer holds it to what is stored in the end, after `before`.
+   */
   const opensAtOnce = async (stored: StoredView) => {
     await closeView();
     await startOpening();
     expect(figure(FIRST)).not.toBeNull();
     expect(loads()).toBe(false);
-    await dragIsStored(stored, FIRST, SERVICES);
+    const [place, drawn] = [stored.placeOf(FIRST), drawnAt(FIRST)];
+    drag(FIRST, 8, 6);
+    await act(nextTask);
+    expect(drawnAt(FIRST)).not.toBe(drawn);
+    expect(stored.sent).toEqual([]);
+    return async (...before: readonly string[]) => {
+      await answers(stored, ...before.map(() => 200), 200);
+      expect(types(stored)).toEqual([...before, 'setBounds']);
+      expect(stored.placeOf(FIRST)).toEqual({ x: place.x + 8, y: place.y + 6 });
+    };
   };
 
   it.each([
@@ -584,15 +597,13 @@ describe('a view opened again while a gesture that only adds objects waits for w
   ])('shows itself at once, and what is pasted once it %s', async (_what, status) => {
     const stored = await openView();
     const { copied } = pasteBeforeCopy();
-    await opensAtOnce(stored);
+    const isStoredAfter = await opensAtOnce(stored);
     copied(status);
-    if (status === 200) {
-      await waitFor(() => {
-        expect(figure(PASTED_NOTE)).not.toBeNull();
-      });
-    }
+    await isStoredAfter(...(status === 200 ? ['paste'] : []));
+    await waitFor(() => {
+      expect(figure(PASTED_NOTE) !== null).toBe(status === 200);
+    });
     await readsSettled();
-    expect(types(stored)).toEqual(status === 200 ? ['setBounds', 'paste'] : ['setBounds']);
     await dragIsStored(stored, FIRST, SERVICES);
   });
 
@@ -601,12 +612,9 @@ describe('a view opened again while a gesture that only adds objects waits for w
     stored.relate('r1', '1202', '1214', 'AssociationRelationship');
     const relations = stored.holdRelations();
     drop('1202', OUTSIDE);
-    await opensAtOnce(stored);
-    expect(types(stored)).toEqual(['setBounds']);
+    const isStoredAfter = await opensAtOnce(stored);
     relations.open();
-    await waitFor(() => {
-      expect(types(stored)).toEqual(['setBounds', 'addComponents']);
-    });
+    await isStoredAfter('addComponents');
     const [added] = stored.sent.flatMap((each) =>
       each.type === 'addComponents' ? each.components : [],
     );
@@ -614,6 +622,101 @@ describe('a view opened again while a gesture that only adds objects waits for w
       expect(figure(String(added?.object.id))).not.toBeNull();
     });
     await dragIsStored(stored, FIRST, SERVICES);
+  });
+
+  it('makes an Order ▸ on the view with what is pasted before it', async () => {
+    const stored = await openView();
+    const { copied } = pasteBeforeCopy();
+    await closeView();
+    await startOpening();
+    await isShown();
+    await bringToFront(SERVICES);
+    await act(nextTask);
+    expect(stored.sent).toEqual([]);
+    copied();
+    await answers(stored, 200, 200);
+    expect(types(stored)).toEqual(['paste', 'reorderComponents']);
+    expect(stored.childrenOf(LAYERED).slice(-2)).toEqual([PASTED_NOTE, SERVICES]);
+    await readsSettled();
+  });
+
+  it('takes what was dropped in an object before it out of it with its other children', async () => {
+    const stored = await openView();
+    stored.relate('r1', '1202', '1214', 'AssociationRelationship');
+    const relations = stored.holdRelations();
+    drop('1202', pointIn(SERVICES));
+    await closeView();
+    await startOpening();
+    await isShown();
+    await deleteKeeping(SERVICES);
+    await act(nextTask);
+    expect(stored.sent).toEqual([]);
+    relations.open();
+    await answers(stored, 200, 200);
+    const [added] = stored.sent.flatMap((each) =>
+      each.type === 'addComponents' ? each.components : [],
+    );
+    expect(stored.containerOf(SERVICES)).toBeUndefined();
+    expect([FIRST, String(added?.object.id)].map(stored.containerOf)).toEqual([LAYERED, LAYERED]);
+    await readsSettled();
+  });
+
+  it('connects what is dropped to what was dropped before it', async () => {
+    const stored = await openView();
+    stored.relate('r1', '1202', '1337', 'AssociationRelationship');
+    const relations = stored.holdRelations();
+    drop('1202', OUTSIDE);
+    await closeView();
+    await startOpening();
+    await isShown();
+    drop('1337', OUTSIDE);
+    await act(nextTask);
+    expect(stored.sent).toEqual([]);
+    relations.open();
+    await answers(stored, 200, 200);
+    const [first, second] = stored.sent.map((each) =>
+      each.type === 'addComponents' ? each.components.map(({ object }) => object) : [],
+    );
+    expect(second?.map(({ source, target }) => [source, target])).toContainEqual([
+      first?.[0]?.id,
+      second?.[0]?.id,
+    ]);
+    await readsSettled();
+  });
+
+  it('asks what a reconnect changes once what is pasted before it is stored', async () => {
+    const stored = await openView();
+    const dryRun = gate();
+    const sent = reconnects(dryRun);
+    /** What was answered as the dry run came. */
+    let answeredBefore: readonly number[] | undefined;
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        if (((await request.clone().json()) as OperationRequest).dryRun === true) {
+          answeredBefore = [...stored.statuses];
+          dryRun.open();
+        }
+      }),
+    );
+    const { copied } = pasteBeforeCopy();
+    await closeView();
+    await startOpening();
+    await isShown();
+    RECONNECT.ask();
+    await act(nextTask);
+    expect(answeredBefore).toBeUndefined();
+    copied();
+    fireEvent.click(
+      within(await screen.findByRole(RECONNECT.role, { name: RECONNECT.title })).getByRole(
+        RECONNECT.answer[0],
+        { name: RECONNECT.answer[1] },
+      ),
+    );
+    await waitFor(() => {
+      expect(sent).toEqual(['paste', 'reconnect']);
+    });
+    expect(answeredBefore).toEqual([200]);
+    await readsSettled();
   });
 
   it('shows no read without its own drag while the drop of the closed view is answered before it', async () => {
@@ -679,17 +782,15 @@ describe('a view opened again while a gesture that only adds objects waits for w
         await copyIsHeld();
       }
       // It also shows what is read again meanwhile.
-      drawNote();
-      await answers(stored, 200);
-      const [note] = stored.sent.flatMap((each) =>
-        each.type === 'addComponents' ? each.components : [],
-      );
+      stored.byAnother.addNote('their-note', LAYERED);
+      tellChange('addComponents');
       await waitFor(() => {
-        expect(figure(String(note?.object.id))).not.toBeNull();
+        expect(figure('their-note')).not.toBeNull();
       });
+      expect(stored.sent).toEqual([]);
       relations.open();
       await waitFor(() => {
-        expect(types(stored)).toEqual(['addComponents', 'addComponents', 'paste']);
+        expect(types(stored)).toEqual(['addComponents', 'paste']);
       });
     },
   );
@@ -722,7 +823,7 @@ describe('a view opened again while a gesture that only adds objects waits for w
     expect(screen.queryByText(/was not done either|it takes no change until then/)).toBeNull();
   });
 
-  it('leaves the drop of the closed view when the answer to an edit of its own is lost', async () => {
+  it('has the drop of the closed view when the answer to an edit of its own after it is lost', async () => {
     const stored = await openView();
     stored.relate('r1', '1202', '1214', 'AssociationRelationship');
     const relations = stored.holdRelations();
@@ -731,13 +832,17 @@ describe('a view opened again while a gesture that only adds objects waits for w
     await startOpening();
     await isShown();
     stored.loseAnswer('setBounds');
-    const reads = stored.holdReads();
     drag(FIRST, 8, 6);
-    await answers(stored, 0);
     relations.open();
-    await answers(stored, 0, 200);
-    expect(types(stored)).toEqual(['setBounds', 'addComponents']);
-    reads.open();
+    await answers(stored, 200, 0);
+    expect(types(stored)).toEqual(['addComponents', 'setBounds']);
+    const [added] = stored.sent.flatMap((each) =>
+      each.type === 'addComponents' ? each.components : [],
+    );
+    await waitFor(() => {
+      expect(figure(String(added?.object.id))).not.toBeNull();
+    });
+    await readsSettled();
   });
 
   it('keeps an edit of its own when the paste of the closed view is refused', async () => {

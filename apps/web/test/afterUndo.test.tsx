@@ -691,7 +691,7 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     },
   );
 
-  it('waits with the Undos after it, also when a format in the Properties came in between, which the first one undoes at once', async () => {
+  it('waits with the Undos after it, also when a format in the Properties came in between, which the first one undoes', async () => {
     const stored = await openView();
     const start = drawnPlace(THIRD);
     await storedAndRead(stored, () => {
@@ -703,12 +703,12 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     fireEvent.keyDown(host(), { key: 'Delete' });
     await sent(stored, 2);
     drag(THIRD, 8, 6);
-    // It goes to the command stack at once, and so in front of the drag that waits.
+    // It comes after the drag that waits, and so do the Undos.
     (await lineWidth())();
     undo();
     undo();
     undo();
-    // The second and the third wait, so neither the deletion nor the first drag is undone yet.
+    // Neither the deletion nor the first drag is undone yet.
     expect(drawnPlace(THIRD)).toEqual({ x: place.x + 8, y: place.y + 6 });
     expect(figure(BEFORE)).toBeNull();
     answer.open();
@@ -716,9 +716,9 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     expect(types(stored)).toEqual([
       'reparentComponents',
       'delete',
-      'setFormat',
-      'setFormat',
       'setBounds',
+      'setFormat',
+      'setFormat',
       'setBounds',
       'restore',
     ]);
@@ -750,7 +750,7 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     expect(stored.placeOf(THIRD)).toEqual(place);
   });
 
-  it('that waits when the Undo of a format is asked for is stored when the format is refused: the Undo is not of the deletion before it', async () => {
+  it('that waits when the Undo of a format after it is asked for stays when the format is refused: the Undo is of nothing else', async () => {
     const stored = await openView();
     const place = drawnPlace(THIRD);
     const answer = stored.holdAnswer('delete');
@@ -764,14 +764,14 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     answer.open();
     await answered(stored, 3);
     await readsSettled();
-    expect(types(stored)).toEqual(['delete', 'setFormat', 'setBounds']);
-    expect(stored.statuses).toEqual([200, 409, 200]);
+    expect(types(stored)).toEqual(['delete', 'setBounds', 'setFormat']);
+    expect(stored.statuses).toEqual([200, 200, 409]);
     expect(stored.placeOf(THIRD)).toEqual({ x: place.x + 8, y: place.y + 6 });
     expect(drawnPlace(THIRD)).toEqual(stored.placeOf(THIRD));
     expect(stored.containerOf(BEFORE)).toBeUndefined();
   });
 
-  it('that waits is not overtaken by a Redo after the Undo of a format: the Redo makes the format again', async () => {
+  it('that waits is not overtaken by the Undos and Redos of a format after it', async () => {
     const stored = await openView();
     const place = drawnPlace(THIRD);
     const answer = stored.holdAnswer('delete');
@@ -782,7 +782,7 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     (await lineWidth())();
     undo();
     redo();
-    // Nothing is left to redo, and the drag, which was asked for before the format, still waits.
+    // Nothing is left to redo.
     redo();
     undo();
     undo();
@@ -790,11 +790,11 @@ describe('a drag right after an Undo or a Redo (#566)', () => {
     await answered(stored, 7);
     expect(types(stored)).toEqual([
       'delete',
-      'setFormat',
-      'setFormat',
-      'setFormat',
-      'setFormat',
       'setBounds',
+      'setFormat',
+      'setFormat',
+      'setFormat',
+      'setFormat',
       'setBounds',
     ]);
     expect(stored.placeOf(THIRD)).toEqual(place);

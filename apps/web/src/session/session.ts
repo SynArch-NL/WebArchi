@@ -224,8 +224,8 @@ export function editMayBeLost(client: QueryClient, session: number): void {
  * Counts what the user asked for as an edit from now on, until `flow` ends, however it ends: one that reads
  * what it needs, or a file, before it hands its edit over. A sign-out waits for it, and the sign-in screen
  * tells when it fails (#612). What the user has not entered or confirmed is no edit, and goes without: a
- * field that is typed in, or a delete before the answer to its question. A gesture that takes its place in
- * the order of a view counts by that (`EditingActions.askedIn`).
+ * field that is typed in, or a delete before the answer to its question. One that holds a place in the line
+ * of the command stack counts by that (`EditingActions.ask`).
  */
 export async function forAnEdit<T>(client: QueryClient, flow: Promise<T>): Promise<T> {
   const session = sessionNow();

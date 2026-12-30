@@ -654,6 +654,27 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
     const taken = { type: 'rename', target: { id: CONCEPT[INSURANT] } };
     const undone = (of: object) => ({ ...of, [id === NOTE ? 'content' : 'name']: was });
 
+    it('begins with the one before it while an Undo of it waits for its answer, and stores the next one over that', async () => {
+      const answered = gate();
+      answer = async () => {
+        await answered.passed;
+        return undefined;
+      };
+      await show(shell);
+      await edit(TYPED, FINGER, id);
+      tap(BACKGROUND);
+      await waitFor(() => {
+        expect(sent).toHaveLength(1);
+      });
+      steps('z');
+      await editAgain(was);
+      expect(sent).toHaveLength(1);
+      answered.open();
+      await expectSent(first, undone(first), third);
+      expect(notices()).toEqual([]);
+      expect(stored()).toBe('Our customers');
+    });
+
     it.each([
       { when: 'both are answered', waits: false },
       { when: 'both wait for a third', waits: true },
@@ -722,7 +743,7 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
       expect(stored()).toBe('Our customers');
     });
 
-    it('stores the next one over what an Undo leaves that waits for another Undo', async () => {
+    it('begins with what an Undo leaves that waits for another Undo, and stores the next one over that', async () => {
       await show(shell);
       await edit(TYPED, FINGER, id);
       await edit('Insured', FINGER, INSURANT);
@@ -739,7 +760,7 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
       await waitFor(() => {
         expect(sent).toHaveLength(3);
       });
-      await editAgain(TYPED);
+      await editAgain(was);
       answered.open();
       await waitFor(() => {
         expect(sent).toHaveLength(5);
@@ -772,6 +793,33 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
       expect(treeWaits).toBeGreaterThan(0);
       tree.open();
       await expectSent(first);
+    });
+
+    it('begins with the one before it when a refusal of an edit before it dropped it', async () => {
+      await show(shell);
+      const held = gate();
+      answer = async () => {
+        await held.passed;
+        return refusal(400, 'InvalidOperation');
+      };
+      await edit('Insured', FINGER, INSURANT);
+      await edit(TYPED, FINGER, id);
+      tap(BACKGROUND);
+      await waitFor(() => {
+        expect(sent).toHaveLength(1);
+      });
+      await readsSettled();
+      held.open();
+      // That the first is not made, and that the second went with it.
+      await waitFor(() => {
+        expect(notices()).toHaveLength(2);
+      });
+      await readsSettled();
+      doubleTap(shell, pointIn(id, 60));
+      await waitFor(() => {
+        expect(editor()?.value).toBe(was);
+      });
+      await expectSent({ name: 'Insured' });
     });
 
     it('begins with it after an Undo that was refused, also while the model is read again', async () => {
@@ -903,6 +951,39 @@ async function goToOtherView() {
     expect(host(OTHER_VIEW)).not.toBeNull();
   });
 }
+
+it('the label editor begins with a name set in the Properties after one in place, while both wait behind a gesture (#663)', async () => {
+  const copied = gate();
+  server.use(
+    http.post(`*/api/models/${MODEL}/views/${LAYERED}/snapshot`, async () => {
+      await copied.passed;
+      return new HttpResponse(null, { status: 503 });
+    }),
+  );
+  await show('classic');
+  // The paste waits for its copy, which fails in the end.
+  tap(pointIn(INSURANT));
+  for (const key of 'cv') {
+    fireEvent.keyDown(host() ?? document.body, { key, ctrlKey: true });
+  }
+  await edit(TYPED);
+  tap(BACKGROUND);
+  // Its version is read by then, so that it has its place before the other one (#567).
+  await readsSettled();
+  tap(pointIn(CLIENT));
+  const field = await screen.findByRole('textbox', { name: 'Name:' });
+  fireEvent.change(field, { target: { value: 'Customers' } });
+  fireEvent.blur(field);
+  expect(sent).toEqual([]);
+  doubleTap('classic', pointIn(CLIENT, 60));
+  await waitFor(() => {
+    expect(editor()?.value).toBe('Customers');
+  });
+  fireEvent.keyDown(editor() ?? document.body, { key: 'Escape' });
+  copied.open();
+  await expectSent(RENAMED, { ...RENAMED, name: 'Customers' });
+  expect(names.get(CONCEPT[CLIENT])).toBe('Customers');
+});
 
 describe('the click of the press that ends the edit of a label in the touch shell (#663)', () => {
   it('does not take the text back when the message with "Undo" comes under the finger', async () => {

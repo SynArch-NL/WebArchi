@@ -7744,8 +7744,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     string,
     /** Starts the gesture; the answer lets it go on. */
     () => Promise<{ route: ReturnType<typeof versionedRoute>; goOn: () => void }>,
-    /** What is sent before the edits of the other view, and after them. */
-    { before: readonly string[]; after: readonly string[] },
+    /** What is sent before the gesture goes on, and what the gesture stores. */
+    { before: readonly string[]; gesture: readonly string[] },
   ])[] = [
     [
       'Order ▸ waits for a new object',
@@ -7753,7 +7753,7 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
         const route = knowingOther(await orderWaiting());
         return { route, goOn: route.release };
       },
-      { before: ['addComponents'], after: ['reorderComponents'] },
+      { before: ['addComponents'], gesture: ['reorderComponents'] },
     ],
     [
       'a drop from the model tree reads',
@@ -7764,13 +7764,13 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
         dropFromTree([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
         return Promise.resolve({ route, goOn: read });
       },
-      { before: [], after: ['addComponents'] },
+      { before: [], gesture: ['addComponents'] },
     ],
   ];
 
   it.each(waitingGestures)(
     'Undo right after a drag in another open view, while %s, undoes the drag, and Redo makes it again (#510)',
-    async (_name, start, { before, after }) => {
+    async (_name, start, { before, gesture }) => {
       await openBothViews();
       const { route, goOn } = await start();
       await showOther();
@@ -7782,14 +7782,14 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       await nextTask();
       goOn();
       const drags = ['other setBounds', 'other setBounds', 'other setBounds'];
-      await allMade(route, before.length + drags.length + after.length);
-      expect(typesByView(route.sent)).toEqual([...before, ...drags, ...after]);
+      await allMade(route, before.length + gesture.length + drags.length);
+      expect(typesByView(route.sent)).toEqual([...before, ...gesture, ...drags]);
     },
   );
 
   it.each(waitingGestures)(
-    'of two Undos after a drag in another open view, while %s, the first undoes the drag at once, and the second waits and undoes the gesture (#566)',
-    async (_name, start, { before, after }) => {
+    'of two Undos after a drag in another open view, while %s, the first undoes the drag, and the second the gesture (#566)',
+    async (_name, start, { before, gesture }) => {
       await openBothViews();
       const { route, goOn } = await start();
       await showOther();
@@ -7797,28 +7797,20 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       await nextTask();
       undoByKeys();
       undoByKeys();
-      const drags = ['other setBounds', 'other setBounds'];
-      // The Order waits for a new object whose answer is held, and so do the drags behind that answer.
-      const goAtOnce = before.length === 0 ? drags : [];
-      await allMade(route, goAtOnce.length);
       await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(typesByView(route.sent)).toEqual([...before, ...goAtOnce]);
+      expect(typesByView(route.sent)).toEqual(before);
       goOn();
+      const drags = ['other setBounds', 'other setBounds'];
       // The app-api of this test answers an edit as its own inverse.
-      await allMade(route, before.length + drags.length + 2 * after.length);
-      expect(typesByView(route.sent)).toEqual([...before, ...drags, ...after, ...after]);
+      await allMade(route, before.length + drags.length + 2 * gesture.length);
+      expect(typesByView(route.sent)).toEqual([...before, ...gesture, ...drags, ...gesture]);
     },
   );
 
-  it('Undo behind a drag in another open view that is dropped waits for the gesture that was asked for before that, and undoes it (#566)', async () => {
+  it('Undo of a drag in another open view that is dropped undoes nothing, and not the gesture that was asked for before the drag (#567)', async () => {
     await openBothViews();
     const route = knowingOther(versionedRoute());
     route.release();
-    // An older edit, which the Undo would undo if it went when its turn in the other view came.
-    dragComponent(componentShowing('1226').id, 8, 6);
-    await allMade(route, 1);
-    const read = relationsHeld('521');
-    dropFromTree([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
     await showOther();
     // The router of the other view is refused, and drops the drag that waits for its answer.
     let refuse: () => void = () => undefined;
@@ -7852,6 +7844,10 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await waitFor(() => {
       expect(begun).toBe(true);
     });
+    await showLayered();
+    const read = relationsHeld('521');
+    dropFromTree([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
+    await showOther();
     dragOther(12, 12);
     undoByKeys();
     refuse();
@@ -7860,18 +7856,23 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
         expect.stringContaining('The edit of this view after it was not done either.'),
       );
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(typesByView(route.sent)).toEqual(['setBounds']);
+    expect(route.sent).toEqual([]);
     read();
     await waitFor(() => {
-      expect(route.answers.map(({ status }) => status)).toEqual([200, 200, 200]);
+      expect(route.answers.map(({ status }) => status)).toEqual([200]);
     });
-    expect(typesByView(route.sent)).toEqual(['setBounds', 'addComponents', 'addComponents']);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(typesByView(route.sent)).toEqual(['addComponents']);
+    // The next one is of the drop.
+    undoByKeys();
+    await waitFor(() => {
+      expect(typesByView(route.sent)).toEqual(['addComponents', 'addComponents']);
+    });
   });
 
   it.each([
     ['with nothing after it', []],
-    ['with a format in the Properties after it, which goes at once', ['setFormat', 'setFormat']],
+    ['with a format in the Properties after it, and an Undo of that', ['setFormat', 'setFormat']],
   ] as const)(
     'Undo behind a connection drawn that still reads undoes the connection, %s (#566)',
     async (_how, formats) => {
@@ -7896,18 +7897,17 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
         undoByKeys();
       }
       undoByKeys();
-      await allMade(route, 1 + formats.length);
       await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(types(route.sent)).toEqual(['setBounds', ...formats]);
+      expect(types(route.sent)).toEqual(['setBounds']);
       read();
       await allMade(route, 3 + formats.length);
-      expect(types(route.sent)).toEqual(['setBounds', ...formats, 'compound', 'compound']);
+      expect(types(route.sent)).toEqual(['setBounds', 'compound', ...formats, 'compound']);
     },
   );
 
   it.each(waitingGestures)(
     'Undo after a drag in another open view and an edit in the view where %s waits for its turn there (#510)',
-    async (_name, start, { before, after }) => {
+    async (_name, start, { before, gesture }) => {
       await openBothViews();
       const { route, goOn } = await start();
       await showOther();
@@ -7918,12 +7918,12 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
       undoByKeys();
       await nextTask();
       goOn();
-      await allMade(route, before.length + after.length + 3);
+      await allMade(route, before.length + gesture.length + 3);
       // The drag in the first view, and its Undo.
       expect(typesByView(route.sent)).toEqual([
         ...before,
+        ...gesture,
         'other setBounds',
-        ...after,
         'setBounds',
         'setBounds',
       ]);
@@ -7944,8 +7944,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await allMade(route, 5);
     expect(typesByView(route.sent)).toEqual([
       'addComponents',
-      'other setBounds',
       'reorderComponents',
+      'other setBounds',
       'reorderComponents',
       'reorderComponents',
     ]);
@@ -7966,13 +7966,12 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await nextTask();
     route.release();
     await allMade(route, 5);
-    // The format keeps its turn behind the Order.
     expect(typesByView(route.sent)).toEqual([
       'addComponents',
-      'other setBounds',
-      'other setBounds',
       'reorderComponents',
       'other setFormat',
+      'other setBounds',
+      'other setBounds',
     ]);
   });
 
@@ -7989,8 +7988,8 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await allMade(route, 5);
     expect(typesByView(route.sent)).toEqual([
       'addComponents',
-      'other setBounds',
       'reorderComponents',
+      'other setBounds',
       'other setFormat',
       'other setFormat',
     ]);
@@ -8014,12 +8013,13 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     await allMade(route, 5);
     expect(typesByView(route.sent)).toEqual([
       'addComponents',
-      'other setBounds',
       'reorderComponents',
       'setFormat',
+      'other setBounds',
       'setFormat',
     ]);
-    expect(route.sent.slice(3).map((body) => JSON.stringify(body.operation))).toEqual([
+    const formats = route.sent.filter(({ operation }) => operation.type === 'setFormat');
+    expect(formats.map((body) => JSON.stringify(body.operation))).toEqual([
       expect.stringContaining('"lineWidth":3'),
       expect.stringContaining('"lineWidth":2'),
     ]);

@@ -19,23 +19,23 @@
 import { nextEventSequence } from '../api/queries.ts';
 
 export class AddedObjects {
-  /** The Undos, Redos, and edits that add objects, asked for and not ended yet. */
-  private underWay = 0;
+  /**
+   * What is in the line of the command stack, in its order, and whether it counts: an Undo or a Redo
+   * whatever it does, as what it changes is known only in its turn, and an edit that adds objects, also
+   * while it still reads, as a paste that waits for its copy does.
+   */
+  private readonly line = new Map<object, boolean>();
   /** When the children of a container changed last, or may have, in the order of events. */
   private lastAt = Number.NEGATIVE_INFINITY;
 
-  /**
-   * Counts an Undo or a Redo from when it is asked for until it is answered, refused, or dropped,
-   * whatever it does, as what it changes is known only in its turn in the command stack; and in
-   * the same way an edit that adds objects, from when the stack gets it.
-   */
-  async during<T>(made: Promise<T>): Promise<T> {
-    this.underWay += 1;
-    try {
-      return await made;
-    } finally {
-      this.underWay -= 1;
-    }
+  /** An edit or a step has its place in the line (`Placed`), or it is known now that it counts. */
+  placed(asked: object, counts: boolean): void {
+    this.line.set(asked, counts);
+  }
+
+  /** It left the line: it is over, or stepped aside. */
+  left(asked: object): void {
+    this.line.delete(asked);
   }
 
   /** The children of a container changed, or may have; told before the reads that follow begin. */
@@ -45,9 +45,15 @@ export class AddedObjects {
 
   /**
    * Whether they may be others than those of a view whose read, which it shows, began at `began`, in
-   * the order of events; one whose start is not known is older than every change.
+   * the order of events; one whose start is not known is older than every change. For the edit
+   * `asked`, what comes after it in the line does not count.
    */
-  changedSince(began: number | undefined): boolean {
-    return this.underWay > 0 || this.lastAt > (began ?? Number.NEGATIVE_INFINITY);
+  changedSince(began: number | undefined, asked?: object): boolean {
+    const line = [...this.line];
+    const at = line.findIndex(([each]) => each === asked);
+    return (
+      line.slice(0, at < 0 ? undefined : at).some(([, counts]) => counts) ||
+      this.lastAt > (began ?? Number.NEGATIVE_INFINITY)
+    );
   }
 }

@@ -130,6 +130,21 @@ export const choose = async (id: string, ...path: readonly [string, RegExp][]) =
 export const bringToFront = (id: string) =>
   choose(id, ['View menu', /^Order/], ['Order', /^Bring to Front/]);
 export const deleteKeeping = (id: string) => choose(id, ['View menu', /^Delete from View \(keep/]);
+/** Chooses Invert Connection Direction of a connection, whose line it presses in the middle. */
+export const turnRound = async (connection: string) => {
+  const line = canvas()?.querySelector(`[data-id="${connection}"] polyline`);
+  const points = line?.getAttribute('points') ?? '';
+  const [x = 0, y = 0, toX = 0, toY = 0] = points.split(/[ ,]/).map(Number);
+  const at = { clientX: (x + toX) / 2, clientY: (y + toY) / 2 };
+  point('pointerdown', at);
+  point('pointerup', at);
+  fireEvent.contextMenu(canvas() ?? host(), at);
+  fireEvent.click(
+    within(await screen.findByRole('menu', { name: 'View menu' })).getByRole('menuitem', {
+      name: 'Invert Connection Direction',
+    }),
+  );
+};
 /** Drags an object over a distance on the canvas. */
 export const drag = (id: string, dx: number, dy: number) => {
   const at = pointIn(id);
@@ -182,6 +197,8 @@ const Editing = () => {
 export const editElsewhere = (operation: Operation, group?: string) => {
   void editing.run('An edit', operation, undefined, undefined, group);
 };
+/** Waits until all that was asked for so far is done, wherever it was, as the snapshot of a copy does. */
+export const allSettled = () => editing.allSettled();
 /** The workbench with the Layered View open, over the view as stored; `around` gives what it stands in. */
 export async function openView(
   around: (workbench: ReactElement) => ReactElement = (workbench) => workbench,
@@ -261,6 +278,11 @@ export const holdStaleReads = (stored: StoredView) => holdStaleReadsBy(client, s
 export const types = (stored: StoredView) => stored.sent.map((operation) => operation.type);
 /** Where the view draws an object now, if it does. */
 export const drawnAt = (id: string) => figure(id)?.getAttribute('transform');
+/** The same as it is stored. */
+export const storedAt = (stored: StoredView, id: string) => {
+  const { x, y } = stored.placeOf(id);
+  return `translate(${String(x)} ${String(y)})`;
+};
 /** Tells of a change that another tab made, by the types of its operations. */
 export const tellChange = (...operations: string[]) => {
   FakeEventSource.opened.at(-1)?.emit('change', {

@@ -892,7 +892,7 @@ function MoveHarness() {
 /** Two views of which each prepares an edit; the first one asks a question behind another tab (#573). */
 function AskingViews() {
   const editing = useEditingActions();
-  const [{ asking, other }] = useState(() => ({ asking: {}, other: {} }));
+  const [asking, other] = ['view:asking', 'view:other'];
   const ends = useRef(new Map<string, () => void>());
   const during = (name: string, begin: () => () => void) => (
     <button
@@ -915,7 +915,7 @@ function AskingViews() {
       {during('The view prepares', () => editing.hold(asking))}
       {during('Another view prepares', () => editing.hold(other))}
       {during('The view asks out of sight', () =>
-        editing.asksUnseen(asking, { viewId: 'asking', view: 'Asking' }),
+        editing.asksUnseen(asking, { viewId: 'asking', view: 'Asking' }, []),
       )}
     </>
   );

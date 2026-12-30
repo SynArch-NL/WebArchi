@@ -441,6 +441,9 @@ export function storedView(): StoredView {
         const before = moves.map((move, index) => {
           const object = expecting(move.target.id, move.expected);
           const nested = operation.type === 'setBounds' ? undefined : operation.moves[index];
+          if (nested?.container.kind === 'component' && !objects.has(nested.container.id)) {
+            throw new Refused(`${nested.container.id} is not in the view`);
+          }
           objects.set(move.target.id, {
             own: { ...object.own, bounds: { eClass: 'Bounds', ...move.bounds } },
             container: nested?.container.id ?? object.container,
