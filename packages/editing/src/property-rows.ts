@@ -79,7 +79,7 @@ export function propertyRows(owners: readonly Owner[]): PropertyRow[] {
 type SingleOperation = Extract<Operation, { type: 'compound' }>['operations'][number];
 
 /** One operation, or a compound of several, or nothing. */
-function together(operations: readonly SingleOperation[]): Operation | undefined {
+export function together(operations: readonly SingleOperation[]): Operation | undefined {
   const [only] = operations;
   if (operations.length <= 1) {
     return only;

@@ -631,6 +631,9 @@ export const viewQuery = (modelId: string, viewId: string) =>
 /** The hard limit of a read of the app-api (`docs/development-agreements.md`). */
 export const READ_LIMIT_MS = 10_000;
 
+/** That of the dry run that uploads an image, of up to 8 MiB, which takes a slow connection longer (#567). */
+export const UPLOAD_LIMIT_MS = 60_000;
+
 /** A read that was not answered within its limit (`inTime`), which says so in a text of the catalogue. */
 export class ReadTooLate extends Error {
   constructor() {
@@ -640,16 +643,21 @@ export class ReadTooLate extends Error {
 }
 
 /**
- * Waits for a read of the app-api for at most the hard limit of a read, and fails with `ReadTooLate`
- * after it: for a read that an edit in the line waits for, as the edits behind it wait too (#574). The limit
- * begins with the read, so the read is started here, once what comes before it is done, such as another edit
- * or a question. The second try of the query client is within it. `signal` aborts at the limit, for a read
- * that nobody else waits for. One that the query cache shares goes on without it: others may wait for its
- * answer, and the gesture made again takes it.
+ * Waits for a read of the app-api for at most `limitMs`, by default the hard limit of a read, and fails with
+ * `ReadTooLate` after it: for a read that an edit in the line waits for, as the edits behind it wait too
+ * (#574). The limit begins with the read, so the read is started here, once what comes before it is done,
+ * such as another edit or a question. For an edit that reads in its turn (`EditInTurn`, #567), `read` is all
+ * that it does there, and a read that began before its turn has the limit from then on. The second try of
+ * the query client is within it. `signal` aborts at the limit, for a read that nobody else waits for. One
+ * that the query cache shares goes on without it: others may wait for its answer, and the gesture made again
+ * takes it.
  */
-export function inTime<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export function inTime<T>(
+  read: (signal: AbortSignal) => Promise<T>,
+  limitMs = READ_LIMIT_MS,
+): Promise<T> {
   return new Promise((resolve, reject) => {
-    const limit = AbortSignal.timeout(READ_LIMIT_MS);
+    const limit = AbortSignal.timeout(limitMs);
     // Before the read listens, whose own failure at the abort then comes too late.
     limit.addEventListener(
       'abort',

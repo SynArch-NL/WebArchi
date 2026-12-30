@@ -7,7 +7,7 @@
 // the other tabs hear of the sign-out then. A sign-out comes after the changes of the page that are under way,
 // and after the edits that wait, which `signOutEdits.test.tsx` makes on a view.
 
-import { focusManager, onlineManager, QueryClient } from '@tanstack/react-query';
+import { focusManager, onlineManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import {
   AppApiError,
@@ -23,7 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, importArchimateFile } from '../src/api/queries.ts';
 import { App } from '../src/App.tsx';
 import { ASK_AGAIN_MS } from '../src/session/Leaving.tsx';
-import { changePassword, forAnEdit } from '../src/session/session.ts';
+import { changePassword, editAskedIn, sessionNow } from '../src/session/session.ts';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { addTemplateFile } from '../src/templates/templatesApi.ts';
@@ -489,7 +489,7 @@ describe.each(SIGN_OUTS)(
           return asked.tries === 0 ? HttpResponse.json({ items: [] }) : noSession();
         }),
       );
-      const edits = forAnEdit(new QueryClient(), oneAfterAnother());
+      const edits = oneAfterAnother().finally(editAskedIn(sessionNow()));
       await choose(signOut.entry);
       expect(asked.tries).toBe(0);
       expect(shown()).toEqual({ screens: false, signIn: false, stillSignedIn: false });

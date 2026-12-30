@@ -19,8 +19,8 @@
 // Every edit, Undo, and Redo has its place in the one line of the command stack from when the user asks for
 // it (#567, ADR-0014), as in Archi's, and what comes after it waits: one that is known at once is handed
 // over then (`run`), and a gesture that reads or asks first takes its place with `ask`. Only a view that asks
-// a question out of sight steps aside, with its edits from that one on (`asksUnseen`). An edit that first
-// reads the versions that it expects, such as a rename in place, has its place only from then on.
+// a question out of sight steps aside, with its edits from that one on (`asksUnseen`). One that reads the
+// versions that it expects, such as a replace, is handed over at once too, and reads in its turn.
 //
 // The open views show what an Undo or a Redo leaves at once (`historySteps.ts`, #566): what the view of
 // an edit showed of it is kept with the edit (`ShownEdits`), and the versions of what the views show are
@@ -169,8 +169,13 @@ export interface AskedAs {
   readonly operation?: Operation | undefined;
   /** The relationships that it can change, while its operation is not known: any without this (#609). */
   readonly changed?: ChangedRelationships | undefined;
-  /** It adds objects: a view that opens waits for it once it is handed over, and not before (#587). */
+  /** It adds objects. */
   readonly adds?: boolean;
+  /**
+   * A view that opens waits for it once it is handed over, and not before: so for one that adds objects
+   * (#587), and for an image, whose upload may take long and which no gesture in a view is built on (#567).
+   */
+  readonly opensBefore?: boolean;
 }
 
 /** An edit in its place in the line, until it is handed over (`run`) or gives that up (`end`). */
@@ -205,14 +210,15 @@ export interface EditingActions {
   /**
    * Applies an edit under its label (Archi's command label) and keeps it for Undo. A refused edit
    * shows its reason as a notice and resolves to nothing. An edit of a part of a value that is stored as
-   * a whole is made when its turn comes, on what the own edits before it left (`EditInTurn`, #570).
+   * a whole, or one that reads first, is made when its turn comes (`EditInTurn`, #570, #567), within the
+   * time limit of a read (`inTime`); one that is not made shows as `report` shows it.
    */
   readonly run: (
     label: string,
     operation: Operation | EditInTurn,
     hooks?: EditHooks,
-    /** Handles a refusal itself; when it answers true, no notice shows. */
-    refused?: (error: unknown) => boolean,
+    /** Handles a refusal, or the failure of one that is not made; when it answers true, no notice shows. */
+    refused?: (error: unknown, sent: boolean) => boolean,
     /** What the edit belongs to, such as the view it was made in, for `drop` and `asksUnseen`. */
     group?: string,
     /** What the view that made the edit shows of it at once. */
@@ -239,7 +245,7 @@ export interface EditingActions {
   /** Whether the user may edit the model now, and not only as the last render found. */
   readonly mayEdit: () => boolean;
   /** The texts that the own edits give and that what is read may not show yet. */
-  readonly ownTexts: Pick<OwnTexts, 'asked' | 'of'>;
+  readonly ownTexts: Pick<OwnTexts, 'of' | 'stored'>;
   /**
    * Checks an edit with the app-api's dry run before it runs, as a question that asks first needs
    * (the views that a reconnect changes, what a delete takes along): once the edits before it are
@@ -248,10 +254,14 @@ export interface EditingActions {
    * (#449). It changes nothing, keeps nothing for Undo, and rejects with the app-api's error;
    * refused, it reads the model again as a refused edit does, and `report` shows it with the notice
    * of a dry run, which says that nothing was done (#455). That of an edit that has its place already
-   * (`asked`) waits for what is before that, and has the time limit of a read (`inTime`) once it is sent, as
-   * other edits wait behind it (#574).
+   * (`asked`) waits for what is before that, and has a time limit once it is sent, as other edits wait
+   * behind it (#574): that of a read, or `limitMs`.
    */
-  readonly dryRun: (operation: Operation, asked?: Place) => Promise<OperationResult>;
+  readonly dryRun: (
+    operation: Operation,
+    asked?: Place,
+    limitMs?: number,
+  ) => Promise<OperationResult>;
   /**
    * How many edits of a group were dropped behind one that failed, since the last call: when an
    * edit of a group is refused, or its outcome is not known, the edits of the group that still
@@ -280,7 +290,7 @@ export interface EditingActions {
    * An edit of `group` is asked for that reads or asks before it is known: it has its place among all that is
    * asked for from now on. Whoever takes a place ends it, whatever comes of the edit.
    */
-  readonly ask: (group: string, as?: AskedAs) => AskedEdit;
+  readonly ask: (group: string | undefined, as?: AskedAs) => AskedEdit;
   /** Whether an Undo or a Redo waits until the edits before it are handed over (`CommandStack.stepWaits`). */
   readonly stepWaits: () => boolean;
   /**
@@ -308,9 +318,9 @@ export interface EditingActions {
   /**
    * Waits for the edits before that of a gesture that can change a relationship that it goes by (#609), or
    * without its place for those that `settled` waits for, and for no Undo or Redo, as what that
-   * changes is known only in its turn (`ViewEdits.afterSteps`). It answers whether an edit changed one that
-   * is not read again yet: the reads after the edits may be held, and a gesture that cannot wait for those
-   * reads what it goes by anew itself.
+   * changes is known only in its turn (`afterSteps` of `views/viewEdits.ts`). It answers whether an edit
+   * changed one that is not read again yet: the reads after the edits may be held, and a gesture that cannot
+   * wait for those reads what it goes by anew itself.
    */
   readonly relationshipsStored: (asked: Place | undefined, ...by: GoesBy) => Promise<boolean>;
   /**
@@ -335,7 +345,8 @@ export interface EditingActions {
   ) => void;
   /**
    * Waits until the edits handed over so far are done, for what has no place: those before the first one that
-   * still reads or asks, and none of those that wait behind that one (`CommandStack.settled`).
+   * is not, and none of those that wait behind that one (`CommandStack.settled`). One that reads in its turn
+   * (`EditInTurn`) is handed over.
    */
   readonly settled: () => Promise<void>;
   /** Waits until all that was asked for so far is done, as the snapshot of a copy does. */
@@ -671,6 +682,16 @@ export function failureText(
   });
 }
 
+/** What an edit that comes to nothing in its turn answers, which the history does not keep. */
+const NOTHING_DONE: OperationResult = {
+  changed: false,
+  dryRun: false,
+  inverse: { type: 'compound', operations: [] },
+  valid: true,
+  versions: [],
+  violations: [],
+};
+
 const ActionsContext = createContext<EditingActions | undefined>(undefined);
 const StatusContext = createContext<EditingStatus | undefined>(undefined);
 const HistoryContext = createContext<HistoryLabels | undefined>(undefined);
@@ -989,7 +1010,9 @@ export function EditingProvider({
     /** An Undo or a Redo of what `entry` tells has its place in the line, until the answer is called. */
     const stepPlaced = (step: StepOnView, entry: HistoryEntry<Operation> | undefined) => {
       stepped = true;
-      ownTexts.stepAsked(step, entry);
+      if (entry !== undefined) {
+        ownTexts.placed(step, entry.reverse, entry.edit);
+      }
       objects.placed(step, true);
       return () => {
         objects.left(step);
@@ -1067,19 +1090,24 @@ export function EditingProvider({
       }
       const sent =
         typeof operation === 'function'
-          ? operation(own.left)
+          ? await operation(own.left, (each) => own.rebase(each))
           : step === 'run'
             ? own.rebase(operation)
             : operation;
+      if (sent === undefined) {
+        return NOTHING_DONE;
+      }
+      // The session may have ended while it read.
+      if (sessionNow() !== session) {
+        throw new DroppedEdit(step);
+      }
       // The children of the containers as the views show them may be others until they are read again:
       // after an edit that adds objects, and after every Undo and Redo, whatever it did (#585).
       const others = step !== 'run' || addsObjects(sent);
       const shownStep = step === 'run' ? undefined : steps.underWay();
       /** What gives the texts of the operation: a step gives others than its edit did. */
       const gives = shownStep ?? edit;
-      if (shownStep !== undefined) {
-        ownTexts.stepSent(shownStep, sent);
-      }
+      ownTexts.sent(gives, sent);
       /** The stream that the request names. */
       const stream = streamOf(modelId);
       try {
@@ -1144,13 +1172,19 @@ export function EditingProvider({
     // A dry run expects what the edit will expect at its turn: the versions after the own edits
     // before it, once they are answered. Refused, it reads again what the edit would (#455), and
     // its error is marked so that `report` shows the notice of a dry run (`failureText`).
-    const check: EditingActions['dryRun'] = async (operation, asked) => {
+    const check: EditingActions['dryRun'] = async (operation, asked, limitMs) => {
       await (asked?.before() ?? stack.settled());
+      if (sessionNow() !== session) {
+        throw new DroppedEdit('');
+      }
       const sent = own.rebase(operation);
       try {
         return asked === undefined
           ? await applyOperation(modelId, sent, { dryRun: true })
-          : await inTime((signal) => applyOperation(modelId, sent, { dryRun: true, signal }));
+          : await inTime(
+              (signal) => applyOperation(modelId, sent, { dryRun: true, signal }),
+              limitMs,
+            );
       } catch (error: unknown) {
         own.forget(conflictsOf(error, sent));
         if (rereadsAfter(error)) {
@@ -1299,14 +1333,15 @@ export function EditingProvider({
   }, [client, session]);
 
   const ask = useCallback(
-    (group?: string, { operation, changed = 'any', adds = false }: AskedAs = {}): AskedEdit => {
+    (
+      group?: string,
+      { operation, changed = 'any', adds = false, opensBefore = adds }: AskedAs = {},
+    ): AskedEdit => {
       const edit: EditKey = {};
       life.changes.set(edit, operation === undefined ? changed : relationshipsChangedBy(operation));
       let addsNow = adds;
       const place = stack.ask(edit, group, () => {
-        if (operation !== undefined) {
-          life.ownTexts.given(edit, operation);
-        }
+        life.ownTexts.placed(edit, operation);
         objects.placed(edit, addsNow);
         return () => {
           objects.left(edit);
@@ -1314,7 +1349,9 @@ export function EditingProvider({
         };
       });
       let isHandedOver = false;
-      const answered = life.modelEdits.began(() => !place.aside() && (isHandedOver || !adds));
+      const answered = life.modelEdits.began(
+        () => !place.aside() && (isHandedOver || !opensBefore),
+      );
       return {
         ...place,
         handedOver: (made) => {
@@ -1362,7 +1399,7 @@ export function EditingProvider({
       label: string,
       operation: Operation | EditInTurn,
       hooks?: EditHooks,
-      refused?: (error: unknown) => boolean,
+      refused?: (error: unknown, sent: boolean) => boolean,
       group?: string,
       shown?: ShownEdit,
       asked?: AskedEdit,
@@ -1378,7 +1415,7 @@ export function EditingProvider({
         notify(translate.current('workbench.readOnly'));
         return undefined;
       }
-      /** The operation, once it is made: none made in its turn adds objects or relationships, or gives a text. */
+      /** The operation, once it is made: none made in its turn adds objects or relationships. */
       let made = typeof operation === 'function' ? undefined : operation;
       const place = asked ?? ask(group, made === undefined ? { changed: [] } : { operation: made });
       const { edit } = place;
@@ -1390,7 +1427,9 @@ export function EditingProvider({
       const refusal = { handled: false };
       try {
         const inItsTurn: Operation | EditInTurn =
-          typeof operation === 'function' ? (left) => (made = operation(left)) : operation;
+          typeof operation === 'function'
+            ? async (...turn) => (made = await inTime(async () => operation(...turn)))
+            : operation;
         return await stack.run(
           label,
           inItsTurn,
@@ -1398,11 +1437,15 @@ export function EditingProvider({
           group,
           edit,
           (error) => {
-            refusal.handled = refused?.(error) === true;
+            refusal.handled = refused?.(error, made !== undefined) === true;
           },
         );
       } catch (error: unknown) {
         mayBeLost();
+        const origin = made === undefined ? originOfReported(error) : 'edit';
+        if (origin === 'before' && rereadsBefore(error)) {
+          reread();
+        }
         if (refusal.handled) {
           return undefined;
         }
@@ -1410,14 +1453,14 @@ export function EditingProvider({
         if (goes !== undefined && made?.type !== 'compound' && isMissing(error)) {
           dropTyping(goes);
         } else {
-          notify(failureText(label, error, translate.current));
+          notify(failureText(label, error, translate.current, origin));
         }
         return undefined;
       } finally {
         place.answered();
       }
     },
-    [stack, ask, mayBeLost, notify, dropTyping, canEdit, fieldGoes, shownEdits],
+    [stack, ask, mayBeLost, reread, notify, dropTyping, canEdit, fieldGoes, shownEdits],
   );
   const step = useCallback(
     async (which: 'undo' | 'redo') => {

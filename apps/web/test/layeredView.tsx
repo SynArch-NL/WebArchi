@@ -92,7 +92,7 @@ export const nextTask = () =>
     setTimeout(resolve, 0);
   });
 export const figure = (id: string) => canvas()?.querySelector(`[data-id="${id}"]`) ?? null;
-/** The point well inside an object, where the view draws it now. */
+/** The point well inside an object, where the canvas shows it now: a view may scroll to what it selects. */
 export const pointIn = (id: string) => {
   const place = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(
     figure(id)?.getAttribute('transform') ?? '',
@@ -100,7 +100,15 @@ export const pointIn = (id: string) => {
   if (place === null) {
     throw new Error(`No figure ${id}`);
   }
-  return { clientX: Number(place[1]) + 12, clientY: Number(place[2]) + 12 };
+  const [, dx = 0, dy = 0, scale = 1] = (
+    /translate\(([-\d.e]+),([-\d.e]+)\) scale\(([-\d.e]+)\)/.exec(
+      canvas()?.querySelector(':scope > g')?.getAttribute('transform') ?? '',
+    ) ?? []
+  ).map(Number);
+  return {
+    clientX: (Number(place[1]) + 12) * scale + dx,
+    clientY: (Number(place[2]) + 12) * scale + dy,
+  };
 };
 export const point = (
   type: string,

@@ -6,9 +6,9 @@
 // latest. The app-api here refuses an edit that comes after the end. When one is not stored, or not known
 // to be, the sign-in screen says so, as the screens of the edit are gone. What the user has not entered or
 // confirmed is no edit. What a field holds that the sign-out leaves, and what is typed for several objects,
-// is in `leaving.test.tsx`, and an image that is chosen in `figureImage.test.tsx`.
+// is in `leaving.test.tsx`.
 
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -29,7 +29,6 @@ import {
   FIRST,
   host,
   nextTask,
-  open,
   openView,
   pointIn,
   row,
@@ -39,10 +38,12 @@ import {
   useLayeredView,
 } from './layeredView.tsx';
 import { refused } from './mocks/handlers.ts';
+import { notices } from './notices.ts';
+import { dropImage, editLabel, ownImage, READ_FIRST, replaceIn } from './readFirst.ts';
 import { server } from './render.tsx';
 import { LAYERED, type StoredView } from './storedView.ts';
 import { endUnderWay } from './underWay.ts';
-import { ARM, CLIENT, holdClient, MAGIC, NEW_CONNECTION } from './viewQuestions.ts';
+import { ARM, holdClient, MAGIC, NEW_CONNECTION } from './viewQuestions.ts';
 
 const USER_KEY = 'webarchi.session.user';
 
@@ -279,136 +280,16 @@ describe('an edit that waits when the user signs out goes out before the session
   });
 });
 
-/** The Layered View as the find of the model tree and the versions of what a replace renames give it. */
-const VIEW = { id: LAYERED, kind: 'view', name: 'Layered View', text: 'Layered View', path: [] };
-const versions = () =>
-  HttpResponse.json({
-    items: [{ target: { kind: 'view', id: LAYERED }, version: 'v', name: VIEW.name }],
-    missing: [],
-  });
-/** Replaces "Layered", or "Client" in the view, by a button of the dialog, opened on the tree or the view. */
-const replaceIn = async (part: HTMLElement, button: string) => {
-  fireEvent.keyDown(part, { key: 'f', ctrlKey: true });
-  const dialog = within(await screen.findByRole('dialog', { name: 'Find/Replace' }));
-  const find = part === host() ? 'Client' : 'Layered';
-  fireEvent.change(dialog.getByLabelText('Find:'), { target: { value: find } });
-  fireEvent.change(dialog.getByLabelText('Replace With:'), { target: { value: 'Another' } });
-  fireEvent.click(dialog.getByRole('button', { name: button }));
-};
-const typeName = (field: HTMLElement) => {
-  fireEvent.change(field, { target: { value: 'Another name' } });
-  fireEvent.keyDown(field, { key: 'Enter' });
-};
-/** Opens the editor of Client's name over the view, which reads the element. */
-const editLabel = async (answer?: () => Response) => {
-  click(CLIENT);
-  await settled();
-  const reads = holdReads('concepts/:conceptId', answer);
-  fireEvent.keyDown(host(), { key: 'F2' });
-  await settled();
-  return reads;
-};
-
-/** What the user asks for as an edit and what reads first: `ask` holds a read of it, answered by `answer`. */
-const FLOWS: readonly {
-  readonly what: string;
-  readonly ask: (answer?: () => Response) => Promise<{ readonly open: () => void }>;
-  readonly stores: Operation['type'];
-}[] = [
-  {
-    what: 'a Replace All in the view',
-    ask: async (answer) => {
-      const reads = holdReads(`views/${LAYERED}`, answer);
-      await replaceIn(host(), 'Replace All');
-      return reads;
-    },
-    stores: 'rename',
-  },
-  {
-    what: 'a Replace in the view',
-    ask: async (answer) => {
-      click(CLIENT);
-      await settled();
-      const reads = holdReads(`views/${LAYERED}`, answer);
-      await replaceIn(host(), 'Replace');
-      return reads;
-    },
-    stores: 'rename',
-  },
-  {
-    what: 'a Replace All in the model tree, which finds first',
-    ask: async (answer) => {
-      holdReads('versions', versions).open();
-      const reads = holdReads(
-        'find',
-        answer ?? (() => HttpResponse.json({ matches: [VIEW], total: 1 })),
-      );
-      await replaceIn(row('Layered View'), 'Replace All');
-      return reads;
-    },
-    stores: 'rename',
-  },
-  {
-    what: 'a Replace in the model tree',
-    ask: async (answer = versions) => {
-      const reads = holdReads('versions', answer);
-      await replaceIn(row('Layered View'), 'Replace');
-      return reads;
-    },
-    stores: 'rename',
-  },
-  {
-    what: 'a rename in place',
-    ask: async (answer) => {
-      const reads = await editLabel(answer);
-      typeName(screen.getByRole('textbox', { name: 'Label' }));
-      return reads;
-    },
-    stores: 'rename',
-  },
-  {
-    what: 'a rename in the model tree',
-    ask: async (answer = versions) => {
-      const reads = holdReads('versions', answer);
-      fireEvent.keyDown(row('Layered View'), { key: 'F2' });
-      typeName(await screen.findByRole('textbox', { name: 'New name' }));
-      return reads;
-    },
-    stores: 'rename',
-  },
-  {
-    what: 'a move in the model tree',
-    ask: async (answer) => {
-      for (const folder of ['Business', 'Actors']) {
-        await open(folder);
-      }
-      await waitFor(() => {
-        expect(row('Client')).toBeTruthy();
-      });
-      const press = (name: string, key: string) => {
-        fireEvent.click(row(name));
-        for (const type of ['keyDown', 'keyUp'] as const) {
-          fireEvent[type](row(name), { key, code: `Key${key.toUpperCase()}`, ctrlKey: true });
-        }
-      };
-      press('Client', 'x');
-      const reads = holdReads('versions', answer);
-      press('Functions', 'v');
-      return reads;
-    },
-    stores: 'move',
-  },
-];
-
 describe('what an edit reads first holds a sign-out from the word of the user on (#612)', () => {
-  it.each(FLOWS)('$what is stored', async ({ ask, stores }) => {
+  it.each(READ_FIRST)('$name is stored', async ({ given, start, stores }) => {
     const { stored, got } = await signedIn();
-    const reads = await ask();
+    await given?.(stored);
+    const goOn = await start();
     await settled();
     await choose();
     expect(got).toEqual([]);
     expect(waitsForChange()).toBe(true);
-    reads.open();
+    goOn('answered');
     await signInScreen();
     await settled();
     expect(got).toEqual([stores, 'end']);
@@ -416,49 +297,46 @@ describe('what an edit reads first holds a sign-out from the word of the user on
     expect(tells()).toBe(false);
   });
 
-  it.each(FLOWS)('$what is told when what it reads is refused', async ({ ask }) => {
-    const { got } = await signedIn();
-    const reads = await ask(unavailable);
+  it.each(READ_FIRST)('$name is told when what it reads is refused', async ({ given, start }) => {
+    const { stored, got } = await signedIn();
+    await given?.(stored);
+    const goOn = await start();
     await settled();
     await choose();
     expect(got).toEqual([]);
-    reads.open();
+    goOn('refused');
     await signInScreen();
     await settled();
     expect(got).toEqual(['end']);
     expect(tells()).toBe(true);
   });
 
-  it('a Replace All in the view is told when the view has frozen before it read all', async () => {
+  it('a Replace All in a view that has frozen is told at once, and holds nothing', async () => {
     const { stored, got } = await signedIn();
     // The drag gets no answer, and the read of the view that would tell what it left is held.
     stored.loseAnswer('setBounds');
     const again = holdReads(`views/${LAYERED}`);
     drag(THIRD, 10, 5);
     await settled();
-    const reads = holdReads('versions');
     await replaceIn(host(), 'Replace All');
     await settled();
+    expect(notices()).toContainEqual(expect.stringContaining('it takes no change until then'));
     await choose();
-    expect(got).toEqual(['setBounds']);
-    reads.open();
     again.open();
     await signInScreen();
-    await settled();
     expect(got).toEqual(['setBounds', 'end']);
-    expect(tells()).toBe(true);
   });
 });
 
 describe('what the user has not entered or confirmed is no edit (#612)', () => {
   it('a name that is not changed holds no sign-out, although its editor reads the concept', async () => {
     const { got } = await signedIn();
-    const reads = await editLabel();
+    const goOn = await editLabel();
     expect(screen.getByRole('textbox', { name: 'Label' })).toBeTruthy();
     await choose();
     expect(got).toEqual(['end']);
     expect(signInShows()).toBe(true);
-    reads.open();
+    goOn('answered');
     await settled();
     expect(tells()).toBe(false);
   });
@@ -690,49 +568,69 @@ describe('the sign-in screen tells of an edit that is not stored (#612)', () => 
     expect(tells()).toBe(false);
   });
 
-  it('nor when that edit is handed over only after that user signed in', async () => {
+  it.each(READ_FIRST)(
+    'nor when $name still reads as that user signs in',
+    async ({ given, start }) => {
+      const { stored, got } = await signedIn();
+      await given?.(stored);
+      const goOn = await start();
+      await settled();
+      server.use(http.get('*/api/session', () => HttpResponse.json(another)));
+      await elsewhere('other');
+      await screen.findByRole('button', { name: 'Signed in as Another' });
+      goOn('answered');
+      await settled();
+      await settled();
+      expect(got).toEqual([]);
+      await choose();
+      await signInScreen();
+      expect(got).toEqual(['end']);
+      expect(tells()).toBe(false);
+    },
+  );
+
+  it('nor when an image whose dry run waits for another edit comes to it only then', async () => {
     const { stored, got } = await signedIn();
-    const reads = holdReads('versions', versions);
-    fireEvent.keyDown(row('Layered View'), { key: 'F2' });
-    typeName(await screen.findByRole('textbox', { name: 'New name' }));
-    // Its command stack comes to the rename only once the drag is answered.
+    await ownImage(stored);
     const answer = stored.holdAnswer('setBounds');
     drag(THIRD, 10, 5);
+    await dropImage();
     await settled();
     server.use(http.get('*/api/session', () => HttpResponse.json(another)));
     await elsewhere('other');
     await screen.findByRole('button', { name: 'Signed in as Another' });
-    reads.open();
-    await settled();
-    await choose();
-    expect(got).toEqual(['setBounds', 'end']);
     answer.open();
-    await signInScreen();
     await settled();
-    expect(got).toEqual(['setBounds', 'end', 'end']);
-    expect(tells()).toBe(false);
+    await settled();
+    expect(got).toEqual(['setBounds']);
   });
 
-  it.each(FLOWS)('when the wait for $what is given up, and to nobody after', async ({ ask }) => {
-    const { got } = await signedIn();
-    const reads = await ask(unavailable);
-    await settled();
-    await choose();
-    pass();
-    await signInScreen();
-    expect(got).toEqual(['end']);
-    expect(tells()).toBe(true);
-    await signInAgain(another);
-    // The next user has edited nothing: no wait, and nothing to tell, also as the read ends by then.
-    await choose();
-    await signInScreen();
-    expect(got).toEqual(['end', 'end']);
-    expect(tells()).toBe(false);
-    reads.open();
-    await settled();
-    expect(got).toEqual(['end', 'end']);
-    expect(tells()).toBe(false);
-  });
+  // The end waits for the answer to a dry run, as a call that may renew the cookie.
+  const reads = READ_FIRST.filter(({ limits }) => limits === undefined);
+  it.each(reads)(
+    'when the wait for $name is given up, and to nobody after',
+    async ({ given, start }) => {
+      const { stored, got } = await signedIn();
+      await given?.(stored);
+      const goOn = await start();
+      await settled();
+      await choose();
+      pass();
+      await signInScreen();
+      expect(got).toEqual(['end']);
+      expect(tells()).toBe(true);
+      await signInAgain(another);
+      // The next user has edited nothing: no wait, and nothing to tell, also as the read ends by then.
+      await choose();
+      await signInScreen();
+      expect(got).toEqual(['end', 'end']);
+      expect(tells()).toBe(false);
+      goOn('refused');
+      await settled();
+      expect(got).toEqual(['end', 'end']);
+      expect(tells()).toBe(false);
+    },
+  );
 
   it.each([
     { how: 'left before the sign-out', left: true, ends: 'the user signs out' },

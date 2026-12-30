@@ -33,6 +33,25 @@ export interface FindProvider {
 }
 
 /**
+ * Makes the edit of a replace in its turn (`run`), as what it replaces is read then. Why it could not be
+ * made, such as more matches than one edit takes, is for the dialog; a refusal of the edit has its notice.
+ */
+export async function replaceInTurn(
+  run: (refused: (error: unknown, sent: boolean) => boolean) => Promise<unknown>,
+): Promise<void> {
+  const unmade: unknown[] = [];
+  await run((error, sent) => {
+    if (!sent) {
+      unmade.push(error);
+    }
+    return !sent;
+  });
+  if (unmade.length > 0) {
+    throw unmade[0];
+  }
+}
+
+/**
  * The most changes that Replace All makes, as one compound edit holds at most this many operations
  * (the app-api's contract); with more matches it changes nothing and says so.
  */

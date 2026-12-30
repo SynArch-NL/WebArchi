@@ -12,8 +12,10 @@ import { App } from '../src/App.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
+import { gate } from './gate.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { notices } from './notices.ts';
+import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 const LAYERED = '4056';
 const MODEL = fixtures.MODEL_ID;
@@ -35,14 +37,33 @@ afterEach(() => {
   resetShell();
 });
 
-/** Answers every operation as made, with the version of what it created, and keeps it. */
-function recordOperations(): OperationRequest[] {
+/**
+ * Answers every operation as made, with the version of what it created, and keeps it; the create of a view
+ * once `create` is there, or not at all when it is refused.
+ */
+function recordOperations(create = Promise.resolve(true)): OperationRequest[] {
   const sent: OperationRequest[] = [];
+  const views = new Set<string>();
   server.use(
+    http.get('*/api/models/:modelId/versions', ({ request }) => {
+      const ids = new URL(request.url).searchParams.getAll('ids');
+      const items = ids
+        .filter((id) => views.has(id))
+        .map((id) => ({ target: { kind: 'view', id }, version: 'v-new', name: 'Landscape' }));
+      return HttpResponse.json({ items, missing: ids.filter((id) => !views.has(id)) });
+    }),
     http.post('*/api/models/:modelId/operations', async ({ request }) => {
       const body = (await request.json()) as OperationRequest;
       sent.push(body);
       const operation = body.operation as { type: string; id?: string };
+      if (operation.type === 'createView' && operation.id !== undefined) {
+        if (!(await create)) {
+          // The folder is gone.
+          const refusal = { statusCode: 404, code: 'ObjectNotFound', message: 'refused' };
+          return HttpResponse.json(refusal, { status: 404 });
+        }
+        views.add(operation.id);
+      }
       return HttpResponse.json({
         dryRun: false,
         changed: true,
@@ -52,7 +73,7 @@ function recordOperations(): OperationRequest[] {
           operation.type === 'createView' && operation.id !== undefined
             ? [{ target: { kind: 'view', id: operation.id }, version: 'v-new' }]
             : [],
-        inverse: { type: 'delete', targets: [] },
+        inverse: operation.type === 'setViewpoint' ? operation : { type: 'delete', targets: [] },
       });
     }),
   );
@@ -84,8 +105,8 @@ async function showLayered() {
 }
 
 describe('views in the touch shell', () => {
-  it('creates an ArchiMate view with its viewpoint from the view picker', async () => {
-    const sent = recordOperations();
+  /** Creates an ArchiMate view with a name and a viewpoint, from the view picker, once `ready` is. */
+  const createLandscape = async (ready = () => Promise.resolve()) => {
     window.location.hash = `#/models/${MODEL}`;
     switchShell('touch');
     renderWithProviders(<App />);
@@ -99,7 +120,13 @@ describe('views in the touch shell', () => {
     fireEvent.change(within(sheet).getByRole('combobox', { name: 'Viewpoint' }), {
       target: { value: 'layered' },
     });
+    await ready();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+  };
+
+  it('creates an ArchiMate view with its viewpoint from the view picker', async () => {
+    const sent = recordOperations();
+    await createLandscape();
     await waitFor(() => {
       expect(sent).toHaveLength(2);
     });
@@ -117,6 +144,46 @@ describe('views in the touch shell', () => {
       viewpoint: 'layered',
       expected: 'v-new',
     });
+  });
+
+  it.each([
+    { made: true, sends: ['createView', 'setViewpoint', 'setViewpoint'] },
+    { made: false, sends: ['createView'] },
+  ])(
+    'gives a new view its viewpoint in the turn behind its creation, with an Undo of that (#567): $made',
+    async ({ made, sends }) => {
+      const create = gate();
+      const sent = recordOperations(create.passed.then(() => made));
+      await createLandscape();
+      await waitFor(() => {
+        expect(sent).toHaveLength(1);
+      });
+      fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+      create.open();
+      await waitFor(() => {
+        expect(sent.map(({ operation }) => operation.type)).toEqual(sends);
+      });
+      await readsSettled();
+      expect(sent).toHaveLength(sends.length);
+      expect(notices().filter((notice) => notice?.includes('Viewpoint'))).toEqual([]);
+    },
+  );
+
+  it('tells once that the user may only read the model by now, when they create a view with a viewpoint (#567)', async () => {
+    const sent = recordOperations();
+    await createLandscape(async () => {
+      const access = { role: 'reader', manage: false };
+      server.use(
+        http.get(`*/api/models/${MODEL}`, () => HttpResponse.json({ ...fixtures.model, access })),
+      );
+      act(() => {
+        FakeEventSource.opened.at(-1)?.emit('access', {});
+      });
+      await readsSettled();
+    });
+    await readsSettled();
+    expect(notices()).toEqual(['You may read this model, not change it.']);
+    expect(sent).toEqual([]);
   });
 
   it("edits a view's properties from its sheet in the view picker", async () => {

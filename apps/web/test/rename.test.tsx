@@ -6,7 +6,7 @@
 // every selected object.
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { OperationRequest } from '@webarchi/app-api-client';
+import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -20,6 +20,7 @@ import {
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
+import { gate } from './gate.ts';
 import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
@@ -52,6 +53,33 @@ function editingRoutes(options: { missing?: readonly string[] } = {}) {
   );
   return { sent, versionReads };
 }
+
+/** The first edit waits for its answer until the gate opens, and each gives its objects a version of its own. */
+function heldEdits() {
+  const { versionReads } = editingRoutes();
+  const sent: Operation[] = [];
+  const held = gate();
+  server.use(
+    http.post('*/api/models/:modelId/operations', async ({ request }) => {
+      const { operation } = (await request.json()) as OperationRequest;
+      sent.push(operation);
+      const edit = String(sent.length);
+      await held.passed;
+      const versions = expectedBy(operation).map(({ target }) => ({
+        target,
+        version: `v-${target.id}-${edit}`,
+      }));
+      return HttpResponse.json({ ...recorded.renameResult, versions });
+    }),
+  );
+  return { sent, held, versionReads };
+}
+type Rename = Extract<Operation, { type: 'rename' }>;
+/** The renames of an edit of concepts. */
+const expectedBy = (operation: Operation | undefined) =>
+  (operation?.type === 'compound' ? operation.operations : [operation]).map(
+    (each) => each as Rename & { target: { id: string } },
+  );
 
 function renderTree() {
   renderWithProviders(
@@ -107,6 +135,29 @@ describe('renaming in the model tree', () => {
       },
     });
     await screen.findByRole('button', { name: 'Undo Rename' });
+  });
+
+  it('expects the version that an own rename leaves which is under way as the next one starts (#567)', async () => {
+    const { sent, held, versionReads } = heldEdits();
+    renderTree();
+    await openActors();
+    fireEvent.click(row('Client'));
+    for (const [at, name] of ['Buyer', 'Patron'].entries()) {
+      press(row('Client'), 'F2');
+      fireEvent.change(field(), { target: { value: name } });
+      await waitFor(() => {
+        expect(versionReads).toHaveLength(at + 1);
+      });
+      fireEvent.keyDown(field(), { key: 'Enter' });
+      await waitFor(() => {
+        expect(sent).toHaveLength(1);
+      });
+    }
+    held.open();
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent.map((each) => expectedBy(each)[0]?.expected)).toEqual(['v-1337', 'v-1337-1']);
   });
 
   it('cancels with Escape, applies on leaving the field, and makes no edit of the same name', async () => {
@@ -262,6 +313,27 @@ describe('the Name field of the Main tab', () => {
         })),
       },
     });
+  });
+
+  it('expects the versions that an own rename of the same objects leaves which is under way (#567)', async () => {
+    const { sent, held } = heldEdits();
+    renderPanel([asSelected(client), asSelected(customer)]);
+    const name = await screen.findByRole('textbox', { name: 'Name:' });
+    for (const value of ['Party', 'Parties']) {
+      fireEvent.change(name, { target: { value } });
+      fireEvent.blur(name);
+      await waitFor(() => {
+        expect(sent).toHaveLength(1);
+      });
+    }
+    held.open();
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(expectedBy(sent[1]).map(({ expected }) => expected)).toEqual([
+      `v-${client.id}-1`,
+      `v-${customer.id}-1`,
+    ]);
   });
 
   it('keeps the name of a top-level folder', async () => {

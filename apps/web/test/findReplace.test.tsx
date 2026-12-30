@@ -10,10 +10,14 @@ import type { FindResponse, OperationRequest, OperationResult } from '@webarchi/
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { App } from '../src/App.tsx';
 import { keepContentOf } from '../src/browserStorage.ts';
 import { closeFindReplace } from '../src/model/findReplace.ts';
+import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
+import { conflictError } from './fixtures/operations.ts';
+import { notices } from './notices.ts';
 import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
@@ -27,6 +31,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   closeFindReplace();
+  resetShell();
+  window.location.hash = '';
 });
 
 const row = (title: string) => {
@@ -410,6 +416,77 @@ describe('a replace in a view while an Undo is under way (#566)', () => {
   });
 });
 
+describe.each(['classic', 'touch'] as const)(
+  'a replace in a view of the %s shell that is not made (#567)',
+  (shell) => {
+    /** Replaces every "Client" of the view, with notes of that text added to it. */
+    const replaceAll = async (notes: number) => {
+      const layered = fixtures.views[LAYERED];
+      const children = Array.from({ length: notes }, (_each, at) => ({
+        eClass: 'DiagramModelNote',
+        id: `note-${String(at)}`,
+        content: 'Client',
+        features: [],
+        bounds: { eClass: 'Bounds', x: 2000, y: at, width: 10, height: 10 },
+      }));
+      const versions = Object.fromEntries(children.map(({ id }) => [id, 'v']));
+      server.use(
+        http.get(`*/api/models/:modelId/views/${LAYERED}`, () =>
+          HttpResponse.json({
+            ...layered,
+            view: {
+              ...layered?.view,
+              children: [...(layered?.view.children as unknown[]), ...children],
+            },
+            versions: { ...layered?.versions, ...versions },
+          }),
+        ),
+      );
+      window.location.hash = `#/models/${fixtures.MODEL_ID}/views/${LAYERED}`;
+      switchShell(shell);
+      renderWithProviders(<App />);
+      await waitFor(() => {
+        expect(layer(0).length).toBeGreaterThan(0);
+      });
+      await readsSettled();
+      fireEvent.keyDown(viewHost(), { key: 'f', ctrlKey: true });
+      await screen.findByRole('dialog', { name: 'Find/Replace' });
+      fill('Find:', 'Client');
+      fill('Replace With:', 'Buyer');
+      press('Replace All');
+    };
+    const said = () => within(dialog()).queryByRole('status')?.textContent ?? '';
+
+    it('says in the dialog that more texts match than one edit holds', async () => {
+      const sent = editRoutes();
+      await replaceAll(1001);
+      await waitFor(() => {
+        expect(said()).toMatch(
+          /^Failed: Replace All changes at most 1000 names at once; 10\d\d match/,
+        );
+      });
+      expect(notices()).toEqual([]);
+      expect(sent).toHaveLength(0);
+    });
+
+    it('is told in a notice when the app-api refuses it', async () => {
+      const sent = editRoutes();
+      server.use(
+        http.post('*/api/models/:modelId/operations', async ({ request }) => {
+          sent.push((await request.json()) as OperationRequest);
+          return HttpResponse.json(conflictError, { status: 409 });
+        }),
+      );
+      await replaceAll(1);
+      await waitFor(() => {
+        expect(notices()).toEqual([expect.stringContaining('was changed since it was read')]);
+      });
+      expect(sent).toHaveLength(1);
+      expect(said()).not.toContain('Failed');
+    });
+  },
+);
+
 describe('Find/Replace in the model tree', () => {
   const client = {
     id: '1337',
@@ -600,6 +677,34 @@ describe('Find/Replace in the model tree', () => {
       name: 'Patron',
       expected: 'v-1337',
     });
+  });
+
+  it('goes on to the next match when someone else gave the selected one a name that does not match', async () => {
+    await openWorkbench();
+    const reads = findRoute();
+    const sent = editRoutes();
+    server.use(
+      http.get('*/api/models/:modelId/versions', () =>
+        HttpResponse.json({
+          items: [{ target: { kind: 'concept', id: '1337' }, version: 'v-2', name: 'Buyer' }],
+          missing: [],
+        }),
+      ),
+    );
+    fireEvent.click(row('Layered View'));
+    fireEvent.keyDown(row('Layered View'), { key: 'f', ctrlKey: true });
+    await screen.findByRole('dialog', { name: 'Find/Replace' });
+    fill('Find:', 'Client');
+    fill('Replace With:', 'Patron');
+    press('Find');
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+    press('Replace');
+    await waitFor(() => {
+      expect(reads).toHaveLength(2);
+    });
+    expect(sent).toEqual([]);
   });
 
   it('renames every match as one edit with Replace All', async () => {

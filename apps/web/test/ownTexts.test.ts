@@ -33,7 +33,7 @@ describe('the texts of the own edits', () => {
 
   it('are those of each part of an edit, by their object', () => {
     const texts = new OwnTexts();
-    texts.given(EDIT, { type: 'compound', operations: [rename('Customer'), write('Noted')] });
+    texts.placed(EDIT, { type: 'compound', operations: [rename('Customer'), write('Noted')] });
     expect(of(texts, CLIENT)).toBe('Customer');
     expect(of(texts, NOTE)).toBe('Noted');
     expect(of(texts, { ...CLIENT, target: { kind: 'concept', id: 'insurant' } })).toBeUndefined();
@@ -45,21 +45,17 @@ describe('the texts of the own edits', () => {
   it('go when their edit is not made, but not a later one of the same object', () => {
     const texts = new OwnTexts();
     const later = {};
-    texts.given(EDIT, rename('Customer'));
-    texts.given(later, rename('Customer'));
+    texts.placed(EDIT, rename('Customer'));
+    texts.placed(later, rename('Customer'));
     texts.notMade(EDIT);
     expect(of(texts, CLIENT)).toBe('Customer');
     texts.notMade(later);
     expect(of(texts, CLIENT)).toBeUndefined();
   });
 
-  it('stay while their edit waits, for a read or in its place, whatever is read meanwhile', () => {
+  it('stay while their edit waits, whatever is read meanwhile', () => {
     const texts = new OwnTexts();
-    const over = texts.asked(CLIENT, 'Customer');
-    texts.forget();
-    expect(of(texts, CLIENT, 9)).toBe('Customer');
-    texts.given(EDIT, rename('Customer'));
-    over();
+    texts.placed(EDIT, rename('Customer'));
     texts.forget();
     expect(of(texts, CLIENT, 9)).toBe('Customer');
     texts.made(EDIT, 5);
@@ -69,7 +65,7 @@ describe('the texts of the own edits', () => {
 
   it('count for a read that began before the answer, and not for one that began after it', () => {
     const texts = new OwnTexts();
-    texts.given(EDIT, rename('Customer'));
+    texts.placed(EDIT, rename('Customer'));
     // Nothing read by now can hold what is not answered yet.
     expect(of(texts, CLIENT, 9)).toBe('Customer');
     texts.made(EDIT, 5);
@@ -78,7 +74,7 @@ describe('the texts of the own edits', () => {
     expect(of(texts, CLIENT, 6)).toBeUndefined();
     // Another view may show what was read before it still.
     expect(of(texts, CLIENT, 4)).toBe('Customer');
-    texts.given({}, rename('Customers'));
+    texts.placed({}, rename('Customers'));
     expect(of(texts, CLIENT, 9)).toBe('Customers');
     expect(texts.of(CLIENT, 4)).toEqual(['Customer', 'Customers']);
     expect(texts.of(CLIENT, 6)).toEqual(['Customers']);
@@ -87,28 +83,27 @@ describe('the texts of the own edits', () => {
   it('are those of an Undo too, after the edits before it and before those that wait behind it', () => {
     const texts = new OwnTexts();
     const [step, later] = [{}, {}];
-    texts.given(EDIT, rename('Customer'));
+    texts.placed(EDIT, rename('Customer'));
     texts.made(EDIT, 5);
-    texts.given({}, write('Noted'));
-    texts.asked(CLIENT, 'Our customers');
-    texts.stepAsked(step, { edit: EDIT, reverse: rename('Client') });
-    texts.given(later, rename('Customers'));
-    expect(texts.of(CLIENT, 0)).toEqual(['Customer', 'Client', 'Customers', 'Our customers']);
+    texts.placed({}, write('Noted'));
+    texts.placed(step, rename('Client'), EDIT);
+    texts.placed(later, rename('Customers'));
+    expect(texts.of(CLIENT, 0)).toEqual(['Customer', 'Client', 'Customers']);
     // Only what the step gives another text changes.
     expect(texts.of(NOTE, 0)).toEqual(['Noted']);
     texts.made(step, 7);
-    expect(texts.of(CLIENT, 6)).toEqual(['Client', 'Customers', 'Our customers']);
-    expect(texts.of(CLIENT, 8)).toEqual(['Customers', 'Our customers']);
+    expect(texts.of(CLIENT, 6)).toEqual(['Client', 'Customers']);
+    expect(texts.of(CLIENT, 8)).toEqual(['Customers']);
     texts.notMade(later);
-    expect(texts.of(CLIENT, 6)).toEqual(['Client', 'Our customers']);
+    expect(texts.of(CLIENT, 6)).toEqual(['Client']);
   });
 
   it('are not those of an Undo that is refused', () => {
     const texts = new OwnTexts();
     const step = {};
-    texts.given(EDIT, rename('Customer'));
+    texts.placed(EDIT, rename('Customer'));
     texts.made(EDIT, 5);
-    texts.stepAsked(step, { edit: EDIT, reverse: rename('Client') });
+    texts.placed(step, rename('Client'), EDIT);
     texts.notMade(step);
     expect(texts.of(CLIENT, 0)).toEqual(['Customer']);
   });
@@ -116,40 +111,75 @@ describe('the texts of the own edits', () => {
   it('are the one from before the edit for an Undo that waits for the answer to it, until it is sent', () => {
     const texts = new OwnTexts();
     const [later, undo, redo] = [{}, {}, {}];
-    texts.given(EDIT, rename('Customer'));
-    texts.given(later, rename('Customers'));
-    texts.stepAsked(undo, { edit: later });
+    texts.placed(EDIT, rename('Customer'));
+    texts.placed(later, rename('Customers'));
+    texts.placed(undo, undefined, later);
     expect(texts.of(CLIENT, 0)).toEqual(['Customer', 'Customers', 'Customer']);
-    texts.stepAsked(redo, { edit: later });
+    texts.placed(redo, undefined, later);
     expect(texts.of(CLIENT, 0)).toEqual(['Customer', 'Customers', 'Customer', 'Customers']);
-    texts.stepSent(undo, rename('Buyer'));
+    texts.sent(undo, rename('Buyer'));
     expect(texts.of(CLIENT, 0)).toEqual(['Customer', 'Customers', 'Buyer', 'Customers']);
   });
 
   it('are the text as read for an Undo of the first own edit of it that waits for the answer', () => {
     const texts = new OwnTexts();
-    texts.given(EDIT, { type: 'compound', operations: [rename('Customer'), write('Noted')] });
-    texts.stepAsked({}, { edit: EDIT });
+    texts.placed(EDIT, { type: 'compound', operations: [rename('Customer'), write('Noted')] });
+    texts.placed({}, undefined, EDIT);
     expect(texts.of(CLIENT, 0)).toEqual(['Customer', 'As read']);
-    expect(texts.of(NOTE, 0)).toEqual(['Noted', 'As read']);
-    // There may be nothing to undo.
-    texts.stepAsked({}, undefined);
     expect(texts.of(NOTE, 0)).toEqual(['Noted', 'As read']);
   });
 
-  it('are the last one asked for, also while an earlier one is handed over before it', () => {
+  it('come in the order of the line, also when an edit tells them only as it is sent (#567)', () => {
     const texts = new OwnTexts();
-    const overs = ['Customer', 'Customers'].map((text) => texts.asked(CLIENT, text));
-    // An edit of another control, whose text the editor of the view did not ask for.
-    texts.given({}, rename('Buyer'));
-    texts.given(EDIT, rename('Customer'));
-    expect(texts.of(CLIENT, 0)).toEqual(['Buyer', 'Customer', 'Customers']);
-    // The last one meets a conflict before it is handed over.
-    overs[1]?.();
-    expect(of(texts, CLIENT)).toBe('Customer');
-    overs[0]?.();
-    expect(of(texts, CLIENT)).toBe('Customer');
+    const [first, undo, later, laterUndo] = [{}, {}, {}, {}];
+    texts.placed(first, rename('Buyer'));
+    texts.made(first, 5);
+    // The texts of this edit are known in its turn, and those of its Undo follow from the order.
+    texts.placed(EDIT, undefined);
+    texts.placed(undo, undefined, EDIT);
+    texts.placed(later, rename('Customers'));
+    texts.placed(laterUndo, undefined, later);
+    expect(texts.of(CLIENT, 0)).toEqual(['Buyer', 'Customers', 'Buyer']);
+    texts.sent(EDIT, rename('Customer'));
+    expect(texts.of(CLIENT, 0)).toEqual(['Buyer', 'Customer', 'Buyer', 'Customers', 'Buyer']);
+    // An Undo of what is dropped gives nothing either.
     texts.notMade(EDIT);
-    expect(texts.of(CLIENT, 0)).toEqual(['Buyer']);
+    expect(texts.of(CLIENT, 0)).toEqual(['Buyer', 'Customers', 'Buyer']);
+  });
+
+  it('are those from before the edit for an Undo of it, also when the edit before tells them late (#567)', () => {
+    const texts = new OwnTexts();
+    const [replace, undo] = [{}, {}];
+    texts.placed(replace, undefined);
+    texts.placed(EDIT, rename('Customers'));
+    texts.placed(undo, undefined, EDIT);
+    texts.sent(replace, rename('Customer'));
+    expect(texts.of(CLIENT, 0)).toEqual(['Customer', 'Customers', 'Customer']);
+    texts.made(replace, 5);
+    texts.made(EDIT, 7);
+    texts.sent(undo, rename('Customer'));
+    texts.made(undo, 9);
+    expect(texts.of(CLIENT, 8)).toEqual(['Customer']);
+    expect(texts.stored(CLIENT, 8)).toBe('Customer');
+  });
+
+  it('tell the one that was stored last, also once what is read shows it, but to no later read', () => {
+    const texts = new OwnTexts();
+    const [step, later] = [{}, {}];
+    expect(texts.stored(CLIENT, 0)).toBeUndefined();
+    texts.placed(EDIT, rename('Customer'));
+    texts.placed(later, rename('Customers'));
+    texts.made(EDIT, 5);
+    expect(texts.stored(CLIENT, 4)).toBe('Customer');
+    texts.notMade(later);
+    texts.forget();
+    expect(texts.stored(CLIENT, 4)).toBe('Customer');
+    expect(texts.stored(CLIENT, 6)).toBeUndefined();
+    expect(texts.stored(CLIENT, undefined)).toBeUndefined();
+    expect(texts.stored(NOTE, 4)).toBeUndefined();
+    texts.placed(step, rename('Client'), EDIT);
+    expect(texts.stored(CLIENT, 4)).toBe('Customer');
+    texts.made(step, 7);
+    expect(texts.stored(CLIENT, 4)).toBe('Client');
   });
 });

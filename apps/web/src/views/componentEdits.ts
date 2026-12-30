@@ -17,11 +17,12 @@ import {
   type FormatName,
   type Formats,
 } from '@webarchi/core';
-import { AS_READ, type Left } from '@webarchi/editing';
+import { AS_READ, together, type Left } from '@webarchi/editing';
 import type { TFunction } from 'i18next';
 import { useCallback, useMemo, useRef } from 'react';
 
-import { useEditingActions } from '../editing/EditingContext.tsx';
+import { useEditingActions, type AskedEdit } from '../editing/EditingContext.tsx';
+import type { AddImage } from '../editing/imageChoice.ts';
 
 type Fields = Readonly<Record<string, unknown>>;
 
@@ -87,8 +88,12 @@ export function formatSelection(content: ViewContent, ids: readonly string[]): F
 }
 
 type SetFormat = Extract<Operation, { type: 'setFormat' }>;
-/** One operation of a compound. */
-type SingleOperation = Extract<Operation, { type: 'compound' }>['operations'][number];
+
+/** The place of an edit that sets an image, and what adds the image first when the model does not hold it. */
+export interface ImageFirst {
+  readonly asked: AskedEdit;
+  readonly add: AddImage | undefined;
+}
 
 /**
  * Formats to set; or, for a control that changes a part of what is stored as a whole, such as one option of
@@ -104,21 +109,12 @@ export type FormatChange = Formats | ((now: Formats) => Formats);
  * someone else read meanwhile conflicts rather than being overwritten (`useFormatDraft`; a colour's is
  * kept by its picker, `model/colourPicker.ts`).
  */
-export function useFormatEdit(selection: FormatSelection): (
-  label: string,
-  change: FormatChange,
-  shown?: FormatSelection,
-  /** Operations that come first in the same edit, such as the addImage of a new image. */
-  first?: readonly SingleOperation[],
-) => void {
+export function useFormatEdit(
+  selection: FormatSelection,
+): (label: string, change: FormatChange, shown?: FormatSelection, image?: ImageFirst) => void {
   const { run } = useEditingActions();
   return useCallback(
-    (
-      label: string,
-      change: FormatChange,
-      shown = selection,
-      first: readonly SingleOperation[] = [],
-    ) => {
+    (label: string, change: FormatChange, shown = selection, image?: ImageFirst) => {
       const formatsLeft = (left: Left, { id, component, kind }: FormattedComponent) =>
         left(
           { kind: 'component', id },
@@ -149,15 +145,15 @@ export function useFormatEdit(selection: FormatSelection): (
               ];
         });
       };
-      const edit = (left: Left): Operation => {
-        const operations = [...first, ...operationsOf(left)];
-        const [only] = operations;
-        return operations.length === 1 && only !== undefined
-          ? only
-          : { type: 'compound', operations };
+      const edit = (left: Left) => {
+        const formats = operationsOf(left);
+        const adds = image?.add === undefined || formats.length === 0 ? [] : [image.add];
+        return together([...adds, ...formats]);
       };
-      if (operationsOf(AS_READ).length > 0) {
-        void run(label, typeof change === 'function' ? edit : edit(AS_READ));
+      const known = edit(AS_READ);
+      if (known !== undefined) {
+        const made = typeof change === 'function' ? edit : known;
+        void run(label, made, undefined, undefined, undefined, undefined, image?.asked);
       }
     },
     [selection, run],

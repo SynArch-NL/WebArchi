@@ -26,6 +26,7 @@ import {
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { gate } from './gate.ts';
+import { holdReadLimits } from './readLimits.ts';
 import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { endUnderWay } from './underWay.ts';
 
@@ -507,6 +508,35 @@ describe('a new image (iteration 15)', () => {
     expect(queries.getQueryData(editLostOptions().queryKey)).toBe(true);
     expect(sent).toHaveLength(0);
   });
+
+  it.each(CHOICES)(
+    'of $of has the limit of a read for its bytes, and a longer one for its upload (#567)',
+    async ({ choose }) => {
+      const sent = uploads();
+      withOwnImage();
+      await openTab([client], 'Image');
+      await screen.findByTestId('image-preview');
+      const upload = gate();
+      server.use(http.post('*/api/models/:modelId/operations', () => upload.passed));
+      const limits = holdReadLimits();
+      await choose(Promise.resolve(PNG.slice().buffer));
+      await waitFor(() => {
+        expect(limits.set).toEqual([10_000, 60_000]);
+      });
+      upload.open();
+      await waitFor(() => {
+        expect(sent).toHaveLength(2);
+      });
+      // Bytes that never come.
+      await choose(new Promise(() => undefined));
+      await limits.pass(3);
+      expect(limits.set.at(-1)).toBe(10_000);
+      await waitFor(() => {
+        expect(editsOver()).toBeUndefined();
+      });
+      expect(sent).toHaveLength(2);
+    },
+  );
 
   it('deletes an image that no object shows, and only such an image', async () => {
     const sent = uploads();

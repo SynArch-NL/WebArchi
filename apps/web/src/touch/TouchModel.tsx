@@ -21,7 +21,7 @@ import { FindReplaceDialog } from '../dialog/FindReplaceDialog.tsx';
 import { ManagerDialogs } from '../dialog/ManagerDialogs.tsx';
 import { useEditingActions, useHistoryLabels, useUndoKeys } from '../editing/EditingContext.tsx';
 import { Notices } from '../editing/EditingControls.tsx';
-import type { Expected } from '../editing/operations.ts';
+import { readExpected, type Expected } from '../editing/operations.ts';
 import { AccessDialog } from '../access/AccessDialog.tsx';
 import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
 import {
@@ -239,9 +239,6 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     },
     [modelId, viewId],
   );
-  const runEdit = editing.run;
-  /** The viewpoints that new ArchiMate views get once they are stored, by their IDs. */
-  const newViewpoints = useRef(new Map<string, string>());
   const [newViewOpen, setNewViewOpen] = useState(false);
   /** What is being created, by the ID of the new object, for its sheet once it is stored. */
   const created = useRef(new Map<string, Omit<ModelObject, 'id'>>());
@@ -258,19 +255,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         if (shown !== undefined && !wentOn()) {
           setObject({ ...shown, id }, true);
         }
-        // A new ArchiMate view gets its viewpoint at the version that its creation answered.
-        const viewpoint = newViewpoints.current.get(id);
-        newViewpoints.current.delete(id);
-        if (viewpoint !== undefined && stored.target.kind === 'view') {
-          void runEdit(t('editing.labels.setViewpoint'), {
-            type: 'setViewpoint',
-            target: { kind: 'view', id },
-            viewpoint,
-            expected: stored.expected,
-          });
-        }
       },
-      [runEdit, t, setObject],
+      [setObject],
     ),
     // Browse shows the new object in its folder, and its sheet opens.
     reveal: useCallback(() => undefined, []),
@@ -302,8 +288,20 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       { id: folder.id, path: [] },
       choice.name,
     );
-    if (id !== undefined && choice.viewpoint !== '') {
-      newViewpoints.current.set(id, choice.viewpoint);
+    const { viewpoint } = choice;
+    // Whoever may not edit any more is told so by the create.
+    if (id !== undefined && viewpoint !== '' && canEdit) {
+      // It has its place right behind the create (#567), so an Undo meanwhile is of it, and it does nothing
+      // when there is no view, as the create was refused.
+      void editing.run(t('editing.labels.setViewpoint'), async (_left, movedOn) => {
+        const [view] = await readExpected(modelId, client, [{ id, kind: 'view' }], {
+          leaveOutGone: true,
+        });
+        const target = { kind: 'view', id } as const;
+        return (
+          view && movedOn({ type: 'setViewpoint', target, viewpoint, expected: view.expected })
+        );
+      });
     }
     setNewViewOpen(false);
     return undefined;

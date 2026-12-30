@@ -38,7 +38,6 @@ import {
   nextTask,
   openView,
   OUTSIDE,
-  point,
   pointIn,
   redo,
   row,
@@ -1026,16 +1025,7 @@ describe('in the touch shell, and from one shell to the other', () => {
   };
   /** Moves an object by the keys, which both shells send once they come to rest. */
   const moveByKeys = (id: string) => {
-    // Where the canvas shows it: a shell that takes a selection over may scroll to it.
-    const [, dx = 0, dy = 0, scale = 1] = (
-      /translate\(([-\d.e]+),([-\d.e]+)\) scale\(([-\d.e]+)\)/.exec(
-        canvas()?.querySelector(':scope > g')?.getAttribute('transform') ?? '',
-      ) ?? []
-    ).map(Number);
-    const { clientX, clientY } = pointIn(id);
-    const at = { clientX: clientX * scale + dx, clientY: clientY * scale + dy };
-    point('pointerdown', at);
-    point('pointerup', at);
+    click(id);
     fireEvent.keyDown(canvas()?.parentElement?.parentElement ?? host(), { key: 'ArrowRight' });
   };
   /** The view is still read, although everything that could draw it was read. */

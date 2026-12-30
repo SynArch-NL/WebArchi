@@ -2,14 +2,15 @@
 // TreeTextCellEditor, RenameCommandHandler): it starts only by F2 or Rename..., never by a click;
 // it edits the stored name of one object; Enter or leaving the field applies it, Escape cancels
 // it; line breaks and characters that XML cannot hold are left out; an unchanged name makes no
-// edit. The version that the rename expects is read when the rename starts. A name that is typed as the
-// tree goes, as it could not be read again, or as another row is renamed, follows the rule of the fields
+// edit. The version that the rename expects is read when the rename starts, so that a change by someone else
+// since conflicts; the rename waits for it in its place (#567). A name that is typed as the tree goes, as
+// it could not be read again, or as another row is renamed, follows the rule of the fields
 // (`model/leaving.ts`): the user's own rename of another row is going on to something else, and that of a
 // new object, which the app starts, is not. The classic shell's model tree renames with it; the touch
 // shell renames an object in its details (`useRenameSelection` of `propertyEdits.ts`).
 
 import { useQueryClient } from '@tanstack/react-query';
-import { nameText } from '@webarchi/editing';
+import { nameText, targetOf } from '@webarchi/editing';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,7 +18,6 @@ import type { Typing } from '../editing/droppedTyping.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { readExpected, type Expected } from '../editing/operations.ts';
 import { useKept } from '../KeptContent.tsx';
-import { forAnEdit } from '../session/session.ts';
 import type { LeftField } from './leaving.ts';
 import { canRename, nameOf, type TreeItem } from './treeItems.ts';
 
@@ -27,6 +27,7 @@ export interface Renaming {
   readonly id: string;
   readonly original: string;
   readonly value: string;
+  readonly target: Expected['target'];
   readonly expected: Promise<Expected[]>;
   /** Whether it was left while the tree could not be read again (`model/leaving.ts`, #596). */
   readonly left?: boolean;
@@ -41,7 +42,7 @@ export function useInlineRename(input: InlineRenameInput) {
   const { t } = useTranslation();
   const { modelId } = input;
   const client = useQueryClient();
-  const { run, report, leaving, fieldGoes, dropTyping } = useEditingActions();
+  const { run, ask, leaving, dropTyping } = useEditingActions();
   const kept = useKept();
   const [renaming, setRenaming] = useState<Renaming | undefined>(undefined);
   // The rename under way, also for a blur that comes after Enter has ended it.
@@ -78,32 +79,26 @@ export function useInlineRename(input: InlineRenameInput) {
     if (!changed || kept) {
       return;
     }
-    const label = t('editing.labels.rename');
-    const goes = fieldGoes();
-    forAnEdit(client, current.expected).then(
-      ([first]) => {
-        if (first === undefined) {
-          return;
-        }
-        const { target, expected } = first;
-        const send = () =>
-          void run(label, { type: 'rename', target, name: current.value, expected });
-        if (goes === undefined) {
-          send();
-        } else {
-          leaving(send, goes);
-        }
+    const known = { type: 'rename', target: current.target, name: current.value } as const;
+    void run(
+      t('editing.labels.rename'),
+      async (_left, movedOn) => {
+        const [first] = await current.expected;
+        return first && movedOn({ ...known, expected: first.expected });
       },
-      (error: unknown) => {
-        report(label, error);
-      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      ask(undefined, { operation: { ...known, expected: '' } }),
     );
-  }, [client, run, report, leaving, fieldGoes, t, kept]);
+  }, [run, ask, t, kept]);
 
   const start = useCallback(
     /** `known`: the version as an edit just answered it, such as the create of a new object. */
     (item: TreeItem, rowId: string, known?: Expected) => {
-      if (!canRename(item)) {
+      const target = known?.target ?? targetOf(item);
+      if (target === undefined || !canRename(item)) {
         return;
       }
       const expected =
@@ -116,7 +111,7 @@ export function useInlineRename(input: InlineRenameInput) {
       if (before !== undefined) {
         dropTyping(before);
       }
-      update({ id: rowId, original: name, value: name, expected });
+      update({ id: rowId, original: name, value: name, target, expected });
     },
     [modelId, client, held, dropTyping],
   );

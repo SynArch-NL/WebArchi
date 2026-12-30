@@ -1,156 +1,119 @@
 // The names and the contents that the user's own edits give, with their Undos and Redos, and that what is
-// read may not show yet (#663). Where a text is edited again meanwhile, as at a double tap on the figure whose text was just
-// stored, the editor begins with the own text: the one before it is not what the user left, and an edit
-// over it would meet the own change as someone else's (ADR-0014).
+// read may not show yet (#663). Where a text is edited again meanwhile, as at a double tap on the figure
+// whose text was just stored, the editor begins with the own text: the one before it is not what the user
+// left, and an edit over it would meet the own change as someone else's (ADR-0014).
 
 import type { Operation } from '@webarchi/app-api-client';
-import type { HistoryEntry, LabelEdit } from '@webarchi/editing';
+import type { LabelEdit } from '@webarchi/editing';
 
-/** A text of an object: the name of a concept or a component, or the content of a note. */
+/** A text of an object: its name, or the content of a note. */
 export type TextOf = Pick<LabelEdit, 'field' | 'text'> & {
-  readonly target: Pick<LabelEdit['target'], 'kind' | 'id'>;
+  /** The model has no ID of its own. */
+  readonly target: { readonly kind: string; readonly id?: string };
 };
 
-interface OwnText {
-  /** Nothing for the text as read. */
-  text: string | undefined;
-  /** The edit or the step that gives it; without one it has no place yet, as it waits for a read. */
-  gives?: object;
+/** An edit in the line of the command stack, or a step of one, with the texts that it gives. */
+interface Gives {
+  /** The edit or the step itself. */
+  readonly by: object;
   /** The edit that this is, or is a step of. */
-  of?: object;
+  readonly of: object;
+  /** Its texts by their object, once they are known: from when it is asked for, or as it is sent. */
+  texts?: ReadonlyMap<string, string> | undefined;
   /** When it was answered, in the order of events that the reads share. */
   answeredAt?: number;
 }
 
-const keyOf = ({
-  target,
-  field,
-}: {
-  readonly target: { readonly kind: string; readonly id?: string };
-  readonly field: string;
-}) => `${target.kind} ${target.id ?? ''} ${field}`;
+/** A text that is given, or nothing for the text as read. */
+interface OwnText extends Gives {
+  readonly text: string | undefined;
+}
+
+const keyOf = ({ target, field }: Omit<TextOf, 'text'>) =>
+  `${target.kind} ${target.id ?? ''} ${field}`;
 
 /** The texts that an operation gives, by their object. */
-const textsOf = (operation: Operation): (readonly [string, string])[] =>
-  (operation.type === 'compound' ? operation.operations : [operation]).flatMap((each) =>
-    each.type === 'rename'
-      ? [[keyOf({ target: each.target, field: 'name' }), each.name] as const]
-      : each.type === 'setContent'
-        ? [[keyOf({ target: each.target, field: 'content' }), each.content] as const]
-        : [],
+const textsOf = (operation: Operation): ReadonlyMap<string, string> =>
+  new Map(
+    (operation.type === 'compound' ? operation.operations : [operation]).flatMap((each) =>
+      each.type === 'rename'
+        ? [[keyOf({ target: each.target, field: 'name' }), each.name] as const]
+        : each.type === 'setContent'
+          ? [[keyOf({ target: each.target, field: 'content' }), each.content] as const]
+          : [],
+    ),
   );
 
 export class OwnTexts {
-  /**
-   * Those of each object, in the order in which the command stack does what gives them (#567); those without
-   * a place come last.
-   */
-  private readonly texts = new Map<string, readonly OwnText[]>();
-
-  /** Keeps a text that the user stored, until the answer ends that: its edit has ended by then. */
-  asked(of: Omit<TextOf, 'text'>, text: string): () => void {
-    const [key, own]: [string, OwnText] = [keyOf(of), { text }];
-    this.texts.set(key, [...this.kept(key), own]);
-    return () => {
-      // Once it has a place, its edit says how long it counts.
-      this.drop((each) => each === own && each.gives === undefined);
-    };
-  }
-
-  /** The texts of an edit that has its place now. */
-  given(edit: object, operation: Operation): void {
-    for (const [key, text] of textsOf(operation)) {
-      const asked = this.kept(key).find((own) => own.gives === undefined && own.text === text);
-      this.place(key, Object.assign(asked ?? { text }, { gives: edit, of: edit }));
-    }
-  }
+  /** The edits and the steps, in the order in which the command stack does them (#567). */
+  private line: readonly Gives[] = [];
+  /** The text that was stored last of each object, also once what is read shows it. */
+  private readonly last = new Map<string, { readonly text: string; readonly at: number }>();
 
   /**
-   * An Undo or a Redo of an edit has its place now, and gives texts as an edit does (`made`, `notMade`):
-   * those of the operation that it sends, or, while that is not known, those from before the edit or the
-   * last step of it.
+   * An edit has its place now, or an Undo or a Redo of the edit `of`, which gives texts as an edit does.
+   * `operation` is what it sends, as far as that is known.
    */
-  stepAsked(step: object, entry: HistoryEntry<Operation> | undefined): void {
-    if (entry === undefined) {
-      return;
-    }
-    const { edit, reverse } = entry;
-    const texts: (readonly [string, string | undefined])[] =
-      reverse !== undefined
-        ? textsOf(reverse)
-        : [...this.texts].flatMap(([key, kept]) => {
-            const at = kept.findLastIndex((own) => own.of === edit);
-            return at < 0 ? [] : [[key, kept[at - 1]?.text] as const];
-          });
-    for (const [key, text] of texts) {
-      this.place(key, { text, gives: step, of: edit });
-    }
+  placed(by: object, operation: Operation | undefined, of = by): void {
+    this.line = [...this.line, { by, of, texts: operation && textsOf(operation) }];
   }
 
-  /** The step is sent as this operation, which tells its texts for certain. */
-  stepSent(step: object, operation: Operation): void {
-    for (const [key, text] of textsOf(operation)) {
-      for (const own of this.kept(key)) {
-        if (own.gives === step) {
-          own.text = text;
-        }
+  /** It is sent as this operation, which tells its texts for certain. */
+  sent(by: object, operation: Operation): void {
+    for (const each of this.line) {
+      if (each.by === by) {
+        each.texts = textsOf(operation);
       }
     }
   }
 
-  /** The edit was made, and its answer came at `at`: a read that begins later shows its texts. */
-  made(edit: object, at: number): void {
-    for (const own of [...this.texts.values()].flat()) {
-      if (own.gives === edit) {
-        own.answeredAt = at;
+  /** It was made, and its answer came at `at`: a read that begins later shows its texts. */
+  made(by: object, at: number): void {
+    for (const each of this.line) {
+      if (each.by === by) {
+        each.answeredAt = at;
+        each.texts?.forEach((text, key) => this.last.set(key, { text, at }));
       }
     }
   }
 
-  /** The edit was not made, unless `made` told that it was: what is stored is not what it gives. */
-  notMade(edit: object): void {
-    this.drop((own) => own.gives === edit && own.answeredAt === undefined);
+  /** It was not made, unless `made` told that it was: what is stored is not what it gives. */
+  notMade(by: object): void {
+    this.line = this.line.filter((each) => each.by !== by || each.answeredAt !== undefined);
   }
 
   /**
    * What the own edits of a text give, the last one last, but those that a read that began at `began`, in
-   * the order of events, holds, or what someone else made of them since.
+   * the order of events, holds, or what someone else made of them since. A step whose operation is not
+   * known yet gives the text from before its edit, or from before the last step of that. That goes by the
+   * order as it is now, as an edit before it may tell its texts only as it is sent.
    */
   of(text: TextOf, began: number | undefined): string[] {
-    const isRead = ({ answeredAt }: OwnText) =>
-      answeredAt !== undefined && began !== undefined && began > answeredAt;
-    return this.kept(keyOf(text))
-      .filter((own) => !isRead(own))
+    const key = keyOf(text);
+    const given: OwnText[] = [];
+    for (const each of this.line) {
+      const own = each.texts?.get(key);
+      const at = each.texts === undefined ? given.findLastIndex(({ of }) => of === each.of) : -1;
+      if (own !== undefined || at >= 0) {
+        given.push({ ...each, text: own ?? given[at - 1]?.text });
+      }
+    }
+    return given
+      .filter(({ answeredAt = Infinity }) => began === undefined || began <= answeredAt)
       .map((own) => own.text ?? text.text);
+  }
+
+  /**
+   * What the last own edit of a text that was stored left, when a read that began at `began` does not hold
+   * it: for an edit in its turn, before which all is answered.
+   */
+  stored(of: Omit<TextOf, 'text'>, began: number | undefined): string | undefined {
+    const last = this.last.get(keyOf(of));
+    return (began ?? Infinity) < (last?.at ?? 0) ? last?.text : undefined;
   }
 
   /** What is read shows those that were answered. */
   forget(): void {
-    this.drop((own) => own.answeredAt !== undefined);
-  }
-
-  /** Puts a text behind those that have their place. */
-  private place(key: string, own: OwnText): void {
-    const others = this.kept(key).filter((each) => each !== own);
-    this.texts.set(key, [
-      ...others.filter(({ gives }) => gives !== undefined),
-      own,
-      ...others.filter(({ gives }) => gives === undefined),
-    ]);
-  }
-
-  private kept(key: string): readonly OwnText[] {
-    return this.texts.get(key) ?? [];
-  }
-
-  private drop(gone: (own: OwnText) => boolean): void {
-    for (const [key, kept] of this.texts) {
-      const left = kept.filter((own) => !gone(own));
-      if (left.length === 0) {
-        this.texts.delete(key);
-      } else {
-        this.texts.set(key, left);
-      }
-    }
+    this.line = this.line.filter(({ answeredAt }) => answeredAt === undefined);
   }
 }

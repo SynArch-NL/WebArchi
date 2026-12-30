@@ -1197,6 +1197,20 @@ describe.each<Choice>([
   });
 });
 
+it('an image chosen while a connection is selected with the image object is set on that alone (#567)', async () => {
+  const api = appApi();
+  await classic(
+    'Main',
+    component('image-1', 'DiagramModelImage'),
+    component('plain-1', 'DiagramModelConnection'),
+  );
+  await image('Choose an image').choose(1);
+  await answered(api, 1);
+  expect(api.sent).toMatchObject([
+    { type: 'setFormat', target: { id: 'image-1' }, formats: { imagePath: 'images/large.svg' } },
+  ]);
+});
+
 it.each([
   ['classic', () => classic('Main', component('image-1', 'DiagramModelImage')), 'Choose an image'],
   ['touch', () => touch(<Style id="image-1" />), 'Choose…'],

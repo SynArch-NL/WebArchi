@@ -60,14 +60,13 @@ import {
   lineConnectionTypeValue,
   type LineConnectionType,
 } from '@webarchi/notation';
-import { useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { inTime, UPLOAD_LIMIT_MS } from '../api/queries.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { imageEdit, type ImageChoice } from '../editing/imageChoice.ts';
-import { forAnEdit } from '../session/session.ts';
 import {
   useFormatDraft,
   useFormatEdit,
@@ -716,8 +715,7 @@ export function useFigureStyle(selection: FormatSelection): FigureStyle | undefi
  */
 export function useImageEdit(selection: FormatSelection): (choice: ImageChoice | null) => void {
   const { t } = useTranslation();
-  const client = useQueryClient();
-  const { report, dryRun } = useEditingActions();
+  const { ask, dryRun, report } = useEditingActions();
   const edit = useFormatEdit(selection);
   return (choice) => {
     if (choice === null) {
@@ -725,14 +723,20 @@ export function useImageEdit(selection: FormatSelection): (choice: ImageChoice |
       return;
     }
     const label = t('editing.labels.setImage');
-    forAnEdit(client, imageEdit(dryRun, choice)).then(
-      ({ path, add }) => {
-        edit(label, { imagePath: path }, undefined, add === undefined ? [] : [add]);
-      },
-      (error: unknown) => {
-        report(label, error);
-      },
-    );
+    // It has its place from now on, and is handed over once the dry run, which uploads the image, is answered
+    // (#567): that may take long, and holds back only what is asked for after it. An image that the model
+    // does not hold yet is uploaded again by the edit itself, which counts as under way as every edit does.
+    const asked = ask(undefined, { changed: [], opensBefore: true });
+    void imageEdit((add) => dryRun(add, asked, UPLOAD_LIMIT_MS), choice, inTime)
+      .then(
+        ({ path, add }) => {
+          edit(label, { imagePath: path }, undefined, { asked, add });
+        },
+        (error: unknown) => {
+          report(label, error);
+        },
+      )
+      .finally(asked.end);
   };
 }
 

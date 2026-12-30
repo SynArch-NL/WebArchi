@@ -57,6 +57,11 @@ afterEach(() => {
 function recordOperations(): OperationRequest['operation'][] {
   const sent: OperationRequest['operation'][] = [];
   server.use(
+    http.get('*/api/models/:modelId/versions', ({ request }) => {
+      const ids = new URL(request.url).searchParams.getAll('ids');
+      const items = ids.map((id) => ({ target: { kind: 'view', id }, version: 'v-new', name: '' }));
+      return HttpResponse.json({ items, missing: [] });
+    }),
     http.post('*/api/models/:modelId/operations', async ({ request }) => {
       const { operation } = (await request.json()) as OperationRequest;
       sent.push(operation);
