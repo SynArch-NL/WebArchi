@@ -371,6 +371,53 @@ describe('a scroll (#686)', () => {
   });
 });
 
+describe('a scroll over what the host page shows over the drawing (#686)', () => {
+  /** The host's area with a bar over the drawing, which holds a button. */
+  function mountWithBar(own = 'visible') {
+    const area = document.createElement('section');
+    const bar = document.createElement('div');
+    const button = document.createElement('button');
+    bar.style.overflowX = own;
+    bar.append(button);
+    const made = mount({ area });
+    area.append(made.host, bar);
+    document.body.append(area);
+    // More in the bar than fits, which scrolls only where the bar's style says so.
+    Object.defineProperty(bar, 'scrollWidth', { value: 300 });
+    Object.defineProperty(bar, 'clientWidth', { value: 200 });
+    return { ...made, button };
+  }
+
+  it('moves and zooms the view as one over the drawing does, once, and not the page', () => {
+    const { svg, button, viewports } = mountWithBar();
+    trackpad(button, 'gesturestart', 1);
+    expect(trackpad(button, 'gesturechange', 2).defaultPrevented).toBe(true);
+    expect(scroll(button, { deltaX: 30, deltaY: 40 }).defaultPrevented).toBe(true);
+    scroll(svg, { deltaX: 30, deltaY: 40 });
+    expect(viewports).toEqual([
+      { x: -100, y: -50, k: 2 },
+      { x: -130, y: -90, k: 2 },
+      { x: -160, y: -130, k: 2 },
+    ]);
+  });
+
+  it('is that of a bar that scrolls itself, but with Ctrl it zooms the view there too', () => {
+    const { button, viewports } = mountWithBar('auto');
+    expect(scroll(button, { deltaX: 30 }).defaultPrevented).toBe(false);
+    expect(viewports).toEqual([]);
+    expect(scroll(button, { deltaY: 10, ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(viewports).toHaveLength(1);
+  });
+
+  it('changes nothing once the diagram is destroyed, also where the area stays', () => {
+    const { diagram, button, viewports } = mountWithBar();
+    diagram.destroy();
+    mounted = undefined;
+    expect(scroll(button, { deltaX: 30 }).defaultPrevented).toBe(false);
+    expect(viewports).toEqual([]);
+  });
+});
+
 describe('a pinch on a trackpad that comes as events of its own, as in Safari on a Mac (#686)', () => {
   it('zooms around the pointer by the scale since it began, and keeps the page as it is', () => {
     const { diagram, svg } = mount();

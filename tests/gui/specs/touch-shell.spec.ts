@@ -111,10 +111,12 @@ test.describe('in the touch shell', () => {
     const modelId = await importArchisurance(request);
     try {
       await page.goto(`/#/models/${encodeURIComponent(modelId)}/views/${LAYERED}`);
+      const bar = page.getByRole('toolbar', { name: 'Actions of Client' });
       await movesTheViewByTheMouse(page, request, {
         modelId,
         viewId: LAYERED,
-        selected: page.getByRole('toolbar', { name: 'Actions of Client' }),
+        selected: bar,
+        bar,
       });
     } finally {
       await deleteModel(request, modelId);

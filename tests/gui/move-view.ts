@@ -5,7 +5,8 @@
 //   stays, and nothing is written;
 // - a scroll moves the view by as much as it scrolls, in both directions, and keeps the scale; with Ctrl,
 //   as a trackpad's pinch comes to the page too, it zooms around the pointer. The browser, which would
-//   scroll or zoom the page by it, does neither;
+//   scroll or zoom the page by it, does neither. Over the touch shell's action bar, which moves with the
+//   view, a scroll goes on;
 // - the click shows no ring around the view, and the keyboard that moves the focus there does.
 
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
@@ -62,12 +63,18 @@ const pageOf = (page: Page) =>
 
 /**
  * Moves and zooms the open view of a model by the mouse. The view shows two elements, `Client`, which
- * the user clicks, and `Insurant`; `selected` finds what the shell shows of the selection of Client.
+ * the user clicks, and `Insurant`; `selected` finds what the shell shows of the selection of Client, and
+ * `bar` what it shows over the view beside it.
  */
 export async function movesTheViewByTheMouse(
   page: Page,
   request: APIRequestContext,
-  { modelId, viewId, selected }: { modelId: string; viewId: string; selected: Locator },
+  {
+    modelId,
+    viewId,
+    selected,
+    bar,
+  }: { modelId: string; viewId: string; selected: Locator; bar?: Locator },
 ): Promise<void> {
   const host = page.locator(`[data-view="${viewId}"]`);
   const root = viewRoot(page, viewId);
@@ -104,20 +111,27 @@ export async function movesTheViewByTheMouse(
     await showsAt(root, { x: shown.x + 50, y: shown.y + 30, k: shown.k });
   }
 
-  // A scroll over an element, up, to the left, and back: the view goes down, to the right, and back by
-  // as much. Down first would bring the touch shell's action bar, which moves with the view, under the
-  // pointer, and a scroll over it is not the view's.
+  // A scroll over an element, down and to the right: the view goes up and to the left by as much.
   await recordWheel(page);
   const page0 = await pageOf(page);
   const pointer = await middleOf(insurant);
   await page.mouse.move(pointer.x, pointer.y);
   let shown = await viewportOf(root);
-  await page.mouse.wheel(0, -60);
-  await showsAt(root, { ...shown, y: shown.y + 60 });
-  await page.mouse.wheel(-45, 0);
-  await showsAt(root, { ...shown, x: shown.x + 45, y: shown.y + 60 });
-  await page.mouse.wheel(45, 60);
+  await page.mouse.wheel(0, 60);
+  await showsAt(root, { ...shown, y: shown.y - 60 });
+  await page.mouse.wheel(45, 0);
+  await showsAt(root, { ...shown, x: shown.x - 45, y: shown.y - 60 });
+  await page.mouse.wheel(-45, -60);
   await showsAt(root, shown);
+  if (bar !== undefined) {
+    const over = await middleOf(bar);
+    await page.mouse.move(over.x, over.y);
+    await page.mouse.wheel(0, 60);
+    await showsAt(root, { ...shown, y: shown.y - 60 });
+    await page.mouse.wheel(0, -60);
+    await showsAt(root, shown);
+    await page.mouse.move(pointer.x, pointer.y);
+  }
 
   // With Ctrl: larger, with the same point of the view under the pointer, and back.
   shown = await viewportOf(root);
@@ -141,7 +155,7 @@ export async function movesTheViewByTheMouse(
   await page.keyboard.up('Control');
   // The browser got none of these to scroll or zoom the page by.
   const kept = await page.evaluate(() => window.webarchiWheelKept ?? []);
-  expect(kept).toEqual([true, true, true, true, true]);
+  expect(kept).toEqual(Array.from({ length: bar === undefined ? 5 : 7 }, () => true));
   expect(await pageOf(page)).toEqual(page0);
 
   // Nothing but the view moved.

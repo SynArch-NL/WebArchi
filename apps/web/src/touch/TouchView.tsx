@@ -355,6 +355,8 @@ export function TouchView({
           // The edits of the view, and `readOnly` for a reader, as the view's edits give them to
           // both shells (#300).
           ...viewEdits,
+          // A scroll goes on over the action bar, which moves with the view and comes under the pointer.
+          area: element.parentElement ?? element,
           // The grid and snapping of this browser, as the classic shell keeps them.
           grid: storedGrid(),
           // A reader's tap: the engine reports it, and the selection comes back as the prop. With

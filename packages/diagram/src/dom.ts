@@ -169,6 +169,7 @@ import {
 } from './touch.ts';
 import type { Viewport } from './viewport.ts';
 import { createViewportPresenter, viewportCalls, type PinchOrigin } from './viewportPresenter.ts';
+import { zooms } from './wheel.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -287,6 +288,13 @@ export interface TouchOptions {
 }
 
 export interface DiagramOptions {
+  /**
+   * What holds the diagram's host together with what the host page shows over the drawing, such as the
+   * action bar of the selection. A scroll and a pinch on a trackpad over any of it move and zoom the
+   * view, but a scroll over what scrolls itself is left to that. Without it, only those over the drawing
+   * do, and a scroll ends as the view brings such a bar under the pointer (#686).
+   */
+  readonly area?: HTMLElement;
   /** Where a connection may start and end, for drawing one; nowhere without them. */
   readonly connectRules?: ConnectRules;
   /**
@@ -2513,8 +2521,26 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       awaitFrame(lastPlace);
     }
   };
+  /** What a scroll over the drawing, or over what is shown over it, comes to (`area`). */
+  const area = options.area ?? svg;
+  /** Whether an event is over something in the area that scrolls itself, such as a bar with more than fits. */
+  const scrollsItself = ({ target }: Event): boolean => {
+    for (let at = target; at instanceof HTMLElement && at !== area; at = at.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(at);
+      if (
+        (at.scrollWidth > at.clientWidth && /auto|scroll/.test(overflowX)) ||
+        (at.scrollHeight > at.clientHeight && /auto|scroll/.test(overflowY))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
   /** A scroll moves the view or zooms (`wheel.ts`), and neither scrolls the page nor zooms it. */
   const onWheel = (event: WheelEvent) => {
+    if (!zooms(event) && scrollsItself(event)) {
+      return;
+    }
     event.preventDefault();
     presenter.scroll(event, { x: event.clientX, y: event.clientY });
     followView();
@@ -2774,9 +2800,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   listen(host, 'keyup', onKeyUp);
   // At once, at the view that the moves before it left. A listener that is passive could not keep the
   // page from scrolling.
-  listen(svg, 'wheel', onWheel, { passive: false });
-  listen(svg, 'gesturestart', onTrackpadPinch, { passive: false });
-  listen(svg, 'gesturechange', onTrackpadPinch, { passive: false });
+  listen(area, 'wheel', onWheel, { passive: false });
+  listen(area, 'gesturestart', onTrackpadPinch, { passive: false });
+  listen(area, 'gesturechange', onTrackpadPinch, { passive: false });
   // Without `listen`: a move is what waits, and the others only let go of the space bar.
   svg.addEventListener('pointermove', onPointerMove, { signal });
   host.addEventListener('focusout', onFocusOut, { signal });

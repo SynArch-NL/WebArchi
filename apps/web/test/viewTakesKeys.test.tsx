@@ -2,12 +2,13 @@
 
 // A press on a view gives it the focus, in both shells and with every pointer, so that the keys of the
 // view work after it (#686): F2, Delete, the arrows, and the space bar, which the engine hears on the
-// view's element. A key goes to what has the focus here, as in a browser. The focus itself, and the ring
+// view's element. A key goes to what has the focus here, as in a browser. And a scroll goes on over the
+// touch shell's action bar, which moves with the view. The focus itself, and the ring
 // that the view does not get, are in `focusMoves.test.ts`; that a field beside the view applies its text
 // is in `labelEditorEnds.test.tsx`; and what the space bar and a scroll do in a browser is in the GUI flows
-// `views.spec.ts` and `touch-shell.spec.ts`.
+// `views.spec.ts` and `touch-shell-views.spec.ts`.
 
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -133,3 +134,20 @@ describe.each(['touch', 'classic'] as const)(
     });
   },
 );
+
+it('a scroll over the action bar of the touch shell moves the view, which brings the bar along (#686)', async () => {
+  window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
+  switchShell('touch');
+  renderWithProviders(<App />);
+  await waitFor(() => {
+    expect(view().svg.querySelector(`[data-id="${CLIENT}"]`)).not.toBeNull();
+  });
+  await readsSettled();
+  press('mouse');
+  const bar = await screen.findByRole('toolbar', { name: 'Actions of Client' });
+  const before = onClient();
+  expect(fireEvent.wheel(within(bar).getByRole('button', { name: 'Rename' }), { deltaY: 40 })).toBe(
+    false,
+  );
+  expect(onClient()).toEqual({ clientX: before.clientX, clientY: before.clientY - 40 });
+});

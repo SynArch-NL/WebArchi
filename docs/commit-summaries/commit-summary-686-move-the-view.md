@@ -21,7 +21,8 @@ What a finger and a pen do on a screen, the middle button, and the drag of a rea
   - hears the wheel itself, and the events of a trackpad's pinch in Safari on a Mac, and keeps both from the page;
   - moves the view from anywhere with the space bar held, with the hand as the cursor over everything (`showCursor`), and a double click then opens nothing;
   - takes the space bar only when the view itself has the focus, not a control within it, and keeps it from scrolling the page;
-  - brings what a pointer drags along with a scroll, in the next frame (`followView`).
+  - brings what a pointer drags along with a scroll, in the next frame (`followView`);
+  - takes a scroll and a pinch over what the shell shows over the drawing as well (`area`). The action bar of the touch shell moves with the view, so it would come under the pointer and end the scroll. What scrolls itself keeps its scroll, but Ctrl zooms the view there too.
 - **`apps/web/src/focusMoves.ts`**: `focusPressed`, which both `TouchView.tsx` and `ViewEditor.tsx` call at a press on the view. It gives the view the focus and marks it, so that the style of both shells shows no ring for a press. The focus that comes by the keyboard shows it as before. The touch shell only took the focus out of a field until now.
 - **Documents**: ADR-0012 (a section "A scroll", the parts, the writers of the viewport, and the rules with their tests), `docs/touch-shell-plan.md` §2.3 and its tables, `docs/testing.md`, and a row in the index of decisions.
 
@@ -40,16 +41,15 @@ Nothing ported. Archi's help describes the space bar after a click on the view, 
 
 - `viewport-presenter.test.ts`, `frames.test.ts`, `dom.test.ts`, and `one-gesture.test.ts` of the engine: the scroll in both directions, Shift, lines and pages, Ctrl and Cmd, the pinch as Chromium and as Safari tell it, the page kept as it is, an object, a marquee, and a line under a pointer while the view scrolls, and the space bar over an object, a handle, and a connection. The tests of the wheel that zoomed are rewritten for what it does now.
 - `focusMoves.test.ts` and `viewTakesKeys.test.tsx` of the web: a press by a mouse, a finger, and a pen gives the view the focus, a field applies its text, and F2, Delete, and the space bar work then, in both shells.
-- **In a browser, in each shell** (`views.spec.ts` and `touch-shell.spec.ts`, with the same steps in `tests/gui/move-view.ts`): after a click, the space bar and a drag from an object; a scroll in both directions; Ctrl. The objects stay, nothing is written, the page neither scrolls nor zooms, and the ring shows for the keyboard only.
-- **Mutations:** six new ones in `scripts/lib/mutants.mjs`, and five that follow the changed code; the 14 that the change touches are all killed. The flows in the browser and the tests of the web were tried against seven more by hand, and each made at least one of them fail: the touch shell that only leaves a field, the classic shell without the focus, no mark for the press, the browser's own ring, the space bar from an empty spot only, a scroll left to the page, and no scroll at all.
+- **In a browser, in each shell** (`views.spec.ts` and `touch-shell.spec.ts`, with the same steps in `tests/gui/move-view.ts`): after a click, the space bar and a drag from an object; a scroll in both directions, in the touch shell over the action bar too; Ctrl. The objects stay, nothing is written, the page neither scrolls nor zooms, and the ring shows for the keyboard only.
+- **Mutations:** eight new ones in `scripts/lib/mutants.mjs`, and five that follow the changed code; the 16 that the change touches are all killed. The flows in the browser and the tests of the web were tried against seven more by hand, and each made at least one of them fail: the touch shell that only leaves a field, the classic shell without the focus, no mark for the press, the browser's own ring, the space bar from an empty spot only, a scroll left to the page, and no scroll at all.
 
 ## Validation
 
-- `pnpm check`: green, 9,909 tests. After it only the numbers in this summary changed.
-- On the smoke stack with Trilibre `main` at `fd524bf`: 174 of 174 smoke steps, and 146 GUI tests, none failed. They are 21 files: the two with the new flows, and most of those that press or drag on a view. Others that click on a view, such as `live-updates` and `find-replace`, were not run here. The pull request's CI runs the whole suite.
+- `pnpm check`: 9,883 tests passed (4 skipped), and the 32 of the performance suite.
+- On the smoke stack with Trilibre `main` at `fd524bf`: 174 of 174 smoke steps, and 146 GUI tests, none failed. They are 21 files: the two with the new flows, and most of those that press or drag on a view. Others that click on a view, such as `live-updates` and `find-replace`, were not run here. The scroll over the action bar came after that run, with its step in the browser flow. The pull request's CI runs the whole suite.
 - Not run: Firefox and Safari. The pinch in Safari on a Mac is written from descriptions of its events, and was not tried on one.
 
 ## Known limitations
 
-- **A scroll over a control on top of the drawing is not the view's.** In the touch shell the action bar of the selection moves with the view, so a scroll down soon brings it under the pointer, and the next scroll there does nothing until the pointer moves away.
 - A wheel that sends one notch in many small steps zooms further with Ctrl than one that sends it whole.

@@ -222,7 +222,7 @@ A scroll is what the wheel of a mouse does, and two fingers on a trackpad: a bro
 
 - **The page neither scrolls nor zooms by it,** also where the scale is at its limit.
 - **What a pointer drags stays under it.** The view may scroll during a drag of an object, a marquee, or the line of a connection. The next frame then handles the pointer's last place again (`followView`). A finger's move of the view and a pinch of two fingers go on from where they began.
-- **It is the view's over the drawing only.** Over what the shell shows on top of it, such as the action bar of the touch shell, a scroll is the browser's.
+- **It goes on over what the shell shows over the drawing** (`area`), such as the action bar of the touch shell. That bar moves with the view, so it would come under the pointer and end the scroll. What scrolls itself keeps its scroll.
 
 ### What a finger does in each shell
 
@@ -314,7 +314,7 @@ Each rule names tests that fail when it is broken. That was tried for every rule
 | What did not change keeps its node | `dom.test.ts`, "the DOM of the own engine"; `frames.test.ts`, "the handles of the selection" |
 | A pinch sets and shows the viewport as "The pinch" says, and leaves the host's element as it was | `frames.test.ts`, "the moves of a pinch"; `viewport-presenter.test.ts`, "a pinch that shows its viewport as a picture"; `touch.test.ts`, "ends a pinch when the browser takes one of its fingers or a third one away" |
 | A drag of the mouse moves the view with the button, the key, and from the place that "The gestures" names, and with no other | `viewport-presenter.test.ts`, "the mouse"; `dom.test.ts`, "moves its view with the space bar held from an object, its handle, and a connection" |
-| A scroll moves and zooms the view as "A scroll" says, once, and the page not at all | `viewport-presenter.test.ts`, "a scroll" and "a pinch on a trackpad that comes as events of its own" |
+| A scroll moves and zooms the view as "A scroll" says, once, and the page not at all | `viewport-presenter.test.ts`, "a scroll", "a scroll over what the host page shows over the drawing", and "a pinch on a trackpad that comes as events of its own" |
 | What a pointer drags stays under it while the view scrolls | `frames.test.ts`, "a scroll of the view under a pointer" |
 | The host hears of every new viewport on the screen once. When one is set, the grid is first drawn again for its place and its scale, and the handles for its scale | `viewport-presenter.test.ts`, "what the host hears of the viewport" and "what is drawn again for the viewport"; `frames.test.ts`, "keep the grid on the drawing"; `dom.test.ts`, "shows the grid when it is visible" |
 | The lines that a gesture draws are as wide in pixels at every scale, and a press or a drag has to come as many pixels close. The line of a connection is the exception: it is taken within 4 units of the model, or by a finger or pen with large targets within 12 pixels where that is more | `scale.test.ts` |
