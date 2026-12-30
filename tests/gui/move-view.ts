@@ -5,9 +5,11 @@
 //   stays, and nothing is written;
 // - a scroll moves the view by as much as it scrolls, in both directions, and keeps the scale; with Ctrl,
 //   as a trackpad's pinch comes to the page too, it zooms around the pointer. The browser, which would
-//   scroll or zoom the page by it, does neither. Over the touch shell's action bar, which moves with the
-//   view, a scroll goes on;
-// - the click shows no ring around the view, and the keyboard that moves the focus there does.
+//   scroll or zoom the page by it, does neither. Over what moves with the view, the editor of a label and
+//   the touch shell's action bar, a scroll goes on;
+// - a click shows no ring around the view, also one that comes from a field, nor does a menu that is
+//   closed by the mouse; one that is closed by a key does, and so does the keyboard that moves the focus
+//   there.
 
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
@@ -61,6 +63,19 @@ async function recordWheel(page: Page): Promise<void> {
 const pageOf = (page: Page) =>
   page.evaluate(() => [window.scrollX, window.scrollY, window.visualViewport?.scale]);
 
+/** Holds the space bar and drags from the middle of an element: the view moves, by as much. */
+export async function dragsTheViewFrom(page: Page, root: Locator, element: Locator): Promise<void> {
+  const from = await middleOf(element);
+  const shown = await viewportOf(root);
+  await page.mouse.move(from.x, from.y);
+  await page.keyboard.down('Space');
+  await page.mouse.down();
+  await page.mouse.move(from.x + 50, from.y + 30, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Space');
+  await showsAt(root, { x: shown.x + 50, y: shown.y + 30, k: shown.k });
+}
+
 /**
  * Moves and zooms the open view of a model by the mouse. The view shows two elements, `Client`, which
  * the user clicks, and `Insurant`; `selected` finds what the shell shows of the selection of Client, and
@@ -100,15 +115,7 @@ export async function movesTheViewByTheMouse(
 
   // The space bar and a drag from the selected element, and from one that is not selected.
   for (const element of [client, insurant]) {
-    const from = await middleOf(element);
-    const shown = await viewportOf(root);
-    await page.mouse.move(from.x, from.y);
-    await page.keyboard.down('Space');
-    await page.mouse.down();
-    await page.mouse.move(from.x + 50, from.y + 30, { steps: 5 });
-    await page.mouse.up();
-    await page.keyboard.up('Space');
-    await showsAt(root, { x: shown.x + 50, y: shown.y + 30, k: shown.k });
+    await dragsTheViewFrom(page, root, element);
   }
 
   // A scroll over an element, down and to the right: the view goes up and to the left by as much.
@@ -117,21 +124,42 @@ export async function movesTheViewByTheMouse(
   const pointer = await middleOf(insurant);
   await page.mouse.move(pointer.x, pointer.y);
   let shown = await viewportOf(root);
-  await page.mouse.wheel(0, 60);
+  let scrolls = 0;
+  const scroll = async (deltaX: number, deltaY: number) => {
+    await page.mouse.wheel(deltaX, deltaY);
+    scrolls += 1;
+  };
+  await scroll(0, 60);
   await showsAt(root, { ...shown, y: shown.y - 60 });
-  await page.mouse.wheel(45, 0);
+  await scroll(45, 0);
   await showsAt(root, { ...shown, x: shown.x - 45, y: shown.y - 60 });
-  await page.mouse.wheel(-45, -60);
+  await scroll(-45, -60);
   await showsAt(root, shown);
-  if (bar !== undefined) {
-    const over = await middleOf(bar);
+  // Over what moves with the view: the touch shell's bar, and the editor of the label of Client.
+  const goesOnOver = async (what: Locator) => {
+    const over = await middleOf(what);
     await page.mouse.move(over.x, over.y);
-    await page.mouse.wheel(0, 60);
+    await scroll(0, 60);
     await showsAt(root, { ...shown, y: shown.y - 60 });
-    await page.mouse.wheel(0, -60);
+    await scroll(0, -60);
     await showsAt(root, shown);
-    await page.mouse.move(pointer.x, pointer.y);
+  };
+  if (bar !== undefined) {
+    await goesOnOver(bar);
   }
+  const editor = page.getByRole('textbox', { name: 'Label', exact: true });
+  await page.keyboard.press('F2');
+  await expect(editor).toBeFocused();
+  await goesOnOver(editor);
+  // A press beside it ends it unchanged. The view gets the focus from a field then, for which a browser
+  // shows the ring of itself.
+  await insurant.click();
+  await expect(editor).toHaveCount(0);
+  await expect(host).toBeFocused();
+  await expect(host).toHaveCSS('outline-style', 'none');
+  await client.click();
+  await expect(selected).toBeVisible();
+  await page.mouse.move(pointer.x, pointer.y);
 
   // With Ctrl: larger, with the same point of the view under the pointer, and back.
   shown = await viewportOf(root);
@@ -141,7 +169,7 @@ export async function movesTheViewByTheMouse(
   });
   const at = { x: pointer.x - svg.x, y: pointer.y - svg.y };
   await page.keyboard.down('Control');
-  await page.mouse.wheel(0, -100);
+  await scroll(0, -100);
   await expect.poll(async () => (await viewportOf(root)).k / shown.k).toBeGreaterThan(1.1);
   const larger = await viewportOf(root);
   expect(larger.k / shown.k).toBeLessThan(1.25);
@@ -150,12 +178,12 @@ export async function movesTheViewByTheMouse(
     y: at.y - ((at.y - shown.y) / shown.k) * larger.k,
     k: larger.k,
   });
-  await page.mouse.wheel(0, 100);
+  await scroll(0, 100);
   await showsAt(root, shown);
   await page.keyboard.up('Control');
   // The browser got none of these to scroll or zoom the page by.
   const kept = await page.evaluate(() => window.webarchiWheelKept ?? []);
-  expect(kept).toEqual(Array.from({ length: bar === undefined ? 5 : 7 }, () => true));
+  expect(kept).toEqual(Array.from({ length: scrolls }, () => true));
   expect(await pageOf(page)).toEqual(page0);
 
   // Nothing but the view moved.
@@ -167,6 +195,21 @@ export async function movesTheViewByTheMouse(
   expect(written).toEqual([]);
   expect(await stored()).toEqual(before);
 
+  // The menu of a right click gives the view the focus back: without a ring when the mouse closed it,
+  // and with one when a key did.
+  const entry = page.getByRole('menuitem', { name: 'Select Objects of Same Type' });
+  for (const [close, ring] of [
+    [() => entry.click(), 'none'],
+    [() => page.keyboard.press('Escape'), 'solid'],
+  ] as const) {
+    await client.click({ button: 'right' });
+    await expect(entry).toBeVisible();
+    await expect(host).not.toBeFocused();
+    await close();
+    await expect(entry).toHaveCount(0);
+    await expect(host).toBeFocused();
+    await expect(host).toHaveCSS('outline-style', ring);
+  }
   // The keyboard that leaves the view and comes back shows the ring.
   await page.keyboard.press('Shift+Tab');
   await expect(host).not.toBeFocused();

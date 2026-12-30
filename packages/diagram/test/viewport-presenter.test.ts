@@ -454,7 +454,8 @@ describe('the mouse', () => {
     ['an editor', 'the right button and the space bar', EMPTY, false],
     ['a viewer', 'the main button', EMPTY, true],
     ['a viewer', 'the main button', ON_OBJECT, false],
-    ['a viewer', 'the main button and the space bar', ON_OBJECT, false],
+    ['a viewer', 'the main button and the space bar', EMPTY, true],
+    ['a viewer', 'the main button and the space bar', ON_OBJECT, true],
     ['a viewer', 'the middle button', EMPTY, false],
     ['a viewer', 'the right button', EMPTY, false],
   ] as const)('%s drags with %s from %j: the view moves is %s', (who, held, from, moves) => {

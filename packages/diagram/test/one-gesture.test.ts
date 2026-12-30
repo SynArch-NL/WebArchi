@@ -846,6 +846,7 @@ describe('the pointer moves that wait for their frame come first (#317)', () => 
       selection: (diagram) => diagram.selection(),
       targetAt: (diagram) => diagram.targetAt(point(0, 0)),
       pointAt: (diagram) => diagram.pointAt(point(0, 0)),
+      spaceHeld: (diagram) => diagram.spaceHeld(),
       containerAt: (diagram) => diagram.containerAt(point(0, 0)),
       grid: (diagram) => diagram.grid(),
     };

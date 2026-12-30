@@ -64,8 +64,8 @@
 //   and the marquee select, the space bar and the middle button move the view, and a double click
 //   on an object or connection opens it (`onOpen`), also on its label;
 // - with `onSelect`, the diagram is a viewer: a press reports the object or connection under the
-//   pointer to `onSelect`, or nothing for a click on the background, which a drag pans; a double
-//   click opens as above.
+//   pointer to `onSelect`, or nothing for a click on the background, which a drag pans; the space
+//   bar moves the view and a double click opens as above.
 // A double click on the background is reported as in an editable diagram (`onOpenBackground`, in
 // the select mode), for the host to answer.
 // Touch (touch-shell-plan §2.9, `touch.ts`), each part an option of `TouchOptions` that a shell
@@ -407,6 +407,12 @@ export interface Diagram {
   targetAt(client: Point): DiagramTarget | undefined;
   /** A point of the window in the model's coordinates, such as where something was dropped. */
   pointAt(client: Point): Point;
+  /**
+   * Whether the space bar is held, as far as the diagram knows: a press of the main button then moves
+   * the view, and does nothing else. What the host page does with the presses itself, before or beside
+   * the diagram, asks this first (#686).
+   */
+  spaceHeld(): boolean;
   /** The container at a point of the window that takes a dropped object; the view for none. */
   containerAt(client: Point): string | undefined;
   /** Ends a gesture under way without its result. */
@@ -1403,8 +1409,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
 
   /**
    * Whether a press of the mouse moves the view, which the presenter then does: with the space bar
-   * held or by the middle button from anywhere, also from an object or a handle, as in Archi, and
-   * for a viewer from the background. Every other press is that of a gesture.
+   * held or by the middle button from anywhere, also from an object or a handle, as in Archi. In a
+   * viewer the middle button does nothing, and a plain press on the background moves the view as
+   * well. Every other press is that of a gesture.
    */
   const mouseMovesView = (event: MouseEvent): boolean => {
     if (event.button === 1) {
@@ -1413,10 +1420,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if (event.button !== 0) {
       return false;
     }
-    if (!viewer()) {
-      return spaceDown;
-    }
-    return targetAt({ x: event.clientX, y: event.clientY }) === undefined;
+    return (
+      spaceDown || (viewer() && targetAt({ x: event.clientX, y: event.clientY }) === undefined)
+    );
   };
   /** Ends a pinch: the view that it showed is set, and the layer ends. */
   const endPinch = () => {
@@ -1795,7 +1801,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if ((gesture?.kind === 'click' || gesture?.kind === 'background') && follows(gesture, event)) {
       gesture = undefined;
     }
-    if (event.button !== 0 || (spaceDown && !viewer())) {
+    // With the space bar held, the mouse moves the view (`mouseMovesView`), and nothing else begins. A
+    // viewer's finger still moves the view by a gesture of its own, as it does without the key.
+    if (event.button !== 0 || (spaceDown && !(viewer() && event.pointerType === 'touch'))) {
       return;
     }
     // At most one gesture (#317): what another pointer began ends without its result, as the first
@@ -2380,7 +2388,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    */
   const waitingMoves = new Map<number, PointerEvent>();
   let movesFrame: number | undefined;
-  /** The last press or move of any pointer, which says where that pointer is. */
+  /**
+   * The last press or move of any pointer, which says where that pointer is; nothing once it left the
+   * drawing, as a mouse that goes on to a bar over it does, and a finger that is lifted.
+   */
   let lastPlace: PointerEvent | undefined;
   /** Runs a step of a frame; one that fails ends its gesture, and is reported after it. */
   const guarded = (step: () => void) => {
@@ -2510,6 +2521,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       noteWay(event);
     }
     awaitFrame(event);
+  };
+  /** A pointer left the drawing. One that is captured, as in a drag, is taken to be over it. */
+  const onPointerLeave = (event: PointerEvent) => {
+    if (lastPlace?.pointerId === event.pointerId) {
+      lastPlace = undefined;
+    }
   };
   /**
    * The view went on under a pointer that stayed where it was: what lies under it, and what it
@@ -2703,7 +2720,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if (event.button !== 0 || mode === 'create' || mode === 'connect') {
       return;
     }
-    if (spaceDown && !viewer()) {
+    if (spaceDown) {
       return;
     }
     // A finger's or pen's double tap is reported as such, not as its double click as well.
@@ -2803,8 +2820,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   listen(area, 'wheel', onWheel, { passive: false });
   listen(area, 'gesturestart', onTrackpadPinch, { passive: false });
   listen(area, 'gesturechange', onTrackpadPinch, { passive: false });
-  // Without `listen`: a move is what waits, and the others only let go of the space bar.
+  // Without `listen`: a move is what waits, a pointer that left does nothing by itself, and the others
+  // only let go of the space bar.
   svg.addEventListener('pointermove', onPointerMove, { signal });
+  svg.addEventListener('pointerleave', onPointerLeave, { signal });
   host.addEventListener('focusout', onFocusOut, { signal });
   window.addEventListener('blur', onWindowBlur, { signal });
   document.addEventListener('visibilitychange', onVisibilityChange, { signal });
@@ -2838,6 +2857,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     | 'selection'
     | 'targetAt'
     | 'pointAt'
+    | 'spaceHeld'
     | 'containerAt'
     | 'grid'
     | 'destroy'
@@ -2850,6 +2870,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     selection: () => selected,
     targetAt,
     pointAt: modelPoint,
+    spaceHeld: () => spaceDown,
     containerAt: (client) => containerAt(scene, modelPoint(client), new Set()),
     grid: () => gridSettings,
     destroy() {

@@ -533,7 +533,7 @@
 }
 
 /* The view takes the keys; a ring shows it has them only after the keyboard moved there
-   (`focusPressed`). */
+   (`markPressedFocus`). */
 .canvas:focus {
   outline: none;
 }

@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
+import { dragsTheViewFrom } from '../move-view.ts';
 import {
   boxOf,
   deleteModel,
@@ -23,6 +24,7 @@ import {
   rulesRead,
   treeRow,
   viewCanvas,
+  viewRoot,
 } from '../support.ts';
 
 const LAYERED = '4056';
@@ -466,6 +468,9 @@ test('paints the format of one object onto another with the Format Painter', asy
   // A click on Client takes its format: its fill colour, #ff8080.
   await figure(page, LAYERED, 'Client').click({ position: { x: 8, y: 30 } });
   await expect(palette.getByRole('button', { name: 'Format Painter (primed)' })).toBeVisible();
+  // With the space bar held, a drag from another process moves the view, and paints nothing (#686):
+  // else the count below would have it too.
+  await dragsTheViewFrom(page, viewRoot(page, LAYERED), figure(page, LAYERED, 'Accept'));
   // The tool stays in hand: a click on Register, a yellow process, paints it as one command.
   await figure(page, LAYERED, 'Register').click({ position: { x: 8, y: 30 } });
   await expect(page.getByRole('button', { name: 'Undo Format Painter' })).toBeVisible();

@@ -2,11 +2,18 @@
 
 // The rule of the web's moves of the focus that wait (#262): where the focus was, at the body, or
 // where a menu that left gave it back, the move takes place; where the user moved it, it stays. And the
-// focus that a press gives a view, with the mark by which the view gets no ring (#686).
+// focus that a press gives a view, with the mark by which a view gets no ring for a focus that a press
+// brought, whoever gave it (#686).
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { focusIsFree, focusNow, focusPressed, isField } from '../src/focusMoves.ts';
+import {
+  focusIsFree,
+  focusNow,
+  focusPressed,
+  isField,
+  markPressedFocus,
+} from '../src/focusMoves.ts';
 
 /** An element of the page, by its markup, which can take the focus. */
 function element(markup: string): HTMLElement {
@@ -101,31 +108,99 @@ describe('a press on a view (#686)', () => {
     expect(applied).toBe(1);
   });
 
-  it('marks the view for as long as it has the focus, so that it shows no ring', () => {
+  it('takes the ring of a view that had the focus by the keys', () => {
     const view = element('<div tabindex="0">The view</div>');
-    const button = element('<button type="button">New</button>');
-    focusPressed(view);
-    focusPressed(view);
-    expect(view.dataset.focusFromPress).toBe('');
-    button.focus();
-    expect(view.dataset.focusFromPress).toBeUndefined();
-    // By the keys: with a ring.
     view.focus();
     expect(view.dataset.focusFromPress).toBeUndefined();
-    // A press on a view that had the focus by the keys takes the ring away.
     focusPressed(view);
     expect(view.dataset.focusFromPress).toBe('');
   });
+});
 
-  it('keeps the mark while the window has lost the focus, and drops it at the next move', () => {
+describe('the ring of a view, which the mark of a press takes away (#686)', () => {
+  /** A view that is marked by the rule, with a button beside it; the last call ends the rule. */
+  let end: () => void = () => undefined;
+  afterEach(() => {
+    end();
+  });
+  function marked() {
     const view = element('<div tabindex="0">The view</div>');
     const button = element('<button type="button">New</button>');
+    end = markPressedFocus(view);
+    const press = (on: HTMLElement) => {
+      on.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    };
+    const key = (on: HTMLElement) => {
+      on.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    };
+    return { view, button, press, key, isMarked: () => view.dataset.focusFromPress !== undefined };
+  }
+
+  it('is not shown from a press on the view until the focus goes elsewhere', () => {
+    const { view, button, press, key, isMarked } = marked();
+    press(view);
     focusPressed(view);
-    // The window's: the view stays the page's active element.
+    // Another press, and the keys of the view.
+    press(view);
+    focusPressed(view);
+    key(view);
+    expect(isMarked()).toBe(true);
+    button.focus();
+    expect(isMarked()).toBe(false);
+    // By the keys, which moved the focus there last.
+    view.focus();
+    expect(isMarked()).toBe(false);
+  });
+
+  it('is not shown when a script gives the view the focus after a press elsewhere, and is after a key', () => {
+    const { view, button, press, key, isMarked } = marked();
+    // As a menu does, whose entry was chosen with the mouse, and then one by Enter or closed by Escape.
+    button.focus();
+    press(button);
+    view.focus();
+    expect(isMarked()).toBe(true);
+    button.focus();
+    key(button);
+    view.focus();
+    expect(isMarked()).toBe(false);
+  });
+
+  it('is known of a press or a key that goes no further on the page', () => {
+    const { view, button, press, key, isMarked } = marked();
+    const stop = (event: Event) => {
+      event.stopPropagation();
+    };
+    button.addEventListener('pointerdown', stop);
+    button.addEventListener('keydown', stop);
+    button.focus();
+    press(button);
+    view.focus();
+    expect(isMarked()).toBe(true);
+    button.focus();
+    key(button);
+    view.focus();
+    expect(isMarked()).toBe(false);
+  });
+
+  it('comes not back with a window that lost the focus and has it again', () => {
+    const { view, button, press, key, isMarked } = marked();
+    press(view);
+    focusPressed(view);
+    // The keys that go to another window: the view stays the page's active element.
+    key(view);
     view.dispatchEvent(new FocusEvent('blur'));
     expect(document.activeElement).toBe(view);
-    expect(view.dataset.focusFromPress).toBe('');
+    view.dispatchEvent(new FocusEvent('focus'));
+    expect(isMarked()).toBe(true);
     button.focus();
-    expect(view.dataset.focusFromPress).toBeUndefined();
+    expect(isMarked()).toBe(false);
+  });
+
+  it('is left to the browser once the view is gone', () => {
+    const { view, press, isMarked } = marked();
+    end();
+    press(view);
+    view.focus();
+    expect(isMarked()).toBe(false);
   });
 });

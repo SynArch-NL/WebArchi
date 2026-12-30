@@ -77,6 +77,9 @@ const EXCHANGE_TESTS = ['packages/exchange/test'];
 const DIAGRAM = 'packages/diagram/src/dom.ts';
 const VIEWPORT_PRESENTER = 'packages/diagram/src/viewportPresenter.ts';
 const WHEEL = 'packages/diagram/src/wheel.ts';
+/** When the main button moves the view (#686). */
+const MOUSE_MOVES =
+  'spaceDown || (viewer() && targetAt({ x: event.clientX, y: event.clientY }) === undefined)';
 /** The tests of which part of the view the screen shows (#317). */
 const VIEWPORT_TESTS = 'packages/diagram/test/viewport-presenter.test.ts';
 /** The tests of what keeps its size on the screen at every scale of the view (#317). */
@@ -1394,6 +1397,33 @@ export const MUTANTS = [
     packages: DIAGRAM_TESTS,
   },
   {
+    id: 'viewport-scroll-in-pinch',
+    rule: 'The fingers of a pinch that rest are not weighed again by a scroll',
+    file: DIAGRAM,
+    find: "gesture?.kind !== 'pan' && gesture?.kind !== 'pinch') {",
+    replace: "gesture?.kind !== 'pan') {",
+    tests: ['packages/diagram/test/frames.test.ts'],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'viewport-zoom-in-pinch',
+    rule: 'A scroll that zooms while a pinch shows its view starts from the view on the screen',
+    file: VIEWPORT_PRESENTER,
+    find: '    settleShown();\n    setViewport(zoomedAround(',
+    replace: '    setViewport(zoomedAround(',
+    tests: ['packages/diagram/test/frames.test.ts'],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'viewport-gone-pointer',
+    rule: 'What a scroll brings under the place of a pointer that left is nothing to that pointer',
+    file: DIAGRAM,
+    find: '    if (lastPlace?.pointerId === event.pointerId) {\n      lastPlace = undefined;\n    }\n',
+    replace: '',
+    tests: ['packages/diagram/test/frames.test.ts'],
+    packages: DIAGRAM_TESTS,
+  },
+  {
     id: 'viewport-touch-events',
     rule: "The touches of fingers are the engine's, not d3-zoom's",
     file: VIEWPORT_PRESENTER,
@@ -1415,8 +1445,8 @@ export const MUTANTS = [
     id: 'viewport-other-button',
     rule: 'The right button moves no view, whatever else is held',
     file: DIAGRAM,
-    find: '    if (event.button !== 0) {\n      return false;\n    }\n    if (!viewer()) {',
-    replace: '    if (!viewer()) {',
+    find: '    if (event.button !== 0) {\n      return false;\n    }\n    return (\n      spaceDown ||',
+    replace: '    return (\n      spaceDown ||',
     tests: [VIEWPORT_TESTS],
     packages: DIAGRAM_TESTS,
   },
@@ -1424,8 +1454,8 @@ export const MUTANTS = [
     id: 'viewport-viewer-drag',
     rule: 'A drag on the background of a viewer moves its view',
     file: DIAGRAM,
-    find: '    if (!viewer()) {\n      return spaceDown;\n    }\n',
-    replace: '    if (!spaceDown) {\n      return false;\n    }\n',
+    find: MOUSE_MOVES,
+    replace: 'spaceDown',
     tests: [VIEWPORT_TESTS],
     packages: DIAGRAM_TESTS,
   },
@@ -1433,9 +1463,9 @@ export const MUTANTS = [
     id: 'viewport-space-on-object',
     rule: 'With the space bar held, a drag that begins on an object moves the view',
     file: DIAGRAM,
-    find: '      return spaceDown;\n',
+    find: MOUSE_MOVES,
     replace:
-      '      return spaceDown && targetAt({ x: event.clientX, y: event.clientY }) === undefined;\n',
+      '((spaceDown || viewer()) && targetAt({ x: event.clientX, y: event.clientY }) === undefined)',
     tests: [VIEWPORT_TESTS],
     packages: DIAGRAM_TESTS,
   },
@@ -1443,9 +1473,27 @@ export const MUTANTS = [
     id: 'viewport-drag-on-object',
     rule: 'A drag of the main button that begins on an object moves no view of a viewer',
     file: DIAGRAM,
-    find: '    return targetAt({ x: event.clientX, y: event.clientY }) === undefined;',
-    replace: '    return true;',
+    find: MOUSE_MOVES,
+    replace: 'spaceDown || viewer()',
     tests: [VIEWPORT_TESTS],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'viewport-space-press',
+    rule: 'With the space bar held, a press selects nothing, also in a viewer',
+    file: DIAGRAM,
+    find: "(spaceDown && !(viewer() && event.pointerType === 'touch'))",
+    replace: '(spaceDown && !viewer())',
+    tests: ['packages/diagram/test/dom.test.ts'],
+    packages: DIAGRAM_TESTS,
+  },
+  {
+    id: 'viewport-space-double-click',
+    rule: 'With the space bar held, a double click opens nothing',
+    file: DIAGRAM,
+    find: '    if (spaceDown) {\n      return;\n    }\n',
+    replace: '',
+    tests: ['packages/diagram/test/dom.test.ts'],
     packages: DIAGRAM_TESTS,
   },
   {

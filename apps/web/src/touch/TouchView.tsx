@@ -89,7 +89,7 @@ import type { GenerateElement } from '../views/generateView.tsx';
 import { conceptsOf, generateElementsOf, inModelOf } from '../views/viewSelection.ts';
 import { zoomStep } from '../views/zoom.ts';
 import { timed, useViewScene } from '../views/viewScene.ts';
-import { focusIsFree, focusNow, focusPressed } from '../focusMoves.ts';
+import { focusIsFree, focusNow, focusPressed, markPressedFocus } from '../focusMoves.ts';
 import { ActionBar, type ScreenBounds } from './ActionBar.tsx';
 import { AddPicker } from './AddPicker.tsx';
 import { useConnectQuestions } from './connectQuestions.tsx';
@@ -254,7 +254,10 @@ export function TouchView({
   const [sheetTab, setSheetTab] = useState<SheetTab>('details');
   /** The grid and snapping of this browser, as the classic shell keeps them (`views/grid.ts`). */
   const [grid, setGrid] = useState(storedGrid);
-  /** The point of the view pressed last, where a paste goes (PasteAction). */
+  /**
+   * The point of the view pressed last, where a paste goes (PasteAction). A press with the space bar
+   * held is none, as it only moves the view (#686).
+   */
   const lastPress = useRef<Point | undefined>(undefined);
   /** Paste Special's question while it is open, with the answer chosen. */
   const [pasteSpecial, setPasteSpecial] = useState<'reference' | 'duplicate' | undefined>(
@@ -525,6 +528,9 @@ export function TouchView({
     },
     [],
   );
+
+  // The view shows the ring of the focus for the keys only (#686).
+  useEffect(() => (host.current === null ? undefined : markPressedFocus(host.current)), []);
 
   // A stage that changes its size, as a device turned or a window resized, moves what follows the
   // viewport too, without a change of the viewport or a render of its own.
@@ -1411,7 +1417,9 @@ export function TouchView({
             focusPressed(event.currentTarget);
             lastPointer.current = event.pointerType;
             keyedMenu.current = false;
-            lastPress.current = diagram.current?.pointAt({ x: event.clientX, y: event.clientY });
+            if (event.button !== 0 || diagram.current?.spaceHeld() !== true) {
+              lastPress.current = diagram.current?.pointAt({ x: event.clientX, y: event.clientY });
+            }
           }}
           onPointerMove={(event) => {
             pointer.current = { x: event.clientX, y: event.clientY };

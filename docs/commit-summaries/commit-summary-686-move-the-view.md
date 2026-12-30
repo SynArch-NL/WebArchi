@@ -11,7 +11,7 @@ On a laptop without a mouse there was no good way to move a view. In both shells
 - **A scroll moves the view** in both directions, by a wheel or by two fingers on a trackpad, and sideways with Shift. The plain wheel zoomed until now.
 - **With Ctrl or Cmd a scroll zooms around the pointer,** and so does a pinch on a trackpad.
 
-What a finger and a pen do on a screen, the middle button, and the drag of a reader in the touch shell are as they were.
+What a finger and a pen do on a screen, the middle button, and a reader's plain drag in the touch shell are as they were.
 
 ## Changes
 
@@ -32,7 +32,6 @@ Nothing ported. Archi's help describes the space bar after a click on the view, 
 
 ## Choices
 
-- **A reader in the touch shell cannot move the view from an object with the space bar held.** The issue leaves a viewer's drag as it is. A scroll moves it there. A reader in the classic shell can.
 - **A notch with Ctrl zooms by a factor of 1.17.** With Ctrl a browser sends a pinch and a wheel alike. A pinch comes in small steps, which zoom exactly as far as the fingers go; the step of a wheel is cut to 16 pixels, about as far as a notch zoomed until now. With Cmd the wheel zooms as the plain wheel did.
 - **A scroll during a drag** of an object, a marquee, or a connection's line keeps what is dragged under the pointer. A press that did not move yet moves nothing.
 - **A scroll has no limits,** as a drag of the view has none. A line counts as 25 pixels, as d3-zoom takes it.
@@ -42,7 +41,7 @@ Nothing ported. Archi's help describes the space bar after a click on the view, 
 - `viewport-presenter.test.ts`, `frames.test.ts`, `dom.test.ts`, and `one-gesture.test.ts` of the engine: the scroll in both directions, Shift, lines and pages, Ctrl and Cmd, the pinch as Chromium and as Safari tell it, the page kept as it is, an object, a marquee, and a line under a pointer while the view scrolls, and the space bar over an object, a handle, and a connection. The tests of the wheel that zoomed are rewritten for what it does now.
 - `focusMoves.test.ts` and `viewTakesKeys.test.tsx` of the web: a press by a mouse, a finger, and a pen gives the view the focus, a field applies its text, and F2, Delete, and the space bar work then, in both shells.
 - **In a browser, in each shell** (`views.spec.ts` and `touch-shell.spec.ts`, with the same steps in `tests/gui/move-view.ts`): after a click, the space bar and a drag from an object; a scroll in both directions, in the touch shell over the action bar too; Ctrl. The objects stay, nothing is written, the page neither scrolls nor zooms, and the ring shows for the keyboard only.
-- **Mutations:** eight new ones in `scripts/lib/mutants.mjs`, and five that follow the changed code; the 16 that the change touches are all killed. The flows in the browser and the tests of the web were tried against seven more by hand, and each made at least one of them fail: the touch shell that only leaves a field, the classic shell without the focus, no mark for the press, the browser's own ring, the space bar from an empty spot only, a scroll left to the page, and no scroll at all.
+- **Mutations:** eight new ones in `scripts/lib/mutants.mjs`, four that follow the changed code, and two of which only the rule is worded anew; these 14 are all killed. `viewport-wheel` ("The wheel zooms") is gone, as the code that it changed is. The flows in the browser and the tests of the web were tried against seven more by hand, and each made at least one of them fail: the touch shell that only leaves a field, the classic shell without the focus, no mark for the press, the browser's own ring, the space bar from an empty spot only, a scroll left to the page, and no scroll at all.
 
 ## Validation
 

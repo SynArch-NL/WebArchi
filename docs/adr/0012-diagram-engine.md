@@ -119,7 +119,7 @@ The host hears of a changed scene once, when the gesture ends (`onChange`), with
 
 **Whatever else the engine is told, it handles the waiting moves first.** So a release ends a gesture where the last move took it, and a zoom starts from where the moves left the viewport. This holds by the way that things come in:
 
-- **Events of the browser** are registered with `listen`, which handles the waiting moves before each. The exceptions are the move itself, and three events that only let go of the space bar: the focus leaves the diagram, the window loses it, or the tab is hidden.
+- **Events of the browser** are registered with `listen`, which handles the waiting moves before each. The exceptions are the move itself; a pointer that leaves the drawing, of which the engine only forgets the place; and three events that only let go of the space bar: the focus leaves the diagram, the window loses it, or the tab is hidden.
 - **Calls of the host** that change the diagram pass through `eachAfter`, which does the same. A call that only reads takes the diagram as the last frame left it, and `destroy`, which removes the diagram, drops the waiting moves. A new call has to be put with the reads or with the changes, or the type check refuses it.
 
 Two things come another way:
@@ -159,7 +159,7 @@ At any moment the engine has one value of each of these. They are separate from 
 | **What the user may do** (`readOnly`, `frozen`) | one of the four below |
 | **The gesture** (`gesture`) | none, or one of the next section |
 | **The arrow keys** (`nudgeBase`) | at rest, or moves that wait. They are reported as one change once the keys rest for 400 ms |
-| **The space bar** (`spaceDown`) | up, or held. A press then begins no gesture, a double click opens nothing, and the main button of the mouse moves the view from anywhere. In a viewer it changes only the cursor. The diagram hears the space bar while the host's element has the focus, which both shells give it at a press on the view |
+| **The space bar** (`spaceDown`) | up, or held. A press then begins no gesture, a double click opens nothing, and the main button of the mouse moves the view from anywhere. A finger's own move of the view in a viewer goes on as without it. The diagram hears the space bar while the host's element has the focus, which both shells give it at a press on the view. A shell that answers a press itself asks for it first (`spaceHeld`): then the Format Painter paints nothing, and the press is not where a paste goes |
 | **A scene that waits** (`heldScene`) | none, or the last scene that the host gave while a gesture or the arrow keys changed the scene |
 | **The fingers** (`touches`, `touchSpent`) | which are down, and whether they are spent: the fingers of a pinch start nothing else until all are lifted |
 | **The press of a finger or pen** (`press`, `longPress`, `longPressed`) | it can still be a tap; it can still be a long press; its long press was reported, and the rest of it does nothing |
@@ -207,7 +207,7 @@ One variable, `gesture`, is empty or holds one gesture with everything that the 
 
 **Two movements stand outside the table:** a drag of the mouse that moves the view, and a scroll. Both change the viewport only, so they can go on beside a gesture.
 
-**The drag** is one with the middle button, or with the main button while the space bar is held. It begins anywhere, also on an object, a connection, or a handle. In a viewer it is every drag of the main button from an empty spot, and the middle button does nothing. d3-zoom follows the mouse for it.
+**The drag** is one with the middle button, or with the main button while the space bar is held. It begins anywhere, also on an object, a connection, or a handle. In a viewer a drag of the main button from an empty spot moves the view without the space bar too, and the middle button does nothing. d3-zoom follows the mouse for it.
 
 ### A scroll
 
@@ -221,8 +221,8 @@ A scroll is what the wheel of a mouse does, and two fingers on a trackpad: a bro
 | A pinch on a trackpad | It zooms as far as the fingers go. Most browsers tell of a pinch as a scroll with Ctrl. Safari on a Mac has events of its own for it (`gesturestart`, `gesturechange`) |
 
 - **The page neither scrolls nor zooms by it,** also where the scale is at its limit.
-- **What a pointer drags stays under it.** The view may scroll during a drag of an object, a marquee, or the line of a connection. The next frame then handles the pointer's last place again (`followView`). A finger's move of the view and a pinch of two fingers go on from where they began.
-- **It goes on over what the shell shows over the drawing** (`area`), such as the action bar of the touch shell. That bar moves with the view, so it would come under the pointer and end the scroll. What scrolls itself keeps its scroll.
+- **What a pointer drags stays under it.** The view may scroll during a drag of an object, a marquee, or the line of a connection. The next frame then handles the pointer's last place again (`followView`), and shows the cursor of what came to lie there. A pointer that left the drawing has no place any more. A finger's move of the view and a pinch of two fingers go on from where they began.
+- **It goes on over what the shell shows over the drawing** (`area`): the editor of a label in both shells, and the action bar of the touch shell. They move with the view, so they would come under the pointer and end the scroll. What scrolls itself keeps its scroll. The palette of the classic shell lies beside the drawing, and is not part of it.
 
 ### What a finger does in each shell
 
@@ -304,7 +304,7 @@ Each rule names tests that fail when it is broken. That was tried for every rule
 | A click whose release never came is forgotten at the next press of its pointer | `one-gesture.test.ts`, "without its release" |
 | An end without a result leaves nothing but the selection, and the viewport where the gesture took it: no change, no feedback, no cursor, no tap, and nothing for the moves and the release that follow | `one-gesture.test.ts`, "leaves nothing of a gesture": each gesture with each call of the host and with the loss of its pointer, and a long press; `dom.test.ts`, "without its result when the capture is lost" |
 | A gesture is one pointer's, and another pointer's press ends it | `one-gesture.test.ts`, "a gesture and another pointer" |
-| The waiting moves come before every other event that the engine listens to, but the three that only let go of the space bar, and before every call that changes the diagram | `one-gesture.test.ts`, "the pointer moves that wait for their frame come first" |
+| The waiting moves come before every other event that the engine listens to, but a pointer that leaves the drawing and the three that only let go of the space bar, and before every call that changes the diagram | `one-gesture.test.ts`, "the pointer moves that wait for their frame come first" |
 | A change is reported once, against the scene that the host knows, and a press that changed nothing reports none | `dom.test.ts`, "lets a drag go on with the scene it started on" and "reports nothing for a click on a resize handle"; `one-gesture.test.ts`, "starts a drag from the scene without what the drag of another pointer showed" |
 | A scene from the host waits while a gesture or the arrow keys change the scene, `onGesture` says so, and an older scene never takes the place of a newer one | `dom.test.ts`, "a scene from outside during a gesture", "reports when a gesture that can change the scene begins and ends", and "holds the scene and the gesture through a cancel, a freeze, or a change of mode" |
 | The arrow keys move nothing during a gesture that changes the scene | `dom.test.ts`, "takes no move by the keys during" |
@@ -313,14 +313,15 @@ Each rule names tests that fail when it is broken. That was tried for every rule
 | A frame takes all moves together, and the same place builds no new scene | `frames.test.ts`, "the pointer moves of a drag" and "the same snapped place" |
 | What did not change keeps its node | `dom.test.ts`, "the DOM of the own engine"; `frames.test.ts`, "the handles of the selection" |
 | A pinch sets and shows the viewport as "The pinch" says, and leaves the host's element as it was | `frames.test.ts`, "the moves of a pinch"; `viewport-presenter.test.ts`, "a pinch that shows its viewport as a picture"; `touch.test.ts`, "ends a pinch when the browser takes one of its fingers or a third one away" |
-| A drag of the mouse moves the view with the button, the key, and from the place that "The gestures" names, and with no other | `viewport-presenter.test.ts`, "the mouse"; `dom.test.ts`, "moves its view with the space bar held from an object, its handle, and a connection" |
+| A drag of the mouse moves the view with the button, the key, and from the place that "The gestures" names, and with no other | `viewport-presenter.test.ts`, "the mouse"; `dom.test.ts`, "moves its view with the space bar held from an object, its handle, and a connection" and "leaves a finger's drag of a viewer as it is with the space bar held" |
+| With the space bar held, a press and a double click do nothing else, also in what a shell does with them itself | `dom.test.ts`, "never zooms on a double click with the space bar held either, and opens nothing" and "tells the host page whether the space bar is held"; `apps/web/test/viewTakesKeys.test.tsx`, "the Format Painter of the classic shell and a press that moves the view" and "says where a paste goes, but not with the space bar held" |
 | A scroll moves and zooms the view as "A scroll" says, once, and the page not at all | `viewport-presenter.test.ts`, "a scroll", "a scroll over what the host page shows over the drawing", and "a pinch on a trackpad that comes as events of its own" |
-| What a pointer drags stays under it while the view scrolls | `frames.test.ts`, "a scroll of the view under a pointer" |
+| What a pointer drags stays under it while the view scrolls, and a pointer that is gone has no place | `frames.test.ts`, "a scroll of the view under a pointer" |
 | The host hears of every new viewport on the screen once. When one is set, the grid is first drawn again for its place and its scale, and the handles for its scale | `viewport-presenter.test.ts`, "what the host hears of the viewport" and "what is drawn again for the viewport"; `frames.test.ts`, "keep the grid on the drawing"; `dom.test.ts`, "shows the grid when it is visible" |
 | The lines that a gesture draws are as wide in pixels at every scale, and a press or a drag has to come as many pixels close. The line of a connection is the exception: it is taken within 4 units of the model, or by a finger or pen with large targets within 12 pixels where that is more | `scale.test.ts` |
 | Of handles that overlap, a press takes the nearest, and the cursor shows which | `touch.test.ts`, "the nearest handle" |
 | A move that fails ends its gesture, and its error is reported | `frames.test.ts`, "ends a gesture whose move fails without its result" and "reports a move that fails" |
-| `destroy` leaves no listener, no wait, and no element | `dom.test.ts`, "its host no longer once it is destroyed" and "reports the moves by the keys when it is destroyed"; `touch.test.ts`, "forgets the long press of a finger that is gone, or of a diagram that is"; `frames.test.ts`, "end with the host as it was when" and "drops the waiting moves when it is destroyed"; `viewport-presenter.test.ts`, "change nothing of a diagram that is destroyed" |
+| `destroy` leaves no listener, no wait, and no element | `dom.test.ts`, "its host no longer once it is destroyed" and "reports the moves by the keys when it is destroyed"; `touch.test.ts`, "forgets the long press of a finger that is gone, or of a diagram that is"; `frames.test.ts`, "end with the host as it was when" and "drops the waiting moves when it is destroyed"; `viewport-presenter.test.ts`, "changes nothing of a diagram that is destroyed, nor does a scroll or a trackpad" |
 | Two diagrams on one page do not mix up their parts: the names by which a drawing refers to a part of itself (SVG IDs) are its own | `dom.test.ts`, "the SVG IDs of a diagram" |
 
 What a figure and a view look like is not the engine's. The notation draws them, and its frozen drawings guard them ([testing.md](../testing.md)).

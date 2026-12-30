@@ -521,11 +521,21 @@ describe('the moves of a pinch (#267)', () => {
     scroll(diagram, 30, 40);
     expect(root?.getAttribute('transform')).toBe('translate(-780,-540) scale(2)');
     expect(stage.style.transform).toBe('');
-    // The fingers are the pinch's: nothing takes the view back to them before they move.
+    // The fingers are the pinch's: nothing takes the view back to them before they move, neither the
+    // view that is set nor the picture of one.
     frame();
     expect(root?.getAttribute('transform')).toBe('translate(-780,-540) scale(2)');
-    fire(diagram, 'pointercancel', 650, 500, 'touch', 1);
-    fire(diagram, 'pointercancel', 850, 500, 'touch', 2);
+    expect(stage.style.transform).toBe('');
+    // With Cmd it zooms from the view that the pinch shows, whose scale is 3 by now, and not from the
+    // one that was set before.
+    spread(diagram, 150);
+    expect(stage.style.transform).not.toBe('');
+    expect(diagram.viewport().k).toBe(3);
+    scroll(diagram, 0, 500, [0, 0], true);
+    expect(diagram.viewport().k).toBe(1.5);
+    expect(stage.style.transform).toBe('');
+    fire(diagram, 'pointercancel', 600, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 900, 500, 'touch', 2);
     expect(host.style.overflow).toBe('');
   });
 
@@ -903,6 +913,35 @@ describe('a scroll of the view under a pointer (#686)', () => {
     const { diagram } = mount();
     scroll(diagram, 30, 40);
     expect(frames).toEqual([]);
+  });
+
+  it.each([
+    ['a mouse that left the drawing', 'mouse', ['pointerleave']],
+    ['a finger that was lifted', 'touch', ['pointerup', 'pointerleave']],
+  ])('does not go by the last place of %s', (_who, pointerType, gone) => {
+    const { diagram } = mount();
+    diagram.select(['s']);
+    fire(diagram, 'pointermove', 620, 455, pointerType);
+    frame();
+    for (const type of gone) {
+      fire(diagram, type, 620, 455, pointerType);
+    }
+    // The south-east handle of s comes to lie there, as in the test above, but no pointer is there.
+    scroll(diagram, 0, -100);
+    frame();
+    expect(diagram.svg.style.cursor).toBe('');
+  });
+
+  it('goes by the last place of a pointer when another one is gone', () => {
+    const { diagram } = mount();
+    diagram.select(['s']);
+    fire(diagram, 'pointermove', 100, 500, 'touch', 2);
+    fire(diagram, 'pointermove', 620, 455);
+    fire(diagram, 'pointerleave', 100, 500, 'touch', 2);
+    frame();
+    scroll(diagram, 0, -100);
+    frame();
+    expect(diagram.svg.style.cursor).toBe('nwse-resize');
   });
 });
 
