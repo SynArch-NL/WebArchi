@@ -666,12 +666,14 @@ export function storedView(): StoredView {
         },
       });
     }),
-    // The versions of the concepts, which a delete in the model tree expects.
+    // The versions and the names of the concepts and the view, which an edit in the model tree expects.
     http.get('*/api/models/:modelId/versions', ({ request }) =>
       HttpResponse.json({
-        items: new URL(request.url).searchParams
-          .getAll('ids')
-          .map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+        items: new URL(request.url).searchParams.getAll('ids').map((id) => ({
+          target: { kind: id === LAYERED ? 'view' : 'concept', id },
+          version: `v-${id}`,
+          name: [...read.concepts, read.view].find((each) => each.id === id)?.name ?? '',
+        })),
         missing: [],
       }),
     ),

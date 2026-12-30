@@ -42,6 +42,7 @@ import {
   modelQuery,
   queryKeys,
   readQuery,
+  readStartOf,
   treeQuery,
   useModel,
 } from '../../api/queries.ts';
@@ -96,6 +97,8 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
   const drag = useTreeDrag(useMove({ modelId }));
   const viewsFolderOpened = useRef(false);
   const read = useRef(new Map<string, TreeItem>());
+  /** When the read began that gave each row, in the order of events, for a rename of it (#677). */
+  const readFrom = useRef(new Map<string, number | undefined>());
   const wasExpanded = useRef<readonly string[]>(expandedItems);
   /** The rows of the last answer about the root and each folder, which stay when a read fails. */
   const answers = useRef(new Map<string, Row[]>());
@@ -114,13 +117,23 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
       ? readQuery(client, { ...treeQuery(modelId), staleTime: FRESH_FOR_MS })
       : readQuery(client, { ...folderQuery(modelId, itemId), staleTime: FRESH_FOR_MS });
 
+  /** When the read began that gave what the cache holds of a query. */
+  const startOf = (queryKey: readonly unknown[]) =>
+    readStartOf(queryKey, client.getQueryState(queryKey)?.dataUpdatedAt ?? 0);
+
   const rowsOf = async (itemId: string): Promise<Row[]> => {
     if (itemId === ROOT_ITEM) {
-      return [{ id: MODEL_ITEM, data: await model() }];
+      const data = await model();
+      readFrom.current.set(MODEL_ITEM, startOf(queryKeys.model(modelId)));
+      return [{ id: MODEL_ITEM, data }];
     }
     const { items } = await readFolder(itemId);
+    const began = startOf(
+      itemId === MODEL_ITEM ? queryKeys.tree(modelId) : queryKeys.folder(modelId, itemId),
+    );
     for (const item of items) {
       read.current.set(item.id, item);
+      readFrom.current.set(item.id, began);
     }
     if (itemId === MODEL_ITEM && !viewsFolderOpened.current) {
       viewsFolderOpened.current = true;
@@ -313,6 +326,7 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
         tree={tree}
         virtualizer={virtualizer}
         treeState={treeState}
+        readFrom={(id) => readFrom.current.get(id)}
         failed={failed}
         openItems={open}
         {...(created ? { initialRename: MODEL_ITEM } : {})}

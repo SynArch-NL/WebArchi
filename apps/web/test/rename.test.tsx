@@ -46,7 +46,11 @@ function editingRoutes(options: { missing?: readonly string[] } = {}) {
       return HttpResponse.json({
         items: ids
           .filter((id) => !missing.has(id))
-          .map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+          .map((id) => ({
+            target: { kind: 'concept', id },
+            version: `v-${id}`,
+            name: fixtures.concepts[id]?.name ?? '',
+          })),
         missing: ids.filter((id) => missing.has(id)),
       });
     }),

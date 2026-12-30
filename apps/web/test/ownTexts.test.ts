@@ -1,6 +1,7 @@
 // The texts that the user's own edits give, until what is read shows them (#663). What an editor makes
 // of them is in `labelEditorEnds.test.tsx`.
 
+import type { Operation } from '@webarchi/app-api-client';
 import { describe, expect, it } from 'vitest';
 
 import { OwnTexts } from '../src/editing/ownTexts.ts';
@@ -181,5 +182,69 @@ describe('the texts of the own edits', () => {
     expect(texts.stored(CLIENT, 4)).toBe('Customer');
     texts.made(step, 7);
     expect(texts.stored(CLIENT, 4)).toBe('Client');
+  });
+
+  describe('can be what a read holds that a row does not show (#677)', () => {
+    /** Whether a read that began then can have the name by the own edits, where a row was read before all. */
+    const own = (texts: OwnTexts, name: string, read: number, shown: number | undefined = 1) =>
+      texts.mayHaveGiven({ ...CLIENT, text: name }, shown, read);
+    /** Edits that were answered at 5, 7, and so on, with what the app-api names as changed. */
+    const made = (...operations: Operation[]) => {
+      const texts = new OwnTexts();
+      operations.forEach((operation, index) => {
+        const edit = {};
+        texts.placed(edit, undefined);
+        texts.sent(edit, operation);
+        texts.made(edit, 5 + 2 * index, [CLIENT]);
+      });
+      return texts;
+    };
+    const IMPORTS: readonly Operation[] = [
+      { type: 'importCsv', elements: 'its names' },
+      { type: 'importModel', file: 'its bytes', update: true, updateAll: true },
+    ];
+
+    it('when the read held the last one, or one that was answered since', () => {
+      const texts = made(rename('Buyer'), rename('Customer'), write('Noted'));
+      texts.forget();
+      expect(['Buyer', 'Customer', 'Theirs'].map((name) => own(texts, name, 8))).toEqual([
+        false,
+        true,
+        false,
+      ]);
+      expect(own(texts, 'Buyer', 6)).toBe(true);
+      expect(own(texts, 'Customer', 6)).toBe(true);
+      expect(own(texts, 'Customer', 2)).toBe(true);
+      expect(own(texts, 'Theirs', 2)).toBe(false);
+    });
+
+    it('but not one that the row was read after', () => {
+      const texts = made(rename('Buyer'), rename('Customer'));
+      expect(own(texts, 'Customer', 9, 6)).toBe(true);
+      expect(own(texts, 'Customer', 9, 8)).toBe(false);
+      // The start of a read that nothing keeps counts as before every edit.
+      expect(texts.mayHaveGiven({ ...CLIENT, text: 'Customer' }, undefined, 9)).toBe(true);
+    });
+
+    it.each(IMPORTS)(
+      'whatever its name, for what an $type changed, until it is told',
+      (imports) => {
+        const texts = made(imports);
+        expect(own(texts, 'Of the file', 6)).toBe(true);
+        expect(own(texts, 'Of the file', 7, 6)).toBe(false);
+        const other = { ...CLIENT, target: { kind: 'concept', id: 'insurant' } } as const;
+        expect(texts.mayHaveGiven(other, 1, 6)).toBe(false);
+        expect(own(made(imports, rename('Buyer')), 'Of the file', 8)).toBe(false);
+        expect(own(made(imports, rename('Buyer')), 'Of the file', 6)).toBe(true);
+        expect(own(made(write('Noted')), 'Theirs', 6)).toBe(false);
+      },
+    );
+
+    it('whatever its name, when an answer was lost since the row was read', () => {
+      const texts = made(rename('Buyer'));
+      texts.lost(9);
+      expect(own(texts, 'Of the lost edit', 10)).toBe(true);
+      expect(own(texts, 'Of the lost edit', 11, 10)).toBe(false);
+    });
   });
 });

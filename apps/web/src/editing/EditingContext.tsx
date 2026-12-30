@@ -245,7 +245,7 @@ export interface EditingActions {
   /** Whether the user may edit the model now, and not only as the last render found. */
   readonly mayEdit: () => boolean;
   /** The texts that the own edits give and that what is read may not show yet. */
-  readonly ownTexts: Pick<OwnTexts, 'of' | 'stored'>;
+  readonly ownTexts: Pick<OwnTexts, 'of' | 'stored' | 'mayHaveGiven'>;
   /**
    * Checks an edit with the app-api's dry run before it runs, as a question that asks first needs
    * (the views that a reconnect changes, what a delete takes along): once the edits before it are
@@ -1114,7 +1114,7 @@ export function EditingProvider({
         const result = await applyOperation(modelId, sent);
         const answeredAt = nextEventSequence();
         modelEdits.answered(answeredAt);
-        ownTexts.made(gives, answeredAt);
+        ownTexts.made(gives, answeredAt, result.versions);
         if (group !== undefined) {
           answered.current.set(group, answeredAt);
         }
@@ -1139,8 +1139,11 @@ export function EditingProvider({
         const answeredAt = nextEventSequence();
         modelEdits.answered(answeredAt);
         // One whose outcome is not known may have been stored, as the reads take it (`HistorySteps`).
-        if (step !== 'run' && outcomeUnknown(error)) {
-          ownTexts.made(gives, answeredAt);
+        if (outcomeUnknown(error)) {
+          ownTexts.lost(answeredAt);
+          if (step !== 'run') {
+            ownTexts.made(gives, answeredAt);
+          }
         }
         if (group !== undefined) {
           answered.current.set(group, answeredAt);

@@ -17,7 +17,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { panelReads } from '../../api/panelReads.ts';
-import { searchQuery, useModel } from '../../api/queries.ts';
+import { queryKeys, readStartOf, searchQuery, useModel } from '../../api/queries.ts';
 import { KeptContent, NotReadAgain } from '../../KeptContent.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import {
@@ -120,7 +120,16 @@ export function FilteredTree({
         </p>
       ) : null}
       <KeptContent unanswered={unanswered}>
-        <FilteredRows key={query} nodes={nodes} {...(onSelect === undefined ? {} : { onSelect })} />
+        <FilteredRows
+          key={query}
+          nodes={nodes}
+          readFrom={(id) =>
+            id === MODEL_ITEM
+              ? readStartOf(queryKeys.model(modelId), model.dataUpdatedAt)
+              : readStartOf(queryKeys.search(modelId, query), search.dataUpdatedAt)
+          }
+          {...(onSelect === undefined ? {} : { onSelect })}
+        />
       </KeptContent>
     </>
   );
@@ -128,9 +137,12 @@ export function FilteredTree({
 
 function FilteredRows({
   nodes,
+  readFrom,
   onSelect,
 }: {
   nodes: ReturnType<typeof filteredTree>;
+  /** When the read began that gave a row, by its ID. */
+  readFrom: (id: string) => number | undefined;
   onSelect?: (node: SearchNode) => void;
 }) {
   const { modelId, selected } = useWorkbench();
@@ -204,6 +216,7 @@ function FilteredRows({
         tree={tree}
         virtualizer={virtualizer}
         treeState={treeState}
+        readFrom={readFrom}
         matched={matched}
         openItems={open}
       />
