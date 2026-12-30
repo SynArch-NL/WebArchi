@@ -1,6 +1,6 @@
 // The parts of `pnpm lint` (scripts/lib/lint-parts.mjs, #671) together lint what `eslint .` does.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -18,7 +18,7 @@ describe('the parts of the lint', () => {
   });
 
   it('are more than one process, of which none reads the whole workspace', () => {
-    // One process for everything held 3.9 GB of the 4.2 GB that Node gives it (docs/testing.md).
+    // One process for everything held 3,900 of the 4,288 MiB that Node gives it (docs/testing.md).
     expect(lintParts()).toEqual([
       ['apps/web'],
       ['apps', '--ignore-pattern', 'apps/web/'],
@@ -31,7 +31,8 @@ describe('the parts of the lint', () => {
     ]);
   });
 
-  it('lint each file that ESLint reads once', async () => {
+  // It asks ESLint of every file: some seconds, and more on a busy machine.
+  it('lint each file that ESLint reads once', { timeout: 30_000 }, async () => {
     const files = execFileSync(
       'git',
       ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
@@ -67,5 +68,65 @@ describe('the parts of the lint', () => {
     }
     expect(differing).toEqual([]);
     expect(linted).toBeGreaterThan(500);
+  });
+});
+
+describe('pnpm lint', () => {
+  /** What stands in for ESLint: it tells its arguments, and ends as `ENDS` says for its folder. */
+  const inPlaceOfEslint = () => {
+    if (process.argv[1]?.endsWith('eslint.js') === true) {
+      const [folder = '', ...options] = process.argv.slice(2);
+      console.log(JSON.stringify([folder, ...options]));
+      const end = JSON.parse(process.env['ENDS'] ?? '{}')[folder];
+      if (typeof end === 'string') {
+        process.kill(process.pid, end);
+      }
+      process.exit(end ?? 0);
+    }
+  };
+  /**
+   * Runs the script with the ends of the parts, by their folder: an exit code, or a signal.
+   * @param {Readonly<Record<string, number | NodeJS.Signals>>} ends
+   * @param {readonly string[]} options
+   */
+  const lint = (ends, ...options) => {
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/lint.mjs'), ...options],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          ENDS: JSON.stringify(ends),
+          NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(`(${String(inPlaceOfEslint)})()`)}`,
+        },
+      },
+    );
+    const parts = stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    return { status, parts, stderr };
+  };
+
+  it('starts ESLint for every part, with the options that it was given', () => {
+    const { status, parts, stderr } = lint({}, '--fix', '--quiet');
+    expect(parts).toEqual(lintParts().map((part) => [...part, '--fix', '--quiet']));
+    expect([status, stderr]).toEqual([0, '']);
+  });
+
+  it.each(lintParts().map(([folder = '']) => folder))(
+    'fails when the part %s does, once all parts were linted',
+    (folder) => {
+      const { status, parts, stderr } = lint({ [folder]: 2 });
+      expect(parts).toEqual(lintParts());
+      expect([status, stderr]).toEqual([1, '']);
+    },
+  );
+
+  it('fails when a part was killed, and says which', () => {
+    const { status, parts, stderr } = lint({ packages: 'SIGKILL' });
+    expect(parts).toEqual(lintParts());
+    expect([status, stderr]).toEqual([1, 'pnpm lint: packages was not linted: SIGKILL.\n']);
   });
 });

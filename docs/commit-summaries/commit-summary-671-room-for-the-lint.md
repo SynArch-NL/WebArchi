@@ -4,7 +4,7 @@ Closes #671.
 
 ## Scope
 
-`pnpm lint` read the types of the whole workspace in one process of ESLint, which held 3.9 GiB of the 4.2 GiB that Node gave it, so that an unrelated change could end it with "JavaScript heap out of memory". It now lints in four parts, one after another, each in a process of its own. The rules and the files are the same, and it takes about as long.
+`pnpm lint` read the types of the whole workspace in one process of ESLint, which held 3.8 GiB of the 4.2 GiB that Node gave it, so that an unrelated change could end it with "JavaScript heap out of memory". It now lints in four parts, one after another, each in a process of its own. The rules and the files are the same, and it takes about as long.
 
 ## Main changes
 
@@ -48,5 +48,5 @@ Measured with Node 24.22, whose limit was 4,288 MiB, on a machine that other wor
 
 ## Known limitations and follow-up
 
-- `pnpm exec eslint . --prune-suppressions`, which `AGENTS.md` names, works, but still reads everything in one process and has no more room than before. `pnpm lint --prune-suppressions` does the same with the room.
+- `pnpm exec eslint . --prune-suppressions`, which `AGENTS.md` names, works, but still reads everything in one process and has no more room than before. `pnpm lint --prune-suppressions` does the same with the room (issue #688).
 - The web app is the largest part. It passes with 1,728 MiB and keeps growing; a folder more in the list divides it when that is needed.
