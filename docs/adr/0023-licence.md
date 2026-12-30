@@ -50,12 +50,13 @@ How the dependencies fit. MIT, ISC, the BSD licences, 0BSD, MIT-0, PSF-2.0, and 
 
 - `LICENSE` holds the licence's text as the Free Software Foundation publishes it, unchanged.
 - The packages stay `private`: none is published to a registry, so the field records the licence and publishes nothing.
-- **What an installation passes on of its dependencies** (the owner, 2026-12-29, issue #312: recorded as it works now):
+- **What an installation passes on with its dependencies** (issues #312 and #666):
   - `THIRD_PARTY_NOTICES.md` names what this repository copies or derives, not the packages that it installs, whose licences are those under Context.
-  - The bundle that the browser gets holds the code of the web's packages, without their licence texts or copyright notices. elkjs is not in it: only the app-api uses it.
+  - The bundle that the browser gets holds the code of the web's packages. The web's build writes `licences/packages.txt` beside it: every package whose code is in the bundle, the helpers of the build tools among them, with its version, its licence, and the licence texts and notices that it ships. elkjs is not in it: only the app-api uses it.
+  - A package that ships no licence text has one in `apps/web/licences/listed.ts`, read at its source, which the file names. The build stops at a package without a text, and at a listed text that is not needed or no longer fits the licence that the package declares. The same file lists the notices of code that a package copied from another project and does not name itself; the build cannot see such code, so it is looked for by hand when a package comes in.
+  - The web serves that file, `LICENSE`, and `THIRD_PARTY_NOTICES.md` under `/licences/`, as the bundle and the icons also hold what the notices name. No page loads them; the interface links them where it offers the source ([#524](https://github.com/SynArch-NL/WebArchi/issues/524)).
   - The app-api's image holds its packages as they were published, each with the licence file that it ships, elkjs's among them; a few ship none.
-  - No image holds `LICENSE` or `THIRD_PARTY_NOTICES.md`. The images are built on the host that runs them, and none is published to a registry.
-  - Bringing the licence texts into the bundle and these two files into the images is [#666](https://github.com/SynArch-NL/WebArchi/issues/666).
+  - Every image that is built from this repository's code holds `LICENSE` and `THIRD_PARTY_NOTICES.md`: the web's, the app-api's, the one that installs the semantic assets, and the smoke stack's mock provider. Those of the CA, its sidecars, and PostgreSQL are published images with the entrypoint scripts of `infra/docker/pki`, and hold neither. The images are built on the host that runs them, and none is published to a registry.
 - A publication of the repository asks more than this licence, each a decision or a change of its own:
   - **The source in the interface.** Section 13 asks a modified version to offer its users its source. A link in the application to its source makes every installation offer it, and a fork points it at its own.
   - **Contributions from others.** Under the AGPL, the owner is bound by it for code that others contribute, unless they grant more, as in a contributor licence agreement. Without such a grant, WebArchi can no longer be offered under another licence beside the AGPL.

@@ -37,6 +37,8 @@ COPY infra/docker/web-config.sh /pki/web-config.sh
 COPY infra/docker/web-entrypoint.sh /pki/web-entrypoint.sh
 COPY infra/docker/web-error-log.sh /pki/web-error-log.sh
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
+# Beside the licences of the packages in the bundle, which the build wrote (#666, ADR-0023).
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/nginx/html/licences/
 EXPOSE 443
 ENTRYPOINT ["/bin/sh", "/pki/web-entrypoint.sh"]
 CMD ["nginx", "-g", "daemon off;"]

@@ -75,7 +75,7 @@ const IMPORT_BUDGET_MS = 30_000;
  * scripts/lib/smoke-runner.test.mjs counts the steps in the source, so a step that comes or goes
  * changes this number too.
  */
-const MINIMUM_PASSED_STEPS = 174;
+const MINIMUM_PASSED_STEPS = 175;
 const { results, step } = createRunner();
 
 // eslint-disable-next-line no-restricted-globals -- the one place that hands it to the suite's clients
