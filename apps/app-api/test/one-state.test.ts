@@ -42,7 +42,12 @@ describe('the read of one state', () => {
       },
     );
 
-    expect(read).toEqual({ value: 'answer', own: own(1).reverse(), settled: true });
+    expect(read).toEqual({
+      value: 'answer',
+      from: own(1),
+      own: own(1).reverse(),
+      settled: true,
+    });
     // Another order is no write: the read is not repeated for it.
     expect(runs).toBe(1);
   });
@@ -53,11 +58,17 @@ describe('the read of one state', () => {
     const run = () => Promise.resolve(++runs);
 
     const once = await readOneState(own(1), () => Promise.resolve(own(2)), run);
-    expect(once).toMatchObject({ value: 2, settled: true });
+    expect(once).toMatchObject({ value: 2, from: own(2), settled: true });
 
     runs = 0;
     const never = await readOneState(own(1), () => Promise.resolve(own(++state)), run);
-    expect(never).toMatchObject({ value: READ_ATTEMPTS, settled: false });
+    // The answer is of the state that its last run began from, or of a later one.
+    expect(never).toMatchObject({
+      value: READ_ATTEMPTS,
+      from: own(READ_ATTEMPTS),
+      own: own(READ_ATTEMPTS + 1),
+      settled: false,
+    });
     expect(runs).toBe(READ_ATTEMPTS);
   });
 

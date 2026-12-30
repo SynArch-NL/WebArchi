@@ -29,6 +29,8 @@ function eventsApp({ fails } = {}) {
   /** @type {Open[]} */
   const streams = [];
   const grants = new Set(['owner']);
+  /** The last change of the model, which every read of it names. */
+  let lastChange = {};
   /** @param {Open} stream @param {string} event @param {unknown} data */
   const tell = ({ body, closed }, event, data = {}) => {
     if (!closed) {
@@ -84,14 +86,10 @@ function eventsApp({ fails } = {}) {
       return new Response(null, { status: 204 });
     } else if (pathname.endsWith('/operations')) {
       const from = headers.get('x-webarchi-stream');
+      lastChange = { by: `iri of the ${who}` };
       streams
         .filter((stream) => stream.who !== from)
-        .forEach((stream) =>
-          tell(stream, 'change', {
-            lastChange: { by: `iri of the ${who}` },
-            operations: ['rename'],
-          }),
-        );
+        .forEach((stream) => tell(stream, 'change', { lastChange, operations: ['rename'] }));
     } else if (init?.method === 'DELETE') {
       streams.forEach((stream) => tell(stream, 'deleted'));
       streams.forEach(end);
@@ -99,7 +97,10 @@ function eventsApp({ fails } = {}) {
     }
     return Response.json(
       { id: 'of-the-events', version: 'one' },
-      { status: call === 'POST /api/models' ? 201 : 200 },
+      {
+        status: call === 'POST /api/models' ? 201 : 200,
+        headers: { 'x-webarchi-last-change': JSON.stringify(lastChange) },
+      },
     );
   };
   return { send, calls, streams };

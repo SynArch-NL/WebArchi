@@ -15,6 +15,14 @@
 // - it is compared, and everything is read again when it is another one than the one known (`opened` for
 //   a `hello`, `answered` for the few answers about the model that are compared too).
 //
+// As a model opens nothing is known, and its first reads are made beside one another. Each answer names the
+// last change that it holds, and the first of them makes that one known. A read that began before it was
+// known may have been answered from the state before, or after, another change: when it holds another one,
+// everything is read again (`read`, #656). A read that holds that first one, or that began later, holds it
+// and every change before it, so it misses nothing: what came after it, the stream tells, or the next
+// `hello` finds. An answer that says that an object is not there holds a change too, as someone else may
+// have added the object since.
+//
 // An own edit that is answered after a read of the model failed, and before an answer that came after that
 // failure is compared, leaves all of this in doubt (#607). The storage is in trouble then, and may have
 // stored a change without an answer for the app-api, which no stream tells. From that edit on only a
@@ -24,13 +32,15 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { LastChange } from '@webarchi/app-api-client';
 
 import { sameChange, streamOf } from '../api/modelEvents.ts';
-import { modelQuery } from '../api/queries.ts';
+import { modelQuery, nextEventSequence } from '../api/queries.ts';
 
 export class KnownChange {
   /** Null for a model that was never changed, and nothing while the tab knows nothing of the model. */
   private last: LastChange | null | undefined;
   /** The one known before the own edits since. */
   private beforeOwn: LastChange | null | undefined;
+  /** The first one that became known, and when, in the order of events. */
+  private first: { readonly last: LastChange | null; readonly at: number } | undefined;
   /** Whether an own edit was answered after a read of the model failed, and nothing was compared since. */
   private inDoubt = false;
   /** How many reads of the model had failed before the last answer that was compared. */
@@ -66,6 +76,29 @@ export class KnownChange {
     return (this.last === undefined || this.differs(last)) && this.opened(last);
   }
 
+  /**
+   * A read of the model that began at `began` was answered, and holds `last` and every change before it.
+   * Whether it, or what was read beside it, misses a change: the caller has everything read again then,
+   * which holds both, and so the later one is known. By their times, which can lie the other way round when
+   * two users stored them at once: then the next `hello` finds another one, and everything is read once more.
+   */
+  read(last: LastChange | null, began: number): boolean {
+    if (this.first === undefined) {
+      this.knows(last);
+      return false;
+    }
+    if (began > this.first.at || sameChange(this.first.last, last)) {
+      return false;
+    }
+    if (!this.differs(last) || sameChange(this.beforeOwn, last)) {
+      return false;
+    }
+    if ((last?.at ?? '') > (this.last?.at ?? '')) {
+      this.knows(last);
+    }
+    return true;
+  }
+
   /** The stream told of a change of another tab, which the caller has read again. */
   told(last: LastChange): void {
     if (!this.inDoubt) {
@@ -93,6 +126,7 @@ export class KnownChange {
   }
 
   private knows(last: LastChange | null): void {
+    this.first ??= { last, at: nextEventSequence() };
     this.last = last;
     this.beforeOwn = last;
     this.inDoubt = false;
