@@ -89,7 +89,7 @@ import type { GenerateElement } from '../views/generateView.tsx';
 import { conceptsOf, generateElementsOf, inModelOf } from '../views/viewSelection.ts';
 import { zoomStep } from '../views/zoom.ts';
 import { timed, useViewScene } from '../views/viewScene.ts';
-import { focusIsFree, focusNow, leaveField } from '../focusMoves.ts';
+import { focusIsFree, focusNow, focusPressed } from '../focusMoves.ts';
 import { ActionBar, type ScreenBounds } from './ActionBar.tsx';
 import { AddPicker } from './AddPicker.tsx';
 import { useConnectQuestions } from './connectQuestions.tsx';
@@ -1402,11 +1402,11 @@ export function TouchView({
           tabIndex={0}
           onKeyDown={onKeyDown}
           onPointerDownCapture={(event) => {
-            // The engine keeps the browser from taking the focus out of a field, as a press in the
-            // classic shell does. The press leaves it, so that its text applies (#663). What a menu,
-            // a picker, or `⊕` closes would also give the focus back to that field, and what they made
-            // would then find the user in it (`model/wentOn.ts`, #602).
-            leaveField();
+            // The keys are the view's from the press on, as in the classic shell. A field that had the
+            // focus applies its text (#663). What a menu, a picker, or `⊕` closes would also give the
+            // focus back to that field, and what they made would then find the user in it
+            // (`model/wentOn.ts`, #602).
+            focusPressed(event.currentTarget);
             lastPointer.current = event.pointerType;
             keyedMenu.current = false;
             lastPress.current = diagram.current?.pointAt({ x: event.clientX, y: event.clientY });

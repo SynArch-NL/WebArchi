@@ -881,11 +881,16 @@ describe('the pointer moves that wait for their frame come first (#317)', () => 
     ),
     [
       'wheel',
-      // To the host's own child, as d3's zoom on the SVG element needs SVG geometry that happy-dom
-      // does not have.
-      ({ diagram }) =>
-        diagram.svg.parentElement?.dispatchEvent(new WheelEvent('wheel', { bubbles: true })),
+      ({ diagram }) => diagram.svg.dispatchEvent(new WheelEvent('wheel', { bubbles: true })),
     ],
+    ...['gesturestart', 'gesturechange'].map(
+      (type) =>
+        [
+          type,
+          ({ diagram }: Mounted) =>
+            diagram.svg.dispatchEvent(Object.assign(new Event(type), { scale: 1 })),
+        ] as const,
+    ),
   ];
   it.each(events)('before a %s event', (_type, enter) => {
     expect(handledBy(enter)).toBe(true);

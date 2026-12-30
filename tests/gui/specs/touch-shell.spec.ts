@@ -3,19 +3,22 @@
 // an element selected by a tap and read in the details sheet; a browser that remembers no shell
 // starting in it, named Modern UI (#179); a pinch on a view of 110 objects or more, shown by a
 // transform of the drawing until the fingers rest and lift, with the drawing beyond the screen
-// (#267, #271, #276); and, on the PC, the switch
-// between the shells that keeps the view, its selection, and the command stack of the open model.
+// (#267, #271, #276); and, on the PC, the view moved by the space bar and a scroll of the mouse
+// (#686), and the switch between the shells that keeps the view, its selection, and the command stack
+// of the open model.
 
 import { expect, test, type Page } from '../test.ts';
 
 import { MUTATION_HEADERS } from '../auth.ts';
 import { generatedModel, VIEW_OF_500 } from '../measure/view-of-500.ts';
+import { movesTheViewByTheMouse } from '../move-view.ts';
 import {
   boxOf,
   DEMO_MODEL,
   deleteModel,
   detailsRead,
   figure,
+  importArchisurance,
   openWorkbench,
   treeRow,
   viewCanvas,
@@ -97,6 +100,24 @@ test.describe('in the touch shell', () => {
       await detailsRead(sheet);
       await sheet.getByRole('button', { name: 'Hide the details' }).tap();
       await expect(actions).toBeVisible();
+    }
+  });
+
+  test('moves the view by the space bar after a click, and by a scroll, and zooms it with Ctrl (#686)', async ({
+    page,
+    request,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'touch-pc', 'The PC has a mouse.');
+    const modelId = await importArchisurance(request);
+    try {
+      await page.goto(`/#/models/${encodeURIComponent(modelId)}/views/${LAYERED}`);
+      await movesTheViewByTheMouse(page, request, {
+        modelId,
+        viewId: LAYERED,
+        selected: page.getByRole('toolbar', { name: 'Actions of Client' }),
+      });
+    } finally {
+      await deleteModel(request, modelId);
     }
   });
 });

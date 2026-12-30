@@ -29,6 +29,30 @@ export function leaveField(): void {
   }
 }
 
+/**
+ * A press on a view gives it the focus, in both shells, so that the keys of the view work after it,
+ * also the space bar (#686); the diagram keeps the browser from doing so itself. A field that had the
+ * focus loses it, so that its text applies (#663).
+ *
+ * The view gets no ring by it, which is for whoever moves the focus by the keys. Browsers show one all
+ * the same for a focus that the page gives, also for one that the view had before the press. So the view
+ * is marked for its style (`data-focus-from-press`) until the focus goes elsewhere; a window that loses
+ * the focus leaves it at the view.
+ */
+export function focusPressed(view: HTMLElement): void {
+  if (view.dataset.focusFromPress === undefined) {
+    view.dataset.focusFromPress = '';
+    const left = () => {
+      if (document.activeElement !== view) {
+        delete view.dataset.focusFromPress;
+        view.removeEventListener('blur', left);
+      }
+    };
+    view.addEventListener('blur', left);
+  }
+  view.focus({ preventScroll: true });
+}
+
 /** What holds the focus now, to tell later whether it moved since. */
 export const focusNow = (): Element | null => document.activeElement;
 

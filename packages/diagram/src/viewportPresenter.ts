@@ -3,8 +3,8 @@
 // it sets now and then (ADR-0012, "The pinch"). Internal to the package: not in `index.ts`.
 //
 // What it owns, and which of its functions writes it. Nothing outside this file does:
-// - `viewport`, the viewport that is set: only the function that hears d3-zoom. The wheel and the
-//   mouse reach it through d3-zoom itself, everything else through `setViewport`;
+// - `viewport`, the viewport that is set: only the function that hears d3-zoom. The mouse reaches it
+//   through d3-zoom itself, everything else, also the wheel, through `setViewport`;
 // - `shown`, the viewport that a pinch shows as a picture, with its times (`shownSince`, `rest`):
 //   `showViewport`, and `unshow`, which ends it;
 // - `reported`, the viewport that the host heard of last: `report`;
@@ -34,7 +34,16 @@ import {
   pinchViewport,
   type PinchStart,
 } from './touch.ts';
-import { IDENTITY, MAX_SCALE, MIN_SCALE, fitViewport, toModel, type Viewport } from './viewport.ts';
+import {
+  IDENTITY,
+  MAX_SCALE,
+  MIN_SCALE,
+  fitViewport,
+  toModel,
+  zoomedAround,
+  type Viewport,
+} from './viewport.ts';
+import { wheelScroll, wheelZoom, zooms, type Wheel } from './wheel.ts';
 
 /** What the presenter works on, and what it calls. */
 export interface ViewportPresenterOptions {
@@ -73,6 +82,13 @@ export interface ViewportPresenter {
   readonly setViewport: (next: Viewport) => void;
   /** Sets the viewport that a pinch shows, if it shows one. */
   readonly settleShown: () => void;
+  /**
+   * A scroll at a place in the window moves the view, or zooms around the place with Ctrl or Cmd
+   * (`wheel.ts`).
+   */
+  readonly scroll: (wheel: Wheel, client: Point) => void;
+  /** Zooms by a factor around a place in the window. */
+  readonly zoomBy: (factor: number, client: Point) => void;
   /** Where a pinch of two fingers begins, from their places in the window. */
   readonly pinchFrom: (a: Point, b: Point) => PinchOrigin;
   /** The fingers of a pinch went to these places in the window, in a view of so many objects. */
@@ -230,9 +246,8 @@ function createPicture(host: HTMLElement, svg: SVGSVGElement, redraw: (scaled: b
 }
 
 /**
- * d3-zoom on the SVG element. It listens to the wheel, which zooms, and to the mouse, which moves
- * the view where `mouseMoves` says so. `zoomed` hears of each new viewport, also of one that
- * `setViewport` sets.
+ * d3-zoom on the SVG element. It listens to the mouse, which moves the view where `mouseMoves` says
+ * so. `zoomed` hears of each new viewport, also of one that `setViewport` sets.
  */
 function listenToZoom(
   host: HTMLElement,
@@ -247,12 +262,7 @@ function listenToZoom(
       [0, 0],
       [host.clientWidth, host.clientHeight],
     ])
-    .filter((event: Event) => {
-      if (event.type === 'wheel') {
-        return true;
-      }
-      return event instanceof MouseEvent && mouseMoves(event);
-    })
+    .filter((event: Event) => event instanceof MouseEvent && mouseMoves(event))
     .on('zoom', (event: D3ZoomEvent<SVGSVGElement, unknown>) => {
       zoomed(event.transform);
     });
@@ -263,6 +273,9 @@ function listenToZoom(
   // the diagram asks for. A double click is the diagram's own (`onDoubleClick` in `dom.ts`), and
   // never zooms (#300).
   selection.on('dblclick.zoom', null);
+  // It would zoom at every wheel. A scroll moves the view, and zooms with Ctrl or Cmd only, which the
+  // presenter does itself (`scroll`, #686).
+  selection.on('wheel.zoom', null);
   const setViewport = (next: Viewport) => {
     zoomBehaviour.transform(selection, zoomIdentity.translate(next.x, next.y).scale(next.k));
   };
@@ -350,6 +363,20 @@ export function createViewportPresenter(options: ViewportPresenterOptions): View
       setViewport(shown);
     }
   };
+  // Each starts from the view on the screen, which a pinch may show without having set it (#267).
+  const zoomBy = (factor: number, client: Point) => {
+    settleShown();
+    setViewport(zoomedAround(viewport, localOf(client), viewport.k * factor));
+  };
+  const scroll = (wheel: Wheel, client: Point) => {
+    if (zooms(wheel)) {
+      zoomBy(wheelZoom(wheel, host.clientHeight), client);
+      return;
+    }
+    settleShown();
+    const { x, y } = wheelScroll(wheel, { width: host.clientWidth, height: host.clientHeight });
+    setViewport({ x: viewport.x - x, y: viewport.y - y, k: viewport.k });
+  };
   /**
    * Shows a pinch's view by a transform of the diagram's element from the view that is set, so
    * that the browser moves and scales the drawing as it was painted, without laying it out again
@@ -429,6 +456,8 @@ export function createViewportPresenter(options: ViewportPresenterOptions): View
     modelPoint,
     setViewport,
     settleShown,
+    scroll,
+    zoomBy,
     pinchFrom,
     pinchTo,
     endPinch() {

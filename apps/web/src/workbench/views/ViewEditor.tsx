@@ -122,6 +122,7 @@ import { useTranslation } from 'react-i18next';
 
 import { metamodelQuery, readView, treeQuery } from '../../api/queries.ts';
 import { useEditingActions } from '../../editing/EditingContext.tsx';
+import { focusPressed } from '../../focusMoves.ts';
 import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon, MenuIcon } from '../../icons.tsx';
 import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
@@ -1558,7 +1559,7 @@ function ViewEditor({
           data-view={viewId}
           tabIndex={0}
           onPointerDown={(event) => {
-            host.current?.focus({ preventScroll: true });
+            focusPressed(event.currentTarget);
             lastPress.current = diagram.current?.pointAt({ x: event.clientX, y: event.clientY });
           }}
           onPointerMove={(event) => {

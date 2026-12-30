@@ -6,7 +6,8 @@
 // the selection kept while their object moves (E5). A pinch shows its view once per frame by a
 // transform of the drawing, and sets it when the fingers rest or lift (#267), and every
 // `PINCH_REFRESH_MS` while they move (#274), in a view of `PINCH_TRANSFORM_FROM` objects or more;
-// a smaller view is set in every frame (#271).
+// a smaller view is set in every frame (#271). What a pointer drags follows a scroll of the view under
+// it, in the next frame (#686).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -188,6 +189,21 @@ function fire(
     }),
   );
 }
+
+/** A scroll at a place, with Cmd one that zooms; an event of the mouse, as in a browser. */
+const scroll = (
+  diagram: Diagram,
+  deltaX: number,
+  deltaY: number,
+  [clientX, clientY] = [0, 0],
+  metaKey = false,
+) =>
+  diagram.svg.dispatchEvent(
+    Object.assign(
+      new MouseEvent('wheel', { bubbles: true, cancelable: true, clientX, clientY, metaKey }),
+      { deltaX, deltaY, deltaMode: 0 },
+    ),
+  );
 
 const boundsOf = (diagram: Diagram, id: string) =>
   diagram.scene().objects.find((object) => object.id === id)?.bounds;
@@ -492,7 +508,7 @@ describe('the moves of a pinch (#267)', () => {
     fire(diagram, 'pointerup', 850, 500, 'touch', 2);
   });
 
-  it('set the shown view before the host zooms from it, or a wheel does', () => {
+  it('set the shown view before the host zooms from it, or a scroll moves it', () => {
     const { diagram, root, stage, host } = pinchStarted();
     spread(diagram, 100);
     // The host of 400 by 300: its centre is the model point (475, 325) of the view that the pinch
@@ -502,10 +518,12 @@ describe('the moves of a pinch (#267)', () => {
     expect(stage.style.transform).toBe('');
     spread(diagram, 100);
     expect(stage.style.transform).not.toBe('');
-    // To the host, which takes a wheel on its way down to d3's zoom on the SVG element.
-    stage.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -1 }));
-    expect(root?.getAttribute('transform')).toBe('translate(-750,-500) scale(2)');
+    scroll(diagram, 30, 40);
+    expect(root?.getAttribute('transform')).toBe('translate(-780,-540) scale(2)');
     expect(stage.style.transform).toBe('');
+    // The fingers are the pinch's: nothing takes the view back to them before they move.
+    frame();
+    expect(root?.getAttribute('transform')).toBe('translate(-780,-540) scale(2)');
     fire(diagram, 'pointercancel', 650, 500, 'touch', 1);
     fire(diagram, 'pointercancel', 850, 500, 'touch', 2);
     expect(host.style.overflow).toBe('');
@@ -611,17 +629,13 @@ describe('the pointer moves of a drag (E1)', () => {
     expect(changes).toHaveLength(1);
   });
 
-  it('handles the waiting moves before a wheel zooms, at the view they were made in', () => {
+  it('handles the waiting moves before a scroll, at the view they were made in', () => {
     const { diagram } = mount();
     diagram.select(['r2']);
     fire(diagram, 'pointerdown', 560, 60);
     fire(diagram, 'pointermove', 590, 80);
-    // To the host, which takes a wheel on its way down to d3's zoom on the SVG element; d3's
-    // own handling needs SVG geometry that happy-dom does not have.
-    diagram.svg.parentElement?.dispatchEvent(
-      new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -100, clientX: 590 }),
-    );
-    // The move was handled at the scale of 1, before the wheel changed it.
+    scroll(diagram, 0, -100);
+    // The move was handled where the view was, before the scroll moved it.
     expect(boundsOf(diagram, 'r2')).toEqual(at(530, 60, 120, 55));
     fire(diagram, 'pointercancel', 590, 80);
   });
@@ -784,6 +798,111 @@ describe('the pointer moves of a drag (E1)', () => {
     mounted = undefined;
     frame();
     expect(viewports).toHaveLength(0);
+  });
+});
+
+describe('a scroll of the view under a pointer (#686)', () => {
+  it('keeps the object that is dragged under the pointer, in the next frame', () => {
+    const { diagram, changes } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 590, 80);
+    frame();
+    expect(boundsOf(diagram, 'r2')).toEqual(at(530, 60, 120, 55));
+    scroll(diagram, 100, 200);
+    // The view went on by (100, 200) under the pointer, and so does the object with it.
+    expect(diagram.viewport()).toEqual({ x: -100, y: -200, k: 1 });
+    frame();
+    expect(boundsOf(diagram, 'r2')).toEqual(at(630, 260, 120, 55));
+    // A zoom around the pointer moves nothing under it, and one around another place does.
+    scroll(diagram, 0, -500, [590, 80], true);
+    frame();
+    expect(diagram.viewport().k).toBe(2);
+    expect(boundsOf(diagram, 'r2')).toEqual(at(630, 260, 120, 55));
+    expect(changes).toEqual([]);
+    fire(diagram, 'pointerup', 590, 80);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.objects.find(({ id }) => id === 'r2')?.bounds).toEqual(
+      at(630, 260, 120, 55),
+    );
+  });
+
+  it('drops the object under the pointer when the release comes before that frame', () => {
+    const { diagram, changes } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 590, 80);
+    scroll(diagram, 100, 200);
+    fire(diagram, 'pointerup', 590, 80);
+    expect(changes[0]?.objects.find(({ id }) => id === 'r2')?.bounds).toEqual(
+      at(630, 260, 120, 55),
+    );
+  });
+
+  it('moves no object that is pressed and was not dragged', () => {
+    const { diagram, changes } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    scroll(diagram, 100, 200);
+    frame();
+    fire(diagram, 'pointerup', 560, 60);
+    expect(boundsOf(diagram, 'r2')).toEqual(at(500, 40, 120, 55));
+    expect(changes).toEqual([]);
+  });
+
+  it('takes the marquee and the line of a connection on to the pointer', () => {
+    const { diagram, feedback } = mount(
+      {},
+      { connectRules: { canStart: () => true, canConnect: () => false } },
+    );
+    fire(diagram, 'pointerdown', 700, 400);
+    fire(diagram, 'pointermove', 740, 430);
+    frame();
+    scroll(diagram, 100, 200);
+    frame();
+    const marquee = feedback?.querySelector('[data-marquee]');
+    expect(marquee?.getAttribute('width')).toBe('140');
+    expect(marquee?.getAttribute('height')).toBe('230');
+    fire(diagram, 'pointercancel', 740, 430);
+    // Between its two clicks a connection has no pointer of its own.
+    diagram.setMode('connect');
+    fire(diagram, 'pointerdown', 460, 120);
+    fire(diagram, 'pointerup', 460, 120);
+    fire(diagram, 'pointermove', 700, 400);
+    frame();
+    scroll(diagram, 10, 20);
+    frame();
+    const line = feedback?.querySelector('[data-connect-line]');
+    expect([line?.getAttribute('x2'), line?.getAttribute('y2')]).toEqual(['810', '620']);
+  });
+
+  it('leaves the view where the scroll took it while a finger moves the view', () => {
+    const { diagram } = mount({}, { touch: { panOnDrag: true } });
+    fire(diagram, 'pointerdown', 700, 500, 'touch');
+    fire(diagram, 'pointermove', 660, 500, 'touch');
+    frame();
+    scroll(diagram, 0, 50);
+    frame();
+    expect(diagram.viewport()).toEqual({ x: -40, y: -50, k: 1 });
+    fire(diagram, 'pointercancel', 660, 500, 'touch');
+  });
+
+  it('shows the cursor of what comes to lie under the pointer', () => {
+    const { diagram } = mount();
+    diagram.select(['s']);
+    fire(diagram, 'pointermove', 620, 455);
+    frame();
+    expect(diagram.svg.style.cursor).toBe('');
+    // Its south-east handle, at (620, 355).
+    scroll(diagram, 0, -100);
+    frame();
+    expect(diagram.svg.style.cursor).toBe('nwse-resize');
+  });
+
+  it('asks for no frame while no pointer came to the diagram', () => {
+    const { diagram } = mount();
+    scroll(diagram, 30, 40);
+    expect(frames).toEqual([]);
   });
 });
 

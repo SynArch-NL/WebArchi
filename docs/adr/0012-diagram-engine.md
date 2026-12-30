@@ -51,7 +51,7 @@ Who else has a part:
 
 - **The host** is the shell that uses the engine, the classic workbench or the touch shell. It gives the engine scenes, answers which connections the rules allow, and hears of changes. The engine stores nothing and calls no server.
 - **A viewer** is a diagram for a reader in which the host decides what a press selects. The touch shell uses it.
-- **d3-zoom** is a small library (ISC licence) that moves and zooms the view. It listens to the wheel and the mouse itself, keeps the scale within its limits, and tells the engine the new viewport. With `d3-selection`, which it needs, it is all that the engine uses from outside this repository.
+- **d3-zoom** is a small library (ISC licence) that moves and zooms the view. It listens to the mouse itself, and tells the engine every new viewport. The engine leaves its zoom by the wheel off, as a scroll moves the view ("A scroll"). With `d3-selection`, which it needs, it is all that the engine uses from outside this repository.
 
 ## The parts
 
@@ -60,9 +60,10 @@ Who else has a part:
 | The notation (`packages/notation`) | Archi's geometry: the figures, the labels, the routes, and the drawing of each | a view; it knows no screen and no pointer |
 | `packages/diagram/src/interactions.ts` | the rules of a gesture as calculations: what lies under a point, where a drag snaps, what a marquee selects, the scene after a move | a scene and a point |
 | `packages/diagram/src/touch.ts` | the calculations and limits of touch: the viewport of a pinch, a double tap, the size of a handle | points and times |
-| `packages/diagram/src/viewport.ts` | from the screen to the model and back, and the viewport that fits a view | a viewport |
+| `packages/diagram/src/viewport.ts` | from the screen to the model and back, the viewport that fits a view, and the one that zooms around a point, within the limits of the scale | a viewport |
+| `packages/diagram/src/wheel.ts` | how far a scroll moves the view, and by which factor it zooms | what the browser tells of a scroll |
 | `packages/diagram/src/svgPatch.ts` | writes a new drawing into the nodes of an old one | a node and a drawing |
-| `packages/diagram/src/viewportPresenter.ts`, **the viewport presenter** | shows the right part of the view: it sets the viewport, shows that of a pinch as a picture, and knows which point of the model lies under a point of the screen | the viewports that it is given, the fingers of a pinch, and the wheel and the mouse through d3-zoom |
+| `packages/diagram/src/viewportPresenter.ts`, **the viewport presenter** | shows the right part of the view: it sets the viewport, shows that of a pinch as a picture, and knows which point of the model lies under a point of the screen | the viewports that it is given, a scroll, the fingers of a pinch, and the mouse through d3-zoom |
 | `packages/diagram/src/dom.ts` | binds it all: the nodes, the events of the browser, the rest of the state, and the calls of the host | the scenes and calls of the host, and the events of the browser |
 
 Only the last two remember anything between two events. What they remember is the state. That of the presenter is its own: "Who writes what" says which part it is. The rest is in the one large function of `dom.ts`, `mountDiagram`. "The split" below is the plan to cut that function further.
@@ -98,13 +99,13 @@ Each part of the state has few writers. Whatever else wants to change it goes th
 | State | Written by |
 | --- | --- |
 | **The scene** (`scene`) | a drag, a resize, and the move of a bendpoint, at every move, and a drop into a container; the arrow keys (`nudge`); a scene from the host (`takeScene`); an end without a result, which puts back the scene of the start (`cancelGesture`, `setReadOnly`) |
-| **The viewport that is set** (`viewport`), in the presenter | one place: the function that hears d3-zoom. The wheel and the mouse reach it through d3-zoom itself. A finger's move of the view, a pinch, and the host's `fit`, `zoomTo`, `panTo`, and `reveal` reach it through `setViewport` |
+| **The viewport that is set** (`viewport`), in the presenter | one place: the function that hears d3-zoom. The mouse reaches it through d3-zoom itself. A scroll, a finger's move of the view, a pinch, and the host's `fit`, `zoomTo`, `panTo`, and `reveal` reach it through `setViewport` |
 | **The viewport that a pinch shows** (`shown`), in the presenter, with when it began to show it and the wait for the fingers' rest | `showViewport`, and `unshow`, which ends it ("The pinch") |
 | **How far the drawing reaches beyond the screen** (`layer`), in the presenter | `show` and `end` of the picture of a pinch, in `createPicture` |
 | **The gesture** (`gesture`) | a press begins it; its release, or an end without a result, ends it |
 | **The selection** (`selected`) | `changeSelection`, for the user and for a scene that lacks what was selected; the host hears of both. `select` and `selectAll`, for the host, which hears nothing back |
 
-On the page, the presenter alone writes the stage and the transform of the root group, and during a pinch the place and size of the SVG element and the `overflow` of the host's element. Without a pinch, the SVG element is as large as the stage, by the `width` and `height` of 100% that `mountDiagram` makes it with. The nodes in the layers, the grid, and the cursor are written by `dom.ts`.
+On the page, the presenter alone writes the stage and the transform of the root group, and during a pinch the place and size of the SVG element and the `overflow` of the host's element. Without a pinch, the SVG element is as large as the stage, by the `width` and `height` of 100% that `mountDiagram` makes it with. The nodes in the layers, the grid, and the cursor (`showCursor`) are written by `dom.ts`.
 
 The host hears of a changed scene once, when the gesture ends (`onChange`), with the scene that the gesture began on. The host sends the edit to the server, and gives the engine a scene again after the next read.
 
@@ -123,7 +124,7 @@ The host hears of a changed scene once, when the gesture ends (`onChange`), with
 
 Two things come another way:
 
-- **A move of the view by the mouse** (the middle button, the space bar, or a drag in a viewer) is d3-zoom's. It listens to the mouse itself, and sets the viewport at every move, without waiting for a frame.
+- **A drag of the mouse that moves the view** (the middle button, the space bar, or a viewer's) is d3-zoom's. It listens to the mouse itself, and sets the viewport at every move, without waiting for a frame.
 - **The engine's own waits** act when their time has come: for a long press, for the rest of the arrow keys, and for the rest of a pinch. Moves that wait at that moment are handled in the next frame.
 
 ## What is kept, and until when
@@ -158,7 +159,7 @@ At any moment the engine has one value of each of these. They are separate from 
 | **What the user may do** (`readOnly`, `frozen`) | one of the four below |
 | **The gesture** (`gesture`) | none, or one of the next section |
 | **The arrow keys** (`nudgeBase`) | at rest, or moves that wait. They are reported as one change once the keys rest for 400 ms |
-| **The space bar** (`spaceDown`) | up, or held. A press then begins no gesture, and the main button of the mouse moves the view from an empty spot. In a viewer it changes only the cursor |
+| **The space bar** (`spaceDown`) | up, or held. A press then begins no gesture, a double click opens nothing, and the main button of the mouse moves the view from anywhere. In a viewer it changes only the cursor. The diagram hears the space bar while the host's element has the focus, which both shells give it at a press on the view |
 | **A scene that waits** (`heldScene`) | none, or the last scene that the host gave while a gesture or the arrow keys changed the scene |
 | **The fingers** (`touches`, `touchSpent`) | which are down, and whether they are spent: the fingers of a pinch start nothing else until all are lifted |
 | **The press of a finger or pen** (`press`, `longPress`, `longPressed`) | it can still be a tap; it can still be a long press; its long press was reported, and the rest of it does nothing |
@@ -204,7 +205,24 @@ One variable, `gesture`, is empty or holds one gesture with everything that the 
 - If it was, the click selects it alone. On its label, it also asks the host to edit the label. A finger in the touch shell does that by a double tap instead.
 - While a finger selects several, the click takes a selected object out of the selection.
 
-**One movement stands outside the table:** the mouse's move of the view. It is a drag with the middle button from anywhere, or with the main button from an empty spot while the space bar is held. In a viewer it is every drag of the main button from an empty spot, and the middle button does nothing. d3-zoom follows the mouse for it. It changes the viewport only, so it can go on beside a gesture of a pen or a finger.
+**Two movements stand outside the table:** a drag of the mouse that moves the view, and a scroll. Both change the viewport only, so they can go on beside a gesture.
+
+**The drag** is one with the middle button, or with the main button while the space bar is held. It begins anywhere, also on an object, a connection, or a handle. In a viewer it is every drag of the main button from an empty spot, and the middle button does nothing. d3-zoom follows the mouse for it.
+
+### A scroll
+
+A scroll is what the wheel of a mouse does, and two fingers on a trackpad: a browser tells the page of both in the same event. It does the same in an editor and a viewer:
+
+| Scroll | What the view does |
+| --- | --- |
+| Up, down, or sideways | It moves by as much as the scroll, at the same scale. Nothing stops it, as nothing stops a drag |
+| Up or down with Shift | It moves sideways |
+| With Ctrl, or Cmd on a Mac | It zooms around the pointer, within the limits of the scale. A notch of a wheel zooms by about a sixth |
+| A pinch on a trackpad | It zooms as far as the fingers go. Most browsers tell of a pinch as a scroll with Ctrl. Safari on a Mac has events of its own for it (`gesturestart`, `gesturechange`) |
+
+- **The page neither scrolls nor zooms by it,** also where the scale is at its limit.
+- **What a pointer drags stays under it.** The view may scroll during a drag of an object, a marquee, or the line of a connection. The next frame then handles the pointer's last place again (`followView`). A finger's move of the view and a pinch of two fingers go on from where they began.
+- **It is the view's over the drawing only.** Over what the shell shows on top of it, such as the action bar of the touch shell, a scroll is the browser's.
 
 ### What a finger does in each shell
 
@@ -270,7 +288,7 @@ stateDiagram-v2
 | State | On the screen | What leaves it |
 | --- | --- | --- |
 | **Set** | the drawing as worked out for the viewport of the pinch: sharp | the fingers move on, by more than the small moves that a finger held still reports: 1 pixel, or 1% of the scale. When the picture would not cover the screen, the viewport is set at once and the pinch stays in Set |
-| **Shown** | the last drawing, moved and scaled as a picture: the labels a little blurred | the fingers rest for 100 ms; 300 ms passed since the picture began to move; the picture no longer covers the screen; the wheel, or a call of the host that changes the viewport. Each of these sets the viewport |
+| **Shown** | the last drawing, moved and scaled as a picture: the labels a little blurred | the fingers rest for 100 ms; 300 ms passed since the picture began to move; the picture no longer covers the screen; a scroll, or a call of the host that changes the viewport. Each of these sets the viewport |
 
 - **The picture is larger than the screen.** From the first time in Shown until the pinch ends, the drawing reaches half the screen beyond it on every side (`layer`). So the picture still covers the screen at half the scale.
 - **The pinch ends** when one of its fingers lifts, when the host turns the pinch off, or as any gesture ends without its result. The viewport stays where the pinch took it, and the stage and the host's element are as they were before. A finger that is still down is spent.
@@ -295,7 +313,9 @@ Each rule names tests that fail when it is broken. That was tried for every rule
 | A frame takes all moves together, and the same place builds no new scene | `frames.test.ts`, "the pointer moves of a drag" and "the same snapped place" |
 | What did not change keeps its node | `dom.test.ts`, "the DOM of the own engine"; `frames.test.ts`, "the handles of the selection" |
 | A pinch sets and shows the viewport as "The pinch" says, and leaves the host's element as it was | `frames.test.ts`, "the moves of a pinch"; `viewport-presenter.test.ts`, "a pinch that shows its viewport as a picture"; `touch.test.ts`, "ends a pinch when the browser takes one of its fingers or a third one away" |
-| The wheel zooms around the pointer, within the limits of the scale. A drag of the mouse moves the view with the button and from the place that "The gestures" names, and with no other | `viewport-presenter.test.ts`, "the wheel and the mouse" |
+| A drag of the mouse moves the view with the button, the key, and from the place that "The gestures" names, and with no other | `viewport-presenter.test.ts`, "the mouse"; `dom.test.ts`, "moves its view with the space bar held from an object, its handle, and a connection" |
+| A scroll moves and zooms the view as "A scroll" says, once, and the page not at all | `viewport-presenter.test.ts`, "a scroll" and "a pinch on a trackpad that comes as events of its own" |
+| What a pointer drags stays under it while the view scrolls | `frames.test.ts`, "a scroll of the view under a pointer" |
 | The host hears of every new viewport on the screen once. When one is set, the grid is first drawn again for its place and its scale, and the handles for its scale | `viewport-presenter.test.ts`, "what the host hears of the viewport" and "what is drawn again for the viewport"; `frames.test.ts`, "keep the grid on the drawing"; `dom.test.ts`, "shows the grid when it is visible" |
 | The lines that a gesture draws are as wide in pixels at every scale, and a press or a drag has to come as many pixels close. The line of a connection is the exception: it is taken within 4 units of the model, or by a finger or pen with large targets within 12 pixels where that is more | `scale.test.ts` |
 | Of handles that overlap, a press takes the nearest, and the cursor shows which | `touch.test.ts`, "the nearest handle" |
@@ -311,7 +331,7 @@ What a figure and a view look like is not the engine's. The notation draws them,
 
 | Part | Takes with it | Needs from the others |
 | --- | --- | --- |
-| **The viewport presenter** (done) shows the right part of the view | the viewport, set and shown; the stage, and how far the drawing reaches beyond the screen; d3-zoom; from a point of the screen to the model and back; for a pinch, whether its viewport is set or shown as a picture, and its waits; the host's `fit`, `zoomTo`, `panTo`, and `reveal` | how many objects the scene has; the extent of the scene, for `fit`, and the bounds of a component, for `reveal`; whether a press of the mouse may move the view |
+| **The viewport presenter** (done) shows the right part of the view | the viewport, set and shown; the stage, and how far the drawing reaches beyond the screen; d3-zoom; from a point of the screen to the model and back; a scroll; for a pinch, whether its viewport is set or shown as a picture, and its waits; the host's `fit`, `zoomTo`, `panTo`, and `reveal` | how many objects the scene has; the extent of the scene, for `fit`, and the bounds of a component, for `reveal`; whether a press of the mouse may move the view |
 | **The renderer** draws | the layers; the nodes and handles that are kept; the grid; the drawing of the feedback | the scene, the selection, and what the gesture shows; the scale, for the handles; the place of the viewport and how far the drawing reaches, for the grid |
 | **The touch recogniser** says what fingers and pens mean | which fingers are down, where, and whether they are spent; the tap, the double tap, and the long press | what lies under the finger; and of the gesture: that it started, that it was cancelled, and whether it is the connect handle's. Each of these means no tap or no long press |
 | **The gesture controller** decides what happens | the gesture and its table; the scene, with the bounds of a component in it (`boundsOf`), and the selection; the scene that waits; the waiting moves; the arrow keys and the space bar; the cursor; what lies under a point | all three; from the renderer also where it drew the connect handle: a press goes by the handle that the user sees, also when the host's rules changed after it was drawn |
@@ -345,3 +365,4 @@ What a figure and a view look like is not the engine's. The notation draws them,
 | 2026-12-10 | `onGesture` lasts until the keys rest (#448). From 2026-12-11 the keys move nothing during a gesture that changes the scene (#477) |
 | 2026-12-25 | This description takes the place of the decision's first text. There is one gesture at most, in one variable, and it is one pointer's; the waiting moves come first by the way that events and calls come in (#317) |
 | 2026-12-26 | The viewport presenter is a module of its own, the first part of the split (#317) |
+| 2026-12-30 | A scroll moves the view, and zooms with Ctrl or Cmd, where the wheel zoomed until then. With the space bar held, a drag moves the view from anywhere, not only from an empty spot (#686) |

@@ -532,12 +532,13 @@
   overscroll-behavior: none;
 }
 
-/* The view takes the keys; a ring shows it has them only after the keyboard moved there. */
+/* The view takes the keys; a ring shows it has them only after the keyboard moved there
+   (`focusPressed`). */
 .canvas:focus {
   outline: none;
 }
 
-.canvas:focus-visible {
+.canvas:focus-visible:not([data-focus-from-press]) {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }

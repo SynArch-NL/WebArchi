@@ -82,8 +82,8 @@ Written on 2026-11-22, on `main` at `479a452`, for issue [#83](https://github.co
 | Action | Touch | Mouse and keyboard |
 | --- | --- | --- |
 | Select | tap | click |
-| Move the view | drag on an empty spot, or on an object that is not selected; or with two fingers | drag with the middle button or with the space bar held, as in the classic shell |
-| Zoom | pinch | the wheel, as in the classic shell |
+| Move the view | drag on an empty spot, or on an object that is not selected; or with two fingers | scroll, with two fingers on a trackpad or the wheel of a mouse, sideways with Shift; or drag from anywhere with the middle button or with the space bar held; as in the classic shell |
+| Zoom | pinch | pinch on a trackpad, or the wheel with Ctrl or Cmd, as in the classic shell |
 | Move an object | drag a selected object | drag |
 | Resize | drag a handle of the selection | drag a handle |
 | Add | double tap on an empty spot | double click on an empty spot, or Shift+A |
@@ -95,7 +95,8 @@ Written on 2026-11-22, on `main` at `479a452`, for issue [#83](https://github.co
 - **Only a selected object moves on touch** (the user's decision): a drag that starts on an object that is not selected moves the view. No edit mode is needed, and moving the view on a phone does not move objects by accident. With a mouse, a press on an object selects it and a drag moves it, as in the classic shell.
 - **A long press** is 500 ms without moving more than 10 px; **a double tap** is two taps within 300 ms and 30 px. Both are the agent's choices and may be tuned in the slice.
 - **A pen** works as a finger.
-- **A reader's view** is read-only in the engine, as the app-api's `access` on the model says (#300): nothing moves, resizes, or connects. A tap or a click selects one object, and a drag on an empty spot moves the view, with a finger and with the mouse. A double tap or double click opens the view of a view reference and renames nothing; on an empty spot, where an editor gets the picker, it gives the reader's message. A double click never zooms, for a reader or an editor: the zoom has the pinch, the wheel, and `Zoom` in the canvas's menu.
+- **The keys are the view's after a press on it** (#686), as in the classic shell: the space bar, F2, Delete, and the arrows. The press gives the view the focus, without the ring that shows where the keyboard went. A field that had the focus applies its text first.
+- **A reader's view** is read-only in the engine, as the app-api's `access` on the model says (#300): nothing moves, resizes, or connects. A tap or a click selects one object, and a drag on an empty spot moves the view, with a finger and with the mouse, as does a scroll. The space bar and the middle button add nothing to that. A double tap or double click opens the view of a view reference and renames nothing; on an empty spot, where an editor gets the picker, it gives the reader's message. A double click never zooms, for a reader or an editor: the zoom has the pinch, the wheel with Ctrl or Cmd, and `Zoom` in the canvas's menu.
 
 ### 2.4 The picker
 
@@ -175,7 +176,7 @@ The touch shell is complete when every row has its place (the user's requirement
 | Properties | View: name, documentation, viewpoint, properties, connection router | The view's properties | T6 |
 | Properties | A component's appearance (fill, gradient, opacity, border, line colour, width, opacity, and style, icon colour, text alignment and position, font, a connection's label and arrows, a junction's arrowheads), label expression, alternate figure, image (icon, source, choice, removal, position), legend settings, a note's content | `Style`, the details sheet | T6, T7 |
 | Properties | The table of properties: new, new multiple, remove, manage, rename and reorder rows, sort, suggestions, links | The details sheet | T5 |
-| View editor | Zoom in, out, 100 %, fit; the wheel | Pinch, the wheel, `⤢`, Zoom in the canvas's menu | T1, T2 |
+| View editor | Zoom in, out, 100 %, fit; the wheel with Ctrl or Cmd | Pinch, the wheel with Ctrl or Cmd, `⤢`, Zoom in the canvas's menu | T1, T2 |
 | View editor | The palette: Select, Marquee, Format Painter; the relationship types, Junction, Magic Connector; Note, Group, Legend, Connection; specializations; the layers' elements | The picker, `⊕`, `Select`, Copy Style and Paste Style | T3, T4, T6, T7 |
 | View editor | Creating by a tool with a click or a drawn size, then renaming in place; Quick Add | The picker, then renaming in place; the handles for the size | T3 |
 | View editor | Selecting, adding to it with Ctrl or Shift, the primary selection, the marquee, Select All, the view itself in Properties | Tap, `Select`, Select All, a tap on an empty spot for the view's details | T2, T3 |
@@ -232,7 +233,7 @@ The touch shell is complete when every row has its place (the user's requirement
 | Properties: a view | `touch-shell-views` (its viewpoint); the rest by `touchViews.test.tsx`. |
 | Properties: a component's appearance | `touch-shell-style` (a fill colour); the other fields by `touchStyle.test.tsx`. |
 | Properties: the table of properties | `touch-shell-model` (new rows), `touch-shell-tools` (the Properties Manager); the rest of the table by `touchModel.test.tsx`. |
-| View editor: zoom | `touch-shell` (a pinch), `touch-shell-menus` (Zoom…), `touch.spec.ts` (the engine's pinch); `⤢` by `touch-shell`. The wheel is the engine's, which `frames.test.ts` of the engine covers. |
+| View editor: zoom | `touch-shell` (a pinch), `touch-shell-menus` (Zoom…), `touch.spec.ts` (the engine's pinch); `⤢` by `touch-shell`, as the wheel with Ctrl and the moves of the view by the space bar and a scroll. |
 | View editor: the palette | `touch-shell-edits`, `touch-shell-connect`, `touch-shell-views` (notes, groups, legends, references), `touch-shell-style` (Copy and Paste Style). A junction is the picker's last type, as the classic palette's (`newEntries.test.ts`). |
 | View editor: creating, renaming | `touch-shell-edits` |
 | View editor: selecting | `touch-shell` (a tap), `touch-shell-edits` (Select Several); Select All and the view's details by `touchEdits.test.tsx`. |
