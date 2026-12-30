@@ -128,15 +128,12 @@ const PLACES: Record<
             target: { kind: 'component', id: 'o' },
             field: 'name',
             text: 'Client',
-            value: 'Client',
             multiLine: false,
             bounds: { x: 0, y: 0, width: 120, height: 55 },
             textAlignment: 2,
           }}
           viewport={{ x: 0, y: 0, k: 1 }}
-          onChange={() => undefined}
-          onCommit={does('commit')}
-          onCancel={does('cancel')}
+          onEnd={does('end')}
         />,
       );
       return screen.getByRole('textbox');

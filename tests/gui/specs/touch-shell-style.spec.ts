@@ -3,8 +3,8 @@
 // test imports and deletes again:
 // - `Style` colours an element, Copy Style and Paste Style give another its style, `Align…` lines
 //   two up, and Order brings one to the front;
-// - what is typed in the sheet applies to its object at a tap on another figure or an empty spot,
-//   which changes the selection before the field loses the focus (#571);
+// - what is typed in the sheet applies to its object at a tap on another figure or an empty spot
+//   (#571), also at one that leaves the selection as it is (#663);
 // - Copy and Paste repeat an element within a view, and in another view;
 // - the grid's settings and the view's router are in the canvas's menu.
 // After every flow the export passes Archi's checker.
@@ -248,6 +248,16 @@ test('applies what is typed in the sheet to its object at a tap on another figur
   await expect
     .poll(async () => (await objectNamed(request, VIEW, 'Client'))?.alpha ?? 255)
     .toBe(255);
+
+  // The name of the view, with a tap on an empty spot, after which the sheet still shows the view (#663).
+  await name.tap();
+  await name.fill('Typed name');
+  await tap(page, await onCanvas(page, VIEW, 12, 12));
+  await expect(name).not.toBeFocused();
+  await expect(name).toHaveValue('Typed name');
+  await expect(
+    page.getByRole('button', { name: 'Archisurance, Typed name: Choose a View' }),
+  ).toBeVisible();
   await expect
     .poll(async () => (await objectsOf(request, VIEW)).map((object) => object.name))
     .toEqual(['Client', 'Insurant']);

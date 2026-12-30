@@ -2,8 +2,9 @@
 // tablet, and a PC with touch, on copies of Archisurance that each test imports and deletes again:
 // the picker adds an element of the model and a new one, a double tap renames, a selected element
 // moves and resizes while a drag on one that is not selected moves the view, Delete from View and
-// Delete from Model, undo and redo, ARM for a new element in another, and selecting several. After
-// every flow the export passes Archi's checker.
+// Delete from Model, undo and redo, ARM for a new element in another, and selecting several. A press
+// of a finger outside a label that is edited stores its text, and its tap presses only what it began on
+// (#663). After every flow the export passes Archi's checker.
 
 import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 
@@ -21,6 +22,7 @@ import {
 import { connectOffered, doubleTap, drag, longPress, tap, type ScreenPoint } from '../touch.ts';
 
 const VIEW = 'id-touch-edits-view';
+const LAYERED = '4056';
 
 let modelId = '';
 
@@ -207,6 +209,132 @@ test('adds, renames, moves, resizes, and deletes elements, with undo and redo', 
   await expect(question).toContainText('Broker Inc');
   await question.getByRole('button', { name: 'Yes' }).tap();
   await expect(broker).toHaveCount(0);
+});
+
+test('a press outside a label that is edited stores its text, and does what it does otherwise (#663)', async ({
+  page,
+  request,
+}) => {
+  await addExisting(page, await onCanvas(page, 40, 40), 'Client', 'Business Actor');
+  await addExisting(page, await onCanvas(page, 40, 260), 'Insurant', 'Business Role');
+  // A reference to another view, from the picker's list of the views.
+  const picker = await pick(page, await onCanvas(page, 200, 420), '');
+  await picker.getByRole('button', { name: /Layers/ }).tap();
+  await page.getByRole('option', { name: 'Views', exact: true }).tap();
+  await picker.getByRole('button', { name: /^Layered View/ }).tap();
+  await expect(picker).toBeHidden();
+  const reference = viewCanvas(page, VIEW).getByText('Layered View', { exact: true });
+  await expect(reference).toBeVisible();
+
+  const renames: string[] = [];
+  page.on('request', (sent) => {
+    if (sent.method() === 'POST' && sent.url().endsWith('/operations')) {
+      const { operation } = sent.postDataJSON() as { operation: { type: string; name?: string } };
+      renames.push(operation.name ?? operation.type);
+    }
+  });
+  const label = page.getByRole('textbox', { name: 'Label' });
+  const type = async (name: string, text: string) => {
+    await doubleTap(page, await middleOf(page, name));
+    await expect(label).toHaveValue(name);
+    await label.fill(text);
+  };
+
+  // A tap on an empty spot, which selects nothing.
+  await type('Client', 'Customer');
+  await tap(page, await onCanvas(page, 300, 200));
+  await expect(label).toBeHidden();
+  await expect(figure(page, VIEW, 'Customer')).toBeVisible();
+  await expect(page.getByRole('toolbar', { name: /^Actions of / })).toHaveCount(0);
+
+  // A tap on another figure, which selects that one.
+  await type('Customer', 'Buyer');
+  await tap(page, await middleOf(page, 'Insurant'));
+  await expect(label).toBeHidden();
+  await expect(figure(page, VIEW, 'Buyer')).toBeVisible();
+  await expect(page.getByRole('toolbar', { name: 'Actions of Insurant' })).toBeVisible();
+
+  // A double tap on another figure, which edits the label of that one.
+  await type('Buyer', 'Patron');
+  await doubleTap(page, await middleOf(page, 'Insurant'));
+  await expect(label).toHaveValue('Insurant');
+  await expect(figure(page, VIEW, 'Patron')).toBeVisible();
+
+  // A button of the bar, which opens its menu.
+  await label.fill('Policyholder');
+  await page.getByRole('button', { name: 'More', exact: true }).tap();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await expect(label).toBeHidden();
+  await expect(figure(page, VIEW, 'Policyholder')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+
+  // A drag that begins on an empty spot, which moves the view.
+  await type('Patron', 'Guest');
+  const before = await viewRoot(page, VIEW).getAttribute('transform');
+  const from = await onCanvas(page, 300, 200);
+  await drag(page, from, { x: from.x - 30, y: from.y + 20 });
+  await expect(label).toBeHidden();
+  await expect(figure(page, VIEW, 'Guest')).toBeVisible();
+  await expect(viewRoot(page, VIEW)).not.toHaveAttribute('transform', before ?? '');
+
+  // A double tap on the reference, which opens its view.
+  await type('Guest', 'Visitor');
+  const box = await boxOf(reference);
+  await doubleTap(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  await expect(page).toHaveURL(new RegExp(`/views/${LAYERED}$`));
+  await expect
+    .poll(async () => {
+      const answer = await request.get(`/api/models/${modelId}/views/${VIEW}`);
+      const { concepts } = (await answer.json()) as { concepts: { name: string }[] };
+      return concepts.map((concept) => concept.name).sort();
+    })
+    .toEqual(expect.arrayContaining(['Policyholder', 'Visitor']));
+
+  // Each text was sent once, and nothing else was.
+  expect(renames).toEqual(['Customer', 'Buyer', 'Patron', 'Policyholder', 'Guest', 'Visitor']);
+});
+
+test('a tap on a control that the action bar comes over presses that control, and not the bar (#663)', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name === 'touch-phone', 'On a phone the bar is docked beside Fit.');
+  await addExisting(page, await onCanvas(page, 40, 40), 'Client', 'Business Actor');
+  await tap(page, await middleOf(page, 'Client'));
+  const bar = page.getByRole('toolbar', { name: /^Actions of / });
+  await expect(bar).toBeVisible();
+
+  // The view is moved until the bar below the figure lies over Fit, in the corner of the view, by a drag
+  // that begins beside the figure and above the bar.
+  const fit = await boxOf(page.getByRole('button', { name: 'Fit', exact: true }));
+  const onFit = { x: fit.x + fit.width / 2, y: fit.y + fit.height / 2 };
+  const shown = await boxOf(bar);
+  const from = await onCanvas(page, 230, 20);
+  await drag(page, from, {
+    x: from.x + fit.x + fit.width - shown.width / 2 - (await middleOf(page, 'Client')).x,
+    y: from.y + onFit.y - (shown.y + shown.height / 2),
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        ({ x, y }) => document.elementFromPoint(x, y)?.closest('[role="toolbar"]') != null,
+        onFit,
+      ),
+    )
+    .toBe(true);
+
+  // While the label is edited the bar is away, and Fit can be tapped. The bar comes back as the finger
+  // goes down, before it lifts.
+  await doubleTap(page, await middleOf(page, 'Client'));
+  const label = page.getByRole('textbox', { name: 'Label' });
+  await label.fill('Customer');
+  await expect(bar).toHaveCount(0);
+  const before = await viewRoot(page, VIEW).getAttribute('transform');
+  await tap(page, onFit);
+  await expect(label).toBeHidden();
+  await expect(figure(page, VIEW, 'Customer')).toBeVisible();
+  await expect(viewRoot(page, VIEW)).not.toHaveAttribute('transform', before ?? '');
+  await expect(page.getByRole('menu')).toHaveCount(0);
 });
 
 test('nests a new element in another with ARM, and selects several', async ({ page }) => {

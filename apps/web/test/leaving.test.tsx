@@ -2,11 +2,12 @@
 
 // What was typed or chosen in a field and is not applied yet when the field goes (#571), in both
 // shells: it applies once, to what it was typed for, when the user went to something else, and not
-// when the field goes for another reason, which a notice tells (`model/leaving.ts`). A press on another object changes the
-// selection before the field loses the focus, so no test here lets the field be left first, as
-// `fireEvent.blur` would: the touch shell gets the press on the figure itself, and the classic panel
-// the selection that such a press makes. The order of a real browser is held by the GUI flows of
-// `touch-shell-style.spec.ts` and `formatting.spec.ts`.
+// when the field goes for another reason, which a notice tells (`model/leaving.ts`). A field can go before
+// it loses the focus, so no test here lets the field be left first, as `fireEvent.blur` would, nor gives
+// it the focus, which a press on the diagram would take (#663, `labelEditorEnds.test.tsx`): the touch
+// shell gets the press on the figure itself, and the classic panel the selection that such a press makes.
+// The order of a real browser is held by the GUI flows of `touch-shell-style.spec.ts` and
+// `formatting.spec.ts`.
 
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

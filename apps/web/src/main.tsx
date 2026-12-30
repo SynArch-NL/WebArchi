@@ -8,6 +8,7 @@ import { App } from './App.tsx';
 import { leaveKeysToInputMethod } from './compositionKeys.ts';
 import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { startI18n } from './i18n/index.ts';
+import { keepClicksToTheirPress } from './pressedClicks.ts';
 import { SessionGate } from './session/SessionGate.tsx';
 import './styles.css';
 
@@ -18,6 +19,7 @@ if (container === null) {
 
 startI18n();
 leaveKeysToInputMethod();
+keepClicksToTheirPress();
 // Read models change only by an import or an edit, so they stay fresh for a while.
 const queryClient = createQueryClient({ staleTime: FRESH_FOR_MS, retry: 1 });
 
