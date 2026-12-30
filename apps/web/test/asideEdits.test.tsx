@@ -135,13 +135,13 @@ const answerCopies = (copied: Gate) => {
  * read; `after` is made right after the nesting.
  */
 const askBehind = async (
-  before?: () => void,
+  before: (() => void) | readonly (() => void)[] = [],
   after: () => void | Promise<void> = () => undefined,
 ) => {
   const reads = gate();
   const stored = await openBoth(reads);
-  if (before !== undefined) {
-    await storedAndRead(stored, before);
+  for (const edit of [before].flat()) {
+    await storedAndRead(stored, edit);
   }
   const was = drawnAt(THIRD);
   nest();
@@ -714,37 +714,44 @@ describe('a step made elsewhere that comes to nothing while a view asks behind a
 });
 
 describe('a view that came back behind an Undo made elsewhere (#567)', () => {
-  it('stores its answer once that is refused, where it draws it, also while it asks the next one out of sight', async () => {
-    const ofClient = gate();
-    const { stored } = await askBehind(takeOut(FIRST), () => {
-      holdClient(ofClient);
-      NEW_CONNECTION.ask();
-    });
-    ofClient.open();
-    const refusal = stored.holdStore('reparentComponents');
-    stored.refuse('reparentComponents');
-    undo();
-    await waitFor(() => {
-      expect(types(stored)).toEqual(['reparentComponents', 'reparentComponents']);
-    });
-    await showLayered();
-    await answer(ARM.title, 'None');
-    await screen.findByRole('dialog', { name: NEW_CONNECTION.title });
-    await showOther();
-    await found(LAYERED_NAME);
-    const reads = stored.holdReads();
-    refusal.open();
-    await statuses(stored, 200, 409, 200);
-    expect(messages().join(' ')).not.toMatch(/not done/);
-    await showLayered();
-    expectDrawnAsStored(stored);
-    await answer(NEW_CONNECTION.title, 'New');
-    await statuses(stored, 200, 409, 200, 200);
-    expectDrawnAsStored(stored);
-    reads.open();
-    await settle();
-    expectDrawnAsStored(stored);
-  });
+  it.each([
+    ['an Undo', undo, [takeOut(FIRST)]],
+    ['a Redo', redo, [takeOut(FIRST), undo]],
+  ])(
+    'stores its answer once %s is refused, where it draws it, also while it asks the next one out of sight',
+    async (_step, make, before) => {
+      const ofClient = gate();
+      const { stored } = await askBehind(before, () => {
+        holdClient(ofClient);
+        NEW_CONNECTION.ask();
+      });
+      ofClient.open();
+      const made = before.map(() => 200);
+      const refusal = stored.holdStore('reparentComponents');
+      stored.refuse('reparentComponents');
+      make();
+      await waitFor(() => {
+        expect(types(stored)).toEqual([...made, 409].map(() => 'reparentComponents'));
+      });
+      await showLayered();
+      await answer(ARM.title, 'None');
+      await screen.findByRole('dialog', { name: NEW_CONNECTION.title });
+      await showOther();
+      await found(LAYERED_NAME);
+      const reads = stored.holdReads();
+      refusal.open();
+      await statuses(stored, ...made, 409, 200);
+      expect(messages().join(' ')).not.toMatch(/not done/);
+      await showLayered();
+      expectDrawnAsStored(stored);
+      await answer(NEW_CONNECTION.title, 'New');
+      await statuses(stored, ...made, 409, 200, 200);
+      expectDrawnAsStored(stored);
+      reads.open();
+      await settle();
+      expectDrawnAsStored(stored);
+    },
+  );
 
   it('loses what it made on that once it is refused, also when it is behind the other tab again', async () => {
     const { stored } = await askBehind(takeOut(FIRST));

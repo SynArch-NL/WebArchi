@@ -58,5 +58,5 @@ Nothing ported. Archi has no edit that waits, and so none that steps aside.
 ## Known limitations
 
 - **The order of the children of a container** is not compared, as no version tells of it. An Order ▸ that waits, and an Undo that puts an object back in that container, may leave another order than the view showed.
-- **What the view does not show of a step,** such as an Undo of an import, is not compared. The versions decide then: a waiting edit of something that it changed is refused as a conflict, with a message.
+- **What the view does not show of a step,** such as an Undo of an import, is not compared. The versions decide then: a waiting edit of something that it changed is refused as a conflict, with a message. One case has no conflict: a Delete from View of a container that waits also takes along what the step put back in that container unseen, as the version of a container does not tell of its children.
 - Those of [the second part](commit-summary-567-web-on-the-line.md) and of [its first review fixes](commit-summary-567-web-on-the-line-review-fixes.md).
