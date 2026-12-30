@@ -20,7 +20,7 @@ const SUPPRESSIONS = 'eslint-suppressions.json';
 
 /**
  * The violations of each rule that the list holds. They only go down: a fix that removes one takes
- * it off the list (`pnpm exec eslint . --prune-suppressions`) and lowers its number here, and
+ * it off the list (`pnpm lint --prune-suppressions`) and lowers its number here, and
  * nothing is added. The issue that removes them is named with each.
  * @type {Readonly<Record<string, number>>}
  */
