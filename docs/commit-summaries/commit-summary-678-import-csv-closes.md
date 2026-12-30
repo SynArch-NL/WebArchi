@@ -17,7 +17,7 @@ Both shells show the same two dialogs, so the fix holds in both.
 
 No other dialog has the defect:
 
-- **They close before their edit runs:** Delete, Generate View, the managers of properties and specializations, and the image gallery.
+- **They close before their edit runs:** Delete, Generate View, and the managers of properties and specializations. The image gallery does too when an image is chosen; its Delete leaves it open, without a busy state, so it can always be closed.
 - **They end their busy state whatever comes of the edit:** Find/Replace, and the new ID for an invalid one in the Validator.
 - **They run no edit of the command stack, and end their busy state also when the request fails:** Save As Template, the template manager, New Model From Template, and the two exports.
 
