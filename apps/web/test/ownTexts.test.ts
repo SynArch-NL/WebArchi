@@ -4,6 +4,7 @@
 import type { Operation } from '@webarchi/app-api-client';
 import { describe, expect, it } from 'vitest';
 
+import { keepContentOf } from '../src/browserStorage.ts';
 import { OwnTexts } from '../src/editing/ownTexts.ts';
 
 const CLIENT = {
@@ -24,6 +25,13 @@ const write = (content: string) =>
 
 const EDIT = {};
 
+/** The own texts of a model of its own, as what was answered is kept for each model of the page. */
+let models = 0;
+const ownTexts = () => {
+  models += 1;
+  return new OwnTexts(`model-${String(models)}`);
+};
+
 describe('the texts of the own edits', () => {
   /** What an editor begins with that opens on a read that began then, by default before every edit. */
   const of = (
@@ -33,7 +41,7 @@ describe('the texts of the own edits', () => {
   ) => texts.of(text, began).at(-1);
 
   it('are those of each part of an edit, by their object', () => {
-    const texts = new OwnTexts();
+    const texts = ownTexts();
     texts.placed(EDIT, { type: 'compound', operations: [rename('Customer'), write('Noted')] });
     expect(of(texts, CLIENT)).toBe('Customer');
     expect(of(texts, NOTE)).toBe('Noted');
@@ -44,7 +52,7 @@ describe('the texts of the own edits', () => {
   });
 
   it('go when their edit is not made, but not a later one of the same object', () => {
-    const texts = new OwnTexts();
+    const texts = ownTexts();
     const later = {};
     texts.placed(EDIT, rename('Customer'));
     texts.placed(later, rename('Customer'));
@@ -55,7 +63,7 @@ describe('the texts of the own edits', () => {
   });
 
   it('stay while their edit waits, whatever is read meanwhile', () => {
-    const texts = new OwnTexts();
+    const texts = ownTexts();
     texts.placed(EDIT, rename('Customer'));
     texts.forget();
     expect(of(texts, CLIENT, 9)).toBe('Customer');
@@ -65,7 +73,7 @@ describe('the texts of the own edits', () => {
   });
 
   it('count for a read that began before the answer, and not for one that began after it', () => {
-    const texts = new OwnTexts();
+    const texts = ownTexts();
     texts.placed(EDIT, rename('Customer'));
     // Nothing read by now can hold what is not answered yet.
     expect(of(texts, CLIENT, 9)).toBe('Customer');
@@ -82,7 +90,7 @@ describe('the texts of the own edits', () => {
   });
 
   it('are those of an Undo too, after the edits before it and before those that wait behind it', () => {
-    const texts = new OwnTexts();
+    const texts = ownTexts();
     const [step, later] = [{}, {}];
     texts.placed(EDIT, rename('Customer'));
     texts.made(EDIT, 5);
@@ -100,7 +108,7 @@ describe('the texts of the own edits', () => {
   });
 
   it('are not those of an Undo that is refused', () => {
-    const texts = new OwnTexts();
+    const texts = ownTexts();
     const step = {};
     texts.placed(EDIT, rename('Customer'));
     texts.made(EDIT, 5);
@@ -110,7 +118,7 @@ describe('the texts of the own edits', () => {
   });
 
   it('are the one from before the edit for an Undo that waits for the answer to it, until it is sent', () => {
-    const texts = new OwnTexts();
+    const texts = ownTexts();
     const [later, undo, redo] = [{}, {}, {}];
     texts.placed(EDIT, rename('Customer'));
     texts.placed(later, rename('Customers'));
@@ -123,7 +131,7 @@ describe('the texts of the own edits', () => {
   });
 
   it('are the text as read for an Undo of the first own edit of it that waits for the answer', () => {
-    const texts = new OwnTexts();
+    const texts = ownTexts();
     texts.placed(EDIT, { type: 'compound', operations: [rename('Customer'), write('Noted')] });
     texts.placed({}, undefined, EDIT);
     expect(texts.of(CLIENT, 0)).toEqual(['Customer', 'As read']);
@@ -131,7 +139,7 @@ describe('the texts of the own edits', () => {
   });
 
   it('come in the order of the line, also when an edit tells them only as it is sent (#567)', () => {
-    const texts = new OwnTexts();
+    const texts = ownTexts();
     const [first, undo, later, laterUndo] = [{}, {}, {}, {}];
     texts.placed(first, rename('Buyer'));
     texts.made(first, 5);
@@ -149,7 +157,7 @@ describe('the texts of the own edits', () => {
   });
 
   it('are those from before the edit for an Undo of it, also when the edit before tells them late (#567)', () => {
-    const texts = new OwnTexts();
+    const texts = ownTexts();
     const [replace, undo] = [{}, {}];
     texts.placed(replace, undefined);
     texts.placed(EDIT, rename('Customers'));
@@ -165,7 +173,7 @@ describe('the texts of the own edits', () => {
   });
 
   it('tell the one that was stored last, also once what is read shows it, but to no later read', () => {
-    const texts = new OwnTexts();
+    const texts = ownTexts();
     const [step, later] = [{}, {}];
     expect(texts.stored(CLIENT, 0)).toBeUndefined();
     texts.placed(EDIT, rename('Customer'));
@@ -188,14 +196,14 @@ describe('the texts of the own edits', () => {
     /** Whether a read that began then can have the name by the own edits, where a row was read before all. */
     const own = (texts: OwnTexts, name: string, read: number, shown: number | undefined = 1) =>
       texts.mayHaveGiven({ ...CLIENT, text: name }, shown, read);
-    /** Edits that were answered at 5, 7, and so on, with what the app-api names as changed. */
+    /** Edits that were answered at 5, 7, and so on. */
     const made = (...operations: Operation[]) => {
-      const texts = new OwnTexts();
+      const texts = ownTexts();
       operations.forEach((operation, index) => {
         const edit = {};
         texts.placed(edit, undefined);
         texts.sent(edit, operation);
-        texts.made(edit, 5 + 2 * index, [CLIENT]);
+        texts.made(edit, 5 + 2 * index);
       });
       return texts;
     };
@@ -226,19 +234,47 @@ describe('the texts of the own edits', () => {
       expect(texts.mayHaveGiven({ ...CLIENT, text: 'Customer' }, undefined, 9)).toBe(true);
     });
 
-    it.each(IMPORTS)(
-      'whatever its name, for what an $type changed, until it is told',
-      (imports) => {
-        const texts = made(imports);
-        expect(own(texts, 'Of the file', 6)).toBe(true);
-        expect(own(texts, 'Of the file', 7, 6)).toBe(false);
-        const other = { ...CLIENT, target: { kind: 'concept', id: 'insurant' } } as const;
-        expect(texts.mayHaveGiven(other, 1, 6)).toBe(false);
-        expect(own(made(imports, rename('Buyer')), 'Of the file', 8)).toBe(false);
-        expect(own(made(imports, rename('Buyer')), 'Of the file', 6)).toBe(true);
-        expect(own(made(write('Noted')), 'Theirs', 6)).toBe(false);
-      },
-    );
+    // An answer does not name an object that the import adds, such as one that was deleted before.
+    it.each(IMPORTS)('whatever its name, after an $type, until the row is read', (imports) => {
+      const texts = made(imports);
+      expect(own(texts, 'Of the file', 6)).toBe(true);
+      expect(own(texts, 'Of the file', 7, 6)).toBe(false);
+      expect(own(made(imports, rename('Buyer')), 'Of the file', 8)).toBe(false);
+      expect(own(made(imports, rename('Buyer')), 'Of the file', 6)).toBe(true);
+      expect(own(made(write('Noted')), 'Theirs', 6)).toBe(false);
+    });
+
+    it('also by the edits of a workbench of the model that is closed, but not of another model', () => {
+      const [closed, edit] = [new OwnTexts('opened twice'), {}];
+      closed.placed(edit, rename('Buyer'));
+      const again = new OwnTexts('opened twice');
+      expect(own(again, 'Buyer', 6)).toBe(false);
+      closed.made(edit, 5);
+      expect(own(again, 'Buyer', 6)).toBe(true);
+      expect(own(again, 'Theirs', 6)).toBe(false);
+      expect(own(ownTexts(), 'Buyer', 6)).toBe(false);
+      closed.lost(7);
+      expect(own(again, 'Theirs', 8)).toBe(true);
+    });
+
+    it('but not by those of the user before, also when they are answered after the session', () => {
+      keepContentOf('alice');
+      const [before, edit] = [new OwnTexts('opened by both'), {}];
+      before.placed(edit, rename('Buyer'));
+      before.made(edit, 5);
+      const late = {};
+      before.placed(late, rename('Customer'));
+      keepContentOf(undefined);
+      keepContentOf('bob');
+      const next = new OwnTexts('opened by both');
+      before.made(late, 7);
+      before.lost(9);
+      expect(['Buyer', 'Customer', 'Theirs'].map((name) => own(next, name, 10))).toEqual([
+        false,
+        false,
+        false,
+      ]);
+    });
 
     it('whatever its name, when an answer was lost since the row was read', () => {
       const texts = made(rename('Buyer'));

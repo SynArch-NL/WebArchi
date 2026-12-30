@@ -7,6 +7,8 @@
 import type { Operation } from '@webarchi/app-api-client';
 import type { LabelEdit } from '@webarchi/editing';
 
+import { forgetAtSessionEnd } from '../browserStorage.ts';
+
 /** A text of an object: its name, or the content of a note. */
 export type TextOf = Pick<LabelEdit, 'field' | 'text'> & {
   /** The model has no ID of its own. */
@@ -21,8 +23,8 @@ interface Gives {
   readonly of: object;
   /** Its texts by their object, once they are known: from when it is asked for, or as it is sent. */
   texts?: ReadonlyMap<string, string> | undefined;
-  /** It may give the objects that it changes other names, and does not tell which. */
-  untold?: boolean;
+  /** It may give any object another name, and does not tell which. */
+  untold?: boolean | undefined;
   /** When it was answered, in the order of events that the reads share. */
   answeredAt?: number;
 }
@@ -32,14 +34,35 @@ interface OwnText extends Gives {
   readonly text: string | undefined;
 }
 
-/** What an edit or a step gave that was answered, at that place in the order of events. */
-interface Given {
+/** The names that an edit or a step gave that was answered, at that place in the order of events. */
+interface Given extends Pick<Gives, 'untold'> {
   readonly at: number;
-  /** Its texts by their object, with nothing for one that it does not tell. */
-  readonly texts: ReadonlyMap<string, string | undefined>;
+  readonly names: ReadonlyMap<string, string>;
 }
 
-/** The operations that do not tell the names that they give: an import, its Undo, and its Redo. */
+/** What the answers of the own edits of a model tell (#677). */
+interface Answers {
+  /** All names that were given, in that order: the model tree may go on showing what it read before. */
+  readonly given: Given[];
+  /** When an answer was lost last, whose edit may have been made all the same. */
+  lostAt: number;
+}
+
+/**
+ * The answers of each model that the user had open in this page, also in a workbench that is closed: a search
+ * shows what it found then until it is read again, and an edit may be answered after its workbench is closed.
+ */
+const answersOf = new Map<string, Answers>();
+
+// They are the user's own. What is answered after the end of the session comes to nobody.
+forgetAtSessionEnd(() => {
+  answersOf.clear();
+});
+
+/**
+ * The operations that do not tell the names that they give: an import, its Undo, and its Redo. Their answers
+ * name the objects that they changed, but not those that they add or take away.
+ */
 const UNTOLD: ReadonlySet<Operation['type']> = new Set([
   'importModel',
   'importCsv',
@@ -66,10 +89,13 @@ export class OwnTexts {
   private line: readonly Gives[] = [];
   /** The text that was stored last of each object, also once what is read shows it. */
   private readonly last = new Map<string, { readonly text: string; readonly at: number }>();
-  /** All that was answered, in that order: the model tree may go on showing what it read before (#677). */
-  private readonly given: Given[] = [];
-  /** When an answer was lost last, whose edit may have been made all the same. */
-  private lostAt = 0;
+  /** What was answered of the model's own edits. */
+  private readonly answers: Answers;
+
+  constructor(modelId: string) {
+    this.answers = answersOf.get(modelId) ?? { given: [], lostAt: 0 };
+    answersOf.set(modelId, this.answers);
+  }
 
   /**
    * An edit has its place now, or an Undo or a Redo of the edit `of`, which gives texts as an edit does.
@@ -89,23 +115,16 @@ export class OwnTexts {
     }
   }
 
-  /**
-   * It was made, and its answer, which names the objects that it `changed`, came at `at`: a read that begins
-   * later shows its texts.
-   */
-  made(by: object, at: number, changed: readonly Pick<TextOf, 'target'>[] = []): void {
+  /** It was made, and its answer came at `at`: a read that begins later shows its texts. */
+  made(by: object, at: number): void {
     for (const each of this.line) {
       if (each.by === by) {
         each.answeredAt = at;
         each.texts?.forEach((text, key) => this.last.set(key, { text, at }));
-        const untold = each.untold === true ? changed : [];
-        this.given.push({
-          at,
-          texts: new Map([
-            ...untold.map(({ target }) => [keyOf({ target, field: 'name' }), undefined] as const),
-            ...(each.texts ?? []),
-          ]),
-        });
+        const names = new Map([...(each.texts ?? [])].filter(([key]) => key.endsWith(' name')));
+        if (each.untold === true || names.size > 0) {
+          this.answers.given.push({ at, names, untold: each.untold });
+        }
       }
     }
   }
@@ -147,23 +166,27 @@ export class OwnTexts {
 
   /** The answer of an edit or a step was lost at `at`, so it is not known what it gave. */
   lost(at: number): void {
-    this.lostAt = at;
+    this.answers.lostAt = at;
   }
 
   /**
-   * Whether a read that began at `read` can have found this text by the own edits alone, where a panel
+   * Whether a read that began at `read` can have found this name by the own edits alone, where a panel
    * shows another one by a read that began at `shown`: for an edit in its turn, before which all is answered.
    * The read holds what was answered before it began, so of that only the last one counts, and it may hold
-   * what was answered since. Where an own edit does not tell its text, any text can be its own.
+   * what was answered since. Where an own edit does not tell its names, any name can be its own.
    */
-  mayHaveGiven({ text, ...of }: TextOf, shown = 0, read: number): boolean {
-    if (this.lostAt > shown) {
+  mayHaveGiven({ target, text }: Omit<TextOf, 'field'>, shown = 0, read: number): boolean {
+    if (this.answers.lostAt > shown) {
       return true;
     }
-    const key = keyOf(of);
-    const given = this.given.filter(({ at, texts }) => at > shown && texts.has(key));
+    const key = keyOf({ target, field: 'name' });
+    const given = this.answers.given.filter(
+      ({ at, names, untold }) => at > shown && (untold === true || names.has(key)),
+    );
     const last = given.findLastIndex(({ at }) => at <= read);
-    return given.slice(Math.max(last, 0)).some(({ texts }) => (texts.get(key) ?? text) === text);
+    return given
+      .slice(Math.max(last, 0))
+      .some(({ names, untold }) => untold === true || names.get(key) === text);
   }
 
   /** What is read shows those that were answered. */

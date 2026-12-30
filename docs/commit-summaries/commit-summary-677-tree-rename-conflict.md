@@ -7,7 +7,7 @@ Closes #677. A user who renamed an object in the model tree could overwrite a na
 - As the field opens, the version that the rename expects is read, as before, and now with the name that is stored. No read is added.
 - **The rename is a conflict** when that name is neither the one that the row shows nor one that the user's own edits can have given since the read of that row began.
 - **The user's own edits** are every edit, Undo, and Redo that was answered since then, wherever it was made: in the tree, in a view, in the Properties, by a replace, or by an import. Of those that the read of the version holds, only the last one counts. So an earlier own name that someone else gave back is a conflict too.
-- **An import, its Undo, and its Redo** do not tell the names that they give. Any name of an object that one of them changed counts as the user's own until the row is read again, and so does any name at all after an edit whose answer was lost.
+- **An import, its Undo, and its Redo** do not tell the names that they give. Any name counts as the user's own after one of them until the row is read again, and so it does after an edit whose answer was lost.
 
 [ADR-0014](../adr/0014-operations-api.md) has the rule and what was not chosen, in place of the known limitation.
 
@@ -18,7 +18,7 @@ It was taken out of #567 again ([that summary](commit-summary-567-edits-that-rea
 ## Main changes
 
 - `apps/web/src/editing/ownTexts.ts`: keeps what every answered edit gave, in order, and answers whether a name can be the user's own (`mayHaveGiven`).
-- `apps/web/src/editing/EditingContext.tsx`: hands it the objects that an answer names as changed, and the answers that were lost.
+- `apps/web/src/editing/EditingContext.tsx`: hands it the answers, also those that were lost.
 - `apps/web/src/model/treeRename.ts`: reads the name with the version, and compares it in the turn of the rename.
 - `apps/web/src/api/queries.ts`: the start of a read was kept for the views alone. `readStartOf` now gives that of the model, its folders, and a search too.
 - `apps/web/src/workbench/tree/ModelTree.tsx`, `FilteredTree.tsx`, and `TreeRows.tsx`: tell when the read of a row began.
@@ -39,7 +39,7 @@ Nothing ported. Archi has one user per model, so its rename meets nobody else's.
   - It is a conflict for a name of someone else: before and after an own one, for an own name that they gave back, and in the filtered tree.
 - New cases in `ownTexts.test.ts` for the order of the reads and the answers.
 - `keptWaits.test.tsx`, `rename.test.tsx`, and `storedView.ts`: their versions carry the name, as the contract has it.
-- Each of these mutations fails some of them: no comparison; an import counted as one that tells its names, or the objects of its answer not handed over; lost answers left out; every own name since the row was read counted, or only the last one; the start of the row's read not known, in either tree, or taken as now; and the names forgotten when the editing comes to rest, as in the first attempt.
+- Each of these mutations fails some of them: no comparison; an import counted as one that tells its names; lost answers left out; every own name since the row was read counted, or only the last one; the start of the row's read not known, in either tree, or taken as now; and the names forgotten when the editing comes to rest, as in the first attempt.
 
 ## Validation
 
@@ -50,5 +50,5 @@ Nothing ported. Archi has one user per model, so its rename meets nobody else's.
 
 ## Known limitations
 
-- While a row does not show yet what the user's own import changed, or what an edit left whose answer was lost, a name of someone else for it is gone over, as every one was before.
-- A workbench that is closed and opened again on the same model does not know what was under way in the one before (#423), so it takes such a name for someone else's until the row shows it.
+- While a row was not read again since the user's own import, or since the answer of an own edit was lost, a name of someone else for it is gone over, as every one was before.
+- A workbench that is closed and opened again on the same model does not wait for what was under way in the one before (#423). Until that is answered, it takes such a name for someone else's.

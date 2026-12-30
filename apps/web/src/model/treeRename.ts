@@ -150,8 +150,7 @@ export function useInlineRename(input: InlineRenameInput) {
         value: name,
         target,
         stored,
-        expects: (text) =>
-          text === name || ownTexts.mayHaveGiven({ target, field: 'name', text }, shown, began),
+        expects: (text) => text === name || ownTexts.mayHaveGiven({ target, text }, shown, began),
       });
     },
     [readFrom, readStored, ownTexts, held, dropTyping],

@@ -762,8 +762,8 @@ export function EditingProvider({
     let unread = false;
     /** Whether an Undo or a Redo was asked for since the last rest (`stepUnread`). */
     let stepped = false;
-    /** The texts that the own edits, the Undos, and the Redos gave since the last rest. */
-    const ownTexts = new OwnTexts();
+    /** The texts that the own edits, the Undos, and the Redos give, and what was answered of them. */
+    const ownTexts = new OwnTexts(modelId);
     /**
      * The editing is at rest (#305) unless an edit is under way or waits, or what the edits changed
      * is still to be read again.
@@ -1114,7 +1114,7 @@ export function EditingProvider({
         const result = await applyOperation(modelId, sent);
         const answeredAt = nextEventSequence();
         modelEdits.answered(answeredAt);
-        ownTexts.made(gives, answeredAt, result.versions);
+        ownTexts.made(gives, answeredAt);
         if (group !== undefined) {
           answered.current.set(group, answeredAt);
         }

@@ -54,7 +54,12 @@ let sent: string[];
 let tree: Promise<void>;
 /** The answer of the next edit is lost, which is stored all the same. */
 let losesAnswer: boolean;
+/** The edits wait for this before they are made. */
+let edits: Promise<void>;
+/** How many times the version and the name of an object were read. */
+let versionReads: number;
 let reads: QueryClient;
+let close: () => void;
 
 /** Makes an operation of Client's or the model's name, and answers what the app-api does. */
 function make(operation: Operation): Response {
@@ -109,6 +114,8 @@ beforeEach(() => {
   sent = [];
   tree = Promise.resolve();
   losesAnswer = false;
+  edits = Promise.resolve();
+  versionReads = 0;
   const named = <T extends { readonly id: string }>(each: T) =>
     each.id === CLIENT
       ? { ...each, name: stored.name, label: stored.name, text: stored.name }
@@ -132,14 +139,16 @@ beforeEach(() => {
     http.get(`*/api/models/${MODEL}/concepts/${CLIENT}`, () =>
       HttpResponse.json({ ...client, name: stored.name, version: version() }),
     ),
-    http.get(`*/api/models/${MODEL}/versions`, () =>
-      HttpResponse.json({
+    http.get(`*/api/models/${MODEL}/versions`, () => {
+      versionReads += 1;
+      return HttpResponse.json({
         items: [{ target: TARGET, version: version(), name: stored.name }],
         missing: [],
-      }),
-    ),
+      });
+    }),
     http.post(`*/api/models/${MODEL}/operations`, async ({ request }) => {
       const { operation } = (await request.json()) as OperationRequest;
+      await edits;
       const answer = make(operation);
       if (losesAnswer) {
         losesAnswer = false;
@@ -176,6 +185,7 @@ async function row(name: string): Promise<HTMLElement> {
 async function open() {
   const rendered = renderWithProviders(<Workbench modelId={MODEL} viewId={LAYERED} />);
   reads = rendered.client;
+  close = rendered.unmount;
   fireEvent.doubleClick(await row('Business'));
   fireEvent.doubleClick(await row('Actors'));
   fireEvent.click(await row('Client'));
@@ -220,6 +230,17 @@ async function rename(from: string, to: string) {
 const byAnother = (change: Partial<typeof stored>) => {
   stored = { ...stored, ...change };
 };
+/** The page hears of the change, and the rows show the new name. */
+async function shows(name: string) {
+  act(() => {
+    FakeEventSource.opened.at(-1)?.emit('change', {
+      lastChange: recorded.renameResult.lastChange,
+      operations: ['rename'],
+    });
+  });
+  await row(name);
+  await readsSettled();
+}
 const nowNamed = async (name: string) => {
   await waitFor(() => {
     expect(stored.name).toBe(name);
@@ -292,11 +313,18 @@ const OWN_WAYS: Record<string, () => Promise<void> | void> = {
 };
 const own = (way: string) => OWN_WAYS[way]?.();
 
+/** Opens or closes the search of the model tree. */
+const search = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Search' }));
+};
+const searchFor = (text: string) => {
+  const field = screen.getByRole('searchbox', { name: 'Filter the model tree' });
+  fireEvent.change(field, { target: { value: text } });
+};
 /** The tree shows only what a search finds, which is Client, whatever its name. */
 async function filter() {
-  fireEvent.click(await screen.findByRole('button', { name: 'Search' }));
-  const field = screen.getByRole('searchbox', { name: 'Filter the model tree' });
-  fireEvent.change(field, { target: { value: 'Client' } });
+  await search();
+  searchFor('Client');
   await waitFor(() => {
     expect(document.querySelectorAll('[role="treeitem"][title="Business"]')).toHaveLength(1);
     expect(rowOf(stored.name)?.querySelector('[class*="match"]')).not.toBeNull();
@@ -418,6 +446,46 @@ describe("a rename of a row that does not show the user's own name of the object
     await expectStored('Client');
   });
 
+  it('is stored when an own name was answered after its version was read', async () => {
+    await open();
+    holdTree();
+    await own('in the tree');
+    await nowNamed('Buyer');
+    await othersRead();
+    const { passed, open: answer } = gate();
+    edits = passed;
+    await rename('Client', 'Payer');
+    const before = versionReads;
+    await rename('Client', 'Patron');
+    await waitFor(() => {
+      expect(versionReads).toBe(before + 1);
+    });
+    await othersRead();
+    expect(stored.name).toBe('Buyer');
+    answer();
+    await nowNamed('Patron');
+    expect(sent).toEqual(['Buyer', 'Payer', 'Patron']);
+    expect(notices()).toEqual([]);
+  });
+
+  it('is stored when a search shows what it found before the model was closed', async () => {
+    await open();
+    await filter();
+    await search();
+    await own('in the tree');
+    await row('Buyer');
+    await readsSettled();
+    close();
+    await endUnderWay();
+    renderWithProviders(<Workbench modelId={MODEL} viewId={LAYERED} />, reads);
+    await row('Business');
+    await readsSettled();
+    holdTree();
+    await search();
+    searchFor('Client');
+    await expectStored('Client');
+  });
+
   it('is stored for the model, and meets the name that someone else gave it', async () => {
     await open();
     holdTree();
@@ -483,16 +551,28 @@ describe("a rename of a row that does not show someone else's name of the object
       await openRenamed('in the tree');
       await show();
       byAnother({ name: 'Theirs' });
-      act(() => {
-        FakeEventSource.opened.at(-1)?.emit('change', {
-          lastChange: recorded.renameResult.lastChange,
-          operations: ['rename'],
-        });
-      });
-      await row('Theirs');
-      await readsSettled();
+      await shows('Theirs');
       byAnother({ name: 'Buyer' });
       await expectConflict('Theirs');
     },
   );
+
+  it.each([
+    ['the model tree', () => undefined],
+    ['the tree that a search filters', filter],
+  ])('is one when they gave the model back such a name, in %s', async (_which, show) => {
+    await open();
+    await show();
+    await rename(fixtures.model.name, 'Ours');
+    await row('Ours');
+    await readsSettled();
+    modelName = 'Theirs';
+    await shows('Theirs');
+    modelName = 'Ours';
+    await rename('Theirs', 'Patron');
+    await waitFor(() => {
+      expect(notices()).toEqual([CONFLICT]);
+    });
+    expect(modelName).toBe('Ours');
+  });
 });

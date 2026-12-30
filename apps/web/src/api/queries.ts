@@ -51,6 +51,7 @@ import type { ReadKind } from '@webarchi/editing';
 import type { SceneImage } from '@webarchi/notation';
 import i18next from 'i18next';
 
+import { forgetAtSessionEnd } from '../browserStorage.ts';
 import { changing } from './changesUnderWay.ts';
 
 // The refusal of an ID that no address can name (#489) says it in a text of the catalogue
@@ -327,6 +328,10 @@ interface CompletedRead {
 /** The last completed reads of each query that keeps them; more than a few never matter. */
 const completedReads = new Map<string, readonly CompletedRead[]>();
 const READS_KEPT = 16;
+// A search has what the user typed in its key. The answers go with the session too.
+forgetAtSessionEnd(() => {
+  completedReads.clear();
+});
 
 /** Reads for a query, and keeps when that began, for `readStartOf`. */
 async function keepingItsStart<T>(
