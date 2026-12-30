@@ -1017,7 +1017,7 @@ describe('the concepts of a view, with what their figures depend on', () => {
   const index = indexOf(triplesToModel(triples, modelIri(BASE_IRI, 'k1')).model);
   const views = [...index.byId.values()].filter((object) => kindOf(object.eClass) === 'view');
 
-  it('gives junction types, access types, and directions as the concept details do', async () => {
+  it('gives junction types, access types, strengths, and directions as the concept details do', async () => {
     const seen = new Set<string>();
     for (const view of views) {
       const { concepts } = await reader.view('k1', str(view, 'id'));
@@ -1036,10 +1036,11 @@ describe('the concepts of a view, with what their figures depend on', () => {
             ? {}
             : { specializationImage: concept.specializationImage }),
           ...(details.accessType === undefined ? {} : { accessType: details.accessType }),
+          ...(details.strength === undefined ? {} : { strength: details.strength }),
           ...(details.directed === undefined ? {} : { directed: details.directed }),
           ...(details.junctionType === undefined ? {} : { junctionType: details.junctionType }),
         });
-        for (const field of ['accessType', 'directed', 'junctionType'] as const) {
+        for (const field of ['accessType', 'strength', 'directed', 'junctionType'] as const) {
           if (concept[field] !== undefined) {
             seen.add(`${field}=${String(concept[field])}`);
           }
@@ -1057,6 +1058,8 @@ describe('the concepts of a view, with what their figures depend on', () => {
         'directed=true',
         'junctionType=and',
         'junctionType=or',
+        'strength=',
+        'strength=++',
       ]),
     );
   });

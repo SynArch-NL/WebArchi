@@ -6,6 +6,8 @@
 //     setText (the name when it is visible), setLabelLocator (the middle with a gap of 5, or an
 //     end), setLabelFontColor (black by default), and clipTextLabel (the line is left out under
 //     the label, which is one pixel wider on each side: CONNECTION_LABEL_CLIPPED, the default)
+//   com.archimatetool.editor/…/diagram/figures/connections/InfluenceConnectionFigure.java
+//     setText (the strength behind the name); no other relationship's figure changes the text
 // Rebuilt from the behaviour of draw2d (EPL-2.0), without its code:
 //   - the label is a flow of text as wide as its longest line, one line per line break;
 //   - in the middle (ConnectionLocator): centred on the middle of the route's points, or moved
@@ -48,7 +50,12 @@ const BESIDE = 4;
 
 /** The label of a connection, laid out once; it is placed along the route when drawn. */
 export interface ConnectionLabel {
-  readonly lines: readonly { readonly text: string; readonly width: number }[];
+  /** A line with its width, and where its text begins behind the spaces in front of it. */
+  readonly lines: readonly {
+    readonly text: string;
+    readonly width: number;
+    readonly indent: number;
+  }[];
   readonly width: number;
   readonly height: number;
   readonly lineHeight: number;
@@ -64,6 +71,13 @@ export interface ConnectionLabel {
   /** 1 left, 2 centre, 4 right, for a label of several lines. */
   readonly alignment: number;
 }
+
+/**
+ * The text of a visible label with the strength of an influence behind it, unless the text holds it
+ * already. Without a name it is the space and the strength, as in Archi.
+ */
+export const labelWithStrength = (text: string, strength = ''): string =>
+  text.includes(strength) ? text : `${text} ${strength}`;
 
 /** The label of a connection's text, or nothing for no text. */
 export function layoutConnectionLabel(
@@ -81,9 +95,16 @@ export function layoutConnectionLabel(
   if (text === '') {
     return undefined;
   }
-  const lines = text
-    .split(/\r\n|\r|\n/)
-    .map((line) => ({ text: line, width: Math.ceil(measure.width(line, options.font)) }));
+  // An SVG text drops the spaces that it begins with, which draw2d draws: the text begins behind them.
+  const lines = text.split(/\r\n|\r|\n/).map((line) => {
+    const shown = line.replace(/^ +/, '');
+    const spaces = line.slice(0, line.length - shown.length);
+    return {
+      text: shown,
+      width: Math.ceil(measure.width(line, options.font)),
+      indent: Math.round(measure.width(spaces, options.font)),
+    };
+  });
   const lineHeight = measure.lineHeight(options.font);
   return {
     ...options,
@@ -169,7 +190,7 @@ export function drawConnectionLabel(label: ConnectionLabel, bounds: Bounds): Svg
       return {
         tag: 'text',
         attributes: {
-          x: x + dx,
+          x: x + line.indent + dx,
           y: bounds.y + index * label.lineHeight + label.ascent + dy,
           ...(fill === undefined ? {} : { fill }),
         },

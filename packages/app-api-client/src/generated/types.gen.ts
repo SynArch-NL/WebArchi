@@ -2580,7 +2580,7 @@ export type GetApiModelsByModelIdConceptsByConceptIdResponses = {
       name: string;
     }>;
     /**
-     * Of an influence relationship.
+     * Of an influence relationship; a view shows it behind the name in the label of its connection, unless the label holds it already.
      */
     strength?: string;
     /**
@@ -16198,6 +16198,10 @@ export type GetApiModelsByModelIdViewsByViewIdResponses = {
        * The image of its primary specialization, as a path for the image route; a figure shows it unless its object has an image of its own.
        */
       specializationImage?: string;
+      /**
+       * Of an influence relationship; a view shows it behind the name in the label of its connection, unless the label holds it already.
+       */
+      strength?: string;
       type: string;
     }>;
     /**

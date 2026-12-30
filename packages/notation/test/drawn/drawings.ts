@@ -410,12 +410,16 @@ function relationshipsDocument(): SvgElement {
     ['access, read', { type: 'AccessRelationship', accessType: 'read' }],
     ['access, unspecified', { type: 'AccessRelationship', accessType: 'access' }],
     ['access, read and write', { type: 'AccessRelationship', accessType: 'readWrite' }],
-    ['influence, with a label', { type: 'InfluenceRelationship', name: '+' }],
+    [
+      'influence, with a name and a strength',
+      { type: 'InfluenceRelationship', name: 'helps', strength: '++' },
+    ],
     ['triggering', { type: 'TriggeringRelationship' }],
     ['flow', { type: 'FlowRelationship' }],
     ['specialization', { type: 'SpecializationRelationship' }],
     ['association', { type: 'AssociationRelationship', directed: false }],
     ['association, directed', { type: 'AssociationRelationship', directed: true }],
+    ['influence, with a strength alone', { type: 'InfluenceRelationship', strength: '++' }],
   ];
   return connectionsDocument(
     kinds.map(([name]) => ({
@@ -471,6 +475,7 @@ function conceptsOf(index: ModelIndex): Map<string, SceneConcept> {
         ...(object.eClass === 'AccessRelationship'
           ? { accessType: ACCESS_NAMES[Number(fields.accessType ?? 0)] ?? 'write' }
           : {}),
+        ...(typeof fields.strength === 'string' ? { strength: fields.strength } : {}),
         ...(object.eClass === 'AssociationRelationship'
           ? { directed: fields.directed === true }
           : {}),

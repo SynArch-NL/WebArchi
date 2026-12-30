@@ -3,7 +3,8 @@
 // at their natural size, an image the model lacks left out, the file name of the download, the
 // reasons of a refusal, SVG as the only format, and the bound of the image (#294): how many
 // components and images a drawn view has at most, how many bytes of images its document holds,
-// and how many of its image reads run at once.
+// and how many of its image reads run at once. And the strength of an influence in its label (#654),
+// in the image and in the preview of a label expression.
 
 import { readFileSync } from 'node:fs';
 
@@ -13,19 +14,24 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
 import { CALLS_AT_ONCE } from '../src/healthydata/permits.ts';
+import type { Operation, OperationResult } from '../src/models/operations-contract.ts';
 import {
   MAX_IMAGE_BYTES,
   MAX_IMAGE_COMPONENTS,
   MAX_IMAGE_IMAGES,
 } from '../src/models/view-image.ts';
 import { lookUpOwner } from './fixed-owner.ts';
-import { operate, operationsApp, withChildOfView } from './operations-app.ts';
+import { operate, operationsApp, versionOf, withChildOfView } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
   import.meta.url,
 );
 const archisurance = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
+const KITCHEN_SINK = new URL(
+  '../../../packages/archimate-io/test/fixtures/kitchen-sink/kitchen-sink.archimate',
+  import.meta.url,
+);
 /** The Layered View of Archisurance, which shows Client and Insurant. */
 const LAYERED = '4056';
 const PNG_PATH = 'images/_viewImagePngViewImagePn.png';
@@ -122,6 +128,57 @@ describe('a view as an SVG image', () => {
     const png = await image('m1', LAYERED, '?format=png');
     expect(png.statusCode).toBe(400);
     expect(png.json()).toMatchObject({ code: 'InvalidRequest' });
+  });
+});
+
+describe('the strength of an influence in the label of its connection (#654)', () => {
+  const VIEW = 'id-view-relationships';
+  const target = { kind: 'concept', id: 'id-rel-influence' } as const;
+
+  it('follows the name in the image and in the preview of a label expression, as it is set and undone', async () => {
+    const file = loadArchimateFile(new Uint8Array(readFileSync(KITCHEN_SINK)));
+    const built = await operationsApp([['m1', file.model]]);
+    const read = (path: string) =>
+      built.app.inject({ url: `/api/models/m1/views/${VIEW}/${path}` });
+    const labels = async () =>
+      [...(await read('image')).body.matchAll(/>([^<>]*(?:\+\+|strong)[^<>]*)<\/text>/g)].map(
+        ([, text]) => text,
+      );
+    const preview = async (component: string, expression: string) =>
+      (
+        await read(
+          `label-preview?component=${component}&expression=${encodeURIComponent(expression)}`,
+        )
+      ).json<{ text: string | null }>().text;
+    try {
+      // The influence has no name: the strength stands alone, behind Archi's space.
+      expect(await labels()).toEqual(['++']);
+      expect(await preview('id-rc-influence', 'by ${type}')).toBe('by Influence relation ++');
+      expect(await preview('id-rc-influence', '${strength}${strength}')).toBe('++++');
+      expect(await preview('id-rc-influence', '')).toBeNull();
+      expect(await preview('id-rc-influence-plain', '${type}')).toBe('Influence relation');
+      expect(await preview('id-rc-access-read', '${type}')).toBe('Access relation');
+
+      const apply = async (operation: Operation) => {
+        const response = await operate(built.app, operation);
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json<OperationResult>();
+      };
+      const expected = () => versionOf(built.app, target);
+      await apply({ type: 'rename', target, name: 'helps', expected: await expected() });
+      const strength = 'strong';
+      const set = await apply({
+        type: 'setStrength',
+        target,
+        strength,
+        expected: await expected(),
+      });
+      expect(await labels()).toEqual(['helps strong']);
+      await apply(set.inverse);
+      expect(await labels()).toEqual(['helps ++']);
+    } finally {
+      await built.app.close();
+    }
   });
 });
 

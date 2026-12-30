@@ -60,6 +60,7 @@ import {
   type FigureImage,
 } from './figure-parts.ts';
 import {
+  labelWithStrength,
   layoutConnectionLabel,
   type ConnectionEnds,
   type ConnectionLabel,
@@ -155,6 +156,8 @@ export interface SceneConcept {
   readonly name?: string;
   /** Of an access relationship: write, read, access, or readWrite. */
   readonly accessType?: string;
+  /** Of an influence relationship: what its label shows behind the name. */
+  readonly strength?: string;
   readonly directed?: boolean;
   readonly junctionType?: string;
   /** Its primary specialization, which a legend lists instead of its class. */
@@ -631,7 +634,10 @@ function sceneConnection(
   const nameVisible = feature('nameVisible') !== 'false';
   // A label expression replaces the name, when the name shows (AbstractDiagramConnectionFigure).
   const text = nameVisible
-    ? (labels.get(connection.id) ?? (relationship?.name ?? connection.name ?? '').trim())
+    ? labelWithStrength(
+        labels.get(connection.id) ?? (relationship?.name ?? connection.name ?? '').trim(),
+        relationship?.strength,
+      )
     : '';
   const relative = Number(feature('textRelativePosition'));
   const label = layoutConnectionLabel(

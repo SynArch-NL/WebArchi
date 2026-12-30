@@ -6,6 +6,7 @@ import {
   DEFAULT_ID_PREFIX,
   buildScene,
   drawScene,
+  drawConnectionLabel,
   drawSceneConnection,
   idSafe,
   layoutConnectionLabel,
@@ -205,6 +206,28 @@ describe('connection labels', () => {
             { source: at(310, 150, 120, 55) },
           ),
     ).toEqual(at(444, 190 + 28 + 4, 54, 15));
+  });
+
+  // An SVG text drops the spaces that it begins with, and draw2d draws them.
+  it('begin behind the spaces in front of a line, whichever way the lines are aligned', () => {
+    const drawn = (alignment: number) => {
+      const placed = label(' ++\nlonger', 1, alignment);
+      const group =
+        placed === undefined ? undefined : drawConnectionLabel(placed, at(10, 0, placed.width, 30));
+      return group?.children?.map(({ text, attributes }) => [text, attributes.x]);
+    };
+    expect(drawn(1)).toEqual([
+      ['++', 10 + 6],
+      ['longer', 10],
+    ]);
+    expect(drawn(2)).toEqual([
+      ['++', 10 + 9 + 6],
+      ['longer', 10],
+    ]);
+    expect(drawn(4)).toEqual([
+      ['++', 10 + 18 + 6],
+      ['longer', 10],
+    ]);
   });
 
   it('leave the line out under them, and are drawn with their connection', () => {
