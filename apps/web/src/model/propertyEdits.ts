@@ -86,7 +86,7 @@ export function useEditSelection(input: EditSelectionInput) {
       }
       // The object that the panel shows expects the version it was shown at, so that a change by
       // someone else since then conflicts; the others, which the panel does not show, expect
-      // their versions as they are now.
+      // their versions as they are in the turn of the edit.
       const shown = first !== undefined && first === selection[0] ? firstTarget : undefined;
       const others = shown === undefined ? objects : objects.slice(1);
       const editOf = (expected: readonly Expected[]) =>

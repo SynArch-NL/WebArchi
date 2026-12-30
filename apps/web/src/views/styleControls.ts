@@ -60,12 +60,11 @@ import {
   lineConnectionTypeValue,
   type LineConnectionType,
 } from '@webarchi/notation';
-import { together, type EditInTurn } from '@webarchi/editing';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { UPLOAD_LIMIT_MS } from '../api/queries.ts';
+import { inTime, UPLOAD_LIMIT_MS } from '../api/queries.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import { imageEdit, type ImageChoice } from '../editing/imageChoice.ts';
 import {
@@ -716,31 +715,27 @@ export function useFigureStyle(selection: FormatSelection): FigureStyle | undefi
  */
 export function useImageEdit(selection: FormatSelection): (choice: ImageChoice | null) => void {
   const { t } = useTranslation();
-  const { run, ask, dryRun } = useEditingActions();
+  const { ask, dryRun, report } = useEditingActions();
   const edit = useFormatEdit(selection);
   return (choice) => {
     if (choice === null) {
       edit(t('editing.labels.clearImage'), { imagePath: null });
       return;
     }
-    // It has its place from now on (#567): a file is read at once, and the dry run waits for its turn.
-    const asked = ask(undefined, { changed: [], limitMs: UPLOAD_LIMIT_MS });
-    const image = imageEdit((add) => dryRun(add, asked), choice);
-    image.catch(() => undefined);
-    const make: EditInTurn = async (_left, movedOn) => {
-      const { path, add } = await image;
-      // The controls show for objects that all have an image.
-      const shows = selection.components.map(({ id }) => ({
-        type: 'setFormat' as const,
-        target: { kind: 'component' as const, id },
-        formats: { imagePath: path },
-        expected: selection.versions[id] ?? '',
-      }));
-      const operation = together(add === undefined ? shows : [add, ...shows]);
-      return operation && movedOn(operation);
-    };
     const label = t('editing.labels.setImage');
-    void run(label, make, undefined, undefined, undefined, undefined, asked);
+    // It has its place from now on, and is handed over once the dry run, which uploads the image, is answered
+    // (#567): it may take long, and holds back only what is asked for after it.
+    const asked = ask(undefined, { changed: [], opensBefore: true });
+    void imageEdit((add) => dryRun(add, asked, UPLOAD_LIMIT_MS), choice, inTime)
+      .then(
+        ({ path, add }) => {
+          edit(label, { imagePath: path }, undefined, { asked, add });
+        },
+        (error: unknown) => {
+          report(label, error);
+        },
+      )
+      .finally(asked.end);
   };
 }
 

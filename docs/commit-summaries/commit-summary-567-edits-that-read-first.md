@@ -12,7 +12,7 @@ Closes #567: the third of three pull requests. [The first](commit-summary-567-li
 
 - **`packages/editing/src/own-versions.ts`:** an edit that is made in its turn (`EditInTurn`) may read, may come to nothing, and moves a version that it read before on over the own edits since.
 - **`apps/web/src/editing/EditingContext.tsx`:** `run` hands such an edit over at once. In its turn it has 10 s for all that it reads, or the limit of its place. When the session ended meanwhile, it is not sent, and neither is the dry run of an image. One that comes to nothing is not in the history. Its maker hears of a failure whether the edit was sent.
-- **`apps/web/src/editing/ownTexts.ts`:** every edit has its place now, so a text no longer waits for one. `sent` puts in the texts that were not known before, ahead of those that wait behind. `stored` tells what the last own edit left. An editor that opens behind the Undo of a Replace All began with the replaced text, and its rename met a conflict with the user's own edit; it begins with what the Undo leaves now.
+- **`apps/web/src/editing/ownTexts.ts`:** every edit has its place now, so a text no longer waits for one. `sent` puts in the texts that were not known before, ahead of those that wait behind. `stored` tells what the last own edit left. An editor that opens behind the Undo of a Replace All began with the replaced text, and its rename met a conflict with the user's own edit; it begins with what the Undo leaves now, once that Undo is sent ([the fixes of the review](commit-summary-567-edits-that-read-first-review-fixes.md) do so from when it is asked for).
 - **`apps/web/src/views/viewEdits.ts`:** a rename in place takes the name that was read with its editor when that is the name shown, so it goes out as fast as before. Otherwise it reads in its turn.
 - **`apps/web/src/views/viewFind.ts`, `apps/web/src/model/modelFind.ts`, `apps/web/src/model/findReplace.ts`:** a replace finds and reads in its turn. Why it could not be made shows in its dialog, as before.
 - **`apps/web/src/model/propertyEdits.ts`, `treeMove.ts`, `treeRename.ts`, `apps/web/src/views/styleControls.ts`:** the same for the Properties, the model tree, and an image.
@@ -23,10 +23,10 @@ The source has as many lines as before.
 
 ## Choices
 
-- **The time that an image from a file has. Chosen** (by the agent)**:** 60 s for its dry run, which uploads the file. Every other read keeps 10 s. **Not chosen:** 10 s, with which an image of 8 MiB could not be set over a connection that sends less than some 9 Mbit/s. **Not chosen:** no limit, as a connection that hangs would hold back every edit behind it.
+- **The time that an image from a file has. Chosen** (by the agent)**:** 60 s for its dry run, which uploads the file. So has an image of another model, for the read of its bytes and its dry run together. Every other read keeps 10 s. **Not chosen:** 10 s, with which an image of 8 MiB could not be set over a connection that sends less than some 9 Mbit/s. **Not chosen:** no limit, as a connection that hangs would hold back every edit behind it.
 - **What is asked for behind an edit whose read fails. Chosen** (by the agent)**:** it goes on, also in the same view, as the view showed nothing of the edit. **Not chosen:** dropping it, as behind an edit that the app-api refuses.
 - **An edit that finds nothing to do,** such as a Replace All without a match left: an Undo of it does nothing. That is the owner's answer of 2026-12-29 for an edit that changes nothing.
-- **Import Model and Import CSV** still read their file before they have a place. Their dialogs are modal until then, so nothing can be asked for in that time.
+- **Import Model and Import CSV** still read their file before they have a place. Their dialogs are modal until then, but the keys of an Undo still work, which is then of the edit before the import.
 
 ## Archi
 
@@ -61,5 +61,5 @@ Each rule was taken out by itself, 34 in all, and a test fails for each. Seven h
 
 ## Known limitations and follow-up
 
-- A new view in the touch shell gets its viewpoint by a second edit, once the answer to its create is there. That is as before.
+- A new view in the touch shell gets its viewpoint by a second edit, once the answer to its create is there. An Undo before that answer is of the create, and the second edit is then refused, with a notice. That is as before.
 - [#568](https://github.com/SynArch-NL/WebArchi/issues/568) keeps the moves by the keys that are under way when an edit is refused.

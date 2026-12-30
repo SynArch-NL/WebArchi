@@ -7,6 +7,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { ObjectVersion, Operation, OperationResult } from '@webarchi/app-api-client';
 import {
   applyOperation as apply,
+  OperationFailure,
   readCurrent as currentOf,
   readExpected as expectedOf,
   readVersions as versionsOf,
@@ -68,3 +69,10 @@ export function readCurrent(
 ): Promise<Map<string, Current>> {
   return currentOf(readsOf(modelId, client), objects);
 }
+
+/** An object has another name than the user saw as the rename of it began: a conflict, as with a version. */
+export const renamedSince = (id: string): OperationFailure =>
+  new OperationFailure(409, {
+    code: 'ConflictingChange',
+    message: `${id} no longer has the name that was shown`,
+  });

@@ -64,7 +64,10 @@ export interface ReadsFirst {
   readonly inView?: boolean;
   /** Takes away the control that it was asked for in. */
   readonly leave: () => void | Promise<void>;
-  /** The limits of what it waits for in its turn, in seconds: of a dry run, which is no read. */
+  /**
+   * The limits of what it waits for, in seconds, when it has its place and is handed over once it is ready:
+   * an Undo behind it then waits as well, and no gesture in a view is built on that.
+   */
   readonly limits?: readonly number[];
 }
 
@@ -110,6 +113,19 @@ const pressOn = (name: string, key: string) => {
   for (const type of ['keyDown', 'keyUp'] as const) {
     fireEvent[type](row(name), { key, code: `Key${key.toUpperCase()}`, ctrlKey: true });
   }
+};
+/** Moves Client to another folder in the model tree, by a cut and a paste. */
+export const moveClient = async () => {
+  for (const folder of ['Business', 'Actors']) {
+    await open(folder);
+  }
+  await waitFor(() => {
+    row('Client');
+  });
+  pressOn('Client', 'x');
+  const goOn = hold('get', 'versions', asStored);
+  pressOn('Functions', 'v');
+  return goOn;
 };
 /** Types a documentation for Client and Insurant, which it selects, in the Properties, and leaves the field. */
 export const documentBoth = async () => {
@@ -221,18 +237,7 @@ export const READ_FIRST: readonly ReadsFirst[] = [
   },
   {
     name: 'a move in the model tree',
-    start: async () => {
-      for (const folder of ['Business', 'Actors']) {
-        await open(folder);
-      }
-      await waitFor(() => {
-        row('Client');
-      });
-      pressOn('Client', 'x');
-      const goOn = hold('get', 'versions', asStored);
-      pressOn('Functions', 'v');
-      return goOn;
-    },
+    start: moveClient,
     stores: 'move',
     leave: selectAnother,
   },
@@ -260,7 +265,7 @@ export const READ_FIRST: readonly ReadsFirst[] = [
     },
     stores: 'setFormat',
     leave: selectAnother,
-    // Its place, and the dry run that it waits for.
-    limits: [60, 60],
+    // The file, and the dry run that uploads it.
+    limits: [10, 60],
   },
 ];

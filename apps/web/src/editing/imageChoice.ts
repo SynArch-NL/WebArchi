@@ -6,11 +6,10 @@
 // takes both away; bytes that the model holds already keep their path, as a dry run of addImage
 // tells (ADR-0007).
 
-import type { Operation } from '@webarchi/app-api-client';
+import type { Operation, OperationResult } from '@webarchi/app-api-client';
 import { createImagePath, IMAGE_MEDIA_TYPES, imageFormat, MAX_IMAGE_BYTES } from '@webarchi/core';
 
 import { imageUrl } from '../api/queries.ts';
-import type { EditingActions } from './EditingContext.tsx';
 
 /** What the gallery chose. */
 export type ImageChoice =
@@ -41,16 +40,19 @@ export function base64Of(bytes: Uint8Array): string {
   return btoa(text);
 }
 
+/** Makes a read: within a time limit where edits wait behind it (`inTime`). */
+type Reads = <T>(read: () => Promise<T>) => Promise<T>;
+
 /**
  * The bytes of a file that the browser picked or that was dropped, read only when its size is at
  * most {@link MAX_IMAGE_BYTES}.
  */
-export async function fileBytes(file: Blob): Promise<Uint8Array> {
+export async function fileBytes(file: Blob, reads: Reads = (read) => read()): Promise<Uint8Array> {
   if (file.size > MAX_IMAGE_BYTES) {
     throw tooLarge(file.size);
   }
   try {
-    return new Uint8Array(await file.arrayBuffer());
+    return new Uint8Array(await reads(() => file.arrayBuffer()));
   } catch {
     throw new ImageRefused('unreadable', 'The file could not be read');
   }
@@ -89,19 +91,20 @@ async function bytesOfImage(modelId: string, path: string): Promise<Uint8Array> 
  * not hold the bytes yet. A file or an image of another model takes a new path of Archi's form; a
  * dry run of its addImage answers the path of the same bytes when the model holds them. The dry run
  * goes through the editing (`dryRun`), which reads the model again when it is refused as a refused
- * edit does (#455).
+ * edit does (#455). `reads` makes the read of the bytes.
  */
 export async function imageEdit(
-  dryRun: EditingActions['dryRun'],
+  dryRun: (add: AddImage) => Promise<OperationResult>,
   choice: ImageChoice,
+  reads: Reads = (read) => read(),
 ): Promise<{ readonly path: string; readonly add?: AddImage }> {
   if (choice.kind === 'stored') {
     return { path: choice.path };
   }
   const [fileName, bytes] =
     choice.kind === 'file'
-      ? [choice.file.name, await fileBytes(choice.file)]
-      : [choice.path, await bytesOfImage(choice.modelId, choice.path)];
+      ? [choice.file.name, await fileBytes(choice.file, reads)]
+      : [choice.path, await reads(() => bytesOfImage(choice.modelId, choice.path))];
   checkImageFile(bytes);
   const add: AddImage = {
     type: 'addImage',

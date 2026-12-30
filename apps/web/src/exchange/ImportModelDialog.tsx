@@ -67,10 +67,13 @@ export function ImportModelDialog({
   const start = async (chosen: File) => {
     setModelImportOptions(options);
     setPhase({ kind: 'importing' });
+    // It has its place before it reads its file, so that an Undo meanwhile is of the import (#567).
+    const asked = editing.ask(undefined, { adds: true });
     let file: string;
     try {
       file = await base64OfFile(chosen);
     } catch (error: unknown) {
+      asked.end();
       // A file that the browser can no longer read, such as one moved since it was chosen.
       setPhase({
         kind: 'failed',
@@ -107,6 +110,9 @@ export function ImportModelDialog({
         }
         return true;
       },
+      undefined,
+      undefined,
+      asked,
     );
     if (refusal !== undefined) {
       setPhase(refusal);

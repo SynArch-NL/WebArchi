@@ -317,7 +317,8 @@ export function signOutEverywhere(client: QueryClient): void {
 /**
  * How long a sign-out waits for the edits of the page to go out, so that it ends the session however
  * long they take. An edit needs one second at most, and what it reads first ten (development agreements
- * §9), so this is as long as a try to sign out gets (`ASK_AGAIN_MS` in Leaving.tsx).
+ * §9), so this is as long as a try to sign out gets (`ASK_AGAIN_MS` in Leaving.tsx). The upload of an image
+ * may take longer (`UPLOAD_LIMIT_MS`): one that is not done by then is not stored, and told of.
  */
 const EDITS_GO_OUT_MS = READ_AGAIN_MS;
 

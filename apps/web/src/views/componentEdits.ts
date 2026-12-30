@@ -21,7 +21,8 @@ import { AS_READ, together, type Left } from '@webarchi/editing';
 import type { TFunction } from 'i18next';
 import { useCallback, useMemo, useRef } from 'react';
 
-import { useEditingActions } from '../editing/EditingContext.tsx';
+import { useEditingActions, type AskedEdit } from '../editing/EditingContext.tsx';
+import type { AddImage } from '../editing/imageChoice.ts';
 
 type Fields = Readonly<Record<string, unknown>>;
 
@@ -88,6 +89,12 @@ export function formatSelection(content: ViewContent, ids: readonly string[]): F
 
 type SetFormat = Extract<Operation, { type: 'setFormat' }>;
 
+/** The place of an edit that sets an image, and what adds the image first when the model does not hold it. */
+export interface ImageFirst {
+  readonly asked: AskedEdit;
+  readonly add: AddImage | undefined;
+}
+
 /**
  * Formats to set; or, for a control that changes a part of what is stored as a whole, such as one option of
  * a legend, what makes them in the edit's turn from the formats of the shown component: as the control
@@ -104,10 +111,10 @@ export type FormatChange = Formats | ((now: Formats) => Formats);
  */
 export function useFormatEdit(
   selection: FormatSelection,
-): (label: string, change: FormatChange, shown?: FormatSelection) => void {
+): (label: string, change: FormatChange, shown?: FormatSelection, image?: ImageFirst) => void {
   const { run } = useEditingActions();
   return useCallback(
-    (label: string, change: FormatChange, shown = selection) => {
+    (label: string, change: FormatChange, shown = selection, image?: ImageFirst) => {
       const formatsLeft = (left: Left, { id, component, kind }: FormattedComponent) =>
         left(
           { kind: 'component', id },
@@ -138,10 +145,15 @@ export function useFormatEdit(
               ];
         });
       };
-      const edit = (left: Left) => together(operationsOf(left));
+      const edit = (left: Left) => {
+        const formats = operationsOf(left);
+        const adds = image?.add === undefined || formats.length === 0 ? [] : [image.add];
+        return together([...adds, ...formats]);
+      };
       const known = edit(AS_READ);
       if (known !== undefined) {
-        void run(label, typeof change === 'function' ? edit : known);
+        const made = typeof change === 'function' ? edit : known;
+        void run(label, made, undefined, undefined, undefined, undefined, image?.asked);
       }
     },
     [selection, run],

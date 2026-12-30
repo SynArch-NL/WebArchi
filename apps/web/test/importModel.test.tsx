@@ -8,12 +8,19 @@ import type { OperationRequest, OperationResult } from '@webarchi/app-api-client
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { useEditingActions, useUndoKeys } from '../src/editing/EditingContext.tsx';
+import { UndoRedo } from '../src/editing/EditingControls.tsx';
 import { ExchangeDialogs } from '../src/exchange/ExchangeDialogs.tsx';
-import { closeExchangeDialog, openModelImport } from '../src/exchange/exchangeDialogs.ts';
+import {
+  closeExchangeDialog,
+  openCsvImport,
+  openModelImport,
+} from '../src/exchange/exchangeDialogs.ts';
 import { modelImportOptions } from '../src/exchange/importModel.ts';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
+import { gate } from './gate.ts';
 import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
@@ -201,5 +208,68 @@ describe('the import of another model into the open model', () => {
         'Error importing: Found object with same id but different class: BusinessRole x',
       ),
     ).toBeTruthy();
+  });
+});
+
+describe('an import that still reads its file (#567)', () => {
+  /** An edit before it, and the keys of an Undo. */
+  function Edit() {
+    const editing = useEditingActions();
+    useUndoKeys(editing);
+    return (
+      <button
+        onClick={() => {
+          void editing.run('An edit', { type: 'setPurpose', purpose: 'Why', expected: 'v' });
+        }}
+      >
+        Edit
+      </button>
+    );
+  }
+
+  it.each([
+    { type: 'importModel', open: openModelImport, name: 'other.archimate' },
+    { type: 'importCsv', open: openCsvImport, name: 'elements.csv' },
+  ])('has its place before an Undo: $type', async ({ type, open: openImport, name }) => {
+    const sent: string[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { operation } = (await request.json()) as OperationRequest;
+        sent.push(operation.type);
+        // The Undo of an import is a delete.
+        const inverse = operation.type === type ? { type: 'delete', targets: [] } : operation;
+        return HttpResponse.json({ ...recorded.renameResult, inverse });
+      }),
+    );
+    renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+        <Edit />
+        <UndoRedo />
+        <ExchangeDialogs modelId={fixtures.MODEL_ID} />
+      </WorkbenchProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await screen.findByRole('button', { name: 'Undo An edit' });
+    act(() => {
+      openImport(fixtures.MODEL_ID, 'Archisurance');
+    });
+    const dialog = screen.getByRole('dialog');
+    const read = gate();
+    const file = new File(['"ID"'], name);
+    Object.defineProperties(file, {
+      text: { value: () => read.passed.then(() => '"ID"') },
+      arrayBuffer: { value: () => read.passed.then(() => new ArrayBuffer(4)) },
+    });
+    fireEvent.change(dialog.querySelector('input[type="file"]') ?? dialog, {
+      target: { files: [file] },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Import/ }));
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(sent).toEqual(['setPurpose']);
+    read.open();
+    await waitFor(() => {
+      expect(sent).toEqual(['setPurpose', type, 'delete']);
+    });
   });
 });

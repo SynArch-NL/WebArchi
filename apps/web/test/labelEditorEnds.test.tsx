@@ -60,6 +60,8 @@ const versionOf = (id: string) => `v-${id}-${changes.get(id) ?? 0}`;
 /** The reads of the view answer once it is there, and those of the tree once this one is. */
 let viewReads: Promise<void>;
 let treeReads: Promise<void>;
+/** How many reads of a view were answered. */
+let viewsRead: number;
 /** How many reads of the tree wait for that. */
 let treeWaits: number;
 /** Answers an edit in place of the app-api, or makes it wait; the edit is stored when it gives nothing. */
@@ -82,6 +84,7 @@ beforeEach(() => {
   viewReads = Promise.resolve();
   treeReads = Promise.resolve();
   treeWaits = 0;
+  viewsRead = 0;
   answer = () => undefined;
   const children = () => [
     ...(layered.view.children as readonly unknown[]),
@@ -112,6 +115,7 @@ beforeEach(() => {
     ),
     http.get(`*/api/models/${MODEL}/views/:viewId`, async ({ params }) => {
       await viewReads;
+      viewsRead += 1;
       return HttpResponse.json(
         params.viewId === OTHER_VIEW
           ? { ...layered, view: { ...layered.view, id: OTHER_VIEW, name: 'Other', children: [] } }
@@ -494,6 +498,47 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
     },
   );
 
+  it("is a conflict over someone else's name that neither the view nor the editor showed (#567)", async () => {
+    await show(shell);
+    const [concept, view] = [gate(), gate()];
+    // What the details show of the object is read by then.
+    tap(pointIn(CLIENT));
+    await readsSettled();
+    server.use(
+      // It gives no answer itself, so the one of the other tests does.
+      http.get(`*/api/models/${MODEL}/concepts/${CONCEPT[CLIENT]}`, () => concept.passed),
+    );
+    fireEvent.keyDown(host() ?? document.body, { key: 'F2' });
+    type(editor() ?? document.body, TYPED);
+    names.set(CONCEPT[CLIENT], 'Patron');
+    changes.set(CONCEPT[CLIENT], 1);
+    viewReads = view.passed;
+    const lastChange = { ...recorded.renameResult.lastChange, by: 'someone-else' };
+    act(() => {
+      FakeEventSource.opened.at(-1)?.emit('change', { lastChange, operations: ['rename'] });
+    });
+    // The view is read while the rename waits for its read, and so does not show what it finds.
+    tap(BACKGROUND);
+    const before = viewsRead;
+    view.open();
+    await waitFor(() => {
+      expect(viewsRead).toBeGreaterThan(before);
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(canvas().querySelector(`[data-id="${CLIENT}"]`)?.textContent).toBe('Client');
+    doubleTap(shell, pointIn(CLIENT, 45));
+    await waitFor(() => {
+      expect(editor()?.value).toBe(TYPED);
+    });
+    type(editor() ?? document.body, 'Customers');
+    tap(BACKGROUND);
+    concept.open();
+    await expectSent();
+    expect(names.get(CONCEPT[CLIENT])).toBe('Patron');
+    const conflict: unknown = expect.stringContaining('was changed since it was read');
+    expect(notices()).toEqual([conflict, conflict]);
+  });
+
   describe.each([
     { what: 'a name', id: CLIENT, was: 'Client', first: RENAMED, again: RENAMED_AGAIN },
     {
@@ -657,8 +702,6 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
       await edit('Insured', FINGER, INSURANT);
       await edit(TYPED, FINGER, id);
       tap(BACKGROUND);
-      // Its version is read by then, so that it has its place before the Undo (#567).
-      await readsSettled();
       const read = gate();
       viewReads = read.passed;
       fireEvent.keyDown(host() ?? document.body, { key: 'z', ctrlKey: true });
@@ -747,9 +790,6 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
       tap(BACKGROUND);
       const before = waits ? [{ name: 'Insurer' }] : [];
       if (waits) {
-        // Their versions are read by then, so that they have their place before the Undo (#567).
-        await readsSettled();
-        expect(sent).toHaveLength(1);
         viewReads = read.passed;
       } else {
         await waitFor(() => {
@@ -1015,8 +1055,6 @@ it('the label editor begins with a name set in the Properties after one in place
   }
   await edit(TYPED);
   tap(BACKGROUND);
-  // Its version is read by then, so that it has its place before the other one (#567).
-  await readsSettled();
   tap(pointIn(CLIENT));
   const field = await screen.findByRole('textbox', { name: 'Name:' });
   fireEvent.change(field, { target: { value: 'Customers' } });
@@ -1030,6 +1068,66 @@ it('the label editor begins with a name set in the Properties after one in place
   copied.open();
   await expectSent(RENAMED, { ...RENAMED, name: 'Customers' });
   expect(names.get(CONCEPT[CLIENT])).toBe('Customers');
+});
+
+describe('the label editor begins with a name that waits behind another edit (#567)', () => {
+  it.each([
+    {
+      from: 'the Properties, for several objects',
+      give: async () => {
+        tap(pointIn(CLIENT));
+        const other = { ...pointIn(INSURANT), shiftKey: true };
+        tap(other);
+        const field = await screen.findByRole('textbox', { name: 'Name:' });
+        fireEvent.change(field, { target: { value: 'Buyer' } });
+        fireEvent.blur(field);
+      },
+      sends: { type: 'compound', operations: [{ name: 'Buyer' }, { name: 'Buyer' }] },
+    },
+    {
+      from: 'the model tree',
+      give: async () => {
+        for (const folder of ['Business', 'Actors']) {
+          fireEvent.doubleClick(await screen.findByRole('treeitem', { name: folder }));
+        }
+        const row = await screen.findByRole('treeitem', { name: 'Client' });
+        fireEvent.click(row);
+        fireEvent.keyDown(row, { key: 'F2' });
+        const field = screen.getByRole('textbox', { name: 'New name' });
+        fireEvent.change(field, { target: { value: 'Buyer' } });
+        fireEvent.keyDown(field, { key: 'Enter' });
+      },
+      sends: { ...RENAMED, name: 'Buyer' },
+    },
+  ])('given in $from', async ({ give, sends }) => {
+    server.use(
+      http.get(`*/api/models/${MODEL}/versions`, ({ request }) => {
+        const items = new URL(request.url).searchParams.getAll('ids').map((id) => ({
+          target: { kind: 'concept', id },
+          version: versionOf(id),
+          name: names.get(id),
+        }));
+        return HttpResponse.json({ items, missing: [] });
+      }),
+    );
+    await show('classic');
+    const held = gate();
+    answer = async () => {
+      await held.passed;
+      return undefined;
+    };
+    await edit('Noted', FINGER, NOTE);
+    tap(BACKGROUND);
+    await give();
+    doubleTap('classic', pointIn(CLIENT, 45));
+    await waitFor(() => {
+      expect(editor()?.value).toBe('Buyer');
+    });
+    fireEvent.keyDown(editor() ?? document.body, { key: 'Escape' });
+    expect(sent).toHaveLength(1);
+    held.open();
+    await expectSent({ content: 'Noted' }, sends);
+  });
 });
 
 describe('the rename in place of a concept that is changed while its editor is open (#567)', () => {
@@ -1160,6 +1258,41 @@ describe('the rename in place of a concept that is changed while its editor is o
     expect(sent).toMatchObject([replaced, { ...RENAMED, name: 'Client' }, RENAMED]);
     expect(notices()).toEqual([]);
   });
+
+  it.each([
+    { undone: 'it', by: undefined, begins: 'Client' },
+    { undone: 'a name that was given behind it', by: 'Customers', begins: 'Insurer' },
+  ])(
+    'begins with what an Undo of $undone leaves, asked for while a Replace read, as that is stored',
+    async ({ by, begins }) => {
+      await show('classic');
+      tap(pointIn(CLIENT));
+      const field = await screen.findByRole('textbox', { name: 'Name:' });
+      const [read, held] = [gate(), gate()];
+      viewReads = read.passed;
+      await replaceName();
+      if (by !== undefined) {
+        fireEvent.change(field, { target: { value: by } });
+        fireEvent.blur(field);
+      }
+      pressWithCtrl('z');
+      answer = async () => {
+        await held.passed;
+        return undefined;
+      };
+      read.open();
+      await waitFor(() => {
+        expect(sent).toMatchObject([replaced]);
+      });
+      await openEditor(begins);
+      fireEvent.keyDown(editor() ?? document.body, { key: 'Escape' });
+      held.open();
+      const given = by === undefined ? [] : [{ ...RENAMED, name: by }];
+      await expectSent(replaced, ...given, { ...RENAMED, name: begins });
+      expect(notices()).toEqual([]);
+      expect(names.get(CONCEPT[CLIENT])).toBe(begins);
+    },
+  );
 
   it('begins with the name that a Replace left before the view has read it, and meets no conflict', async () => {
     await show('classic');

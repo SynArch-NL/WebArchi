@@ -34,6 +34,7 @@ import {
   redo,
   row,
   SECOND,
+  startOpening,
   storedAndRead,
   tellChange,
   THIRD,
@@ -47,6 +48,7 @@ import {
   documentBoth,
   dropImage,
   hold,
+  moveClient,
   ownImage,
   READ_FIRST,
   replaceIn,
@@ -381,7 +383,7 @@ describe.each(preparations)('behind $name (#567)', ({ given, start, stores, afte
 
 describe.each(READ_FIRST)(
   'behind $name, which reads first (#567)',
-  ({ given, start, stores, inView = false, leave, limits = [10] }) => {
+  ({ given, start, stores, inView = false, leave, limits }) => {
     const openGiven = async () => {
       const stored = await openView();
       await given?.(stored);
@@ -422,23 +424,24 @@ describe.each(READ_FIRST)(
       drag(THIRD, 10, 5);
       editBehind();
       goOn('refused');
-      await sends(sent, 'setBounds', ...BEHIND);
+      await sends(sent, ...(limits === undefined ? ['setBounds'] : []), ...BEHIND);
       expect(told()).toHaveLength(1);
     });
 
     it('they go out when it never gets its answer, within the limit', async () => {
+      const seconds = limits ?? [10];
       const set = holdReadLimits();
       const { goOn, sent } = await started();
       editBehind();
       await pause();
       expect(sent).toEqual([]);
-      await set.pass(limits.length);
+      await set.pass(seconds.length);
       await waitFor(() => {
         expect(sent).toEqual(BEHIND);
       });
       goOn('answered');
       await sends(sent, ...BEHIND);
-      expect(set.set).toEqual(limits.map((seconds) => seconds * 1000));
+      expect(set.set).toEqual(seconds.map((each) => each * 1000));
       expect(told()).toHaveLength(1);
       // It was certainly not made, as nothing was sent.
       expect(told()[0]).not.toContain('is not known');
@@ -494,6 +497,61 @@ describe('a connection drawn that still reads (#567)', () => {
   });
 });
 
+describe('while an image from a file is uploaded, which may take a minute (#567)', () => {
+  const uploading = async () => {
+    const stored = await openView();
+    await ownImage(stored);
+    const image = READ_FIRST.find(({ given }) => given === ownImage);
+    const goOn = await image?.start();
+    await pause();
+    return { stored, goOn };
+  };
+
+  it('a change by someone else shows', async () => {
+    const { stored, goOn } = await uploading();
+    const before = drawnAt(THIRD);
+    stored.byAnother.place(THIRD, { x: 10, y: 10, width: 60, height: 30 });
+    tellChange('setBounds');
+    await waitFor(() => {
+      expect(drawnAt(THIRD)).not.toBe(before);
+    });
+    expect(types(stored)).toEqual([]);
+    goOn?.('answered');
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['setFormat']);
+    });
+  });
+
+  it('a view that is closed and opened again shows, and takes an edit, which is stored after it', async () => {
+    const { stored, goOn } = await uploading();
+    await closeView();
+    await startOpening();
+    await waitFor(() => {
+      expect(figure(FIRST)).not.toBeNull();
+    });
+    drag(FIRST, 8, 6);
+    await pause();
+    expect(types(stored)).toEqual([]);
+    goOn?.('answered');
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([200, 200]);
+    });
+    expect(types(stored)).toEqual(['setFormat', 'setBounds']);
+  });
+
+  it('the question of a delete comes', async () => {
+    const { stored, goOn } = await uploading();
+    click(THIRD);
+    fireEvent.keyDown(host(), { key: 'Delete', shiftKey: true });
+    expect(await screen.findByRole('dialog', { name: /^Delete/ })).toBeTruthy();
+    expect(types(stored)).toEqual([]);
+    goOn?.('answered');
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['setFormat']);
+    });
+  });
+});
+
 describe('what reads first, and what it was asked for by (#567)', () => {
   it('gives an image to the object as an own edit left it that was under way when the file was chosen', async () => {
     const stored = await openView();
@@ -518,6 +576,33 @@ describe('what reads first, and what it was asked for by (#567)', () => {
     });
     expect(types(stored)).toEqual(['setBounds', 'setFormat']);
     expect(notices()).toEqual([]);
+  });
+
+  it.each([
+    { what: 'a move in the model tree', start: moveClient },
+    { what: 'a documentation of two objects', start: documentBoth },
+  ])('$what expects the versions that are stored at its turn', async ({ start }) => {
+    const stored = await openView();
+    let version = 'as it is asked for';
+    server.use(
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        const items = new URL(request.url).searchParams
+          .getAll('ids')
+          .map((id) => ({ target: { kind: 'concept', id }, version, name: '' }));
+        return HttpResponse.json({ items, missing: [] });
+      }),
+    );
+    // The answer to an edit before it is held, and someone else then changes the object too.
+    const answer = stored.holdAnswer('setBounds');
+    drag(FIRST, 8, 6);
+    (await start())('answered');
+    await pause();
+    version = 'at its turn';
+    answer.open();
+    await waitFor(() => {
+      expect(types(stored)).toHaveLength(2);
+    });
+    expect(JSON.stringify(stored.sent[1])).toContain('"expected":"at its turn"');
   });
 
   it('leaves nothing in the history when it finds nothing to do, and no step behind it does anything', async () => {

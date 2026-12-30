@@ -42,6 +42,8 @@ export function ImportCsvDialog({ onClose }: { onClose: () => void }) {
 
   const start = async () => {
     setImporting(true);
+    // It has its place before it reads its files, so that an Undo meanwhile is of the import (#567).
+    const asked = editing.ask(undefined, { adds: true });
     const texts: Record<string, string> = {};
     try {
       for (const file of files) {
@@ -51,6 +53,7 @@ export function ImportCsvDialog({ onClose }: { onClose: () => void }) {
         }
       }
     } catch (error: unknown) {
+      asked.end();
       // A file that the browser can no longer read, such as one moved since it was chosen.
       setFailure(error instanceof Error ? error.message : String(error));
       return;
@@ -67,6 +70,9 @@ export function ImportCsvDialog({ onClose }: { onClose: () => void }) {
             : String(error);
         return true;
       },
+      undefined,
+      undefined,
+      asked,
     );
     if (refused !== undefined) {
       setFailure(refused);
