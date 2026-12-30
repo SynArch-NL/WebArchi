@@ -227,20 +227,16 @@ describe('an import that still reads its file (#567)', () => {
     );
   }
 
-  it.each([
+  const IMPORTS = [
     { type: 'importModel', open: openModelImport, name: 'other.archimate' },
     { type: 'importCsv', open: openCsvImport, name: 'elements.csv' },
-  ])('has its place before an Undo: $type', async ({ type, open: openImport, name }) => {
-    const sent: string[] = [];
-    server.use(
-      http.post('*/api/models/:modelId/operations', async ({ request }) => {
-        const { operation } = (await request.json()) as OperationRequest;
-        sent.push(operation.type);
-        // The Undo of an import is a delete.
-        const inverse = operation.type === type ? { type: 'delete', targets: [] } : operation;
-        return HttpResponse.json({ ...recorded.renameResult, inverse });
-      }),
-    );
+  ];
+
+  /** Makes an edit, and asks for the import of a file that is read once `read` is there. */
+  const startImport = async (
+    { open: openImport, name }: (typeof IMPORTS)[number],
+    read: Promise<unknown>,
+  ) => {
     renderWithProviders(
       <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
         <Edit />
@@ -254,16 +250,49 @@ describe('an import that still reads its file (#567)', () => {
       openImport(fixtures.MODEL_ID, 'Archisurance');
     });
     const dialog = screen.getByRole('dialog');
-    const read = gate();
     const file = new File(['"ID"'], name);
     Object.defineProperties(file, {
-      text: { value: () => read.passed.then(() => '"ID"') },
-      arrayBuffer: { value: () => read.passed.then(() => new ArrayBuffer(4)) },
+      text: { value: () => read.then(() => '"ID"') },
+      arrayBuffer: { value: () => read.then(() => new ArrayBuffer(4)) },
     });
     fireEvent.change(dialog.querySelector('input[type="file"]') ?? dialog, {
       target: { files: [file] },
     });
     fireEvent.click(within(dialog).getByRole('button', { name: /^Import/ }));
+    return dialog;
+  };
+
+  it.each(IMPORTS)('gives its place up when the file cannot be read: $type', async (each) => {
+    const sent = routes(() => HttpResponse.json(recorded.renameResult));
+    const read = gate();
+    const dialog = await startImport(
+      each,
+      read.passed.then(() => Promise.reject(new Error('The file has moved'))),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(sent).toHaveLength(1);
+    read.open();
+    expect(await within(dialog).findByText(/The file has moved/)).toBeTruthy();
+    await waitFor(() => {
+      expect(sent.map(({ operation }) => operation.type)).toEqual(['setPurpose', 'setPurpose']);
+    });
+  });
+
+  it.each(IMPORTS)('has its place before an Undo: $type', async (each) => {
+    const { type } = each;
+    const sent: string[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { operation } = (await request.json()) as OperationRequest;
+        sent.push(operation.type);
+        // The Undo of an import is a delete.
+        const inverse = operation.type === type ? { type: 'delete', targets: [] } : operation;
+        return HttpResponse.json({ ...recorded.renameResult, inverse });
+      }),
+    );
+    const read = gate();
+    await startImport(each, read.passed);
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(sent).toEqual(['setPurpose']);

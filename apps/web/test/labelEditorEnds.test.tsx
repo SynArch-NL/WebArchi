@@ -539,6 +539,44 @@ describe.each(['touch', 'classic'] as const)('the label editor of the %s shell (
     expect(notices()).toEqual([conflict, conflict]);
   });
 
+  it('begins with an own name that was read since, while the canvas keeps the read before it (#567)', async () => {
+    await show(shell);
+    await edit();
+    const view = gate();
+    viewReads = view.passed;
+    tap(BACKGROUND);
+    await waitFor(() => {
+      expect(names.get(CONCEPT[CLIENT])).toBe(TYPED);
+    });
+    // Another edit of the view is under way as the read is answered, so the canvas does not show it.
+    const held = gate();
+    answer = async () => {
+      await held.passed;
+      return undefined;
+    };
+    tap(pointIn(INSURANT));
+    fireEvent.keyDown(host() ?? document.body, { key: 'F2' });
+    type(await screen.findByRole('textbox', { name: 'Label' }), 'Insured');
+    const before = viewsRead;
+    tap(BACKGROUND);
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    view.open();
+    await waitFor(() => {
+      expect(viewsRead).toBeGreaterThan(before);
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(canvas().querySelector(`[data-id="${CLIENT}"]`)?.textContent).toBe('Client');
+    doubleTap(shell, pointIn(CLIENT, 45));
+    await waitFor(() => {
+      expect(editor()?.value).toBe(TYPED);
+    });
+    fireEvent.keyDown(editor() ?? document.body, { key: 'Escape' });
+    held.open();
+    await expectSent(RENAMED, { name: 'Insured' });
+  });
+
   describe.each([
     { what: 'a name', id: CLIENT, was: 'Client', first: RENAMED, again: RENAMED_AGAIN },
     {

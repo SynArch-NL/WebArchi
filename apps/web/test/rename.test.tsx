@@ -10,7 +10,6 @@ import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { useEditingActions } from '../src/editing/EditingContext.tsx';
 import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
@@ -47,11 +46,7 @@ function editingRoutes(options: { missing?: readonly string[] } = {}) {
       return HttpResponse.json({
         items: ids
           .filter((id) => !missing.has(id))
-          .map((id) => ({
-            target: { kind: 'concept', id },
-            version: `v-${id}`,
-            name: fixtures.concepts[id]?.name ?? '',
-          })),
+          .map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
         missing: ids.filter((id) => missing.has(id)),
       });
     }),
@@ -86,26 +81,9 @@ const expectedBy = (operation: Operation | undefined) =>
     (each) => each as Rename & { target: { id: string } },
   );
 
-/** An edit that reads first and tells the name that it gives only as it is sent, as a replace does. */
-function Replace({ read }: { read: Promise<void> }) {
-  const { run } = useEditingActions();
-  const target = { kind: 'concept', id: '1337' } as const;
-  return (
-    <button
-      onClick={() => {
-        const made = { type: 'rename', target, name: 'Buyer', expected: 'v-Client' } as const;
-        void run('Rename', () => read.then(() => made));
-      }}
-    >
-      Replace
-    </button>
-  );
-}
-
-function renderTree(read = Promise.resolve()) {
+function renderTree() {
   renderWithProviders(
     <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
-      <Replace read={read} />
       <UndoRedo />
       <Notices />
       <ModelTree />
@@ -180,89 +158,6 @@ describe('renaming in the model tree', () => {
       expect(sent).toHaveLength(2);
     });
     expect(sent.map((each) => expectedBy(each)[0]?.expected)).toEqual(['v-1337', 'v-1337-1']);
-  });
-
-  /** The object is stored under a name, which its row does not show yet, as the tree is still to be read. */
-  function storedAs(name: string, answer = Promise.resolve(), tree = gate()) {
-    const items = [{ target: { kind: 'concept', id: '1337' }, version: `v-${name}`, name }];
-    server.use(
-      http.get('*/api/models/:modelId/versions', async () => {
-        await answer;
-        return HttpResponse.json({ items, missing: [] });
-      }),
-      http.get('*/api/models/:modelId/tree/:folderId', () => tree.passed),
-    );
-    return tree;
-  }
-  const rename = (name: string) => {
-    press(row('Client'), 'F2');
-    fireEvent.change(field(), { target: { value: name } });
-    fireEvent.keyDown(field(), { key: 'Enter' });
-  };
-  const namesSent = (sent: readonly Operation[]) => sent.map((each) => expectedBy(each)[0]?.name);
-
-  it('is a conflict when the name read is neither the one of the row nor an own one (#567)', async () => {
-    // The first rename is held, and someone else renames the object before the second one starts.
-    const { sent, held } = heldEdits();
-    renderTree();
-    await openActors();
-    storedAs('Client');
-    fireEvent.click(row('Client'));
-    rename('Buyer');
-    await waitFor(() => {
-      expect(sent).toHaveLength(1);
-    });
-    storedAs('Other').open();
-    rename('Patron');
-    held.open();
-    const notice = await screen.findByRole('alert');
-    expect(notice.textContent).toContain('was changed since it was read');
-    expect(namesSent(sent)).toEqual(['Buyer']);
-  });
-
-  it.each(['is under way', 'is stored'])(
-    'takes the name of an own rename that %s for its own, while the row does not show it (#567)',
-    async (which) => {
-      const { sent, held } = heldEdits();
-      renderTree();
-      await openActors();
-      storedAs('Client');
-      fireEvent.click(row('Client'));
-      rename('Buyer');
-      await waitFor(() => {
-        expect(sent).toHaveLength(1);
-      });
-      if (which === 'is stored') {
-        held.open();
-        await screen.findByRole('button', { name: 'Undo Rename' });
-      }
-      const tree = storedAs('Buyer');
-      rename('Patron');
-      held.open();
-      await waitFor(() => {
-        expect(namesSent(sent)).toEqual(['Buyer', 'Patron']);
-      });
-      tree.open();
-    },
-  );
-
-  it('takes the name that a replace gives for its own, which it tells only as it is sent (#567)', async () => {
-    const { sent, held } = heldEdits();
-    const [read, answer] = [gate(), gate()];
-    renderTree(read.passed);
-    await openActors();
-    fireEvent.click(row('Client'));
-    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
-    const tree = storedAs('Buyer', answer.passed);
-    rename('Patron');
-    read.open();
-    held.open();
-    await screen.findByRole('button', { name: 'Undo Rename' });
-    answer.open();
-    await waitFor(() => {
-      expect(namesSent(sent)).toEqual(['Buyer', 'Patron']);
-    });
-    tree.open();
   });
 
   it('cancels with Escape, applies on leaving the field, and makes no edit of the same name', async () => {

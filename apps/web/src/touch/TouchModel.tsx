@@ -289,7 +289,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       choice.name,
     );
     const { viewpoint } = choice;
-    if (id !== undefined && viewpoint !== '') {
+    // Whoever may not edit any more is told so by the create.
+    if (id !== undefined && viewpoint !== '' && canEdit) {
       // It has its place right behind the create (#567), so an Undo meanwhile is of it, and it does nothing
       // when there is no view, as the create was refused.
       void editing.run(t('editing.labels.setViewpoint'), async (_left, movedOn) => {

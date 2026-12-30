@@ -105,8 +105,8 @@ async function showLayered() {
 }
 
 describe('views in the touch shell', () => {
-  /** Creates an ArchiMate view with a name and a viewpoint, from the view picker. */
-  const createLandscape = async () => {
+  /** Creates an ArchiMate view with a name and a viewpoint, from the view picker, once `ready` is. */
+  const createLandscape = async (ready = () => Promise.resolve()) => {
     window.location.hash = `#/models/${MODEL}`;
     switchShell('touch');
     renderWithProviders(<App />);
@@ -120,6 +120,7 @@ describe('views in the touch shell', () => {
     fireEvent.change(within(sheet).getByRole('combobox', { name: 'Viewpoint' }), {
       target: { value: 'layered' },
     });
+    await ready();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
   };
 
@@ -167,6 +168,23 @@ describe('views in the touch shell', () => {
       expect(notices().filter((notice) => notice?.includes('Viewpoint'))).toEqual([]);
     },
   );
+
+  it('tells once that the user may only read the model by now, when they create a view with a viewpoint (#567)', async () => {
+    const sent = recordOperations();
+    await createLandscape(async () => {
+      const access = { role: 'reader', manage: false };
+      server.use(
+        http.get(`*/api/models/${MODEL}`, () => HttpResponse.json({ ...fixtures.model, access })),
+      );
+      act(() => {
+        FakeEventSource.opened.at(-1)?.emit('access', {});
+      });
+      await readsSettled();
+    });
+    await readsSettled();
+    expect(notices()).toEqual(['You may read this model, not change it.']);
+    expect(sent).toEqual([]);
+  });
 
   it("edits a view's properties from its sheet in the view picker", async () => {
     const sent = recordOperations();

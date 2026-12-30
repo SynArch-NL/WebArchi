@@ -870,8 +870,8 @@ describe('a model tree that is filtered and could not be read again (#596)', () 
   };
   const versionsKnown = () => {
     const known = [
-      { target: { kind: 'concept', id: '521' }, version: 'v-customer', name: 'Customer' },
-      { target: { kind: 'model' }, version: 'v-model', name: 'Archisurance' },
+      { target: { kind: 'concept', id: '521' }, version: 'v-customer' },
+      { target: { kind: 'model' }, version: 'v-model' },
     ];
     server.use(
       http.get(`*/api/models/${MODEL}/versions`, () =>
@@ -1161,7 +1161,7 @@ describe('a model tree that is filtered and could not be read again (#596)', () 
   /** The tree filtered to as many views. */
   async function views(count: number) {
     viewsFound(count);
-    const versions = [{ target: { kind: 'view', id: 'View 0' }, version: 'v0', name: 'View 0' }];
+    const versions = [{ target: { kind: 'view', id: 'View 0' }, version: 'v0' }];
     server.use(
       http.get(`*/api/models/${MODEL}/versions`, () =>
         HttpResponse.json({ items: versions, missing: [] }),

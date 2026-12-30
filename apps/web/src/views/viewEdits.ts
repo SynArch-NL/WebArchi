@@ -157,7 +157,7 @@ import type { HistoryStep, StepOnView } from '../editing/historySteps.ts';
 import { canEditWith } from '../model/access.ts';
 import { sinceNow, type WentOn } from '../model/wentOn.ts';
 import { useInSight } from '../shells/inSight.tsx';
-import { renamedSince } from '../editing/operations.ts';
+import { OperationFailure } from '../editing/operations.ts';
 import { EDIT_ANSWER_MEASURE, EDIT_SHOWN_MEASURE, measuredSince } from './timeline.ts';
 import { deletedScene, storedBy, storedWith, type OwnScene, type OwnStored } from './ownScene.ts';
 import {
@@ -2832,7 +2832,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         }
         const { name, version } = await readAnew(queries, query);
         if (name !== (editing.ownTexts.stored(asRead, readFrom) ?? asRead.text)) {
-          throw renamedSince(target.id);
+          throw new OperationFailure(409, {
+            code: 'ConflictingChange',
+            message: `${target.id} no longer has the name that the view shows`,
+          });
         }
         return labelEditOperation(edit, text, version);
       };

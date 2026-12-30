@@ -724,7 +724,8 @@ export function useImageEdit(selection: FormatSelection): (choice: ImageChoice |
     }
     const label = t('editing.labels.setImage');
     // It has its place from now on, and is handed over once the dry run, which uploads the image, is answered
-    // (#567): it may take long, and holds back only what is asked for after it.
+    // (#567): that may take long, and holds back only what is asked for after it. An image that the model
+    // does not hold yet is uploaded again by the edit itself, which counts as under way as every edit does.
     const asked = ask(undefined, { changed: [], opensBefore: true });
     void imageEdit((add) => dryRun(add, asked, UPLOAD_LIMIT_MS), choice, inTime)
       .then(
