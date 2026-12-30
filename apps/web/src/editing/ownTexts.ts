@@ -1,10 +1,13 @@
 // The names and the contents that the user's own edits give, with their Undos and Redos, and that what is
 // read may not show yet (#663). Where a text is edited again meanwhile, as at a double tap on the figure
 // whose text was just stored, the editor begins with the own text: the one before it is not what the user
-// left, and an edit over it would meet the own change as someone else's (ADR-0014).
+// left, and an edit over it would meet the own change as someone else's (ADR-0014). A rename in the model
+// tree asks whether a name that its row does not show can be the user's own (`mayHaveGiven`, #677).
 
 import type { Operation } from '@webarchi/app-api-client';
 import type { LabelEdit } from '@webarchi/editing';
+
+import { forgetAtSessionEnd } from '../browserStorage.ts';
 
 /** A text of an object: its name, or the content of a note. */
 export type TextOf = Pick<LabelEdit, 'field' | 'text'> & {
@@ -20,6 +23,8 @@ interface Gives {
   readonly of: object;
   /** Its texts by their object, once they are known: from when it is asked for, or as it is sent. */
   texts?: ReadonlyMap<string, string> | undefined;
+  /** It may give any object another name, and does not tell which. */
+  untold?: boolean | undefined;
   /** When it was answered, in the order of events that the reads share. */
   answeredAt?: number;
 }
@@ -28,6 +33,41 @@ interface Gives {
 interface OwnText extends Gives {
   readonly text: string | undefined;
 }
+
+/** The names that an edit or a step gave that was answered, at that place in the order of events. */
+interface Given extends Pick<Gives, 'untold'> {
+  readonly at: number;
+  readonly names: ReadonlyMap<string, string>;
+}
+
+/** What the answers of the own edits of a model tell (#677). */
+interface Answers {
+  /** All names that were given, in that order: the model tree may go on showing what it read before. */
+  readonly given: Given[];
+  /** When an answer was lost last, whose edit may have been made all the same. */
+  lostAt: number;
+}
+
+/**
+ * The answers of each model that the user had open in this page, also in a workbench that is closed: a search
+ * shows what it found then until it is read again, and an edit may be answered after its workbench is closed.
+ */
+const answersOf = new Map<string, Answers>();
+
+// They are the user's own. What is answered after the end of the session comes to nobody.
+forgetAtSessionEnd(() => {
+  answersOf.clear();
+});
+
+/**
+ * The operations that do not tell the names that they give: an import, its Undo, and its Redo. Their answers
+ * name the objects that they changed, but not those that they add or take away.
+ */
+const UNTOLD: ReadonlySet<Operation['type']> = new Set([
+  'importModel',
+  'importCsv',
+  'replaceModel',
+]);
 
 const keyOf = ({ target, field }: Omit<TextOf, 'text'>) =>
   `${target.kind} ${target.id ?? ''} ${field}`;
@@ -49,6 +89,13 @@ export class OwnTexts {
   private line: readonly Gives[] = [];
   /** The text that was stored last of each object, also once what is read shows it. */
   private readonly last = new Map<string, { readonly text: string; readonly at: number }>();
+  /** What was answered of the model's own edits. */
+  private readonly answers: Answers;
+
+  constructor(modelId: string) {
+    this.answers = answersOf.get(modelId) ?? { given: [], lostAt: 0 };
+    answersOf.set(modelId, this.answers);
+  }
 
   /**
    * An edit has its place now, or an Undo or a Redo of the edit `of`, which gives texts as an edit does.
@@ -63,6 +110,7 @@ export class OwnTexts {
     for (const each of this.line) {
       if (each.by === by) {
         each.texts = textsOf(operation);
+        each.untold = UNTOLD.has(operation.type);
       }
     }
   }
@@ -73,6 +121,10 @@ export class OwnTexts {
       if (each.by === by) {
         each.answeredAt = at;
         each.texts?.forEach((text, key) => this.last.set(key, { text, at }));
+        const names = new Map([...(each.texts ?? [])].filter(([key]) => key.endsWith(' name')));
+        if (each.untold === true || names.size > 0) {
+          this.answers.given.push({ at, names, untold: each.untold });
+        }
       }
     }
   }
@@ -110,6 +162,31 @@ export class OwnTexts {
   stored(of: Omit<TextOf, 'text'>, began: number | undefined): string | undefined {
     const last = this.last.get(keyOf(of));
     return (began ?? Infinity) < (last?.at ?? 0) ? last?.text : undefined;
+  }
+
+  /** The answer of an edit or a step was lost at `at`, so it is not known what it gave. */
+  lost(at: number): void {
+    this.answers.lostAt = at;
+  }
+
+  /**
+   * Whether a read that began at `read` can have found this name by the own edits alone, where a panel
+   * shows another one by a read that began at `shown`: for an edit in its turn, before which all is answered.
+   * The read holds what was answered before it began, so of that only the last one counts, and it may hold
+   * what was answered since. Where an own edit does not tell its names, any name can be its own.
+   */
+  mayHaveGiven({ target, text }: Omit<TextOf, 'field'>, shown = 0, read: number): boolean {
+    if (this.answers.lostAt > shown) {
+      return true;
+    }
+    const key = keyOf({ target, field: 'name' });
+    const given = this.answers.given.filter(
+      ({ at, names, untold }) => at > shown && (untold === true || names.has(key)),
+    );
+    const last = given.findLastIndex(({ at }) => at <= read);
+    return given
+      .slice(Math.max(last, 0))
+      .some(({ names, untold }) => untold === true || names.get(key) === text);
   }
 
   /** What is read shows those that were answered. */

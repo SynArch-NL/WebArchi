@@ -34,6 +34,7 @@ import {
 } from '@webarchi/app-api-client';
 import {
   CancelledError,
+  hashKey,
   infiniteQueryOptions,
   queryOptions,
   useMutation,
@@ -50,6 +51,7 @@ import type { ReadKind } from '@webarchi/editing';
 import type { SceneImage } from '@webarchi/notation';
 import i18next from 'i18next';
 
+import { forgetAtSessionEnd } from '../browserStorage.ts';
 import { changing } from './changesUnderWay.ts';
 
 // The refusal of an ID that no address can name (#489) says it in a text of the catalogue
@@ -307,6 +309,63 @@ export function viewOfKey(queryKey: readonly unknown[]): string | undefined {
 }
 
 /**
+ * The order of the events that the editing compares: the start of a read of a view, or of one that the model
+ * tree shows, and the answer of an edit (ADR-0008). A counter, not a clock: two events never share a
+ * number, where a clock's resolution could give a read that began just before an answer the answer's time.
+ */
+let eventSequence = 0;
+export const nextEventSequence = (): number => {
+  eventSequence += 1;
+  return eventSequence;
+};
+
+/** A completed read: its start in the order of events, and its end on the wall clock. */
+interface CompletedRead {
+  readonly started: number;
+  readonly ended: number;
+}
+
+/** The last completed reads of each query that keeps them; more than a few never matter. */
+const completedReads = new Map<string, readonly CompletedRead[]>();
+const READS_KEPT = 16;
+// A search has what the user typed in its key. The answers go with the session too.
+forgetAtSessionEnd(() => {
+  completedReads.clear();
+});
+
+/** Reads for a query, and keeps when that began, for `readStartOf`. */
+async function keepingItsStart<T>(
+  queryKey: QueryKey,
+  read: (started: number) => Promise<T>,
+): Promise<T> {
+  const started = nextEventSequence();
+  const answer = await read(started);
+  // Kept before the query records the answer's time, which is at or after this moment.
+  const key = hashKey(queryKey);
+  const reads = [...(completedReads.get(key) ?? []), { started, ended: Date.now() }];
+  completedReads.set(key, reads.slice(-READS_KEPT));
+  return answer;
+}
+
+/**
+ * When the read of a query that gave the answer updated at `updatedAt` (the query's `dataUpdatedAt`)
+ * began: for the editor, which shows a read of a view only when it began after the view's last own edit
+ * was answered (ADR-0008), and for a rename in the model tree (#677). Nothing before the first read, and
+ * for a query that does not keep it. By the answer's time and not by its object, as an answer that equals
+ * the one before keeps the earlier object; and by that time rather than the latest read, as a later read
+ * may complete before the editor looks at this one.
+ */
+export const readStartOf = (queryKey: QueryKey, updatedAt: number): number | undefined => {
+  let found: CompletedRead | undefined;
+  for (const read of completedReads.get(hashKey(queryKey)) ?? []) {
+    if (read.ended <= updatedAt && (found === undefined || read.ended > found.ended)) {
+      found = read;
+    }
+  }
+  return found?.started;
+};
+
+/**
  * The metamodel that the app-api installed: the relationship rules, which the view applies for the
  * immediate feedback of drawing a connection. It changes only with a new installation.
  */
@@ -320,25 +379,31 @@ export const metamodelQuery = () =>
 export const modelQuery = (modelId: string) =>
   queryOptions({
     queryKey: queryKeys.model(modelId),
-    queryFn: ({ signal }) =>
-      expectData(getApiModelsByModelId({ client: api, path: { modelId }, signal })),
+    queryFn: ({ queryKey, signal }) =>
+      keepingItsStart(queryKey, () =>
+        expectData(getApiModelsByModelId({ client: api, path: { modelId }, signal })),
+      ),
   });
 
 /** The top-level folders of a model. */
 export const treeQuery = (modelId: string) =>
   queryOptions({
     queryKey: queryKeys.tree(modelId),
-    queryFn: ({ signal }) =>
-      expectData(getApiModelsByModelIdTree({ client: api, path: { modelId }, signal })),
+    queryFn: ({ queryKey, signal }) =>
+      keepingItsStart(queryKey, () =>
+        expectData(getApiModelsByModelIdTree({ client: api, path: { modelId }, signal })),
+      ),
   });
 
 /** A folder with its contents, in the order of Archi's model tree. */
 export const folderQuery = (modelId: string, folderId: string) =>
   queryOptions({
     queryKey: queryKeys.folder(modelId, folderId),
-    queryFn: ({ signal }) =>
-      expectData(
-        getApiModelsByModelIdTreeByFolderId({ client: api, path: { modelId, folderId }, signal }),
+    queryFn: ({ queryKey, signal }) =>
+      keepingItsStart(queryKey, () =>
+        expectData(
+          getApiModelsByModelIdTreeByFolderId({ client: api, path: { modelId, folderId }, signal }),
+        ),
       ),
   });
 
@@ -349,17 +414,19 @@ export const folderQuery = (modelId: string, folderId: string) =>
 export const searchQuery = (modelId: string, query: string) =>
   queryOptions({
     queryKey: queryKeys.search(modelId, query),
-    queryFn: ({ signal }) =>
-      expectData(
-        getApiModelsByModelIdSearch({
-          client: api,
-          path: { modelId },
-          // The query is already the search's own string (searchParams of @webarchi/editing); the
-          // client calls a serializer only when there is a query, so an empty one is given.
-          query: {},
-          querySerializer: () => query,
-          signal,
-        }),
+    queryFn: ({ queryKey, signal }) =>
+      keepingItsStart(queryKey, () =>
+        expectData(
+          getApiModelsByModelIdSearch({
+            client: api,
+            path: { modelId },
+            // The query is already the search's own string (searchParams of @webarchi/editing); the
+            // client calls a serializer only when there is a query, so an empty one is given.
+            query: {},
+            querySerializer: () => query,
+            signal,
+          }),
+        ),
       ),
   });
 
@@ -556,49 +623,15 @@ export const folderLabelPreviewQuery = (modelId: string, folderId: string, expre
       ),
   });
 
-/**
- * The order of the events that the editor compares: the start of a read of a view and the answer
- * of an edit (ADR-0008). A counter, not a clock: two events never share a number, where a clock's
- * resolution could give a read that began just before an answer the answer's time.
- */
-let eventSequence = 0;
-export const nextEventSequence = (): number => {
-  eventSequence += 1;
-  return eventSequence;
-};
-
-/** A completed read of a view: its start in the order of events, and its end on the wall clock. */
-interface ViewRead {
-  readonly started: number;
-  readonly ended: number;
-}
-
-/** The last completed reads of each view (ADR-0008); more than a few never matter. */
-const viewReads = new Map<string, ViewRead[]>();
-const VIEW_READS_KEPT = 16;
 /** When the read of each view that was asked for last began, in the order of events. */
 const viewReadsBegan = new Map<string, number>();
 
-/**
- * When the read of a view that gave the answer updated at `updatedAt` (the query's
- * `dataUpdatedAt`) began, for the editor, which shows a read only when it began after the view's
- * last own edit was answered; nothing before the first read. By the answer's time and not by its
- * object, as an answer that equals the one before keeps the earlier object; and by that time
- * rather than the latest read, as a later read may complete before the editor looks at this one.
- */
+/** When the read of a view that gave the answer updated at `updatedAt` began (`readStartOf`). */
 export const viewReadStartOf = (
   modelId: string,
   viewId: string,
   updatedAt: number,
-): number | undefined => {
-  let found: ViewRead | undefined;
-  for (const read of viewReads.get(`${modelId}\n${viewId}`) ?? []) {
-    if (read.ended <= updatedAt && (found === undefined || read.ended > found.ended)) {
-      found = read;
-    }
-  }
-  return found?.started;
-};
+): number | undefined => readStartOf(queryKeys.view(modelId, viewId), updatedAt);
 
 /** When the read of a view that is under way began, in the order of events; nothing without one. */
 export const viewReadUnderWay = (
@@ -613,19 +646,13 @@ export const viewReadUnderWay = (
 export const viewQuery = (modelId: string, viewId: string) =>
   queryOptions({
     queryKey: queryKeys.view(modelId, viewId),
-    queryFn: async ({ signal }) => {
-      const key = `${modelId}\n${viewId}`;
-      const started = nextEventSequence();
-      viewReadsBegan.set(key, started);
-      const answer = await expectData(
-        getApiModelsByModelIdViewsByViewId({ client: api, path: { modelId, viewId }, signal }),
-      );
-      // Kept before the query records the answer's time, which is at or after this moment.
-      const reads = viewReads.get(key) ?? [];
-      reads.push({ started, ended: Date.now() });
-      viewReads.set(key, reads.slice(-VIEW_READS_KEPT));
-      return answer;
-    },
+    queryFn: ({ queryKey, signal }) =>
+      keepingItsStart(queryKey, (started) => {
+        viewReadsBegan.set(`${modelId}\n${viewId}`, started);
+        return expectData(
+          getApiModelsByModelIdViewsByViewId({ client: api, path: { modelId, viewId }, signal }),
+        );
+      }),
   });
 
 /** The hard limit of a read of the app-api (`docs/development-agreements.md`). */

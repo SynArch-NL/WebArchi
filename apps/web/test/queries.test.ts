@@ -31,6 +31,7 @@ import {
   viewQuery,
   viewReadStartOf,
 } from '../src/api/queries.ts';
+import { keepContentOf } from '../src/browserStorage.ts';
 import { createQueryClient } from '../src/api/queryClient.ts';
 import { gate } from './gate.ts';
 import { holdReadLimits } from './readLimits.ts';
@@ -600,6 +601,9 @@ describe('when a read of a view began', () => {
       // The first answer's time still gives the first read's start, after the second completed.
       expect(viewReadStartOf('m', 'v', first)).toBe(firstStart);
       expect(viewReadStartOf('m', 'v', 0)).toBeUndefined();
+      // They go with the session, as a search has what the user typed in its key.
+      keepContentOf('alice');
+      expect(viewReadStartOf('m', 'v', first)).toBeUndefined();
     } finally {
       globalThis.fetch = original;
     }

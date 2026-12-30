@@ -471,6 +471,8 @@ interface TreeRowsProps {
   readonly tree: TreeInstance<TreeItem>;
   readonly virtualizer: RefObject<RowVirtualizer | undefined>;
   readonly treeState: TreeStateHandle;
+  /** When the read began that gave a row, by its ID (`readStartOf`). */
+  readonly readFrom: (id: string) => number | undefined;
   /** Why a folder could not be read, by its ID. */
   readonly failed?: Readonly<Record<string, string>>;
   /** The items that match the search, shown in bold. */
@@ -485,6 +487,7 @@ export function TreeRows({
   tree,
   virtualizer,
   treeState,
+  readFrom,
   failed = {},
   matched,
   openItems,
@@ -536,7 +539,7 @@ export function TreeRows({
     activeView?.viewpoint === undefined ? undefined : getViewpoint(activeView.viewpoint);
   const scrollElement = useRef<HTMLDivElement>(null);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | undefined>(undefined);
-  const rename = useInlineRename({ modelId });
+  const rename = useInlineRename({ modelId, readFrom });
   const renamed = rename.renaming;
   /** The name that the object being renamed has now. */
   const nameOfRenamed = () =>
