@@ -61,6 +61,13 @@ export interface OwnStored {
   readonly router?: number;
 }
 
+/** What `base` becomes with the sizes and the router of another one. */
+export const storedWith = (base: OwnStored, other: OwnStored): OwnStored => ({
+  ...base,
+  ...other,
+  sizes: new Map([...base.sizes, ...other.sizes]),
+});
+
 /** What `base` becomes once the app-api stored `operation`. */
 export function storedBy(operation: Operation, base: OwnStored): OwnStored {
   switch (operation.type) {

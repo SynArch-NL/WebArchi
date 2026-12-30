@@ -62,11 +62,11 @@ export interface StepOnView {
   /** All before it is handed over, and it is this step; nothing is left to undo or redo without one. */
   readonly expect: (step: HistoryStep | undefined) => void;
   /**
-   * Its turn came: it is that step, and is sent once this is done. Without one it does nothing, as its
-   * edit was not made or changed nothing, or the step before it was refused; what comes after it waits
-   * for this too.
+   * Its turn came: it is that step, and is sent right after this. Without one it does nothing, as its
+   * edit was not made or changed nothing, or the step before it was refused. A view keeps nothing waiting
+   * here: every other view would wait for it, and the whole line (#567).
    */
-  readonly begin: (step: HistoryStep | undefined) => Promise<void>;
+  readonly begin: (step: HistoryStep | undefined) => void;
   /** The components that the view shows as the step leaves them. */
   readonly shown: () => readonly string[];
   /**
@@ -142,8 +142,10 @@ export class HistorySteps {
           each.expect(step);
         });
       },
-      begin: async (step) => {
-        await Promise.all(steps.map((each) => each.begin(step)));
+      begin: (step) => {
+        steps.forEach((each) => {
+          each.begin(step);
+        });
         this.current = asked;
       },
       shown: () => steps.flatMap((each) => each.shown()),

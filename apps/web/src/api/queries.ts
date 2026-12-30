@@ -641,11 +641,11 @@ export class ReadTooLate extends Error {
 
 /**
  * Waits for a read of the app-api for at most the hard limit of a read, and fails with `ReadTooLate`
- * after it: for a read that an edit in the order of a view waits for, as the edits behind it wait too
- * (#574). The limit begins with the read, so the read is started here, once what comes before it is done,
- * such as another edit or a question. The second try of the query client is within it. `signal` aborts at
- * the limit, for a read that nobody else waits for. One that the query cache shares goes on without it:
- * others may wait for its answer, and the gesture made again takes it.
+ * after it: for a read that an edit in the line waits for, as the edits behind it wait too (#574). The limit
+ * begins with the read, so the read is started here, once what comes before it is done, such as another edit
+ * or a question. The second try of the query client is within it. `signal` aborts at the limit, for a read
+ * that nobody else waits for. One that the query cache shares goes on without it: others may wait for its
+ * answer, and the gesture made again takes it.
  */
 export function inTime<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {

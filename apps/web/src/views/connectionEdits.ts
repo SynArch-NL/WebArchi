@@ -212,8 +212,11 @@ export interface ConnectionEditsInput {
     client: Point,
     dropped: AbortSignal,
   ) => Promise<MagicChoice | undefined>;
-  /** Asks Archi's warning before a reconnect that affects other views; answers whether to go on. */
-  readonly askReconnect: () => Promise<boolean>;
+  /**
+   * Asks Archi's warning before a reconnect that affects other views; answers whether to go on: not when
+   * `dropped` aborts, which closes it.
+   */
+  readonly askReconnect: (dropped: AbortSignal) => Promise<boolean>;
 }
 
 /** The connection edits of a view, as `useConnectionEdits` offers them to its shell. */
@@ -419,7 +422,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
           dropped,
         ),
       null,
-      () => wasDropped(dropped),
+      gesture,
     );
     // The question closed with the gesture, whose scene held the refused edit, or with the view.
     if (wasDropped(dropped) || chosen === null) {
@@ -683,7 +686,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     const choice = await edits.ask(
       () => shell.current.askChoice(entries, drawn.client, gesture.dropped),
       undefined,
-      () => wasDropped(gesture.dropped),
+      gesture,
     );
     if (choice === undefined || wasDropped(gesture.dropped)) {
       return;
@@ -782,9 +785,9 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
           }
           if ((dryRun.affectedViews ?? []).length > 0) {
             const proceed = await edits.ask(
-              () => shell.current.askReconnect(),
+              () => shell.current.askReconnect(guard.dropped),
               false,
-              () => edits.dropped(guard),
+              guard,
             );
             if (!proceed) {
               return;

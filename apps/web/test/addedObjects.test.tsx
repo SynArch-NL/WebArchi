@@ -14,10 +14,12 @@
 
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Operation } from '@webarchi/app-api-client';
-import { describe, expect, it } from 'vitest';
+import { http, HttpResponse } from 'msw';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { openModelImport } from '../src/exchange/exchangeDialogs.ts';
 import { setModelImportOptions } from '../src/exchange/importModel.ts';
+import { clearCopy } from '../src/views/clipboard.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import {
@@ -52,6 +54,7 @@ import {
   undo,
   useLayeredView,
 } from './layeredView.tsx';
+import { readsSettled, server } from './render.tsx';
 import { IMPORTED_NOTE, LAYERED, SERVICES, type StoredView } from './storedView.ts';
 
 /** The name in the model tree of the element that the third shows. */
@@ -400,6 +403,29 @@ describe('a gesture right after objects came into the view by another way than i
     await orderedAsShown(stored, FIRST);
     onScreen.open();
     await firstInFront(stored, [FIRST, SECOND, THIRD, AFTER]);
+  });
+
+  it('Order ▸ is made on the view as shown once it has read a new object of its own', async () => {
+    const stored = await openView();
+    await storedAndRead(stored, drawNote);
+    await selectFirst();
+    await orderedAsShown(stored, FIRST);
+  });
+
+  it('Order ▸ is made on the view as shown after a paste that came to nothing', async () => {
+    onTestFinished(clearCopy);
+    const stored = await openView();
+    server.use(
+      http.post('*/api/models/:modelId/views/:viewId/snapshot', () =>
+        HttpResponse.json({ code: 'StorageUnavailable', message: 'down' }, { status: 503 }),
+      ),
+    );
+    await selectFirst();
+    fireEvent.keyDown(host(), { key: 'c', ctrlKey: true });
+    fireEvent.keyDown(host(), { key: 'v', ctrlKey: true });
+    await screen.findAllByRole('alert');
+    await readsSettled();
+    await orderedAsShown(stored, FIRST);
   });
 
   it('Order ▸ is made on the view as shown after an Undo that was refused', async () => {

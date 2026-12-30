@@ -24,6 +24,7 @@ import {
   drawNote,
   drop,
   editElsewhere,
+  figure,
   FIRST,
   host,
   nextTask,
@@ -35,6 +36,7 @@ import {
   storedAndRead,
   tellChange,
   THIRD,
+  turnRound,
   types,
   undo,
   useLayeredView,
@@ -193,6 +195,35 @@ const preparations: readonly Preparation[] = [
       };
     },
     stores: 'reconnect',
+  },
+  {
+    name: 'an Invert Connection Direction',
+    given: async (stored) => {
+      // The services that the two objects show.
+      stored.relate('r1', '1202', '1214', 'AssociationRelationship');
+      stored.byAnother.connect('c1', SECOND, THIRD, 'r1');
+      tellChange('addComponents');
+      await waitFor(() => {
+        expect(figure('c1')).not.toBeNull();
+      });
+      await readsSettled();
+    },
+    start: async () => {
+      const goOn = hold('get', 'concepts/:conceptId', () => undefined);
+      await turnRound('c1');
+      return goOn;
+    },
+    stores: 'invertRelationships',
+  },
+  {
+    name: 'a new element in an element',
+    start: () => {
+      const goOn = relations();
+      useTool('Business Actor');
+      click(THIRD);
+      return goOn;
+    },
+    stores: 'compound',
   },
   {
     name: 'an Order ▸ that reads the view',

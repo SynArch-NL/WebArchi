@@ -256,13 +256,13 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     source: string,
     target: string,
     options: readonly RelationshipOption[],
-    dropped: AbortSignal,
+    gesture: PlaceInOrder,
   ): Promise<RelationshipOption | undefined> =>
     options.length > 1
       ? edits.ask(
-          () => questions.askRelationship(source, target, options, dropped),
+          () => questions.askRelationship(source, target, options, gesture.dropped),
           undefined,
-          () => wasDropped(dropped),
+          gesture,
         )
       : options[0];
 
@@ -298,7 +298,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       );
       return undefined;
     }
-    const option = await chosenOf(nameOf(source), nameOf(target, targetName), options, dropped);
+    const option = await chosenOf(nameOf(source), nameOf(target, targetName), options, gesture);
     return wasDropped(dropped) ? undefined : option;
   };
 
@@ -411,11 +411,13 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     void edits
       .ask(
         () => {
-          setPicking(opens);
+          if (openPicker.current?.gesture === gesture) {
+            setPicking(opens);
+          }
           return picked;
         },
         undefined,
-        () => openPicker.current?.gesture !== gesture,
+        gesture,
       )
       .then(() => {
         endPicker(gesture);
@@ -592,7 +594,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       nameOf(opened.source),
       name === '' ? (entry.profile?.name ?? defaultName(entry.elementType)) : name,
       options,
-      dropped,
+      opened.gesture,
     );
     const scene = sceneNow();
     // The question closed with the gesture, or with the view: it makes nothing.

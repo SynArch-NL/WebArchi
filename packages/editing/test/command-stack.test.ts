@@ -435,7 +435,6 @@ describe('what an undo or redo applies to (#566)', () => {
     const told: unknown[] = [];
     const turn = (entry: unknown) => {
       told.push(entry);
-      return Promise.resolve();
     };
     expect(stack.next('undo')).toEqual({ edit: keyOf('a') });
     void stack.undo(turn);
@@ -472,7 +471,6 @@ describe('what an undo or redo applies to (#566)', () => {
     const kept: unknown[] = [];
     const turn = (entry: unknown) => {
       kept.push(entry);
-      return Promise.resolve();
     };
     await stack.run('Add Image', bytes);
     kept.push(stack.next('undo'));
@@ -495,7 +493,6 @@ describe('what an undo or redo applies to (#566)', () => {
           const told: unknown[] = [];
           const turn = (entry: { readonly edit: object } | undefined) => {
             told.push(entry?.edit);
-            return Promise.resolve();
           };
           for (const [index, step] of sequence.entries()) {
             if (step === 'run') {

@@ -1,8 +1,8 @@
 // The text of a field of the properties while it is typed, as both shells edit a stored value
 // (ADR-0020), after Archi's PropertySectionTextControl. What it shows around an edit, which text is an
 // edit, and the version that this one expects are the rule of `model/appliedValue.ts`, as for the numbers
-// and the colours: so a text that waits, such as behind a question that a view asks out of sight, stays
-// (#573). A text needs three things besides:
+// and the colours: so a text that waits, such as for a gesture before it that still reads, stays (#573).
+// A text needs three things besides:
 // - It stays after a refusal that reads nothing again, as a long one would be lost otherwise, until
 //   something is read again after an edit or a change of another user.
 // - Enter without a typing sends the text that the field shows while another one is stored, such as one

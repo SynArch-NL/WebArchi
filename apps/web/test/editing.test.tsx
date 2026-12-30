@@ -915,7 +915,7 @@ function AskingViews() {
       {during('The view prepares', () => editing.hold(asking))}
       {during('Another view prepares', () => editing.hold(other))}
       {during('The view asks out of sight', () =>
-        editing.asksUnseen(asking, { viewId: 'asking', view: 'Asking' }),
+        editing.asksUnseen(asking, { viewId: 'asking', view: 'Asking' }, []),
       )}
     </>
   );

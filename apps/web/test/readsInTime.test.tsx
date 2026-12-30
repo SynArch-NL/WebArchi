@@ -38,6 +38,7 @@ import {
   storedAndRead,
   tellChange,
   THIRD,
+  turnRound,
   types,
   undo,
   useLayeredView,
@@ -110,17 +111,7 @@ const turn = async (stored: StoredView) => {
   });
   await readsSettled();
   hangs('concepts/:conceptId');
-  const line = canvas()?.querySelector('[data-id="c1"] polyline')?.getAttribute('points') ?? '';
-  const [x = 0, y = 0, toX = 0, toY = 0] = line.split(/[ ,]/).map(Number);
-  const at = { clientX: (x + toX) / 2, clientY: (y + toY) / 2 };
-  point('pointerdown', at);
-  point('pointerup', at);
-  fireEvent.contextMenu(canvas() ?? host(), at);
-  fireEvent.click(
-    within(await screen.findByRole('menu', { name: 'View menu' })).getByRole('menuitem', {
-      name: 'Invert Connection Direction',
-    }),
-  );
+  await turnRound('c1');
 };
 /** A note, as an older copy holds it. */
 const olderCopy: CopySnapshot = {

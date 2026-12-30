@@ -23,7 +23,7 @@ import { useBrowserDialogs } from './browserDialogs.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import { conflictError } from './fixtures/operations.ts';
 import { validation } from './fixtures/validation.ts';
-import { gate, type Gate } from './gate.ts';
+import { gate } from './gate.ts';
 import {
   bringToFront,
   canvas,
@@ -37,7 +37,6 @@ import {
   host,
   nextTask,
   open,
-  openView,
   OUTSIDE,
   pointIn,
   row,
@@ -49,6 +48,29 @@ import {
   useLayeredView,
 } from './layeredView.tsx';
 import { readsSettled, renderWithProviders, server } from './render.tsx';
+import {
+  answerOther,
+  asking,
+  clickOther,
+  closeTab,
+  dragOther,
+  found,
+  LAYERED_NAME,
+  messageElements,
+  messages,
+  nestOther,
+  openBoth,
+  OTHER,
+  OTHER_NAME,
+  otherCanvas,
+  pointOther,
+  secondView,
+  settle,
+  showLayered,
+  showOther,
+  showTab,
+  tabs,
+} from './secondView.ts';
 import type { StoredView } from './storedView.ts';
 import {
   ARM,
@@ -63,176 +85,10 @@ import {
   type Kind,
 } from './viewQuestions.ts';
 
-/** The second view, which has the same two elements and a group. */
-const OTHER = '4165';
-const [LAYERED_NAME, OTHER_NAME] = ['Layered View', 'Actor Cooperation view'];
 const LAYOUT_KEY = 'webarchi.workbench.layout.v1';
 
 useLayeredView();
 const { opened } = useBrowserDialogs();
-
-const element = (id: string, concept: string, x: number) => ({
-  eClass: 'DiagramModelArchimateObject',
-  id,
-  archimateElement: concept,
-  bounds: { eClass: 'Bounds', x, y: 240, width: 120, height: 55 },
-});
-/** Answers the second view, and the relationships of every concept once the gate is opened. */
-const secondView = (
-  relations: Gate,
-  ofClient: readonly unknown[] = [],
-  groupName = 'Other group',
-) => {
-  const layered = fixtures.views['4056'];
-  server.use(
-    http.get(`*/api/models/:modelId/views/${OTHER}`, () =>
-      HttpResponse.json({
-        ...layered,
-        view: {
-          eClass: 'ArchimateDiagramModel',
-          id: OTHER,
-          name: OTHER_NAME,
-          children: [
-            {
-              eClass: 'DiagramModelGroup',
-              id: 'other-group',
-              name: groupName,
-              bounds: { eClass: 'Bounds', x: 40, y: 40, width: 400, height: 140 },
-            },
-            element('other-client', '1337', 40),
-            element('other-archisurance', '275', 300),
-          ],
-        },
-        views: [],
-        labels: {},
-        versions: { 'other-group': 'g-1', 'other-client': 'c-1', 'other-archisurance': 'a-1' },
-      }),
-    ),
-    http.get('*/api/models/:modelId/concepts/:conceptId/relations', async ({ params }) => {
-      await relations.passed;
-      return HttpResponse.json({ items: params.conceptId === '1337' ? ofClient : [] });
-    }),
-  );
-};
-/**
- * Answers the edits of the second view, as the stored view knows the Layered View alone, or refuses them;
- * gives them.
- */
-const answerOther = (refused = false): readonly Operation[] => {
-  const sent: Operation[] = [];
-  server.use(
-    http.post('*/api/models/:modelId/operations', async ({ request }) => {
-      const { operation } = (await request.clone().json()) as OperationRequest;
-      if (
-        !JSON.stringify(operation).includes(`"${OTHER}"`) &&
-        !JSON.stringify(operation).includes('"other-')
-      ) {
-        return undefined;
-      }
-      sent.push(operation);
-      if (refused) {
-        return HttpResponse.json(conflictError, { status: 409 });
-      }
-      return HttpResponse.json({
-        dryRun: false,
-        changed: true,
-        valid: true,
-        violations: [],
-        versions: [],
-        inverse: operation,
-      } satisfies OperationResult);
-    }),
-  );
-  return sent;
-};
-const otherCanvas = () => document.querySelector(`[data-view="${OTHER}"] svg`);
-/** Presses, moves, and releases the pointer in the second view. */
-const pointOther = (...steps: readonly (readonly ['down' | 'move' | 'up', number, number])[]) => {
-  for (const [type, clientX, clientY] of steps) {
-    otherCanvas()?.dispatchEvent(
-      new PointerEvent(`pointer${type}`, {
-        bubbles: true,
-        button: 0,
-        pointerId: 1,
-        clientX,
-        clientY,
-      }),
-    );
-  }
-};
-/** Drags the group of the second view. */
-const dragOther = () => {
-  pointOther(['down', 300, 120], ['move', 312, 132], ['up', 312, 132]);
-};
-/** Presses an element of the second view. */
-const clickOther = (x: number) => {
-  pointOther(['down', x, 265], ['up', x, 265]);
-};
-/** Nests Client in ArchiSurance in the second view, for which ARM asks. */
-const nestOther = () => {
-  pointOther(['down', 60, 250], ['move', 330, 256], ['up', 330, 256]);
-};
-const tabs = () =>
-  [...document.querySelectorAll('.dv-default-tab-content')].map((each) => each.textContent);
-/** Shows the tab of a view by a press on it, as the user does. */
-const showTab = async (title: string, shown: () => Element | null) => {
-  const tab = [...document.querySelectorAll<HTMLElement>('.dv-default-tab')].find((each) =>
-    each.textContent.startsWith(title),
-  );
-  if (tab === undefined) {
-    throw new Error(`No tab ${title}`);
-  }
-  fireEvent.pointerDown(tab);
-  fireEvent.mouseDown(tab);
-  fireEvent.click(tab);
-  await waitFor(() => {
-    expect(shown()).not.toBeNull();
-  });
-};
-const showOther = () => showTab(OTHER_NAME, otherCanvas);
-const showLayered = () => showTab(LAYERED_NAME, canvas);
-const closeTab = (title: string) => {
-  const tab = [...document.querySelectorAll('.dv-default-tab')].find((each) =>
-    each.textContent.startsWith(title),
-  );
-  fireEvent.click(tab?.querySelector('.dv-default-tab-action') ?? document.body);
-};
-/** Opens both views, and shows the Layered View; `relations` lets the relationships be read. */
-const openBoth = async (relations: Gate, ofClient?: readonly unknown[]): Promise<StoredView> => {
-  const stored = await openView();
-  secondView(relations, ofClient);
-  await open(OTHER_NAME);
-  await waitFor(() => {
-    expect(otherCanvas()).not.toBeNull();
-  });
-  await showLayered();
-  return stored;
-};
-
-/** The messages of the workbench; the Properties show their own elsewhere. */
-const messageElements = () => {
-  const section = screen.queryByRole('region', { name: 'Messages' });
-  return section === null ? [] : within(section).queryAllByRole('alert');
-};
-/** The message of a question that a view asks out of sight. */
-const asking = (view: string) =>
-  messageElements().find((each) =>
-    each.textContent.includes(`The view '${view}' asks a question.`),
-  );
-const found = (view: string) =>
-  waitFor(() => {
-    const message = asking(view);
-    if (message === undefined) {
-      throw new Error(`No message of a question of ${view}`);
-    }
-    return message;
-  });
-const messages = () => messageElements().map((each) => each.textContent);
-/** Waits as long as a question would need to open. */
-const settle = async () => {
-  await readsSettled();
-  await act(nextTask);
-};
 
 /**
  * Answers ARM's question in its view with no relationship, and waits until the nesting is stored, with

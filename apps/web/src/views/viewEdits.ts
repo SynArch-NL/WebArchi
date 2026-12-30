@@ -50,7 +50,9 @@
 // - a question that an edit asks the user first ends with the view: once nobody can answer it any
 //   more, it has the answer that chooses nothing, and what waits behind it goes on (#510). One of a view
 //   that is out of sight, behind another tab, opens once the view is in sight, and until then the user is
-//   told of it, and only the later edits of the view wait for it (#573, #567).
+//   told of it, and only the later edits of the view wait for it (#573, #567): these stepped aside with the
+//   edit that asks, so an Undo or a Redo made elsewhere is done before them, and the view shows it so
+//   (`showBefore`). One whose edit is dropped by a refusal closes.
 // Each shell brings its presentation: the engine's mount with its own options, what a selection
 // does, the dialogs of the questions, and the palette, menus, and keys that ask for the edits.
 
@@ -109,6 +111,7 @@ import {
   type ChangedRelationships,
   type ChangedConnection,
   type DraggedObjects,
+  type EditKey,
   type EditOutcome,
   type KnownRelationship,
   type LabelEdit,
@@ -155,7 +158,7 @@ import { forAnEdit } from '../session/session.ts';
 import { useInSight } from '../shells/inSight.tsx';
 import { OperationFailure } from '../editing/operations.ts';
 import { EDIT_ANSWER_MEASURE, EDIT_SHOWN_MEASURE, measuredSince } from './timeline.ts';
-import { deletedScene, storedBy, type OwnScene, type OwnStored } from './ownScene.ts';
+import { deletedScene, storedBy, storedWith, type OwnScene, type OwnStored } from './ownScene.ts';
 import {
   changedScene,
   drawnAsShown,
@@ -221,6 +224,14 @@ const textOf = (object: Record<string, unknown>, key: string): string => {
 
 type CommandHooksOf = NonNullable<Parameters<EditingActions['run']>[2]>;
 
+/** An edit of the view that may ask the user a question (`ViewEdits.ask`). */
+export interface Asker {
+  /** Aborts when a refusal drops the edit: its question closes. */
+  readonly dropped: AbortSignal;
+  /** The edit, as the command stack knows it. */
+  readonly edit: EditKey;
+}
+
 /**
  * The edit of a gesture of the view that reads or asks before its edit is known, and that holds its
  * place in the line of the edits from the moment it was made (#498): a connection drawn, the Magic
@@ -232,9 +243,7 @@ type CommandHooksOf = NonNullable<Parameters<EditingActions['run']>[2]>;
  * aborts, so that its open question closes, and the gesture makes nothing; the message of the
  * dropped edits counts it.
  */
-export interface PlaceInOrder {
-  /** Aborts when a refusal drops the gesture. */
-  readonly dropped: AbortSignal;
+export interface PlaceInOrder extends Asker {
   /** Whether the user went on since the gesture: what it makes is not selected then. */
   readonly wentOn: WentOn;
   /**
@@ -279,12 +288,8 @@ export function whenDropped(dropped: AbortSignal, close: () => void): void {
   dropped.addEventListener('abort', close, { once: true });
 }
 
-/**
- * One edit under its guard: the generation it belongs to, which aborts when a refusal drops the edit,
- * whether it was handed over to the command stack, and whether its guard ended.
- */
-export interface Guard {
-  readonly generation: AbortController;
+/** One edit under its guard: whether it was handed over to the command stack, and whether its guard ended. */
+export interface Guard extends Asker {
   /** When the edit began: the gesture's release, or the moment it was asked for (D6). */
   readonly startedAt: number;
   handedOver: boolean;
@@ -416,11 +421,15 @@ export interface OnScene {
   readonly change?: ShownChange;
 }
 
+/** A scene of the view, with what the view stored by its own edits then. */
+type SceneBefore = Required<Pick<OnScene, 'before' | 'stored'>>;
+
 /**
  * An edit that the engine shows and that waits for its turn: an edit prepared in turn and shown
- * when it is handed over, which goes before it, gives its scene to go back to its own change, and so
- * does an Undo or a Redo before it that is shown in its turn (#566). A gesture that is made on the view
- * as stored changes something else than it showed, and names that in its turn (`runOnChildren`).
+ * when it is handed over, which goes before it, gives its scene to go back to its own change. An Undo or a
+ * Redo is done before it too, and it is made again on the scene that that leaves (`showBefore`, #566). A
+ * gesture that is made on the view as stored changes something else than it showed, and names that in its
+ * turn (`runOnChildren`).
  */
 interface WaitingShown extends OnScene {
   before: Scene;
@@ -435,14 +444,12 @@ interface ShownStep {
    * gone. It is not known until all before the step is handed over (`EditingActions.stepWaits`).
    */
   shown: boolean | undefined;
-  /** The scene that it was shown on, to go back to. */
-  onScene: OnScene | undefined;
+  /** The scene that it was shown on, to go back to: the one before the shown edits that wait. */
+  onScene: SceneBefore | undefined;
   /** Whether what it leaves of the view is another scene than that one. */
   changes: boolean;
   /** The components that are shown as it leaves them. */
   components: readonly string[];
-  /** The answers of the view's edits before it, with their refusals handled. */
-  earlier: Promise<unknown>;
 }
 
 /** A label under direct edit, with the version that its rename expects (ADR-0014). */
@@ -501,10 +508,11 @@ export interface ViewEdits {
    * asked for after its edit would wait for ever (#510).
    *
    * One question of the view is asked at a time, whatever it opens (#619): the next one once the one
-   * before it is answered or ended, and not at all when a refusal has `dropped` its edit by then. So
-   * `question` only opens it and waits for the user, and for nothing that may wait for another question.
+   * before it is answered or ended, and not at all when a refusal has dropped the edit that asks (`by`) by
+   * then. So `question` only opens it and waits for the user, and for nothing that may wait for another
+   * question; and it closes once its edit is dropped.
    */
-  readonly ask: <T>(question: () => Promise<T>, none: T, dropped: () => boolean) => Promise<T>;
+  readonly ask: <T>(question: () => Promise<T>, none: T, by: Asker) => Promise<T>;
   /**
    * Whether a question of the view waits for the user's answer while the view is out of sight, behind
    * another tab (#573). The editing of the model knows of it too (`EditingActions.asksUnseen`), for its
@@ -701,11 +709,13 @@ export interface ViewEdits {
 
 /**
  * Asks the questions of a view's edits for as long as the view is open (`ViewEdits.ask`), and tells
- * whether one of them waits for its answer.
+ * the edits whose question has not ended: the one that is open, and those that wait for it.
  */
-function useAsk(): { readonly ask: ViewEdits['ask']; readonly asking: boolean } {
-  /** How many questions have not ended: the one that is open, and those that wait for it. */
-  const [asked, setAsked] = useState(0);
+function useAsk(): {
+  readonly ask: ViewEdits['ask'];
+  readonly asks: readonly Pick<Asker, 'edit'>[];
+} {
+  const [asks, setAsks] = useState<readonly Pick<Asker, 'edit'>[]>([]);
   /** Aborts when the view closes. */
   const life = useRef(new AbortController());
   useEffect(() => {
@@ -722,11 +732,11 @@ function useAsk(): { readonly ask: ViewEdits['ask']; readonly asking: boolean } 
   const ask: ViewEdits['ask'] = <T>(
     question: () => Promise<T>,
     none: T,
-    dropped: () => boolean,
+    { edit, dropped }: Asker,
   ): Promise<T> => {
     const { signal } = life.current;
     const askNow = (): Promise<T> => {
-      if (signal.aborted || dropped()) {
+      if (signal.aborted || dropped.aborted) {
         return Promise.resolve(none);
       }
       return new Promise((resolve, reject) => {
@@ -741,12 +751,14 @@ function useAsk(): { readonly ask: ViewEdits['ask']; readonly asking: boolean } 
           });
       });
     };
-    setAsked((count) => count + 1);
+    // An edit may ask its next question before the one before it is taken off here, as `⊕` does.
+    const asking = { edit };
+    setAsks((now) => [...now, asking]);
     // With none open it is asked at once, in this task: a refusal that drops the edit right after
     // this closes it (`dropWaiting`).
     const before = last.current;
     const answer = (before === undefined ? askNow() : before.then(askNow, askNow)).finally(() => {
-      setAsked((count) => count - 1);
+      setAsks((now) => now.filter((each) => each !== asking));
       if (last.current === answer) {
         last.current = undefined;
       }
@@ -754,7 +766,7 @@ function useAsk(): { readonly ask: ViewEdits['ask']; readonly asking: boolean } 
     last.current = answer;
     return answer;
   };
-  return { ask, asking: asked > 0 };
+  return { ask, asks };
 }
 
 /**
@@ -838,8 +850,6 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * over nor ended (`PlaceInOrder`).
    */
   const places = useRef(new Set<AbortController>());
-  /** The answer of the last edit of the view handed over, its refusal handled, for `answered`. */
-  const lastAnswer = useRef<Promise<unknown>>(Promise.resolve());
   /** The holds on the reads of the guards that have not ended, released when the view closes. */
   const guardHolds = useRef(new Set<() => void>());
   /** Whether the view closed: its edits that wait go on, and hold no read any more. */
@@ -947,19 +957,32 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     };
   };
 
-  const { ask, asking } = useAsk();
+  const { ask, asks } = useAsk();
   // A question of a view behind another tab opens once the view is in sight (`useModalDialog`, and the
   // Magic Connector's menu of the shell). Until then the model's editing says that the view asks (#573), and
   // lets all else go on without it: the edits made elsewhere, and the reads that the edits of this view hold.
   // So what the user makes in the view in front is stored and shows, and this view keeps its scene while an
   // edit of it is under way (`reads`), as one that asks ARM's question or warns before a reconnect is.
-  const asksUnseen = !inSight && asking;
+  const asksUnseen = !inSight && asks.length > 0;
+  /** Whether the edits of the view that wait stepped aside for that, for the Undos made elsewhere. */
+  const aside = useRef(false);
   const { asksUnseen: tellUnseen } = editing;
   const viewName = textOf(view ?? {}, 'name') || t('properties.view');
-  useEffect(
-    () => (asksUnseen ? tellUnseen(editGroup, { viewId, view: viewName }) : undefined),
-    [asksUnseen, tellUnseen, editGroup, viewId, viewName],
-  );
+  useEffect(() => {
+    if (!asksUnseen) {
+      return undefined;
+    }
+    aside.current = true;
+    const back = tellUnseen(
+      editGroup,
+      { viewId, view: viewName },
+      asks.map(({ edit }) => edit),
+    );
+    return () => {
+      aside.current = false;
+      back();
+    };
+  }, [asksUnseen, asks, tellUnseen, editGroup, viewId, viewName]);
 
   /** The edits that the engine shows and that wait for their turn, in the view's order. */
   const waitingShown = useRef<WaitingShown[]>([]);
@@ -989,12 +1012,38 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * The scene that a refusal of what is handed over now goes back to, with what the view stores then.
    * What comes after it is dropped with it: the edits that wait, and a gesture under way.
    */
-  const sceneNow = (current: Diagram): { readonly before: Scene; readonly stored: OwnStored } => {
+  const sceneNow = (current: Diagram): SceneBefore => {
     const [first] = waitingShown.current;
     return {
       before: first?.before ?? withoutGesture(current),
       stored: first?.stored ?? ownStored.current,
     };
+  };
+  /**
+   * Shows another scene before the shown edits that wait, such as the one that an Undo leaves, which is done
+   * before them. Each of them is made on it again, as its Redo would make it, so what the screen shows is
+   * what is stored once they are done.
+   */
+  const showBefore = (current: Diagram, { before, stored }: SceneBefore) => {
+    let [scene, storedNow] = [before, stored];
+    for (const entry of waitingShown.current) {
+      entry.before = scene;
+      entry.stored = storedNow;
+      if (entry.change !== undefined) {
+        scene = changedScene(scene, entry.change.scene, 'after');
+        storedNow = storedWith(storedNow, entry.change.stored.after);
+      }
+    }
+    current.update(scene);
+    shown.current = scene;
+    ownStored.current = storedNow;
+  };
+  /** The scene that the Undos and Redos were shown on goes: each is shown again in its turn. */
+  const showStepsAgain = () => {
+    for (const step of steps.current) {
+      // One that is not due yet, as it waits or stepped aside with another view, stays so.
+      step.shown &&= false;
+    }
   };
   /** The guard's edit leaves the preparations: handed over, or ended without being handed over. */
   const handOver = (guard: Guard) => {
@@ -1037,10 +1086,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     generation.current = new AbortController();
     wentBack.current = false;
     waitingShown.current = [];
-    // An Undo or a Redo behind it was shown on a scene that goes: it is shown again in its turn.
-    for (const step of steps.current) {
-      step.shown &&= false;
-    }
+    showStepsAgain();
     // ARM's question of a preparation that is dropped closes, with no relationship chosen: its
     // edit is not sent, and the guard ends with the preparation instead of with the user.
     const open = armOpen.current;
@@ -1120,7 +1166,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     leaveWaiting(onScene);
     // A preparation that outlived a refusal, or that ends while the view takes no change, hands
     // nothing over: its edit was made on a scene that the model never got.
-    if (guard.generation !== generation.current || reads.isBlocked()) {
+    if (guard.dropped.aborted || reads.isBlocked()) {
       endGuard(guard, 'dropped');
       return Promise.resolve(undefined);
     }
@@ -1131,12 +1177,6 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       guard.adding ??= beginAdding(false);
       guard.adding.connections = connections;
     }
-    // The stack answers the edits in the order they were handed over, so the last answer comes after the
-    // ones before it. It is kept before this one is handed over: an Undo behind it is told in that call.
-    let isAnswered: () => void = () => undefined;
-    lastAnswer.current = new Promise<void>((resolve) => {
-      isAnswered = resolve;
-    });
     return editing
       .run(
         label,
@@ -1168,16 +1208,15 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           };
         }
         return result;
-      })
-      .finally(isAnswered);
+      });
   };
   /**
-   * A guard from now on, of the generation given, that holds the view's reads and counts among the
-   * preparations until its edit is handed over or dropped; `adding` counts it as an own edit that
-   * adds objects (#476).
+   * A guard from now on, of the generation whose end is `dropped`, that holds the view's reads and counts
+   * among the preparations until its edit is handed over or dropped; `adding` counts it as an own edit
+   * that adds objects (#476).
    */
   const newGuard = (
-    of: AbortController,
+    dropped: AbortSignal,
     startedAt: number,
     asked: AskedEdit,
     adding?: Adding,
@@ -1194,7 +1233,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     reads.editStarted();
     preparing.current += 1;
     return {
-      generation: of,
+      dropped,
+      edit: asked.edit,
       startedAt,
       handedOver: false,
       ended: false,
@@ -1249,29 +1289,28 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const asked = editing.ask(editGroup, { ...as, adds: adding?.objects === true });
     // A release's time stamp where the gesture gave one; one from another clock is never later.
     const guard = newGuard(
-      generation.current,
+      generation.current.signal,
       Math.min(endedAt ?? Number.POSITIVE_INFINITY, performance.now()),
       asked,
       adding,
     );
     enqueue(asked, async () => {
-      if (guard.generation !== generation.current) {
+      if (guard.dropped.aborted) {
         endGuard(guard, 'dropped');
         skipped?.();
         return;
       }
       try {
         // A refusal ends one that still reads or asks at once, as others wait for its place.
-        const { signal } = guard.generation;
         await Promise.race([
           prepare(guard),
           new Promise<void>((resolve) => {
-            whenDropped(signal, resolve);
+            whenDropped(guard.dropped, resolve);
           }),
         ]);
       } catch (error: unknown) {
         // One that a refusal dropped meanwhile is in the message of the dropped edits.
-        if (!guard.handedOver && guard.generation === generation.current) {
+        if (!guard.handedOver && !wasDropped(guard.dropped)) {
           editing.report(label, error);
           failed?.();
         }
@@ -1386,11 +1425,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     return onScene;
   };
   /**
-   * Shows what an Undo or a Redo leaves of the view (#566), as `show` shows an edit handed over: the
-   * edits of the view that wait to be handed over are stored after it, and it is before them on the
-   * scene. A gesture under way began on the scene before it and ends without its result, as Archi's
-   * tools end theirs when the command stack changed; moves by the keys are reported first. Nothing is
-   * shown while the view takes no change, or to a user who may not change the model.
+   * Shows what an Undo or a Redo leaves of the view (#566). The edits of the view that wait to be handed
+   * over are stored after it, so it is before them on the scene (`showBefore`). A gesture under way began
+   * on the scene before it and ends without its result, as Archi's tools end theirs when the command stack
+   * changed; moves by the keys are reported first. Nothing is shown while the view takes no change, or to a
+   * user who may not change the model.
    */
   const showStep = (here: ShownStep, step: HistoryStep | undefined) => {
     const current = diagram.current;
@@ -1407,8 +1446,9 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     if (!shows) {
       return;
     }
-    const before = { scene: current.scene(), stored: ownStored.current };
     here.onScene = sceneNow(current);
+    const { stored } = here.onScene;
+    const before = { scene: here.onScene.before, stored };
     const change = step?.change;
     here.components = change?.scene.viewId === viewId ? change.scene.ids : [];
     const scene = make(before.scene);
@@ -1417,29 +1457,29 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     }
     here.changes = true;
     const now = step.step === 'undo' ? change?.stored.before : change?.stored.after;
-    const storedAfter = (stored: OwnStored): OwnStored =>
-      now === undefined
-        ? stored
-        : { ...stored, ...now, sizes: new Map([...stored.sizes, ...now.sizes]) };
-    for (const entry of waitingShown.current) {
-      entry.before = make(entry.before);
-      entry.stored = storedAfter(entry.stored);
-    }
-    const after = { scene, stored: storedAfter(before.stored) };
+    const after = { scene, stored: now === undefined ? stored : storedWith(stored, now) };
     for (const [id, version] of change?.versions ?? []) {
       if (shownVersions.current?.[id] === undefined) {
         broughtBack.current.set(id, version);
       }
     }
     const made = step.step === 'undo' ? changeOf(after, before) : changeOf(before, after);
-    current.update(scene);
-    shown.current = scene;
-    ownStored.current = after.stored;
+    showBefore(current, { before: scene, stored: after.stored });
     if (made !== undefined) {
       here.components = [...new Set([...here.components, ...made.scene.ids])];
       if (change === undefined || knowsAllOf(made.scene, change.scene)) {
         step.keep(made);
       }
+    }
+  };
+  /**
+   * Takes an Undo or a Redo that is not made off the scene of a view that stepped aside. The edits that wait
+   * there were not made on what it leaves, as it was asked for elsewhere since: they stay.
+   */
+  const takeOff = ({ onScene }: ShownStep) => {
+    showStepsAgain();
+    if (diagram.current !== undefined && onScene !== undefined) {
+      showBefore(diagram.current, onScene);
     }
   };
   /**
@@ -1456,22 +1496,23 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       onScene: undefined,
       changes: false,
       components: [],
-      earlier: Promise.resolve(),
     };
     steps.current.add(here);
     return {
       expect: (step) => {
-        here.earlier = lastAnswer.current;
         // Until it shows: what the keys moved while it waited is not made (`showStep`).
         here.shown = false;
         showStep(here, step);
       },
-      begin: async (step) => {
-        await here.earlier;
+      begin: (step) => {
         if (here.shown !== true) {
           // The scene that it was shown on is gone, with a refused edit or step before it.
           showStep(here, step);
-        } else if (step === undefined && here.changes && here.onScene !== undefined) {
+        } else if (step !== undefined || !here.changes || here.onScene === undefined) {
+          return;
+        } else if (aside.current) {
+          takeOff(here);
+        } else {
           // It does nothing after all: what was made meanwhile was made on a scene that never came.
           diagram.current?.flush();
           dropQueued();
@@ -1485,7 +1526,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       end: (outcome, _answeredAt, error) => {
         steps.current.delete(here);
         // A view that shows nothing of the step waits for the read, but is not frozen for it.
-        if ((outcome === 'refused' || outcome === 'unknown') && here.changes) {
+        const failed = (outcome === 'refused' || outcome === 'unknown') && here.changes;
+        if (failed && aside.current) {
+          takeOff(here);
+        } else if (failed) {
           // Moves by the keys were made on what the step left: they are dropped and counted too.
           diagram.current?.flush();
           if (outcome === 'unknown') {
@@ -1518,10 +1562,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * when it was dropped and nothing took the engine back, it does so itself (`wentBack`).
    */
   const shownSkipped = (onScene: OnScene | undefined) => {
-    const of = generation.current;
+    const { signal } = generation.current;
     return () => {
       leaveWaiting(onScene);
-      if (of !== generation.current && !wentBack.current && onScene !== undefined) {
+      if (signal.aborted && !wentBack.current && onScene !== undefined) {
         goBack(onScene);
       }
     };
@@ -1591,11 +1635,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    */
   const storedInTurn = async (guard: Guard): Promise<Scene | undefined> => {
     await answered(guard);
-    if (guard.generation !== generation.current) {
+    if (wasDropped(guard.dropped)) {
       return undefined;
     }
     const { scene: stored } = await readStored();
-    return guard.generation === generation.current ? stored : undefined;
+    return wasDropped(guard.dropped) ? undefined : stored;
   };
   /** Runs a gesture that depends on every child of a container (see `ViewEdits.runOnChildren`). */
   const runOnChildren: ViewEdits['runOnChildren'] = (label, make, options) => {
@@ -1625,7 +1669,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       // among them, so the gesture does not wait for such a read: it reads the view itself, once
       // what was asked for before it is answered, and a refusal among that is handled.
       await answered(guard);
-      if (guard.generation !== generation.current) {
+      if (wasDropped(guard.dropped)) {
         return;
       }
       let read: ViewState | undefined;
@@ -1634,7 +1678,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       } catch {
         read = undefined;
       }
-      if (guard.generation !== generation.current) {
+      if (wasDropped(guard.dropped)) {
         return;
       }
       if (read === undefined) {
@@ -1686,7 +1730,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * objects from now on (#476), until it gives its place up or its edit ends; without it, an edit
    * that it sends and that adds objects (`addsObjects`), such as the Magic Connector's new element,
    * counts as one from when it is sent, as `runEdit` counts it. A view that opens waits for the place too,
-   * until its guard is waited for, unless it adds objects (#587).
+   * until its edit is answered or it gives the place up, unless it adds objects (#587).
    */
   const placeInOrder: ViewEdits['placeInOrder'] = (options) => {
     const controller = new AbortController();
@@ -1695,6 +1739,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       controller.abort();
       return {
         dropped: controller.signal,
+        edit: {},
         wentOn,
         readRelationships: () => Promise.resolve([]),
         send: () => Promise.resolve(undefined),
@@ -1702,7 +1747,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         fail: () => undefined,
       };
     }
-    const of = generation.current;
+    const { signal } = generation.current;
     const adding = options?.adding === true ? beginAdding() : undefined;
     const asked = editing.ask(editGroup, { adds: adding !== undefined });
     let give: (turn: (() => Promise<void>) | undefined) => void = () => undefined;
@@ -1742,6 +1787,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     });
     return {
       dropped: controller.signal,
+      edit: asked.edit,
       wentOn,
       readRelationships: (...by) => readStoredRelationships(asked, false, ...by),
       send: (label, operation, options) => {
@@ -1754,7 +1800,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           return Promise.resolve(undefined);
         }
         const guard = newGuard(
-          of,
+          signal,
           performance.now(),
           asked,
           adding ?? (addsObjects(operation) ? beginAdding() : undefined),
@@ -1763,7 +1809,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           give(async () => {
             let result: OperationResult | undefined;
             try {
-              if (guard.generation !== generation.current) {
+              if (guard.dropped.aborted) {
                 return;
               }
               const onScene = options?.after === undefined ? undefined : show(options.after, guard);
@@ -1920,7 +1966,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       ? toChild || toRelationship
       : toRelationship && unshownConnections().length > 0;
     const view = mayLack && !readInTurn ? await storedInTurn(guard).catch(unlessTooLate) : scene;
-    return guard.generation === generation.current ? { view, graph } : undefined;
+    return wasDropped(guard.dropped) ? undefined : { view, graph };
   };
 
   /**
@@ -1993,7 +2039,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
                 setArmQuestion({ plan, answer: resolve });
               }),
             new Map(),
-            () => found.guard.generation !== generation.current,
+            found.guard,
           );
     return armOperations(
       view === undefined ? { ...plan, missing: [] } : plan,
@@ -2400,7 +2446,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
               },
             )
           : [];
-      if (guard.generation !== generation.current) {
+      if (wasDropped(guard.dropped)) {
         return;
       }
       const all: Operation =
@@ -2623,11 +2669,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           defaults: appearance,
         });
         // A refusal of an edit before it may drop it while it reads: it then asks nothing.
-        if (plan === undefined || guard.generation !== generation.current) {
+        if (plan === undefined || wasDropped(guard.dropped)) {
           return;
         }
         const nested = await armOfDrop({ guard, scene: found, readInTurn }, parent, plan.operation);
-        if (guard.generation !== generation.current) {
+        if (wasDropped(guard.dropped)) {
           return;
         }
         const operation: Operation =
@@ -3083,16 +3129,12 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     };
   }, [contentError, opens, refetchContent, viewId, reads]);
 
-  const answered = async ({ asked }: Pick<Guard, 'asked'>) => {
-    await asked.before();
-    await lastAnswer.current;
-  };
+  const answered = ({ asked }: Pick<Guard, 'asked'>) => asked.before();
   const afterSteps: ViewEdits['afterSteps'] = async () => {
     if (!editing.stepUnread()) {
       return {};
     }
     await editing.settled();
-    await lastAnswer.current;
     return { staleTime: 0 };
   };
 
@@ -3117,7 +3159,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     answered,
     afterSteps,
     refusedForStep,
-    dropped: (guard: Guard) => guard.generation !== generation.current,
+    dropped: (guard) => wasDropped(guard.dropped),
     placeInOrder,
     versionOf,
     knownRelations,

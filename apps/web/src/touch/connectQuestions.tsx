@@ -34,8 +34,11 @@ export interface ConnectQuestions {
     question: ExistingQuestion,
     dropped: AbortSignal,
   ) => Promise<string | undefined>;
-  /** Archi's warning before a reconnect that affects other views: whether to go on. */
-  readonly askReconnect: () => Promise<boolean>;
+  /**
+   * Archi's warning before a reconnect that affects other views: whether to go on; it closes, and does not,
+   * when `dropped` aborts.
+   */
+  readonly askReconnect: (dropped: AbortSignal) => Promise<boolean>;
   /** The dialog of the question asked, if any. */
   readonly dialogs: ReactNode;
 }
@@ -70,9 +73,13 @@ export function useConnectQuestions(): ConnectQuestions {
         resolve(undefined);
       });
     });
-  const askReconnect: ConnectQuestions['askReconnect'] = () =>
+  const askReconnect: ConnectQuestions['askReconnect'] = (dropped) =>
     new Promise((resolve) => {
       setReconnect({ resolve });
+      whenDropped(dropped, () => {
+        setReconnect((open) => (open?.resolve === resolve ? undefined : open));
+        resolve(false);
+      });
     });
 
   const dialogs = (

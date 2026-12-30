@@ -11,6 +11,7 @@ import {
   DroppedEdit,
   HistoryStepFailed,
   type HistoryEntry,
+  type Place,
 } from '../src/command-stack.ts';
 
 /** What the app-api answers to an edit, or `givenUp` for one that is never handed over. */
@@ -303,6 +304,42 @@ describe('the line of the command stack (#567)', () => {
   });
 });
 
+describe('the refusal of an edit (#567)', () => {
+  it('is handled while the edit has its place, so that what waits for that place alone finds it handled', async () => {
+    const { stack, keyOf, run, answerAll } = held({ a: 'refused' });
+    const came: string[] = [];
+    const comes = (what: string) => () => {
+      came.push(what);
+    };
+    const refused = (name: string) => (error: unknown) => {
+      came.push(`${name}: ${error instanceof DroppedEdit ? 'dropped' : 'refused'}`);
+      // As the owner of a group does: what is behind it was made on it.
+      stack.drop('view');
+    };
+    const hand = (name: string) => {
+      stack
+        .run(name, name, undefined, 'view', keyOf(name), refused(name))
+        .catch(comes(`${name} is over`));
+    };
+    run('first');
+    hand('a');
+    const between = stack.ask(keyOf('between'));
+    void between.before().then(comes('between'));
+    hand('b');
+    void stack.undo(comes('undo'));
+    void stack.settled().then(comes('settled'));
+    void stack.allSettled().then(comes('all'));
+    await answerAll();
+    expect(came.slice(0, 1)).toEqual(['a: refused']);
+    expect([...came].sort()).toEqual(['a is over', 'a: refused', 'between', 'settled']);
+    between.end();
+    await answerAll();
+    const [dropped, ...after] = came.slice(4);
+    expect(dropped).toBe('b: dropped');
+    expect(after.sort()).toEqual(['all', 'b is over', 'undo']);
+  });
+});
+
 describe('a group that steps aside in the line (#567)', () => {
   it('goes with the edit that asks, its later edits, and the steps of these, and nothing else waits for them', async () => {
     const { stack, sent, keyOf, nameOf, run, answerAll } = held();
@@ -314,7 +351,7 @@ describe('a group that steps aside in the line (#567)', () => {
     void stack.redo();
     void stack.undo();
     void stack.undo();
-    const back = stack.aside('view');
+    const back = stack.aside('view', [keyOf('asks')]);
     await answerAll();
     expect(sent).toEqual(['before', 'other', 'undo other']);
     // What is asked for now is of what the others left.
@@ -340,6 +377,55 @@ describe('a group that steps aside in the line (#567)', () => {
     expect(stack.getState()).toMatchObject({ undo: 'asks', redo: 'later' });
   });
 
+  it('leaves an earlier edit of the group that still reads in its place, until that asks too (#567)', async () => {
+    const { stack, sent, keyOf, run, answerAll } = held();
+    const reads = stack.ask(keyOf('reads'), 'view');
+    stack.ask(keyOf('asks'), 'view');
+    run('later', 'view');
+    const back = stack.aside('view', [keyOf('asks')]);
+    run('other');
+    expect(reads.aside()).toBe(false);
+    // Its question waits for the one that is open, so all that comes after it goes aside.
+    back();
+    const again = stack.aside('view', [keyOf('asks'), keyOf('reads')]);
+    expect(reads.aside()).toBe(true);
+    await answerAll();
+    expect(sent).toEqual(['other']);
+    again();
+    run('asks', 'view');
+    run('reads', 'view');
+    await answerAll();
+    expect(sent).toEqual(['other', 'reads', 'asks', 'later']);
+  });
+
+  it('is asked for again as it comes back: what goes by the line is told of each place, and of its end', async () => {
+    const { stack, keyOf, run, answerAll } = held();
+    const line: string[] = [];
+    const placed = (name: string) => () => {
+      line.push(name);
+      return () => {
+        line.splice(line.indexOf(name), 1);
+      };
+    };
+    const asks = stack.ask(keyOf('asks'), 'view', placed('asks'));
+    void stack.undo(undefined, undefined, placed('undo asks'));
+    stack.ask(keyOf('other'), undefined, placed('other'));
+    expect(line).toEqual(['asks', 'undo asks', 'other']);
+    const back = stack.aside('view', [asks.edit]);
+    expect(line).toEqual(['other']);
+    const later = stack.ask(keyOf('later'), 'view', placed('later'));
+    later.end();
+    stack.ask(keyOf('last'), 'view', placed('last'));
+    expect(line).toEqual(['other']);
+    back();
+    expect(line).toEqual(['other', 'asks', 'undo asks', 'last']);
+    ['other', 'asks', 'last'].forEach((name) => {
+      run(name);
+    });
+    await answerAll();
+    expect(line).toEqual([]);
+  });
+
   it('keeps its order aside: what it asks for later waits for the edit that asks, and what others ask for does not', async () => {
     const { stack, sent, keyOf, run, answerAll } = held();
     const came: string[] = [];
@@ -351,7 +437,7 @@ describe('a group that steps aside in the line (#567)', () => {
     const asks = wait('asks', 'view');
     const later = wait('later', 'view');
     const other = wait('other', 'another view');
-    const back = stack.aside('view');
+    const back = stack.aside('view', [asks.edit]);
     const after = wait('after', 'view');
     await pause();
     expect(came).toEqual(['asks', 'other']);
@@ -376,7 +462,7 @@ describe('a group that steps aside in the line (#567)', () => {
 
   it('takes along what it asks for later, also when it had asked for nothing before', async () => {
     const { stack, sent, run, answerAll } = held();
-    const back = stack.aside('view');
+    const back = stack.aside('view', []);
     run('a', 'view');
     run('b');
     await answerAll();
@@ -410,7 +496,14 @@ describe('a group that steps aside in the line (#567)', () => {
           arbitrary: fc.record({ does: fc.constant('goOn' as const), which: fc.nat(5) }),
         },
         { weight: 3, arbitrary: fc.record({ does: fc.constant('answer' as const) }) },
-        { weight: 3, arbitrary: fc.record({ does: fc.constant('aside' as const), group: aViews }) },
+        {
+          weight: 3,
+          arbitrary: fc.record({
+            does: fc.constant('aside' as const),
+            group: aViews,
+            which: fc.nat(3),
+          }),
+        },
       ),
       { maxLength: 40, size: 'max' },
     );
@@ -420,17 +513,25 @@ describe('a group that steps aside in the line (#567)', () => {
         const outcomes: Record<string, Outcome> = {};
         const { stack, sent, keyOf, nameOf, run, answer, answerAll } = held(outcomes);
         /** The edits in the order asked for, and each step as it is sent when its edit is made. */
-        const edits: { readonly name: string; readonly group: string | undefined }[] = [];
+        const edits: {
+          readonly name: string;
+          readonly group: string | undefined;
+          readonly place: Place;
+        }[] = [];
         const steps: { readonly sends: string; readonly of: string }[] = [];
-        const reading: { readonly group: string | undefined; readonly goOn: () => void }[] = [];
+        const reading: {
+          readonly group: string | undefined;
+          readonly place: Place;
+          readonly goOn: () => void;
+        }[] = [];
         const backs = new Map<string, () => void>();
         const ends: Promise<unknown>[] = [];
         for (const [index, step] of sequence.entries()) {
           if (step.does === 'run') {
             const [name, group] = [`e${String(index)}`, step.group];
             outcomes[name] = step.outcome;
-            edits.push({ name, group });
             const place = stack.ask(keyOf(name), group);
+            edits.push({ name, group, place });
             ends.push(place.before());
             const goOn = () => {
               if (step.outcome === 'givenUp') {
@@ -440,7 +541,7 @@ describe('a group that steps aside in the line (#567)', () => {
               }
             };
             if (step.waits) {
-              reading.push({ group, goOn });
+              reading.push({ group, place, goOn });
             } else {
               goOn();
             }
@@ -452,7 +553,16 @@ describe('a group that steps aside in the line (#567)', () => {
           } else if (step.does === 'aside') {
             const back = backs.get(step.group);
             if (back === undefined) {
-              backs.set(step.group, stack.aside(step.group));
+              // Any edit of the view that still reads may be the one that asks.
+              const mayAsk = reading.filter(({ group }) => group === step.group);
+              const asks = mayAsk.slice(step.which % Math.max(1, mayAsk.length)).slice(0, 1);
+              backs.set(
+                step.group,
+                stack.aside(
+                  step.group,
+                  asks.map(({ place }) => place.edit),
+                ),
+              );
             } else {
               backs.delete(step.group);
               back();
@@ -467,13 +577,13 @@ describe('a group that steps aside in the line (#567)', () => {
         }
         const isMade = (name: string) => outcomes[name] === 'made';
         const isSent = (name: string) => isMade(name) || outcomes[name] === 'refused';
-        // Once the others know their edits, nothing of them waits for a group that is aside.
-        const others = reading.filter(({ group }) => group === undefined || !backs.has(group));
+        // Once the others know their edits, nothing of them waits for what is aside.
+        const others = reading.filter(({ place }) => !place.aside());
         others.forEach(({ goOn }) => {
           goOn();
         });
         await answerAll();
-        const ofOthers = edits.filter(({ group }) => group === undefined || !backs.has(group));
+        const ofOthers = edits.filter(({ place }) => !place.aside());
         const left = ofOthers.filter(({ name }) => isSent(name) && !sent.includes(name));
         expect(left).toEqual([]);
         seen.stepsAside += steps.filter(
@@ -572,7 +682,7 @@ describe('what a step is told once all before it is handed over (#566, #567)', (
     first.end();
     expect(due).toEqual([]);
     // The second undo is of the edit that steps aside, and goes along with it.
-    const back = stack.aside('view');
+    const back = stack.aside('view', [second.edit]);
     expect([stack.stepWaits(), due]).toEqual([false, ['c']]);
     back();
     expect([stack.stepWaits(), due]).toEqual([true, ['c']]);
@@ -590,7 +700,6 @@ describe('the edit that an undo or redo is bound to (#567)', () => {
       told,
       turn: (entry: HistoryEntry<string> | undefined) => {
         told.push(nameOf(entry) ?? 'nothing');
-        return Promise.resolve();
       },
     };
   };
@@ -692,18 +801,18 @@ describe('the edit that an undo or redo is bound to (#567)', () => {
   );
 
   it('is told before what comes after the step goes on, also when there is nothing to do', async () => {
-    const { stack, sent, run, answerAll } = held({ a: 'refused' });
-    let goOn: () => void = () => undefined;
-    const wait = new Promise<void>((resolve) => {
-      goOn = resolve;
-    });
+    const { stack, sent, nameOf, run, answer } = held({ a: 'refused' });
+    const { told, turn } = telling(nameOf);
     run('a');
-    void stack.undo(() => wait);
+    void stack.undo((entry) => {
+      expect(sent).toEqual(['a']);
+      turn(entry);
+    });
     run('b');
-    await answerAll();
-    expect(sent).toEqual(['a']);
-    goOn();
-    await answerAll();
+    await pause();
+    await answer();
+    expect(told).toEqual(['nothing']);
     expect(sent).toEqual(['a', 'b']);
+    await answer();
   });
 });

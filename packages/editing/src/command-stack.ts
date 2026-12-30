@@ -82,14 +82,21 @@ export interface HistoryEntry<Operation> {
 }
 
 /**
- * What an undo or redo waits for in its turn, before it is sent: it tells what it applies to, or nothing
- * when there is nothing to do, as its edit was not made or changed nothing, or the one before it was
- * refused. What comes after it waits for this in both cases.
+ * What an undo or redo is told in its turn, right before it is sent: what it applies to, or nothing when
+ * there is nothing to do, as its edit was not made or changed nothing, or the one before it was refused.
+ * It answers nothing to wait for: a step waits for the places before its own, and for nothing else.
  */
-export type StepTurn<Operation> = (entry: HistoryEntry<Operation> | undefined) => Promise<void>;
+export type StepTurn<Operation> = (entry: HistoryEntry<Operation> | undefined) => void;
 
 /** What an undo or redo is told once all that was asked for before it is handed over: the same. */
-export type StepDue<Operation> = (entry: HistoryEntry<Operation> | undefined) => void;
+export type StepDue<Operation> = StepTurn<Operation>;
+
+/**
+ * Called each time that what was asked for takes its place in the line: when it is asked for, and when it
+ * comes back after it stepped aside (`CommandStack.aside`). What it answers is called when it leaves the
+ * line, as it steps aside or is over. So what is aside counts for nothing that goes by this.
+ */
+export type Placed = () => () => void;
 
 /** What was asked for: an edit, or a step of one; a step has none when there was nothing to undo or redo. */
 export interface AskedFor {
@@ -191,6 +198,9 @@ interface InLine extends AskedFor {
   dropped: boolean;
   /** Tells a step what it is of, until all before it is handed over. */
   due?: (() => void) | undefined;
+  readonly placed: Placed | undefined;
+  /** What `placed` answered, while it is in the line. */
+  left?: (() => void) | undefined;
 }
 
 const EMPTY: StackState = {
@@ -201,10 +211,16 @@ const EMPTY: StackState = {
   busy: false,
 };
 
-const newInLine = (step: Step, edit: EditKey | undefined, group: string | undefined): InLine => ({
+const newInLine = (
+  step: Step,
+  edit: EditKey | undefined,
+  group?: string,
+  placed?: Placed,
+): InLine => ({
   step,
   edit,
   group,
+  placed,
   before: [],
   over: Promise.resolve(),
   pass: () => undefined,
@@ -276,8 +292,8 @@ export class CommandStack<
    * asked for after it waits for it. Whoever takes a place ends it, whatever comes of the edit. `group` is
    * what the edit belongs to, for `drop` and `aside`.
    */
-  ask(edit: EditKey = {}, group?: string): Place {
-    const inLine = this.enter('run', edit, group);
+  ask(edit: EditKey = {}, group?: string, placed?: Placed): Place {
+    const inLine = this.enter('run', edit, group, placed);
     return {
       edit,
       before: (matching) => this.waitFor(inLine, matching),
@@ -294,7 +310,8 @@ export class CommandStack<
    * Applies an edit and keeps it under its label. Rejects with the app-api's error when the edit
    * is refused, or with `DroppedEdit` when `drop` took it out while it waited; nothing is kept
    * then. `edit` is what the steps of it tell it by. An edit that holds a place (`ask`) has its turn
-   * there, and any other is asked for now, as one of `group`.
+   * there, and any other is asked for now, as one of `group`. `refused` hears of the failure while the edit
+   * still has its place: whatever comes after it finds the refusal handled, and waits for nothing else.
    */
   run(
     label: string,
@@ -302,9 +319,10 @@ export class CommandStack<
     hooks?: CommandHooks<Result>,
     group?: string,
     edit: EditKey = {},
+    refused?: (error: unknown) => void,
   ): Promise<Result> {
     const place = this.all().find((each) => each.edit === edit && !each.handedOver);
-    return this.hand(place ?? this.enter('run', edit, group), label, async () => {
+    const task = async () => {
       this.underWay = { step: 'run', edit };
       let result: Result;
       try {
@@ -317,7 +335,8 @@ export class CommandStack<
         this.redos.length = 0;
       }
       return result;
-    });
+    };
+    return this.hand(place ?? this.enter('run', edit, group), label, task, refused);
   }
 
   /**
@@ -386,16 +405,24 @@ export class CommandStack<
    * none, or when its turn finds that edit not made or without a change; rejects with
    * `HistoryStepFailed` when the app-api refuses the inverse, after which the edit has left the
    * history, unless the refusal passes (`keeps`): then it stays where it was, and an undo of an older
-   * edit asked for meanwhile does nothing. `turn` is told in its turn what it applies to, and it is
-   * sent once that is done; `due` hears of it before that, once all before it is handed over.
+   * edit asked for meanwhile does nothing. `turn` is told in its turn what it applies to, right before
+   * it is sent; `due` hears of it before that, once all before it is handed over.
    */
-  undo(turn?: StepTurn<Operation>, due?: StepDue<Operation>): Promise<Result | undefined> {
-    return this.askStep('undo', turn, due);
+  undo(
+    turn?: StepTurn<Operation>,
+    due?: StepDue<Operation>,
+    placed?: Placed,
+  ): Promise<Result | undefined> {
+    return this.askStep('undo', turn, due, placed);
   }
 
   /** Redoes the last undone edit, as `undo` undoes. */
-  redo(turn?: StepTurn<Operation>, due?: StepDue<Operation>): Promise<Result | undefined> {
-    return this.askStep('redo', turn, due);
+  redo(
+    turn?: StepTurn<Operation>,
+    due?: StepDue<Operation>,
+    placed?: Placed,
+  ): Promise<Result | undefined> {
+    return this.askStep('redo', turn, due, placed);
   }
 
   /** Binds a step to the edit that it is of now, and hands it over. */
@@ -403,9 +430,10 @@ export class CommandStack<
     step: 'undo' | 'redo',
     turn: StepTurn<Operation> | undefined,
     due: StepDue<Operation> | undefined,
+    placed: Placed | undefined,
   ): Promise<Result | undefined> {
     const edit = this.next(step)?.edit;
-    const inLine = this.enter(step, edit);
+    const inLine = this.enter(step, edit, undefined, placed);
     inLine.due = () => {
       const entry = this.next(step, inLine);
       due?.(entry?.edit === edit ? entry : undefined);
@@ -421,14 +449,14 @@ export class CommandStack<
     const [from, to] = step === 'undo' ? [this.undos, this.redos] : [this.redos, this.undos];
     const entry = from.at(-1);
     if (entry === undefined || entry.edit !== edit) {
-      await turn?.(undefined);
+      turn?.(undefined);
       return undefined;
     }
     from.pop();
     this.underWay = { step, edit: entry.edit };
     let result: Result;
     try {
-      await turn?.(entry);
+      turn?.(entry);
       result = await this.execute(entry.reverse, step, undefined, entry.edit);
     } catch (error: unknown) {
       this.underWay = undefined;
@@ -473,28 +501,31 @@ export class CommandStack<
   }
 
   /**
-   * Lets a group step aside, as an edit of it waits for an answer that may take long: the first edit of it
-   * that is not handed over, its later edits, and the undos and redos of these. Nothing else waits for
-   * them, and what the group asks for meanwhile waits behind them. What this answers puts them back, at
-   * the end of the line.
+   * Lets a group step aside, as edits of it (`asks`) wait for an answer that may take long: the first of
+   * these, the group's later edits, and the undos and redos of all of them. To everything else they are
+   * then as if they were not asked for yet: nothing waits for them, and what the group asks for meanwhile
+   * waits behind them. What this answers asks for them again, in their order, at the end of the line.
    */
-  aside(group: string): () => void {
-    const first = this.line.findIndex((each) => each.group === group && !each.handedOver);
+  aside(group: string, asks: readonly EditKey[]): () => void {
+    const first = this.line.findIndex(
+      ({ edit, handedOver }) => !handedOver && edit !== undefined && asks.includes(edit),
+    );
     const later = first < 0 ? [] : this.line.slice(first);
     const edits = new Set(later.filter((each) => each.group === group).map(({ edit }) => edit));
     const gone = later.filter(({ edit }) => edits.has(edit));
     this.line = this.line.filter((each) => !gone.includes(each));
-    const answer = newInLine('run', undefined, undefined);
+    const answer = newInLine('run', undefined);
     const aside: InLine[] = [];
     [answer, ...gone].forEach((each) => {
       join(aside, each);
+      this.left(each);
     });
     this.asides.set(group, aside);
     this.changed();
     return () => {
       this.asides.delete(group);
       aside.slice(1).forEach((each) => {
-        join(this.line, each);
+        this.place(each);
       });
       answer.pass();
       this.changed();
@@ -506,11 +537,28 @@ export class CommandStack<
   }
 
   /** Gives what is asked for now its place, at the end of the line, or behind what its group has aside. */
-  private enter(step: Step, edit: EditKey | undefined, group?: string): InLine {
-    const inLine = newInLine(step, edit, group);
-    join(this.asides.get(group) ?? this.line, inLine);
+  private enter(step: Step, edit: EditKey | undefined, group?: string, placed?: Placed): InLine {
+    const inLine = newInLine(step, edit, group, placed);
+    const aside = this.asides.get(group);
+    if (aside === undefined) {
+      this.place(inLine);
+    } else {
+      join(aside, inLine);
+    }
     this.count += 1;
     return inLine;
+  }
+
+  /** Puts it at the end of the line, and says so (`Placed`). */
+  private place(inLine: InLine): void {
+    join(this.line, inLine);
+    inLine.left = inLine.placed?.();
+  }
+
+  /** It left the line, if it was there. */
+  private left(inLine: InLine): void {
+    inLine.left?.();
+    inLine.left = undefined;
   }
 
   /** It is over, or gives its place up. */
@@ -521,6 +569,7 @@ export class CommandStack<
         line.splice(index, 1);
       }
     }
+    this.left(inLine);
     inLine.pass();
     this.changed();
   }
@@ -541,8 +590,16 @@ export class CommandStack<
     } while (before !== inLine.before);
   }
 
-  /** Hands over what has its place: its task runs in its turn, and the state is published around it. */
-  private async hand<T>(inLine: InLine, label: string, task: () => Promise<T>): Promise<T> {
+  /**
+   * Hands over what has its place: its task runs in its turn, and the state is published around it. A failure
+   * is told before it leaves its place, so that what waits for the place finds that handled.
+   */
+  private async hand<T>(
+    inLine: InLine,
+    label: string,
+    task: () => Promise<T>,
+    refused?: (error: unknown) => void,
+  ): Promise<T> {
     inLine.handedOver = true;
     try {
       this.changed();
@@ -552,6 +609,9 @@ export class CommandStack<
         throw new DroppedEdit(label);
       }
       return await task();
+    } catch (error: unknown) {
+      refused?.(error);
+      throw error;
     } finally {
       this.leave(inLine);
     }

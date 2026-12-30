@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import { App } from '../src/App.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
+import { useConnectQuestions, type ConnectQuestions } from '../src/touch/connectQuestions.tsx';
 import { clearCopy, holdCopy } from '../src/views/clipboard.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
@@ -375,6 +376,24 @@ describe("a refusal while `⊕`'s gesture is open in the touch shell (#457)", ()
     }
   });
 
+  it('closes the warning before a reconnect, which then does not go on', async () => {
+    const found: { ask?: ConnectQuestions['askReconnect'] } = {};
+    const Questions = () => {
+      const { askReconnect, dialogs } = useConnectQuestions();
+      found.ask = askReconnect;
+      return dialogs;
+    };
+    renderWithProviders(<Questions />);
+    const gesture = new AbortController();
+    const goesOn = found.ask?.(gesture.signal);
+    expect(await screen.findByRole('dialog', { name: 'Reconnect' })).toBeTruthy();
+    gesture.abort();
+    expect(await goesOn).toBe(false);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Reconnect' })).toBeNull();
+    });
+  });
+
   it('opens no picker when the refusal comes while it reads the relationships of the source', async () => {
     const { held, svg } = await deleteHeld({ holdRelations: true });
     try {
@@ -598,6 +617,54 @@ describe("a drag while `⊕`'s gesture reads the relationships in the touch shel
       await waitFor(() => {
         expect(held.sent.map((each) => each.operation.type)).toEqual(['setBounds']);
       });
+    } finally {
+      held.releaseRelations();
+    }
+  });
+
+  it('sends the drag when the question of the relationship is closed without a choice', async () => {
+    const held = heldRelations();
+    try {
+      const svg = await showLayered();
+      dragMouse(svg, onFigure(svg, 'Client'), onFigure(svg, 'Client'));
+      await waitFor(() => {
+        expect(svg.querySelector('[data-connect-handle]')).not.toBeNull();
+      });
+      dragMouse(svg, onHandle(svg), onFigure(svg, 'Archisurance'));
+      dragInsurant(svg);
+      held.releaseRelations();
+      const choice = await screen.findByRole('dialog', { name: 'Connect Client to Archisurance' });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(held.sent).toEqual([]);
+      fireEvent.keyDown(choice, { key: 'Escape' });
+      await waitFor(() => {
+        expect(held.sent.map((each) => each.operation.type)).toEqual(['setBounds']);
+      });
+    } finally {
+      held.releaseRelations();
+    }
+  });
+
+  it('sends the drag when the model has no folder for the new element chosen, and says so', async () => {
+    const held = heldRelations();
+    server.use(
+      http.get('*/api/models/:modelId/tree', () =>
+        HttpResponse.json({
+          ...fixtures.tree,
+          items: fixtures.tree.items.filter(
+            (item) => item.kind !== 'folder' || item.folderType !== 'business',
+          ),
+        }),
+      ),
+    );
+    try {
+      await draggedWhileReading(held);
+      const picker = await screen.findByRole('dialog', { name: 'Connect from Client' });
+      fireEvent.click(within(picker).getByRole('button', { name: 'Business Role' }));
+      await waitFor(() => {
+        expect(held.sent.map((each) => each.operation.type)).toEqual(['setBounds']);
+      });
+      expect(notices()).toContainEqual(expect.stringContaining('has no folder for its type'));
     } finally {
       held.releaseRelations();
     }
