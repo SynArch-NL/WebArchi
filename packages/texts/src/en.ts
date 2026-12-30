@@ -724,11 +724,9 @@ export const en = {
       'The view is being read again after an edit whose outcome is not known; it takes no change until then.',
     stepWaits:
       'The change was not made: an Undo or a Redo before it still waits for its turn. Make it again once the view shows the result.',
-    // The same, behind a question of a view that is behind another tab (issue #573).
-    stepWaitsForAnswer:
-      "The change was not made: an Undo or a Redo before it waits for your answer to a question in the view '{{view}}'. Answer it there, and make the change again.",
+    // The view is behind another tab (issues #573 and #567).
     viewAsks:
-      "The view '{{view}}' asks a question. Undo, Redo, and other changes may wait until you answer it.",
+      "The view '{{view}}' asks a question. The later changes in that view wait until you answer it.",
     showView: 'Show the View',
     showAskingView: "Show the View '{{view}}'",
     viewGone: 'The view no longer exists; its tab is closed.',

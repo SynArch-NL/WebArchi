@@ -11,7 +11,7 @@
 //   wait on over another view.
 // What waits is no edit until the folders come. So an Undo meanwhile takes back the edit before it,
 // and the creation follows. The picker of `⊕` differs, with the folders read or not: its gesture has
-// a place in the view's order from the moment it is made (`touchConnect.ts`), so the Undo waits for
+// a place in the line of the edits from the moment it is made (`touchConnect.ts`), so the Undo waits for
 // it, and takes back the new element with its relationship.
 
 import { useQueryClient } from '@tanstack/react-query';

@@ -6,7 +6,8 @@
 // child of a container (Order ▸, Delete from View (keep children)), and a nesting or a drop from the
 // model tree, which add the connections that the view lacks (#603), ask here whether they have to read
 // the view themselves. The view itself counts the new objects of its own edits, from when they are asked for
-// (`viewEdits.ts`, #476), and shows its own nestings at once.
+// (`viewEdits.ts`, #476), and shows its own nestings at once. An edit that still reads before it adds
+// objects, such as a paste that waits for its copy, is counted in `EditingContext.tsx` until the stack gets it.
 //
 // An Undo or a Redo counts until the view has read itself, whatever it does, although the view shows at
 // once what it leaves (#566): these gestures write the place of every child, so they are not made on

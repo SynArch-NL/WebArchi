@@ -20,6 +20,7 @@
 // overtakes. An edit that is not known yet when it is asked for, as it reads or asks first, takes its
 // place with `ask`: what comes after it waits until it is handed over (`run`) and answered, or gives its
 // place up. Whoever holds a place waits only for what is before it, so two never wait for each other.
+// Only a group that waits for an answer that may take long steps aside, with its own later edits (`aside`).
 // An undo or redo is bound, when it is asked for, to the edit that is last then in the history and the
 // line together (`next`), so that a view can show at once what it leaves (#566). When that edit was not
 // made, changed nothing, or lost its answer, the step does nothing: it is never of another edit than the
@@ -87,17 +88,28 @@ export interface HistoryEntry<Operation> {
  */
 export type StepTurn<Operation> = (entry: HistoryEntry<Operation> | undefined) => Promise<void>;
 
+/** What an undo or redo is told once all that was asked for before it is handed over: the same. */
+export type StepDue<Operation> = (entry: HistoryEntry<Operation> | undefined) => void;
+
+/** What was asked for: an edit, or a step of one; a step has none when there was nothing to undo or redo. */
+export interface AskedFor {
+  readonly step: Step;
+  readonly edit: EditKey | undefined;
+}
+
 /** The place of an edit in the line, from when the user asked for it (`CommandStack.ask`). */
 export interface Place {
   /** The edit, by which it is handed over (`CommandStack.run`). */
   readonly edit: EditKey;
   /**
-   * Waits until all that was asked for before it is answered or gave its place up, whatever the outcome.
-   * Whoever holds a place waits by this, and not by `settled`.
+   * Waits until all that was asked for before it, or what matches, is answered, gave its place up, or
+   * stepped aside, whatever the outcome. Whoever holds a place waits by this, and not by `settled`.
    */
-  readonly before: () => Promise<void>;
+  readonly before: (matching?: (each: AskedFor) => boolean) => Promise<void>;
   /** Gives the place up, as the edit comes to nothing; it does nothing once the edit is handed over. */
   readonly end: () => void;
+  /** Whether it stepped aside, so that nothing else waits for it (`CommandStack.aside`). */
+  readonly aside: () => boolean;
 }
 
 /**
@@ -119,7 +131,7 @@ export interface StackState {
   readonly redo: string | undefined;
   readonly undoDepth: number;
   readonly redoDepth: number;
-  /** Whether an edit, undo, or redo is under way, or was handed over and waits. */
+  /** Whether an edit, undo, or redo is under way: not while the first one asked for is not handed over. */
   readonly busy: boolean;
 }
 
@@ -163,19 +175,22 @@ export class DroppedEdit extends Error {
   }
 }
 
-/** What was asked for and waits its turn. */
-interface InLine {
-  readonly step: Step;
-  /** The edit that it is, or that it is a step of; nothing for a step with nothing to undo or redo. */
-  readonly edit: EditKey | undefined;
-  /** Once all that was asked for before it is answered, or gave its place up. */
-  readonly before: Promise<void>;
-  /** Lets what is after it go on, once `last` is done. */
-  readonly over: (last?: Promise<unknown>) => void;
+/** What was asked for, in its place in a line until it is over. */
+interface InLine extends AskedFor {
+  /** The group that it belongs to. */
+  readonly group: string | undefined;
+  /** What was in the line when it came there, each with when that is over there. */
+  before: readonly { readonly each: AskedFor; readonly over: Promise<void> }[];
+  /** Once it is answered, gave its place up, or left this line for another. */
+  over: Promise<void>;
+  /** Lets what waits for it here go on. */
+  pass: () => void;
   handedOver: boolean;
-  /** The group that it belongs to, once it is handed over. */
-  group: string | undefined;
+  /** Its turn came. */
+  started: boolean;
   dropped: boolean;
+  /** Tells a step what it is of, until all before it is handed over. */
+  due?: (() => void) | undefined;
 }
 
 const EMPTY: StackState = {
@@ -185,6 +200,29 @@ const EMPTY: StackState = {
   redoDepth: 0,
   busy: false,
 };
+
+const newInLine = (step: Step, edit: EditKey | undefined, group: string | undefined): InLine => ({
+  step,
+  edit,
+  group,
+  before: [],
+  over: Promise.resolve(),
+  pass: () => undefined,
+  handedOver: false,
+  started: false,
+  dropped: false,
+});
+
+/** Puts it at the end of a line, behind all that is there; what waited for it where it was goes on. */
+function join(line: InLine[], inLine: InLine): void {
+  const { pass } = inLine;
+  inLine.before = line.map((each) => ({ each, over: each.over }));
+  inLine.over = new Promise((resolve) => {
+    inLine.pass = resolve;
+  });
+  line.push(inLine);
+  pass();
+}
 
 export class CommandStack<
   Operation,
@@ -196,14 +234,13 @@ export class CommandStack<
   private readonly undos: Entry<Operation, Result>[] = [];
   private readonly redos: Entry<Operation, Result>[] = [];
   private readonly listeners = new Set<() => void>();
-  /** What was asked for and waits its turn, in the order in which it was asked for. */
-  private readonly line: InLine[] = [];
+  /** What was asked for and is not over, in the order in which it was asked for. */
+  private line: InLine[] = [];
+  /** The lines of the groups that stepped aside (`aside`). */
+  private readonly asides = new Map<string | undefined, InLine[]>();
   /** What is under way, with its edit, which the history lacks until it is answered. */
   private underWay: { readonly step: Step; readonly edit: EditKey } | undefined;
-  private pending = 0;
   private count = 0;
-  /** Once all that was asked for so far is answered, or gave its place up. */
-  private tail: Promise<void> = Promise.resolve();
   private state: StackState = EMPTY;
 
   /** `keeps` says which failures of an undo or redo pass; without it, none does. */
@@ -221,6 +258,12 @@ export class CommandStack<
    */
   readonly asked = (): number => this.count;
 
+  /** Whether one of them is under way, or was handed over and waits, without what stepped aside. */
+  readonly works = (): boolean => this.line.some(({ handedOver }) => handedOver);
+
+  /** Whether an undo or redo waits until what was asked for before it is handed over (`StepDue`). */
+  readonly stepWaits = (): boolean => this.line.some(({ due }) => due !== undefined);
+
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => {
@@ -230,27 +273,28 @@ export class CommandStack<
 
   /**
    * An edit is asked for that is not known yet: it has its place in the line from now on, and what is
-   * asked for after it waits for it. Whoever takes a place ends it, whatever comes of the edit.
+   * asked for after it waits for it. Whoever takes a place ends it, whatever comes of the edit. `group` is
+   * what the edit belongs to, for `drop` and `aside`.
    */
-  ask(edit: EditKey = {}): Place {
-    const inLine = this.enter('run', edit);
+  ask(edit: EditKey = {}, group?: string): Place {
+    const inLine = this.enter('run', edit, group);
     return {
       edit,
-      before: () => inLine.before,
+      before: (matching) => this.waitFor(inLine, matching),
       end: () => {
         if (!inLine.handedOver) {
           this.leave(inLine);
-          inLine.over();
         }
       },
+      aside: () => this.asides.get(group)?.includes(inLine) === true,
     };
   }
 
   /**
    * Applies an edit and keeps it under its label. Rejects with the app-api's error when the edit
    * is refused, or with `DroppedEdit` when `drop` took it out while it waited; nothing is kept
-   * then. `group` names what the edit belongs to, for `drop`, and `edit` is what the steps of it tell
-   * it by. An edit that holds a place (`ask`) has its turn there, and any other is asked for now.
+   * then. `edit` is what the steps of it tell it by. An edit that holds a place (`ask`) has its turn
+   * there, and any other is asked for now, as one of `group`.
    */
   run(
     label: string,
@@ -259,8 +303,8 @@ export class CommandStack<
     group?: string,
     edit: EditKey = {},
   ): Promise<Result> {
-    const place = this.line.find((each) => each.edit === edit && !each.handedOver);
-    return this.hand(place ?? this.enter('run', edit), label, group, async () => {
+    const place = this.all().find((each) => each.edit === edit && !each.handedOver);
+    return this.hand(place ?? this.enter('run', edit, group), label, async () => {
       this.underWay = { step: 'run', edit };
       let result: Result;
       try {
@@ -279,9 +323,9 @@ export class CommandStack<
   /**
    * What an undo or redo asked for now applies to (#566): the edits and steps in the line are done in
    * their order on what the history holds. When the edit turns out not to be made, or to change nothing,
-   * the step does nothing (#567).
+   * the step does nothing (#567). With `until`, it is of what was asked for before that.
    */
-  next(step: 'undo' | 'redo'): HistoryEntry<Operation> | undefined {
+  next(step: 'undo' | 'redo', until?: AskedFor): HistoryEntry<Operation> | undefined {
     const undos: HistoryEntry<Operation>[] = [...this.undos];
     const redos: HistoryEntry<Operation>[] = [...this.redos];
     /** A step gives its command another inverse, which its answer tells. */
@@ -300,8 +344,12 @@ export class CommandStack<
     } else if (this.underWay !== undefined) {
       goesTo(this.underWay.step === 'undo' ? redos : undos, this.underWay);
     }
-    for (const { step: does, edit, dropped } of this.line) {
-      if (dropped || edit === undefined) {
+    for (const each of this.line) {
+      if (each === until) {
+        break;
+      }
+      const { step: does, edit, dropped, started } = each;
+      if (dropped || started || edit === undefined) {
         continue;
       }
       if (does === 'run') {
@@ -324,8 +372,8 @@ export class CommandStack<
    */
   drop(group: string): number {
     let dropped = 0;
-    for (const entry of this.line) {
-      if (entry.group === group && !entry.dropped) {
+    for (const entry of this.all()) {
+      if (entry.group === group && entry.handedOver && !entry.started && !entry.dropped) {
         entry.dropped = true;
         dropped += 1;
       }
@@ -339,24 +387,30 @@ export class CommandStack<
    * `HistoryStepFailed` when the app-api refuses the inverse, after which the edit has left the
    * history, unless the refusal passes (`keeps`): then it stays where it was, and an undo of an older
    * edit asked for meanwhile does nothing. `turn` is told in its turn what it applies to, and it is
-   * sent once that is done.
+   * sent once that is done; `due` hears of it before that, once all before it is handed over.
    */
-  undo(turn?: StepTurn<Operation>): Promise<Result | undefined> {
-    return this.askStep('undo', turn);
+  undo(turn?: StepTurn<Operation>, due?: StepDue<Operation>): Promise<Result | undefined> {
+    return this.askStep('undo', turn, due);
   }
 
   /** Redoes the last undone edit, as `undo` undoes. */
-  redo(turn?: StepTurn<Operation>): Promise<Result | undefined> {
-    return this.askStep('redo', turn);
+  redo(turn?: StepTurn<Operation>, due?: StepDue<Operation>): Promise<Result | undefined> {
+    return this.askStep('redo', turn, due);
   }
 
   /** Binds a step to the edit that it is of now, and hands it over. */
   private askStep(
     step: 'undo' | 'redo',
     turn: StepTurn<Operation> | undefined,
+    due: StepDue<Operation> | undefined,
   ): Promise<Result | undefined> {
     const edit = this.next(step)?.edit;
-    return this.hand(this.enter(step, edit), step, undefined, () => this.step(step, edit, turn));
+    const inLine = this.enter(step, edit);
+    inLine.due = () => {
+      const entry = this.next(step, inLine);
+      due?.(entry?.edit === edit ? entry : undefined);
+    };
+    return this.hand(inLine, step, () => this.step(step, edit, turn));
   }
 
   private async step(
@@ -403,66 +457,117 @@ export class CommandStack<
   }
 
   /**
-   * Waits until what was handed over so far is done, whatever the outcome, for what holds no place itself,
-   * such as a dry run. What waits behind an edit that is not handed over yet does not count, as that edit
-   * may be the one that this is for.
+   * Waits until what was handed over so far, or what matches, is done, whatever the outcome, for what does
+   * not wait by a place (`Place.before`), such as a dry run. What waits behind an edit that is not handed
+   * over yet does not count, as that edit may be the one that this is for.
    */
-  settled(): Promise<void> {
-    return this.line.find(({ handedOver }) => !handedOver)?.before ?? this.tail;
+  async settled(matching: (each: AskedFor) => boolean = () => true): Promise<void> {
+    const first = this.line.findIndex(({ handedOver }) => !handedOver);
+    const handedOver = this.line.slice(0, first < 0 ? undefined : first);
+    await Promise.all(handedOver.filter(matching).map(({ over }) => over));
   }
 
-  /** Gives what is asked for now its place, at the end of the line. */
-  private enter(step: Step, edit: EditKey | undefined): InLine {
-    let over: InLine['over'] = () => undefined;
-    const done = new Promise<unknown>((resolve) => {
-      over = resolve;
+  /** Waits until all that was asked for so far is answered, gave its place up, or stepped aside. */
+  async allSettled(): Promise<void> {
+    await Promise.all(this.line.map(({ over }) => over));
+  }
+
+  /**
+   * Lets a group step aside, as an edit of it waits for an answer that may take long: the first edit of it
+   * that is not handed over, its later edits, and the undos and redos of these. Nothing else waits for
+   * them, and what the group asks for meanwhile waits behind them. What this answers puts them back, at
+   * the end of the line.
+   */
+  aside(group: string): () => void {
+    const first = this.line.findIndex((each) => each.group === group && !each.handedOver);
+    const later = first < 0 ? [] : this.line.slice(first);
+    const edits = new Set(later.filter((each) => each.group === group).map(({ edit }) => edit));
+    const gone = later.filter(({ edit }) => edits.has(edit));
+    this.line = this.line.filter((each) => !gone.includes(each));
+    const answer = newInLine('run', undefined, undefined);
+    const aside: InLine[] = [];
+    [answer, ...gone].forEach((each) => {
+      join(aside, each);
     });
-    const before = this.tail;
-    const inLine: InLine = {
-      step,
-      edit,
-      before,
-      over,
-      handedOver: false,
-      group: undefined,
-      dropped: false,
+    this.asides.set(group, aside);
+    this.changed();
+    return () => {
+      this.asides.delete(group);
+      aside.slice(1).forEach((each) => {
+        join(this.line, each);
+      });
+      answer.pass();
+      this.changed();
     };
-    this.tail = before.then(() => done).then(() => undefined);
-    this.line.push(inLine);
+  }
+
+  private all(): InLine[] {
+    return [this.line, ...this.asides.values()].flat();
+  }
+
+  /** Gives what is asked for now its place, at the end of the line, or behind what its group has aside. */
+  private enter(step: Step, edit: EditKey | undefined, group?: string): InLine {
+    const inLine = newInLine(step, edit, group);
+    join(this.asides.get(group) ?? this.line, inLine);
     this.count += 1;
     return inLine;
   }
 
+  /** It is over, or gives its place up. */
   private leave(inLine: InLine): void {
-    const index = this.line.indexOf(inLine);
-    if (index >= 0) {
-      this.line.splice(index, 1);
+    for (const line of [this.line, ...this.asides.values()]) {
+      const index = line.indexOf(inLine);
+      if (index >= 0) {
+        line.splice(index, 1);
+      }
     }
+    inLine.pass();
+    this.changed();
+  }
+
+  /** Waits for what is before it, or what matches of it, also when these change lines together. */
+  private async waitFor(
+    inLine: InLine,
+    matching: (each: AskedFor) => boolean = () => true,
+  ): Promise<void> {
+    let before: InLine['before'];
+    do {
+      ({ before } = inLine);
+      for (const { each, over } of before) {
+        if (matching(each)) {
+          await over;
+        }
+      }
+    } while (before !== inLine.before);
   }
 
   /** Hands over what has its place: its task runs in its turn, and the state is published around it. */
-  private hand<T>(
-    inLine: InLine,
-    label: string,
-    group: string | undefined,
-    task: () => Promise<T>,
-  ): Promise<T> {
+  private async hand<T>(inLine: InLine, label: string, task: () => Promise<T>): Promise<T> {
     inLine.handedOver = true;
-    inLine.group = group;
-    this.pending += 1;
-    this.publish();
-    const run = inLine.before.then(() => {
-      this.leave(inLine);
+    try {
+      this.changed();
+      await this.waitFor(inLine);
+      inLine.started = true;
       if (inLine.dropped) {
         throw new DroppedEdit(label);
       }
-      return task();
-    });
-    inLine.over(run.catch(() => undefined));
-    return run.finally(() => {
-      this.pending -= 1;
-      this.publish();
-    });
+      return await task();
+    } finally {
+      this.leave(inLine);
+    }
+  }
+
+  /** The line changed: the steps hear of it before which all is handed over now, and so do the controls. */
+  private changed(): void {
+    for (const each of [...this.line]) {
+      if (!each.handedOver) {
+        break;
+      }
+      const { due } = each;
+      each.due = undefined;
+      due?.();
+    }
+    this.publish();
   }
 
   private publish(): void {
@@ -471,7 +576,7 @@ export class CommandStack<
       redo: this.redos.at(-1)?.label,
       undoDepth: this.undos.length,
       redoDepth: this.redos.length,
-      busy: this.pending > 0,
+      busy: this.line[0]?.handedOver === true,
     };
     const current = this.state;
     if (

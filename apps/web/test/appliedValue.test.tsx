@@ -177,7 +177,7 @@ function Panel({
   /** What the button Default sets, as the one beside a swatch does. */
   byDefault: string;
 }) {
-  const { run, undo, report, hold, notice, queueBehind } = useEditingActions();
+  const { run, undo, report, hold, notice, ask } = useEditingActions();
   const ends = useRef<(() => void)[]>([]);
   const edit = useEditSelection({
     modelId: MODEL,
@@ -239,17 +239,6 @@ function Panel({
       <button
         type="button"
         onClick={() => {
-          // As one of a view, which takes no turn behind what waits in another one.
-          const target = { kind: 'concept', id: '1368' } as const;
-          const rename = { type: 'rename', target, name: 'Insurant', expected: 'v-1' } as const;
-          void run('Other', rename, undefined, undefined, 'view:other');
-        }}
-      >
-        Edit in another view
-      </button>
-      <button
-        type="button"
-        onClick={() => {
           set(byDefault);
         }}
       >
@@ -261,11 +250,8 @@ function Panel({
       <button
         type="button"
         onClick={() => {
-          // A gesture of a view that waits before its edit reaches the stack, until it is let go.
-          const come = new Promise<void>((resolve) => {
-            ends.current.push(resolve);
-          });
-          ends.current.push(queueBehind({}, () => ({ come, end: () => undefined })));
+          // A gesture of a view that waits before its edit is known, until it is let go.
+          ends.current.push(ask('view:one').end);
         }}
       >
         Wait in a view
@@ -280,7 +266,7 @@ function Panel({
       >
         Wait no more
       </button>
-      <button type="button" onClick={hold}>
+      <button type="button" onClick={() => hold()}>
         Hold the reads
       </button>
       <button
@@ -758,11 +744,28 @@ describe.each(CONTROLS)('what $name shows around an edit (#305)', ({ Control, a,
     expect(field.value).toBe(b);
   });
 
+  it('is an edit again for the value stored last, while an Undo of it waits behind a gesture (#567)', async () => {
+    const { choose, press, sent, field } = await show();
+    choose(b);
+    await storedAndRead(b);
+    press('Wait in a view');
+    // The first is of what the gesture makes, which comes to nothing.
+    press('Undo');
+    press('Undo');
+    choose(b);
+    await act(() => Promise.resolve());
+    expect(field.value).toBe(b);
+    press('Wait no more');
+    await sent(b, a, b);
+    await storedAndRead(b);
+    expect(field.value).toBe(b);
+  });
+
   it('is the value applied while its edit waits, and another edit is stored and read (#573)', async () => {
     const { api, choose, press, sent, field, given } = await show();
+    press('Edit another');
     press('Wait in a view');
     choose(b);
-    press('Edit in another view');
     await sent('other');
     await waitFor(() => {
       expect(api.reads).toBe(2);

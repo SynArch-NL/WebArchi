@@ -303,6 +303,285 @@ describe('the line of the command stack (#567)', () => {
   });
 });
 
+describe('a group that steps aside in the line (#567)', () => {
+  it('goes with the edit that asks, its later edits, and the steps of these, and nothing else waits for them', async () => {
+    const { stack, sent, keyOf, nameOf, run, answerAll } = held();
+    run('before', 'view');
+    stack.ask(keyOf('asks'), 'view');
+    run('other');
+    run('later', 'view');
+    void stack.undo();
+    void stack.redo();
+    void stack.undo();
+    void stack.undo();
+    const back = stack.aside('view');
+    await answerAll();
+    expect(sent).toEqual(['before', 'other', 'undo other']);
+    // What is asked for now is of what the others left.
+    expect(nameOf(stack.next('undo'))).toBe('before');
+    expect(nameOf(stack.next('redo'))).toBe('other');
+    expect([stack.works(), stack.stepWaits(), stack.getState().busy]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    run('meanwhile');
+    back();
+    run('asks', 'view');
+    await answerAll();
+    expect(sent.slice(3)).toEqual([
+      'meanwhile',
+      'asks',
+      'later',
+      'undo later',
+      'redo later',
+      'undo later',
+    ]);
+    expect(stack.getState()).toMatchObject({ undo: 'asks', redo: 'later' });
+  });
+
+  it('keeps its order aside: what it asks for later waits for the edit that asks, and what others ask for does not', async () => {
+    const { stack, sent, keyOf, run, answerAll } = held();
+    const came: string[] = [];
+    const wait = (name: string, group: string) => {
+      const place = stack.ask(keyOf(name), group);
+      void place.before().then(() => came.push(name));
+      return place;
+    };
+    const asks = wait('asks', 'view');
+    const later = wait('later', 'view');
+    const other = wait('other', 'another view');
+    const back = stack.aside('view');
+    const after = wait('after', 'view');
+    await pause();
+    expect(came).toEqual(['asks', 'other']);
+    expect([asks, later, other, after].map((place) => place.aside())).toEqual([
+      true,
+      true,
+      false,
+      true,
+    ]);
+    // Handed over, it waits for the answer still.
+    run('later', 'view');
+    other.end();
+    asks.end();
+    await answerAll();
+    expect(sent).toEqual([]);
+    back();
+    await answerAll();
+    expect(came).toEqual(['asks', 'other', 'later', 'after']);
+    expect(sent).toEqual(['later']);
+    after.end();
+  });
+
+  it('takes along what it asks for later, also when it had asked for nothing before', async () => {
+    const { stack, sent, run, answerAll } = held();
+    const back = stack.aside('view');
+    run('a', 'view');
+    run('b');
+    await answerAll();
+    expect(sent).toEqual(['b']);
+    expect(stack.drop('view')).toBe(1);
+    back();
+    await answerAll();
+    expect(sent).toEqual(['b']);
+  });
+
+  it('comes back behind what was asked for meanwhile, however often, and every step is of its edit', async () => {
+    const groups = [undefined, 'one', 'two'] as const;
+    const aViews = fc.constantFrom('one' as const, 'two');
+    const sequences = fc.array(
+      fc.oneof(
+        {
+          weight: 6,
+          arbitrary: fc.record({
+            does: fc.constant('run' as const),
+            outcome: fc.constantFrom<Outcome>('made', 'made', 'made', 'refused', 'givenUp'),
+            group: fc.constantFrom(...groups),
+            waits: fc.boolean(),
+          }),
+        },
+        {
+          weight: 5,
+          arbitrary: fc.record({ does: fc.constantFrom('undo' as const, 'undo', 'redo') }),
+        },
+        {
+          weight: 3,
+          arbitrary: fc.record({ does: fc.constant('goOn' as const), which: fc.nat(5) }),
+        },
+        { weight: 3, arbitrary: fc.record({ does: fc.constant('answer' as const) }) },
+        { weight: 3, arbitrary: fc.record({ does: fc.constant('aside' as const), group: aViews }) },
+      ),
+      { maxLength: 40, size: 'max' },
+    );
+    const seen = { stepsAside: 0, overtaken: 0 };
+    await fc.assert(
+      fc.asyncProperty(sequences, async (sequence) => {
+        const outcomes: Record<string, Outcome> = {};
+        const { stack, sent, keyOf, nameOf, run, answer, answerAll } = held(outcomes);
+        /** The edits in the order asked for, and each step as it is sent when its edit is made. */
+        const edits: { readonly name: string; readonly group: string | undefined }[] = [];
+        const steps: { readonly sends: string; readonly of: string }[] = [];
+        const reading: { readonly group: string | undefined; readonly goOn: () => void }[] = [];
+        const backs = new Map<string, () => void>();
+        const ends: Promise<unknown>[] = [];
+        for (const [index, step] of sequence.entries()) {
+          if (step.does === 'run') {
+            const [name, group] = [`e${String(index)}`, step.group];
+            outcomes[name] = step.outcome;
+            edits.push({ name, group });
+            const place = stack.ask(keyOf(name), group);
+            ends.push(place.before());
+            const goOn = () => {
+              if (step.outcome === 'givenUp') {
+                place.end();
+              } else {
+                run(name, group);
+              }
+            };
+            if (step.waits) {
+              reading.push({ group, goOn });
+            } else {
+              goOn();
+            }
+          } else if (step.does === 'goOn') {
+            reading.splice(step.which % Math.max(1, reading.length), 1)[0]?.goOn();
+          } else if (step.does === 'answer') {
+            await pause();
+            await answer();
+          } else if (step.does === 'aside') {
+            const back = backs.get(step.group);
+            if (back === undefined) {
+              backs.set(step.group, stack.aside(step.group));
+            } else {
+              backs.delete(step.group);
+              back();
+            }
+          } else {
+            const of = nameOf(stack.next(step.does));
+            if (of !== undefined) {
+              steps.push({ sends: `${step.does} ${of}`, of });
+            }
+            ends.push(stack[step.does]());
+          }
+        }
+        const isMade = (name: string) => outcomes[name] === 'made';
+        const isSent = (name: string) => isMade(name) || outcomes[name] === 'refused';
+        // Once the others know their edits, nothing of them waits for a group that is aside.
+        const others = reading.filter(({ group }) => group === undefined || !backs.has(group));
+        others.forEach(({ goOn }) => {
+          goOn();
+        });
+        await answerAll();
+        const ofOthers = edits.filter(({ group }) => group === undefined || !backs.has(group));
+        const left = ofOthers.filter(({ name }) => isSent(name) && !sent.includes(name));
+        expect(left).toEqual([]);
+        seen.stepsAside += steps.filter(
+          ({ of, sends }) => isMade(of) && !sent.includes(sends),
+        ).length;
+        backs.forEach((back) => {
+          back();
+        });
+        reading
+          .filter((each) => !others.includes(each))
+          .reverse()
+          .forEach(({ goOn }) => {
+            goOn();
+          });
+        await answerAll();
+        // Nothing waits any more, and each step was of its edit, unless that was not made.
+        await Promise.all(ends);
+        expect(sent.filter((each) => each.includes(' ')).sort()).toEqual(
+          steps
+            .filter(({ of }) => isMade(of))
+            .map(({ sends }) => sends)
+            .sort(),
+        );
+        // The edits of one group keep their order, and so do those of none.
+        for (const each of groups) {
+          expect(
+            sent.filter((name) => edits.some((of) => of.name === name && of.group === each)),
+          ).toEqual(
+            edits
+              .filter(({ name, group }) => group === each && isSent(name))
+              .map(({ name }) => name),
+          );
+        }
+        const order = edits.map(({ name }) => name).filter(isSent);
+        seen.overtaken += order.some((name, at) => sent.filter((one) => isSent(one))[at] !== name)
+          ? 1
+          : 0;
+        // The history is what these leave in the order in which they were sent.
+        const history = { undo: [] as string[], redo: [] as string[] };
+        for (const each of sent) {
+          const [does, of] = each.includes(' ') ? each.split(' ') : [undefined, each];
+          if (does === 'undo' || does === 'redo') {
+            expect(history[does].pop()).toBe(of);
+            history[does === 'undo' ? 'redo' : 'undo'].push(of);
+          } else if (isMade(each)) {
+            history.undo.push(each);
+            history.redo = [];
+          }
+        }
+        expect(stack.getState()).toEqual({
+          undo: history.undo.at(-1),
+          redo: history.redo.at(-1),
+          undoDepth: history.undo.length,
+          redoDepth: history.redo.length,
+          busy: false,
+        });
+      }),
+      { numRuns: 1000 },
+    );
+    expect(Math.min(...Object.values(seen))).toBeGreaterThan(20);
+  });
+});
+
+describe('what a step is told once all before it is handed over (#566, #567)', () => {
+  it('is its edit, at once when nothing else waits, with what it sends when that is known', async () => {
+    const { stack, run, answerAll } = held();
+    const due: (HistoryEntry<string> | undefined)[] = [];
+    const tell = (entry: HistoryEntry<string> | undefined) => {
+      due.push(entry);
+    };
+    run('a');
+    await answerAll();
+    void stack.undo(undefined, tell);
+    expect(due.map((entry) => entry?.reverse)).toEqual(['not a']);
+    // The answer to it is not there yet, so what a redo sends is not known.
+    void stack.redo(undefined, tell);
+    expect(due).toHaveLength(2);
+    expect(due[1]).toEqual({ edit: due[0]?.edit });
+    void stack.redo(undefined, tell);
+    expect(due[2]).toBeUndefined();
+    await answerAll();
+  });
+
+  it('comes in the call that hands the last one over, or in which that gives its place up or steps aside', async () => {
+    const { stack, keyOf, nameOf, run, answerAll } = held();
+    const due: string[] = [];
+    const undo = () =>
+      stack.undo(undefined, (entry) => {
+        due.push(nameOf(entry) ?? 'nothing');
+      });
+    const [first, second] = [stack.ask(keyOf('a')), stack.ask(keyOf('b'), 'view')];
+    run('c');
+    void undo();
+    void undo();
+    expect([stack.stepWaits(), due]).toEqual([true, []]);
+    first.end();
+    expect(due).toEqual([]);
+    // The second undo is of the edit that steps aside, and goes along with it.
+    const back = stack.aside('view');
+    expect([stack.stepWaits(), due]).toEqual([false, ['c']]);
+    back();
+    expect([stack.stepWaits(), due]).toEqual([true, ['c']]);
+    second.end();
+    expect([stack.stepWaits(), due]).toEqual([false, ['c', 'nothing']]);
+    await answerAll();
+  });
+});
+
 describe('the edit that an undo or redo is bound to (#567)', () => {
   /** What a step is told in its turn: the name of its edit, or `nothing`. */
   const telling = (nameOf: (entry: HistoryEntry<string> | undefined) => string | undefined) => {
@@ -330,13 +609,13 @@ describe('the edit that an undo or redo is bound to (#567)', () => {
       const { told, turn } = telling(nameOf);
       run('a');
       await answerAll();
-      const place = stack.ask(keyOf('b'));
+      const place = stack.ask(keyOf('b'), 'view');
       const nothing = [stack.undo(turn), stack.redo(turn), stack.undo(turn)];
       const before = stack.undo(turn);
       if (outcome === 'givenUp') {
         place.end();
       } else {
-        run('b', 'view');
+        run('b');
         if (outcome === 'dropped') {
           stack.drop('view');
         }

@@ -2,15 +2,22 @@
 
 // A question of a view that is behind another tab (#573): ARM's, Archi's New Connection question, the
 // Magic Connector's menu, and the warning before a reconnect. The user learns of it by a message with a
-// way to the view and by the title of its tab, the question opens once the view shows, and what waits
-// behind it goes on after the answer. Each is held to what the app-api stores (`storedView.ts`).
+// way to the view and by the title of its tab, and the question opens once the view shows. Until then the
+// view steps aside in the line of the command stack (#567): the later edits of the view wait for the answer
+// with the one that asks, and nothing else does. Each is held to what the app-api stores (`storedView.ts`).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { Operation, OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import type {
+  CopySnapshot,
+  Operation,
+  OperationRequest,
+  OperationResult,
+} from '@webarchi/app-api-client';
 import { TREE_DRAG_FORMAT, treeDragModelFormat } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
+import { clearCopy } from '../src/views/clipboard.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import { useBrowserDialogs } from './browserDialogs.ts';
 import * as fixtures from './fixtures/archisurance.ts';
@@ -107,8 +114,11 @@ const secondView = (
     }),
   );
 };
-/** Answers the edits of the second view, as the stored view knows the Layered View alone; gives them. */
-const answerOther = (): readonly Operation[] => {
+/**
+ * Answers the edits of the second view, as the stored view knows the Layered View alone, or refuses them;
+ * gives them.
+ */
+const answerOther = (refused = false): readonly Operation[] => {
   const sent: Operation[] = [];
   server.use(
     http.post('*/api/models/:modelId/operations', async ({ request }) => {
@@ -120,6 +130,9 @@ const answerOther = (): readonly Operation[] => {
         return undefined;
       }
       sent.push(operation);
+      if (refused) {
+        return HttpResponse.json(conflictError, { status: 409 });
+      }
       return HttpResponse.json({
         dryRun: false,
         changed: true,
@@ -240,12 +253,16 @@ const answerNone = async (stored: StoredView, moves: number) => {
 };
 
 describe('a question of a view behind another tab (#573)', () => {
-  /** Asks a question of the Layered View that comes once the other view is in front. */
-  const askBehindTab = async (kind: Kind) => {
+  /**
+   * Asks a question of the Layered View that comes once the other view is in front, and makes edits right
+   * after the one that asks.
+   */
+  const askBehindTab = async (kind: Kind, after: () => void = () => undefined) => {
     const reads = gate();
     const stored = await openBoth(reads, [association]);
     const sent = reconnects(reads);
     kind.ask();
+    after();
     await showOther();
     expect(asking(LAYERED_NAME)).toBeUndefined();
     expect(tabs()).toContain(LAYERED_NAME);
@@ -292,7 +309,7 @@ describe('a question of a view behind another tab (#573)', () => {
     const { stored } = await askBehindTab(ARM);
     const message = await found(LAYERED_NAME);
     expect(within(message).getAllByRole('button')).toHaveLength(1);
-    undo();
+    answerOther(true);
     dragOther();
     await waitFor(() => {
       expect(messages()).toHaveLength(2);
@@ -301,42 +318,94 @@ describe('a question of a view behind another tab (#573)', () => {
     // The same element: a screen reader reads a message again when it comes again.
     expect(asking(LAYERED_NAME)).toBe(message);
     expect(messages()).toHaveLength(1);
-    // The nesting, and the Undo of it that waited.
-    await answerNone(stored, 2);
+    await answerNone(stored, 1);
   });
 
-  it('holds an Undo, and a gesture that is not made for it says which view waits for an answer', async () => {
-    const { stored } = await askBehindTab(ARM);
-    undo();
+  it('holds the later edits of its view, with the Undos of them, and no edit or Undo made elsewhere', async () => {
+    // The drag of the view that asks, and an Undo of it, wait with the nesting.
+    const { stored } = await askBehindTab(ARM, () => {
+      drag(FIRST, 8, 6);
+      undo();
+    });
+    const message = await found(LAYERED_NAME);
+    expect(message.textContent).toContain(
+      'The later changes in that view wait until you answer it.',
+    );
+    const ofOther = answerOther();
+    const sent = (...expected: readonly string[]) =>
+      waitFor(() => {
+        expect(ofOther.map(({ type }) => type)).toEqual(expected);
+      });
     dragOther();
+    await sent('setBounds');
+    // An Undo in the view in front is of the last edit there, and not of one that waits.
+    undo();
+    await sent('setBounds', 'setBounds');
+    expect(stored.sent).toEqual([]);
+    expect(messages()).toHaveLength(1);
+    const place = stored.placeOf(FIRST);
+    await showLayered();
+    const question = await screen.findByRole('dialog', { name: ARM.title });
+    fireEvent.click(within(question).getByRole('button', { name: 'None' }));
     await waitFor(() => {
-      expect(messages()).toContain(
-        "The change was not made: an Undo or a Redo before it waits for your answer to a question in the view 'Layered View'. Answer it there, and make the change again.×",
-      );
+      expect(stored.statuses).toEqual([200, 200, 200]);
+    });
+    expect(types(stored)).toEqual(['reparentComponents', 'setBounds', 'setBounds']);
+    expect(stored.placeOf(FIRST)).toEqual(place);
+    // The nesting came after the drag of the other view, so it is the next one that an Undo is of.
+    undo();
+    await waitFor(() => {
+      expect(types(stored).at(-1)).toBe('reparentComponents');
+    });
+    await sent('setBounds', 'setBounds');
+    await settle();
+  });
+
+  it('holds no copy that waited for the edit that asks: it is read without that edit', async () => {
+    onTestFinished(clearCopy);
+    let copies = 0;
+    server.use(
+      http.post('*/api/models/:modelId/views/:viewId/snapshot', () => {
+        copies += 1;
+        return HttpResponse.json({
+          model: fixtures.MODEL_ID,
+          viewClass: 'ArchimateDiagramModel',
+          objects: [],
+          connections: [],
+          concepts: [],
+          profiles: [],
+        } satisfies CopySnapshot);
+      }),
+    );
+    const { stored } = await askBehindTab(ARM, () => {
+      fireEvent.keyDown(host(), { key: 'c', ctrlKey: true });
+      expect(copies).toBe(0);
+    });
+    await waitFor(() => {
+      expect(copies).toBe(1);
     });
     expect(stored.sent).toEqual([]);
-    // The nesting, and the Undo of it that waited.
-    await answerNone(stored, 2);
+    await answerNone(stored, 1);
   });
 
   it('holds an Undo that a view opened meanwhile follows, which shows itself at once (#599)', async () => {
-    const { stored } = await askBehindTab(ARM);
+    const { stored } = await askBehindTab(ARM, undo);
     closeTab(OTHER_NAME);
     await waitFor(() => {
       expect(tabs()).not.toContain(OTHER_NAME);
     });
-    undo();
     // The Undo waits for the answer in the Layered View, and nothing of it is stored yet.
     await open(OTHER_NAME);
     await waitFor(() => {
       expect(otherCanvas()).not.toBeNull();
     });
+    // It waits for neither.
+    const ofOther = answerOther();
     dragOther();
     await waitFor(() => {
-      expect(messages()).toContainEqual(
-        expect.stringContaining('an Undo or a Redo before it waits for your answer to a question'),
-      );
+      expect(ofOther).toHaveLength(1);
     });
+    expect(messages()).toHaveLength(1);
     expect(stored.sent).toEqual([]);
     // It reads what someone else changes meanwhile.
     const relations = gate();
@@ -352,8 +421,9 @@ describe('a question of a view behind another tab (#573)', () => {
     await showOther();
     dragOther();
     await waitFor(() => {
-      expect(types(stored)).toEqual(['reparentComponents', 'reparentComponents', 'setBounds']);
+      expect(ofOther).toHaveLength(2);
     });
+    await settle();
   });
 
   it('holds a view that opens only until the question is asked (#587)', async () => {
@@ -378,14 +448,12 @@ describe('a question of a view behind another tab (#573)', () => {
     await answerNone(stored, 1);
   });
 
-  it('holds no view that opens for an edit that waits behind it (#587)', async () => {
+  it('holds no edit elsewhere, and no view that opens then (#587)', async () => {
     const { stored } = await askBehindTab(ARM);
     closeTab(OTHER_NAME);
     await waitFor(() => {
       expect(tabs()).not.toContain(OTHER_NAME);
     });
-    // The Undo waits for the nesting, and the edit for the Undo.
-    undo();
     editElsewhere({
       type: 'createElement',
       folder: 'a-folder',
@@ -395,18 +463,18 @@ describe('a question of a view behind another tab (#573)', () => {
     await open(OTHER_NAME);
     await waitFor(() => {
       expect(otherCanvas()).not.toBeNull();
+      expect(types(stored)).toEqual(['createElement']);
     });
-    expect(stored.sent).toEqual([]);
     await showLayered();
     const question = await screen.findByRole('dialog', { name: 'New Relationship' });
     fireEvent.click(within(question).getByRole('button', { name: 'None' }));
     await waitFor(() => {
-      expect(stored.statuses).toEqual([200, 200, 200]);
+      expect(stored.statuses).toEqual([200, 200]);
     });
-    expect(types(stored)).toEqual(['reparentComponents', 'reparentComponents', 'createElement']);
+    expect(types(stored)).toEqual(['createElement', 'reparentComponents']);
   });
 
-  it('holds a view that opens for a gesture of that view that waits behind it by way of an edit elsewhere (#587)', async () => {
+  it('holds a view that opens for a gesture of that view that waits for another one, and for no answer (#587)', async () => {
     const [reads, ofDropped] = [gate(), gate()];
     const stored = await openBoth(reads);
     const ofOther = answerOther();
@@ -420,8 +488,8 @@ describe('a question of a view behind another tab (#573)', () => {
     await showOther();
     reads.open();
     await found(LAYERED_NAME);
-    // A drop of the other view reads, so that the edit elsewhere waits in both views, and the drag of
-    // the other view waits for that edit.
+    // A drop of the other view reads, so that the edit elsewhere waits for it, and the drag of the other
+    // view for that edit.
     drop('1202', OUTSIDE, otherCanvas()?.parentElement ?? document.body);
     editElsewhere({
       type: 'createElement',
@@ -434,24 +502,28 @@ describe('a question of a view behind another tab (#573)', () => {
     await waitFor(() => {
       expect(tabs()).not.toContain(OTHER_NAME);
     });
-    ofDropped.open();
-    await waitFor(() => {
-      expect(ofOther.map(({ type }) => type)).toEqual(['addComponents']);
-    });
     await open(OTHER_NAME);
     await screen.findByText('Reading the view…', { selector: '[role="status"]' });
-    await settle();
-    // Without the drag, a second one here would be stored first, and the first over it.
+    await act(nextTask);
+    // Without the drag, the view would show the group where it was.
     expect(otherCanvas()).toBeNull();
-    expect(stored.sent).toEqual([]);
+    expect(ofOther).toEqual([]);
+    ofDropped.open();
+    await waitFor(() => {
+      expect(ofOther.map(({ type }) => type)).toEqual(['addComponents', 'setBounds']);
+    });
+    expect(types(stored)).toEqual(['createElement']);
+    await waitFor(() => {
+      expect(otherCanvas()).not.toBeNull();
+    });
+    expect(asking(LAYERED_NAME)).toBeDefined();
     await showLayered();
     const question = await screen.findByRole('dialog', { name: 'New Relationship' });
     fireEvent.click(within(question).getByRole('button', { name: 'None' }));
     await waitFor(() => {
-      expect(ofOther.map(({ type }) => type)).toEqual(['addComponents', 'setBounds']);
+      expect(types(stored)).toEqual(['createElement', 'addComponents']);
     });
-    expect(types(stored)).toEqual(['addComponents', 'createElement']);
-    await showOther();
+    await settle();
   });
 
   it('holds a view that opens for an edit that waited behind it and is under way (#587)', async () => {
@@ -552,8 +624,7 @@ describe('a question of a view behind another tab (#573)', () => {
   });
 
   it('ends with its message when its tab is closed, and what waits behind it goes on', async () => {
-    const { stored } = await askBehindTab(ARM);
-    undo();
+    const { stored } = await askBehindTab(ARM, undo);
     closeTab(LAYERED_NAME);
     await waitFor(() => {
       expect(asking(LAYERED_NAME)).toBeUndefined();
@@ -662,20 +733,22 @@ describe('what is made while a view asks behind another tab (#573)', () => {
     const ofOther = answerOther();
     await showOther();
     nestOther();
-    // An edit of the view behind it, which waits for the answer and holds the reads as well.
+    // A later edit of that view, which waits for the answer and holds the reads as well.
     dragOther();
     await showLayered();
     const noteOf = (operation: Operation | undefined) =>
       String(
         operation?.type === 'addComponents' ? operation.components[0]?.object.id : 'no new object',
       );
-    // A note made before the question comes, and one while it waits: each shows.
+    // A note made before the question comes, which waits until it does, and one while it waits: each shows.
     drawNote();
+    await act(nextTask);
+    expect(stored.sent).toEqual([]);
+    reads.open();
+    await found(OTHER_NAME);
     await waitFor(() => {
       expect(stored.statuses).toEqual([200]);
     });
-    reads.open();
-    await found(OTHER_NAME);
     await waitFor(() => {
       expect(figure(noteOf(stored.sent[0]))).not.toBeNull();
     });
@@ -889,26 +962,31 @@ describe('a text typed in the Properties while a view asks behind another tab (#
     host().dispatchEvent(event);
   };
   /**
-   * Selects Client in the view in front of the one that asks, as `ask` makes it, and types its
-   * documentation.
+   * Selects Client in the view in front, and types its documentation while an edit of the view behind it,
+   * as `ask` makes it, still reads before it asks: its edit waits for that.
    */
-  const typeBehindQuestion = async (ask: () => void, between: () => void = () => undefined) => {
+  const typeBeforeQuestion = async (ask: () => void) => {
     const reads = gate();
     const stored = await openBoth(reads);
     const client = documentedClient();
     ask();
     await showOther();
     clickOther(80);
-    reads.open();
-    await found(LAYERED_NAME);
-    between();
+    // The Properties show it once they have read it.
+    await act(nextTask);
+    await act(nextTask);
     const field = await screen.findByRole<HTMLTextAreaElement>('textbox', {
       name: 'Documentation:',
     });
     expect(field.value).toBe('');
     fireEvent.change(field, { target: { value: TYPED } });
     fireEvent.blur(field);
-    return { stored, client, field };
+    await act(nextTask);
+    await act(nextTask);
+    expect(client.sent).toEqual([]);
+    expect(field.isConnected).toBe(true);
+    expect(field.value).toBe(TYPED);
+    return { stored, client, field, reads };
   };
   /** Answers the question of the drop with no relationship, and waits until the object is stored. */
   const answerDrop = async (stored: StoredView) => {
@@ -932,57 +1010,58 @@ describe('a text typed in the Properties while a view asks behind another tab (#
     await settle();
   };
 
-  it('stays in its field while its edit waits behind the question, and is stored after the answer', async () => {
-    const { stored, client, field } = await typeBehindQuestion(dropInto);
-    await moveClient(client);
-    expect(asking(LAYERED_NAME)).toBeDefined();
-    expect(client.sent).toEqual([]);
-    expect(field.isConnected).toBe(true);
-    expect(field.value).toBe(TYPED);
+  it('stays in its field while its edit waits, and is stored once the question is asked, before the answer', async () => {
+    const { stored, client, field, reads } = await typeBeforeQuestion(dropInto);
     // Leaving the field again, and typing the same, asks for no second edit.
     fireEvent.focus(field);
     fireEvent.blur(field);
-    await answerDrop(stored);
+    reads.open();
+    await found(LAYERED_NAME);
     await waitFor(() => {
       expect(client.sent).toEqual([TYPED]);
     });
+    await moveClient(client);
+    expect(field.isConnected).toBe(true);
+    expect(field.value).toBe(TYPED);
+    expect(stored.sent).toEqual([]);
+    await answerDrop(stored);
+    expect(client.sent).toEqual([TYPED]);
     await settle();
   });
 
-  it('stays in its field while its edit waits behind an Undo that waits for the answer', async () => {
-    const { stored, client, field } = await typeBehindQuestion(nest, undo);
-    client.read = 0;
-    tellChange('addComponents');
-    await waitFor(() => {
-      expect(client.read).toBeGreaterThan(0);
+  it('is stored while an Undo of the edit that asks still waits for the answer', async () => {
+    const { stored, client, reads } = await typeBeforeQuestion(() => {
+      nest();
+      undo();
     });
-    await settle();
-    expect(client.sent).toEqual([]);
-    expect(field.isConnected).toBe(true);
-    expect(field.value).toBe(TYPED);
-    // The nesting, and the Undo of it that waited.
-    await answerNone(stored, 2);
+    reads.open();
+    await found(LAYERED_NAME);
     await waitFor(() => {
       expect(client.sent).toEqual([TYPED]);
     });
+    await settle();
+    expect(stored.sent).toEqual([]);
+    // The nesting, and the Undo of it that waited.
+    await answerNone(stored, 2);
+    expect(client.sent).toEqual([TYPED]);
     await settle();
   });
 
   it('gives way to the stored text when its edit is refused in the end', async () => {
-    const { stored, client, field } = await typeBehindQuestion(dropInto);
-    await moveClient(client);
+    const { stored, client, field, reads } = await typeBeforeQuestion(dropInto);
     client.documentation = 'Theirs.';
     client.overtaken = true;
     expect(field.value).toBe(TYPED);
-    // The question ends with its view, so that the one in front, and the field, stay.
-    closeTab(LAYERED_NAME);
+    reads.open();
+    await found(LAYERED_NAME);
     await waitFor(() => {
       expect(field.value).toBe('Theirs.');
     });
     expect(field.isConnected).toBe(true);
-    expect(types(stored)).toEqual(['addComponents']);
     expect(client.sent).toEqual([TYPED]);
     expect(messages()).toContainEqual(expect.stringContaining('Change Documentation'));
+    await settle();
+    await answerDrop(stored);
     await settle();
   });
 
@@ -1009,17 +1088,20 @@ describe('a text typed in the Properties while a view asks behind another tab (#
     const field = await typing();
     fireEvent.click(screen.getByRole('button', { name: "Show the View 'Layered View'" }));
     const question = await screen.findByRole('dialog', { name: 'New Relationship' });
-    await settle();
-    // It waits behind the question, with its object still in the Properties.
-    expect(client.sent).toEqual([]);
-    expect(field.isConnected).toBe(true);
-    expect(field.value).toBe(TYPED);
-    fireEvent.click(within(question).getByRole('button', { name: 'None' }));
+    // It was asked for before the view was in sight, so it does not wait for the answer.
     await waitFor(() => {
       expect(client.sent).toEqual([TYPED]);
     });
-    expect(types(stored)).toEqual(['addComponents']);
     await settle();
+    expect(field.isConnected).toBe(true);
+    expect(field.value).toBe(TYPED);
+    expect(stored.sent).toEqual([]);
+    fireEvent.click(within(question).getByRole('button', { name: 'None' }));
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['addComponents']);
+    });
+    await settle();
+    expect(client.sent).toEqual([TYPED]);
   });
 
   it('applies once when the view that asks comes to the front by itself, as its question takes the focus (#571)', async () => {

@@ -61,9 +61,9 @@ import {
   invalidateModel,
   type EditHooks,
   type EditingActions,
+  type GoesBy,
 } from '../editing/EditingContext.tsx';
 import { OperationFailure } from '../editing/operations.ts';
-import type { GoesBy } from '../editing/relationshipEdits.ts';
 import type { MenuEntry } from '../menu/ContextMenu.tsx';
 import { sinceNow } from '../model/wentOn.ts';
 import {
@@ -240,7 +240,7 @@ export interface ConnectionEdits {
    * Writes a connection of a type between two components, with the specialization of a new
    * relationship, after `askExisting` when a relationship of the type exists already between the
    * concepts; the new connection is selected once the view is read again. It holds its place in
-   * the view's order from the moment it is drawn while it reads and asks (#498): a gesture after
+   * the line of the edits from the moment it is drawn while it reads and asks (#498): a gesture after
    * it is sent after it. A refusal before its edit is handed over drops it, its question closes,
    * and it writes nothing (#457). `gesture` is the shell's place, when the gesture asked its own
    * question first; the connection's edit is handed over in it.
@@ -380,14 +380,13 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     target,
     gesture,
   ) => {
-    const { dropped, earlier } = gesture;
+    const { dropped } = gesture;
     const ends: GoesBy = [[source.concept.id], [target.concept.id]];
     let relations: Relation[];
     try {
-      await earlier(...ends);
       // A read that a gesture made meanwhile cancelled, as a selection that another figure's
       // drag changes, is read again (#498).
-      relations = (await edits.readRelationships(...ends)).flat();
+      relations = (await gesture.readRelationships(...ends)).flat();
     } catch (error: unknown) {
       gesture.fail(t('editing.labels.createConnection'), error);
       return undefined;
@@ -434,7 +433,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
    * CreateDiagramArchimateConnectionWithDialogCommand): a plain one, or a relationship's, after
    * Archi's question when one of the type exists already between the concepts; a connection from
    * an object to itself gets three bendpoints. The new connection is selected once the view is
-   * read again. Built on the scene as it is now, it holds its place in the view's order while it
+   * read again. Built on the scene as it is now, it holds its place in the line while it
    * reads and asks (#498), and writes nothing when a refusal drops the gesture before its edit is
    * handed over (`PlaceInOrder`).
    */
@@ -648,7 +647,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
    * reverse; elsewhere the menus of a new element, relationships first or, with Ctrl, elements
    * first. A choice writes the connection, or the element with its relationship and connection,
    * whose name is then edited in place. Built on the scene as it is now, it holds its place in the
-   * view's order while it reads and its menu is open (#498): a refusal before its edit is handed
+   * line while it reads and its menu is open (#498): a refusal before its edit is handed
    * over closes the menu, and nothing is made (#457).
    */
   const magicAt = async (drawn: ConnectionDrawn) => {
@@ -747,7 +746,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
    * A reconnect (ReconnectDiagramConnectionCommand, "Change Source Connection" and "Change Target
    * Connection"): its dry run names the other views whose connections it moves or deletes, and
    * then Archi's warning asks first; the edit expects the connection's version as read. It takes
-   * its place in the view's order at once, as the other gestures that prepare do
+   * its place in the line at once, as the other gestures that prepare do
    * (`guardedInOrder`), so a gesture after it waits for it. Its dry run comes after the edits
    * handed over before it, moved on over the user's own edits as the edit is (#449): a reconnect
    * right after an own change of the connection, such as its format, does not meet that change as
@@ -773,11 +772,11 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
         async (guard) => {
           // A refusal of an edit before it, while the stack runs that edit, drops the reconnect:
           // it then sends no dry run and asks nothing.
-          await edits.answered();
+          await edits.answered(guard);
           if (edits.dropped(guard)) {
             return;
           }
-          const dryRun = await editing.dryRun(operation, { limited: true });
+          const dryRun = await editing.dryRun(operation, guard.asked);
           if (edits.dropped(guard)) {
             return;
           }
@@ -854,7 +853,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
    * view shows: the direction that the user turns round is the one shown (ADR-0014). The edit
    * expects the versions of that read, so a change after it meets the conflict at the app-api. A
    * relationship that someone turned round or reconnected since the view was read is a conflict at
-   * once: nothing is done, and the model is read again. It takes its place in the view's order at
+   * once: nothing is done, and the model is read again. It takes its place in the line at
    * once and reads after the edits handed over before it are answered, as a reconnect's dry run
    * does: a turn right after an own turn or reconnect reads the ends that those stored. The view
    * shows the turned connections at once when it is handed over (#448), so a gesture after it is
@@ -870,7 +869,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       edits.guardedInOrder(
         label,
         async (guard) => {
-          await edits.answered();
+          await edits.answered(guard);
           if (edits.dropped(guard)) {
             return;
           }

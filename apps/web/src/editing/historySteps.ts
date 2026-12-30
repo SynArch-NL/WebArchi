@@ -1,14 +1,14 @@
 // The Undos and Redos of the open model as its open views follow them (ADR-0014, issue #566). An Undo
 // or a Redo runs in the command stack, outside the views' own edits, but a view shows what it leaves
 // at once, as it shows its own edits, so that a gesture right after it is built on what is stored then.
-// So each open view hears of it when it is asked for, when it is handed over to the stack, which binds it
-// to its edit, when its turn comes, which tells whether there is anything to do (#567), and when it ended.
+// So each open view hears of it when it is asked for, which binds it to its edit, when all before it is handed
+// over, when its turn comes, which tells whether there is anything to do (#567), and when it ended.
 // What a view shows of an edit is kept with the edit (`ShownEdits`), for the steps of it
 // that follow, for as long as the history has the edit.
 //
-// From when a step is handed over to the stack, it counts for the reads of every open view (`ViewReads`).
-// While it waits for its turn before that, nothing of it is stored, so the views show what is read, and a
-// view that opens meanwhile follows it too (#599).
+// From when all before a step is handed over, it counts for the reads of every open view (`ViewReads`).
+// While it waits for that, nothing of it is stored, so the views show what is read, and a view that opens
+// meanwhile follows it too (#599).
 
 import type { Operation } from '@webarchi/app-api-client';
 import type { EditKey, EditOutcome, EditsMade } from '@webarchi/editing';
@@ -59,7 +59,7 @@ export interface HistoryStep {
 
 /** An Undo or a Redo that was asked for, as one open view follows it. */
 export interface StepOnView {
-  /** It is handed over to the command stack, as this step; nothing is left to undo or redo without one. */
+  /** All before it is handed over, and it is this step; nothing is left to undo or redo without one. */
   readonly expect: (step: HistoryStep | undefined) => void;
   /**
    * Its turn came: it is that step, and is sent once this is done. Without one it does nothing, as its

@@ -183,7 +183,7 @@ test('tells of a question of a view behind another tab, which opens there and le
   await expect(figure(page, OTHER, 'Customer')).toBeVisible();
   letRead(undefined);
   await expect(messages.getByRole('alert')).toContainText(
-    "The view 'Layered View' asks a question. Undo, Redo, and other changes may wait until you answer it.",
+    "The view 'Layered View' asks a question. The later changes in that view wait until you answer it.",
   );
   await expect(tab('Layered View (asks a question)')).toBeVisible();
   await expect(dialog).toHaveCount(0);
@@ -206,16 +206,17 @@ test('tells of a question of a view behind another tab, which opens there and le
   await expect(canvas.locator('[data-id]')).toHaveCount(drawn);
   await expect(messages.getByRole('alert')).toHaveCount(1);
 
-  // The next Undo waits for the answer, and so a drag is not made, which says for which view.
-  await page.keyboard.press('Control+z');
+  // A drag there is stored too.
   const customer = figure(page, OTHER, 'Customer');
   const at = await middleOf(customer);
   const drawnAt = await customer.getAttribute('transform');
+  const answer = page.waitForResponse(
+    (response) => response.url().endsWith('/operations') && response.request().method() === 'POST',
+  );
   await dragTo(page, customer, { x: at.x + 40, y: at.y + 24 });
-  await expect(
-    messages.getByRole('alert').filter({ hasText: 'The change was not made' }),
-  ).toContainText("waits for your answer to a question in the view 'Layered View'");
-  await expect(customer).toHaveAttribute('transform', drawnAt ?? '');
+  expect((await answer).ok()).toBe(true);
+  await expect(customer).not.toHaveAttribute('transform', drawnAt ?? '');
+  await expect(messages.getByRole('alert')).toHaveCount(1);
 
   // The question opens as the view shows, as a modal dialog with the focus in it.
   await messages.getByRole('button', { name: "Show the View 'Layered View'" }).click();
@@ -227,7 +228,12 @@ test('tells of a question of a view behind another tab, which opens there and le
   await page.keyboard.press('Enter');
   await expect(dialog).toHaveCount(0);
 
-  // The nesting is made with its relationship, and the Undo that waited undoes it.
+  // The nesting is made with its relationship, and is the last edit: an Undo undoes it, and not the drag.
+  await expect
+    .poll(() => fromHandleClaim(request, modelId, '1214'))
+    .toEqual(['RealizationRelationship']);
+  await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
+  await expect.poll(() => fromHandleClaim(request, modelId, '1214')).toEqual([]);
   await page.getByRole('button', { name: 'Redo Move/Resize' }).click();
   await expect
     .poll(() => fromHandleClaim(request, modelId, '1214'))

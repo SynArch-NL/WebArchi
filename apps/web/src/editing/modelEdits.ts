@@ -3,50 +3,32 @@
 // that, so it needs to know none of the edits. An open view goes by its own edits and the Undos and Redos
 // (`ViewReads`). A sign-out waits for them too, of every model of the page (`api/changesUnderWay.ts`, #612).
 
-/** An edit that views that open wait for (`ModelEdits.began`). */
-export interface AwaitedEdit {
-  /** It is handed over, and waits behind no view any more. */
-  readonly waitsNoMore: () => void;
-  /** It is answered, refused, or dropped: no view waits for it. */
-  readonly end: () => void;
-}
-
 export class ModelEdits {
-  private readonly edits = new Set<{ behind: readonly object[] }>();
+  private readonly edits = new Set<{ readonly counts: () => boolean }>();
   /** When the last edit was answered, in the order of events that the reads of views share. */
   private lastAnswerAt = Number.NEGATIVE_INFINITY;
   private readonly followers = new Set<() => void>();
-  private readonly asksUnseen: (view: object) => boolean;
   private readonly count: () => () => void;
 
-  /**
-   * `asksUnseen` tells whether a view, by its order, asks a question that the user does not see (#573), and
-   * `count` counts an edit for a sign-out, until its answer is called.
-   */
-  constructor(asksUnseen: (view: object) => boolean, count: () => () => void) {
-    this.asksUnseen = asksUnseen;
+  /** `count` counts an edit for a sign-out, until its answer is called. */
+  constructor(count: () => () => void) {
     this.count = count;
   }
 
   /**
-   * An edit is asked for: views that open wait for it until it ends. While it still waits in the order of
-   * a view (`behind`) that asks a question out of sight, they do not: nothing of it is stored, and it may
-   * wait for as long as the user works elsewhere.
+   * An edit is asked for: until the answer is called, once, views that open wait for it while `counts` says
+   * so. They do not wait for one that has stepped aside, as its view asks a question out of sight (#573):
+   * nothing of it is stored, and it may wait for as long as the user works elsewhere.
    */
-  began(behind: Iterable<object> = []): AwaitedEdit {
-    const edit: { behind: readonly object[] } = { behind: [...behind] };
+  began(counts: () => boolean): () => void {
+    const edit = { counts };
     this.edits.add(edit);
     const over = this.count();
-    return {
-      waitsNoMore: () => {
-        edit.behind = [];
-      },
-      end: () => {
-        if (this.edits.delete(edit)) {
-          over();
-          this.look();
-        }
-      },
+    return () => {
+      if (this.edits.delete(edit)) {
+        over();
+        this.look();
+      }
     };
   }
 
@@ -57,7 +39,7 @@ export class ModelEdits {
 
   /** Whether there is no edit that a view that opens waits for. */
   atRest(): boolean {
-    return [...this.edits].every(({ behind }) => behind.some(this.asksUnseen));
+    return [...this.edits].every(({ counts }) => !counts());
   }
 
   /**

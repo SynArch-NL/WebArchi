@@ -6,68 +6,60 @@ import { describe, expect, it, vi } from 'vitest';
 import { editAsked } from '../src/api/changesUnderWay.ts';
 import { ModelEdits } from '../src/editing/modelEdits.ts';
 
-/** The edits of a model, and the views that ask a question out of sight. */
-const start = () => {
-  const asking = new Set<object>();
-  return { asking, edits: new ModelEdits((view) => asking.has(view), editAsked) };
-};
+const counts = () => true;
 
 describe('the edits that a view that opens waits for (#587, #599)', () => {
   it('has any read show all while nothing was made', () => {
-    const { edits } = start();
+    const edits = new ModelEdits(editAsked);
     expect(edits.atRest()).toBe(true);
     expect(edits.shownBy(0)).toBe(true);
     expect(edits.shownBy(undefined)).toBe(true);
   });
 
   it('has no read show all until every edit ended, and then only one that began after the last answer', () => {
-    const { edits } = start();
-    const ends = [edits.began(), edits.began([{}])];
+    const edits = new ModelEdits(editAsked);
+    const ends = [edits.began(counts), edits.began(counts)];
     edits.answered(5);
-    ends[0]?.end();
-    ends[0]?.end(); // counts once
+    ends[0]?.();
+    ends[0]?.(); // counts once
     expect(edits.atRest()).toBe(false);
     expect(edits.shownBy(9)).toBe(false);
     expect(edits.shownBy(undefined)).toBe(false);
-    ends[1]?.end();
+    ends[1]?.();
     expect(edits.shownBy(4)).toBe(false);
     expect(edits.shownBy(6)).toBe(true);
     expect(edits.shownBy(undefined)).toBe(true);
   });
 
-  it('leaves out an edit that waits behind a view that asks out of sight, for as long as it does (#573)', () => {
-    const { asking, edits } = start();
-    const [asks, other] = [{}, {}];
-    const edit = edits.began([other, asks]);
+  it('leaves out an edit that stepped aside, for as long as it is (#573)', () => {
+    const edits = new ModelEdits(editAsked);
+    let aside = false;
+    const end = edits.began(() => !aside);
     expect(edits.atRest()).toBe(false);
-    asking.add(asks);
+    aside = true;
     expect(edits.shownBy(0)).toBe(true);
-    asking.delete(asks);
+    aside = false;
     expect(edits.atRest()).toBe(false);
-    asking.add(asks);
-    expect(edits.atRest()).toBe(true);
-    edit.waitsNoMore(); // handed over
-    expect(edits.atRest()).toBe(false);
-    edit.end();
+    end();
     expect(edits.atRest()).toBe(true);
   });
 
   it('tells who follows each time that none is waited for any more, until they leave', () => {
-    const { asking, edits } = start();
+    const edits = new ModelEdits(editAsked);
     const follower = vi.fn();
     const leave = edits.follow(follower);
-    const asks = {};
-    const ends = [edits.began([asks]), edits.began()];
-    ends[1]?.end();
+    let aside = false;
+    const ends = [edits.began(() => !aside), edits.began(counts)];
+    ends[1]?.();
     edits.look();
     expect(follower).not.toHaveBeenCalled();
-    asking.add(asks);
+    aside = true;
     edits.look();
     expect(follower).toHaveBeenCalledTimes(1);
-    ends[0]?.end();
+    ends[0]?.();
     expect(follower).toHaveBeenCalledTimes(2);
     leave();
-    edits.began().end();
+    edits.began(counts)();
     expect(follower).toHaveBeenCalledTimes(2);
   });
 });
