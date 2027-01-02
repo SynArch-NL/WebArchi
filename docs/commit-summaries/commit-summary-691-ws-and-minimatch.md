@@ -25,7 +25,7 @@ Nothing ported.
 
 - `pnpm audit`: no known vulnerabilities.
 - `pnpm check`: 9,944 tests passed (4 skipped), and the 32 of the performance suite.
-- Not run here: the smoke suite, which runs in the pull request's CI. Nothing that the stacks build or run changes, so no Trilibre commit was used.
+- Not run here: the smoke suite, which runs in the pull request's CI. Nothing that a stack runs changes; only the build of the web's image installs `ws`, with the other tools of the tests. So no Trilibre commit was used.
 
 ## Known limitations
 
