@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 
 // Which part of the view the screen shows (ADR-0012, "The parts"; #317), from the outside of the
-// engine: what the host hears of the viewport, what sets it (the wheel and the mouse through
-// d3-zoom, and the calls of the host), what is drawn again for it, and the page during a pinch that
-// shows its viewport as a picture. The moves of a pinch frame by frame are in `frames.test.ts`.
+// engine: what the host hears of the viewport, what sets it (a scroll, a pinch on a trackpad, the
+// mouse through d3-zoom, and the calls of the host), what is drawn again for it, and the page during
+// a pinch that shows its viewport as a picture. The moves of a pinch frame by frame, and what follows
+// the view under a pointer, are in `frames.test.ts`.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -133,14 +134,41 @@ function mount(options: Partial<DiagramOptions> = {}, width = 800, height = 600)
   return { diagram, host, svg, stage, root, viewports };
 }
 
-/** A wheel at a place; the test DOM's wheel event leaves the place out, which a browser's has. */
-const wheel = (svg: Element, deltaY: number, clientX: number, clientY: number) =>
-  svg.dispatchEvent(
-    Object.assign(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY }), {
+type Place = readonly [x: number, y: number];
+/** What a browser tells of a scroll, beside its place. */
+type Scroll = Partial<
+  Pick<WheelEvent, 'deltaX' | 'deltaY' | 'deltaMode' | 'ctrlKey' | 'metaKey' | 'shiftKey'>
+>;
+/**
+ * A scroll at the place (100, 50), or at another one; answers the event. A wheel is an event of the
+ * mouse too in a browser, which the test DOM's own class for it is not.
+ */
+const scroll = (svg: Element, told: Scroll, [clientX, clientY]: Place = [100, 50]) => {
+  const { deltaX = 0, deltaY = 0, deltaMode = 0, ...keys } = told;
+  const event = Object.assign(
+    new MouseEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      view: window,
       clientX,
       clientY,
+      ...keys,
     }),
+    { deltaX, deltaY, deltaMode },
   );
+  svg.dispatchEvent(event);
+  return event;
+};
+/** An event of a pinch on a trackpad in Safari on a Mac, at the place (100, 50); answers it. */
+const trackpad = (svg: Element, type: 'gesturestart' | 'gesturechange', scale: number) => {
+  const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+    scale,
+    clientX: 100,
+    clientY: 50,
+  });
+  svg.dispatchEvent(event);
+  return event;
+};
 
 /** A drag by a button of the mouse, as the mouse events that d3-zoom listens to. */
 const mouseDrag = (svg: Element, button: number, from: [number, number], to: [number, number]) => {
@@ -168,7 +196,6 @@ const finger = (svg: Element, type: string, pointerId: number, x: number, y: num
       clientY: y,
     }),
   );
-type Place = readonly [x: number, y: number];
 /** Two fingers press, and begin a pinch. */
 const pinch = (svg: Element, a: Place, b: Place) => {
   finger(svg, 'pointerdown', 1, ...a);
@@ -233,22 +260,189 @@ describe('what the host hears of the viewport', () => {
   });
 });
 
-describe('the wheel and the mouse', () => {
+describe('a scroll (#686)', () => {
+  /** An editor's diagram, or a viewer's: a scroll does the same in both. */
+  const mountFor = (who: string) =>
+    mount(who === 'a viewer' ? { readOnly: true, onSelect: () => undefined } : {});
+  /** The model's point under (100, 50), where each scroll here is made. */
+  const under = ({ x, y, k }: Viewport) => ({ x: (100 - x) / k, y: (50 - y) / k });
+
   it.each(['an editor', 'a viewer'])(
-    'zoom by the wheel around the pointer, within the limits of the scale, for %s',
+    'moves the view by as much as it scrolls, both ways, at the same scale, for %s',
     (who) => {
-      const { diagram, svg } = mount(
-        who === 'a viewer' ? { readOnly: true, onSelect: () => undefined } : {},
-      );
-      wheel(svg, -500, 100, 50);
-      expect(diagram.viewport()).toEqual({ x: -100, y: -50, k: 2 });
-      wheel(svg, -5000, 100, 50);
-      expect(diagram.viewport().k).toBe(MAX_SCALE);
-      wheel(svg, 50_000, 100, 50);
-      expect(diagram.viewport().k).toBe(MIN_SCALE);
+      const { diagram, svg } = mountFor(who);
+      diagram.zoomTo(2);
+      const { x, y } = diagram.viewport();
+      scroll(svg, { deltaX: 30, deltaY: 40 });
+      expect(diagram.viewport()).toEqual({ x: x - 30, y: y - 40, k: 2 });
+      scroll(svg, { deltaX: -50 });
+      scroll(svg, { deltaY: -60 });
+      expect(diagram.viewport()).toEqual({ x: x + 20, y: y + 20, k: 2 });
     },
   );
 
+  it('moves the view sideways with Shift, also where the browser leaves that to the page', () => {
+    const { diagram, svg } = mount();
+    scroll(svg, { deltaY: 40, shiftKey: true });
+    expect(diagram.viewport()).toEqual({ x: -40, y: 0, k: 1 });
+    // A browser that turns it sideways itself, and two fingers that scroll at a slant.
+    scroll(svg, { deltaX: 40, shiftKey: true });
+    scroll(svg, { deltaX: 10, deltaY: 5, shiftKey: true });
+    expect(diagram.viewport()).toEqual({ x: -90, y: -5, k: 1 });
+  });
+
+  it('counts a line as 25 pixels, and a page as the part of the screen for the view', () => {
+    const { diagram, svg } = mount();
+    scroll(svg, { deltaX: 1, deltaY: 3, deltaMode: 1 });
+    expect(diagram.viewport()).toEqual({ x: -25, y: -75, k: 1 });
+    scroll(svg, { deltaX: 1, deltaY: 1, deltaMode: 2 });
+    expect(diagram.viewport()).toEqual({ x: -825, y: -675, k: 1 });
+  });
+
+  it.each(['an editor', 'a viewer'])(
+    'zooms around the pointer with Cmd, within the limits of the scale, for %s',
+    (who) => {
+      const { diagram, svg } = mountFor(who);
+      scroll(svg, { deltaY: -500, metaKey: true });
+      expect(diagram.viewport()).toEqual({ x: -100, y: -50, k: 2 });
+      scroll(svg, { deltaY: -5000, metaKey: true });
+      expect(diagram.viewport()).toEqual({ x: -700, y: -350, k: MAX_SCALE });
+      scroll(svg, { deltaY: 50_000, metaKey: true });
+      expect(diagram.viewport()).toEqual({ x: 90, y: 45, k: MIN_SCALE });
+    },
+  );
+
+  it('zooms with Ctrl as far as the fingers of a pinch on a trackpad went, around them', () => {
+    const { diagram, svg } = mount();
+    diagram.panTo({ x: 130, y: 70 });
+    const held = under(diagram.viewport());
+    // As Chromium tells of fingers that spread to one and a half times their distance, in ten steps.
+    for (let step = 0; step < 10; step += 1) {
+      scroll(svg, { deltaY: (-100 * Math.log(1.5)) / 10, ctrlKey: true });
+    }
+    expect(diagram.viewport().k).toBeCloseTo(1.5, 10);
+    expect(under(diagram.viewport()).x).toBeCloseTo(held.x, 10);
+    expect(under(diagram.viewport()).y).toBeCloseTo(held.y, 10);
+    // Sideways, it does nothing.
+    const before = diagram.viewport();
+    scroll(svg, { deltaX: 40, ctrlKey: true });
+    expect(diagram.viewport().k).toBe(before.k);
+    expect(diagram.viewport().x).toBeCloseTo(before.x, 10);
+  });
+
+  it.each([
+    ['100 pixels', { deltaY: 100 }],
+    ['120 pixels', { deltaY: 120 }],
+    ['three lines', { deltaY: 3, deltaMode: 1 }],
+  ])('zooms by about a sixth with Ctrl or Cmd for a notch of a wheel of %s', (_, notch) => {
+    for (const key of ['ctrlKey', 'metaKey'] as const) {
+      const { diagram, svg } = mount();
+      scroll(svg, { ...notch, deltaY: -notch.deltaY, [key]: true });
+      expect(diagram.viewport().k).toBeGreaterThan(1.1);
+      expect(diagram.viewport().k).toBeLessThan(1.2);
+      // And back by a notch the other way.
+      scroll(svg, { ...notch, [key]: true });
+      expect(diagram.viewport().k).toBeCloseTo(1, 10);
+      diagram.destroy();
+      mounted = undefined;
+    }
+  });
+
+  it('leaves the page where it is, also where the view goes no further', () => {
+    const { diagram, svg } = mount();
+    expect(scroll(svg, { deltaX: 30 }).defaultPrevented).toBe(true);
+    expect(scroll(svg, { deltaY: 30 }).defaultPrevented).toBe(true);
+    diagram.zoomTo(MAX_SCALE);
+    expect(scroll(svg, { deltaY: -30, ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(diagram.viewport().k).toBe(MAX_SCALE);
+  });
+
+  it('is told to the host once, also where a press of the mouse would move the view', () => {
+    // On the background of a viewer, and with the space bar held: d3-zoom, which follows the mouse
+    // there, takes no wheel.
+    const reader = mountFor('a viewer');
+    scroll(reader.svg, { deltaX: 30, deltaY: 40 }, [700, 500]);
+    expect(reader.viewports).toEqual([{ x: -30, y: -40, k: 1 }]);
+    reader.diagram.destroy();
+    const editor = mount();
+    editor.host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    scroll(editor.svg, { deltaX: 30, deltaY: 40 });
+    expect(editor.viewports).toEqual([{ x: -30, y: -40, k: 1 }]);
+  });
+});
+
+describe('a scroll over what the host page shows over the drawing (#686)', () => {
+  /** The host's area with a bar over the drawing, which holds a button. */
+  function mountWithBar(own = 'visible') {
+    const area = document.createElement('section');
+    const bar = document.createElement('div');
+    const button = document.createElement('button');
+    bar.style.overflowX = own;
+    bar.append(button);
+    const made = mount({ area });
+    area.append(made.host, bar);
+    document.body.append(area);
+    // More in the bar than fits, which scrolls only where the bar's style says so.
+    Object.defineProperty(bar, 'scrollWidth', { value: 300 });
+    Object.defineProperty(bar, 'clientWidth', { value: 200 });
+    return { ...made, button };
+  }
+
+  it('moves and zooms the view as one over the drawing does, once, and not the page', () => {
+    const { svg, button, viewports } = mountWithBar();
+    trackpad(button, 'gesturestart', 1);
+    expect(trackpad(button, 'gesturechange', 2).defaultPrevented).toBe(true);
+    expect(scroll(button, { deltaX: 30, deltaY: 40 }).defaultPrevented).toBe(true);
+    scroll(svg, { deltaX: 30, deltaY: 40 });
+    expect(viewports).toEqual([
+      { x: -100, y: -50, k: 2 },
+      { x: -130, y: -90, k: 2 },
+      { x: -160, y: -130, k: 2 },
+    ]);
+  });
+
+  it('is that of a bar that scrolls itself, but with Ctrl it zooms the view there too', () => {
+    const { button, viewports } = mountWithBar('auto');
+    expect(scroll(button, { deltaX: 30 }).defaultPrevented).toBe(false);
+    expect(viewports).toEqual([]);
+    expect(scroll(button, { deltaY: 10, ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(viewports).toHaveLength(1);
+  });
+
+  it('changes nothing once the diagram is destroyed, also where the area stays', () => {
+    const { diagram, button, viewports } = mountWithBar();
+    diagram.destroy();
+    mounted = undefined;
+    expect(scroll(button, { deltaX: 30 }).defaultPrevented).toBe(false);
+    expect(viewports).toEqual([]);
+  });
+});
+
+describe('a pinch on a trackpad that comes as events of its own, as in Safari on a Mac (#686)', () => {
+  it('zooms around the pointer by the scale since it began, and keeps the page as it is', () => {
+    const { diagram, svg } = mount();
+    expect(trackpad(svg, 'gesturestart', 1).defaultPrevented).toBe(true);
+    expect(trackpad(svg, 'gesturechange', 1.5).defaultPrevented).toBe(true);
+    expect(diagram.viewport()).toEqual({ x: -50, y: -25, k: 1.5 });
+    trackpad(svg, 'gesturechange', 2);
+    expect(diagram.viewport()).toEqual({ x: -100, y: -50, k: 2 });
+    // The next pinch begins at the scale that this one left.
+    trackpad(svg, 'gesturestart', 1);
+    trackpad(svg, 'gesturechange', 0.5);
+    expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
+  });
+
+  it('is left to the fingers on a screen, which pinch by their own events', () => {
+    const { diagram, svg } = mount();
+    finger(svg, 'pointerdown', 1, 90, 50);
+    finger(svg, 'pointerdown', 2, 110, 50);
+    expect(trackpad(svg, 'gesturestart', 1).defaultPrevented).toBe(false);
+    expect(trackpad(svg, 'gesturechange', 2).defaultPrevented).toBe(false);
+    expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
+  });
+});
+
+describe('the mouse', () => {
   const EMPTY = [700, 500] as const;
   const ON_OBJECT = [150, 100] as const;
   it.each([
@@ -256,10 +450,12 @@ describe('the wheel and the mouse', () => {
     ['an editor', 'the middle button', ON_OBJECT, true],
     ['an editor', 'the main button', EMPTY, false],
     ['an editor', 'the main button and the space bar', EMPTY, true],
-    ['an editor', 'the main button and the space bar', ON_OBJECT, false],
+    ['an editor', 'the main button and the space bar', ON_OBJECT, true],
     ['an editor', 'the right button and the space bar', EMPTY, false],
     ['a viewer', 'the main button', EMPTY, true],
     ['a viewer', 'the main button', ON_OBJECT, false],
+    ['a viewer', 'the main button and the space bar', EMPTY, true],
+    ['a viewer', 'the main button and the space bar', ON_OBJECT, true],
     ['a viewer', 'the middle button', EMPTY, false],
     ['a viewer', 'the right button', EMPTY, false],
   ] as const)('%s drags with %s from %j: the view moves is %s', (who, held, from, moves) => {
@@ -274,7 +470,25 @@ describe('the wheel and the mouse', () => {
     expect(diagram.viewport()).toEqual(moves ? { x: -30, y: 20, k: 1 } : { x: 0, y: 0, k: 1 });
   });
 
-  it('leave the touches of fingers to the engine, which d3-zoom would take as well', () => {
+  it('goes on moving the view from where a scroll during the drag took it', () => {
+    const { diagram, svg } = mount();
+    const init = (clientX: number, clientY: number) => ({
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      button: 1,
+      clientX,
+      clientY,
+    });
+    svg.dispatchEvent(new MouseEvent('mousedown', init(700, 500)));
+    window.dispatchEvent(new MouseEvent('mousemove', init(690, 500)));
+    scroll(svg, { deltaY: 40 });
+    window.dispatchEvent(new MouseEvent('mousemove', init(680, 500)));
+    expect(diagram.viewport()).toEqual({ x: -20, y: -40, k: 1 });
+    window.dispatchEvent(new MouseEvent('mouseup', init(680, 500)));
+  });
+
+  it('leaves the touches of fingers to the engine, which d3-zoom would take as well', () => {
     // As on a screen that takes touches, for which d3-zoom listens to their events too.
     const touchable = vi.spyOn(navigator, 'maxTouchPoints', 'get').mockReturnValue(5);
     const { diagram, svg } = mount({ readOnly: true, onSelect: () => undefined });
@@ -298,13 +512,14 @@ describe('the wheel and the mouse', () => {
     expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
   });
 
-  it('change nothing of a diagram that is destroyed, whose elements are gone', () => {
+  it('changes nothing of a diagram that is destroyed, nor does a scroll or a trackpad', () => {
     const { diagram, host, svg, stage, viewports } = mount();
     diagram.destroy();
     mounted = undefined;
     expect(host.children).toHaveLength(0);
     expect(stage.children).toHaveLength(0);
-    wheel(svg, -500, 100, 50);
+    scroll(svg, { deltaY: -500 });
+    trackpad(svg, 'gesturechange', 2);
     mouseDrag(svg, 1, [700, 500], [650, 460]);
     expect(viewports).toEqual([]);
   });

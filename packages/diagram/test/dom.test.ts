@@ -685,6 +685,8 @@ describe('the own engine, read-only with the selection tool (#300)', () => {
     readonly host: HTMLElement;
     readonly changes: Scene[];
     readonly selections: Selection[];
+    /** What a viewer's presses reported. */
+    readonly shown: (DiagramTarget | undefined)[];
     readonly creations: Creation[];
     readonly connected: (ConnectionDrawn | undefined)[];
     readonly reconnected: string[];
@@ -705,6 +707,7 @@ describe('the own engine, read-only with the selection tool (#300)', () => {
     const reader: Omit<Reader, 'diagram' | 'host'> = {
       changes: [],
       selections: [],
+      shown: [],
       creations: [],
       connected: [],
       reconnected: [],
@@ -715,7 +718,7 @@ describe('the own engine, read-only with the selection tool (#300)', () => {
     };
     mounted = mountDiagram(host, scene, {
       readOnly,
-      ...(viewer ? { onSelect: () => undefined } : {}),
+      ...(viewer ? { onSelect: (target) => reader.shown.push(target) } : {}),
       connectRules: { canStart: () => true, canConnect: () => true },
       canReconnect: () => true,
       onReconnect: (moved) => reader.reconnected.push(moved.componentId),
@@ -906,14 +909,27 @@ describe('the own engine, read-only with the selection tool (#300)', () => {
     }
   });
 
-  it('never zooms on a double click with the space bar held either, editable', async () => {
-    const { diagram, host, backgrounds } = mountWith(false);
-    withoutSvgPoints(diagram);
-    host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
-    dblclick(diagram.svg, 700, 500);
-    await afterZoom();
-    expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
-    expect(backgrounds).toEqual([undefined]);
+  /** An editor's diagram, a reader's with the selection tool, and a viewer's. */
+  const EVERYONE = [
+    [false, false],
+    [true, false],
+    [true, true],
+  ] as const;
+
+  it('never zooms on a double click with the space bar held either, and opens nothing', async () => {
+    for (const [readOnly, viewer] of EVERYONE) {
+      const { diagram, host, backgrounds, opens, edits } = mountWith(readOnly, viewer);
+      withoutSvgPoints(diagram);
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      dblclick(diagram.svg, 700, 500);
+      dblclick(diagram.svg, 200, 150);
+      dblclick(diagram.svg, onLabel.x, onLabel.y);
+      await afterZoom();
+      expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
+      expect([backgrounds, opens, edits]).toEqual([[], [], []]);
+      diagram.destroy();
+      mounted = undefined;
+    }
   });
 
   /**
@@ -964,6 +980,115 @@ describe('the own engine, read-only with the selection tool (#300)', () => {
     host.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }));
     expect(diagram.selection().ids).toEqual([]);
     expect(changes).toEqual([]);
+  });
+
+  it('moves its view with the space bar held from an object, its handle, and a connection (#686)', () => {
+    for (const [readOnly, viewer] of EVERYONE) {
+      const { diagram, host, changes, selections, shown, gestures } = mountWith(readOnly, viewer);
+      withoutSvgPoints(diagram);
+      Object.defineProperty(diagram.svg, 'clientLeft', { value: 0 });
+      Object.defineProperty(diagram.svg, 'clientTop', { value: 0 });
+      diagram.select(['a']);
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      // The object that is selected, its south-east handle, another object, and a connection: each
+      // drag moves the view by (-10, 0), and with it where the next one begins.
+      const from: readonly [number, number][] = [
+        [200, 150],
+        [300, 200],
+        [560, 320],
+        [middle.x, middle.y],
+      ];
+      for (const [index, [x, y]] of from.entries()) {
+        const moved = -10 * index;
+        mouseDrag(diagram.svg, 0, [x + moved, y], [x + moved - 10, y]);
+        expect(diagram.viewport()).toEqual({ x: moved - 10, y: 0, k: 1 });
+      }
+      expect(diagram.selection().ids).toEqual(['a']);
+      expect([changes, selections, shown, gestures]).toEqual([[], [], [], []]);
+      diagram.destroy();
+      mounted = undefined;
+    }
+  });
+
+  it("leaves a finger's drag of a viewer as it is with the space bar held", () => {
+    const { diagram, host, shown } = mountWith(true, true);
+    diagram.setTouch({ panOnDrag: true });
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    const finger = (type: string, clientX: number) =>
+      diagram.svg.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerId: 7,
+          pointerType: 'touch',
+          button: 0,
+          clientX,
+          clientY: 150,
+        }),
+      );
+    finger('pointerdown', 200);
+    finger('pointermove', 160);
+    finger('pointerup', 160);
+    expect(diagram.viewport()).toEqual({ x: -40, y: 0, k: 1 });
+    expect(shown).toEqual([]);
+  });
+
+  it('tells the host page whether the space bar is held (#686)', () => {
+    const { diagram, host } = mountWith(false);
+    const space = (type: 'keydown' | 'keyup') =>
+      host.dispatchEvent(new KeyboardEvent(type, { key: ' ', bubbles: true }));
+    expect(diagram.spaceHeld()).toBe(false);
+    space('keydown');
+    expect(diagram.spaceHeld()).toBe(true);
+    space('keyup');
+    expect(diagram.spaceHeld()).toBe(false);
+    // The focus goes elsewhere, where the release of the key goes too.
+    space('keydown');
+    host.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(diagram.spaceHeld()).toBe(false);
+  });
+
+  it('shows the hand over everything with the space bar held, then the cursor of what is there', () => {
+    const { diagram, host } = mountWith(false);
+    const space = (type: 'keydown' | 'keyup') =>
+      host.dispatchEvent(new KeyboardEvent(type, { key: ' ', bubbles: true }));
+    diagram.select(['a']);
+    space('keydown');
+    // Its south-east handle, and beside every object.
+    fire(diagram.svg, 'pointermove', 300, 200);
+    expect(diagram.svg.style.cursor).toBe('grab');
+    space('keyup');
+    expect(diagram.svg.style.cursor).toBe('nwse-resize');
+    fire(diagram.svg, 'pointermove', 700, 500);
+    expect(diagram.svg.style.cursor).toBe('');
+    // With a tool in hand: one that creates shows its cursor again, and so does one that connects.
+    for (const [tool, shown] of [
+      ['create', 'crosshair'],
+      ['connect', 'not-allowed'],
+    ] as const) {
+      diagram.setMode(tool);
+      space('keydown');
+      fire(diagram.svg, 'pointermove', 700, 500);
+      expect(diagram.svg.style.cursor).toBe('grab');
+      space('keyup');
+      expect(diagram.svg.style.cursor).toBe(shown);
+    }
+  });
+
+  it('scrolls no page by the space bar, and leaves the one of a control in the host to it', () => {
+    const { diagram, host } = mountWith(false);
+    const inside = document.createElement('textarea');
+    host.append(inside);
+    const space = (on: Element, key = ' ') => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      on.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(space(inside)).toBe(false);
+    expect(diagram.svg.style.cursor).toBe('');
+    // At its first press, and while it repeats.
+    expect([space(host), space(host)]).toEqual([true, true]);
+    expect(diagram.svg.style.cursor).toBe('grab');
+    expect(space(host, 'x')).toBe(false);
   });
 
   it('takes the space bar as released once the focus leaves the diagram (#328)', () => {

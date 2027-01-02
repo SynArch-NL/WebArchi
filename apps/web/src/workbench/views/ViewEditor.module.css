@@ -32,7 +32,13 @@
   padding: 0;
 }
 
-.canvas:focus-visible {
+/* The view takes the keys; a ring shows it has them only after the keyboard moved there
+   (`markPressedFocus`). */
+.canvas:focus {
+  outline: none;
+}
+
+.canvas:focus-visible:not([data-focus-from-press]) {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
@@ -101,6 +107,14 @@
   display: flex;
   flex: 1;
   min-height: 0;
+}
+
+/* The canvas with what lies over it, which moves with the view: the editor of a label. */
+.stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
 }
 
 /* Archi draws views on white, also in a dark theme. */

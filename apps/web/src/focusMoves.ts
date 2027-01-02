@@ -29,6 +29,60 @@ export function leaveField(): void {
   }
 }
 
+/**
+ * A press on a view gives it the focus, in both shells, so that the keys of the view work after it,
+ * also the space bar (#686); the diagram keeps the browser from doing so itself. A field that had the
+ * focus loses it, so that its text applies (#663). The view gets no ring by it (`markPressedFocus`),
+ * and one that it had goes.
+ */
+export function focusPressed(view: HTMLElement): void {
+  view.dataset.focusFromPress = '';
+  view.focus({ preventScroll: true });
+}
+
+/**
+ * The ring around a view is for whoever moves the focus by the keys. Browsers show one as well for a
+ * focus that the page gives after a press: at a press on the view, and when a menu, a question, or a
+ * picker that a press opened gives the focus back. So a view that gets the focus, in whatever way, is
+ * marked for its style (`data-focus-from-press`) when the last thing that the user did was a press and
+ * not a key, until the focus goes elsewhere. Typing in a field is no such key, also by the keyboard on the
+ * screen, such as in a label that a double tap opened; Tab is one there too. A window that loses the focus
+ * leaves it at the view, and so leaves the mark.
+ *
+ * It listens until what it answers is called.
+ */
+export function markPressedFocus(view: HTMLElement): () => void {
+  const listening = new AbortController();
+  const { signal } = listening;
+  let pressedLast = false;
+  const pressed = () => {
+    pressedLast = true;
+  };
+  const keyed = ({ key, target }: KeyboardEvent) => {
+    if (key === 'Tab' || !(target instanceof Element && isField(target))) {
+      pressedLast = false;
+    }
+  };
+  const got = () => {
+    if (pressedLast) {
+      view.dataset.focusFromPress = '';
+    }
+  };
+  const lost = () => {
+    if (document.activeElement !== view) {
+      delete view.dataset.focusFromPress;
+    }
+  };
+  // Before anything on the page answers the press or the key, which may move the focus.
+  window.addEventListener('pointerdown', pressed, { capture: true, signal });
+  window.addEventListener('keydown', keyed, { capture: true, signal });
+  view.addEventListener('focus', got, { signal });
+  view.addEventListener('blur', lost, { signal });
+  return () => {
+    listening.abort();
+  };
+}
+
 /** What holds the focus now, to tell later whether it moved since. */
 export const focusNow = (): Element | null => document.activeElement;
 

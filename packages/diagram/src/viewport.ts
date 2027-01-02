@@ -24,6 +24,16 @@ export function toScreen(viewport: Viewport, model: Point): Point {
 }
 
 /**
+ * The viewport at another scale, within the limits, with the model's point under `at` where it is
+ * on the screen.
+ */
+export function zoomedAround(viewport: Viewport, at: Point, scale: number): Viewport {
+  const k = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+  const held = toModel(viewport, at);
+  return { x: at.x - held.x * k, y: at.y - held.y * k, k };
+}
+
+/**
  * The viewport that shows `extent` whole in a screen of `width` by `height`, with a margin, at
  * most at 100%, as Archi opens a view, and at least at the smallest scale: a screen too small for
  * its margins gets the smallest scale, not a negative one.

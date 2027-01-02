@@ -31,8 +31,11 @@ interface LabelEditorProps {
    * zooms the page into a field with a smaller one. The figure's font at the scale without it.
    */
   minFontPixels?: number;
-  /** The editor ends, once: with the text to store, or with nothing when it is given up or unchanged. */
-  onEnd: (text: string | undefined) => void;
+  /**
+   * The editor ends, once: with the text to store, or with nothing when it is given up or unchanged; and
+   * whether it has the focus until then, which falls to the page unless the shell gives it to the view.
+   */
+  onEnd: (text: string | undefined, hadFocus: boolean) => void;
 }
 
 /** The editor of a label, each label with one of its own: the label is a place of the user's choice. */
@@ -62,7 +65,10 @@ function Editor({ edit, viewport, minFontPixels, onEnd }: LabelEditorProps) {
       return;
     }
     ended.current = true;
-    onEnd(commit && value !== edit.text ? value : undefined);
+    onEnd(
+      commit && value !== edit.text ? value : undefined,
+      field.current !== null && field.current === document.activeElement,
+    );
   };
   const store = () => {
     end(true);

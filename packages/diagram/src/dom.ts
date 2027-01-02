@@ -24,8 +24,10 @@
 // - a drag on the background draws a marquee, which selects the objects wholly within it, or with
 //   the marquee tool the connections within it too; Shift adds, Ctrl toggles;
 // - a click on the background selects nothing;
-// - the background pans with the space bar held, the middle button, or for a viewer, and the wheel
-//   zooms; a double click never zooms (#300);
+// - the view moves with the space bar held or by the middle button, from anywhere, and for a viewer
+//   from the background; a press with the space bar held does nothing else;
+// - a scroll moves the view, and zooms with Ctrl or Cmd, as a pinch on a trackpad does (`wheel.ts`,
+//   #686); a double click never zooms (#300);
 // - `onSelectionChange` reports what the user selected; `select` shows a selection from outside.
 // Moving and resizing, rebuilt from GEF's drag and resize trackers, SnapToGrid, and SnapToGeometry
 // (EPL), and Archi's SetConstraintObjectCommand (MIT):
@@ -59,11 +61,11 @@
 // is selected and neither moved nor resized (DiagramLayoutPolicy's LockedResizableEditPolicy). What
 // selects is the host's choice (#300):
 // - without `onSelect`, the selection tool stays as in an editable diagram: a press, Ctrl, Shift,
-//   and the marquee select, the background pans with the space bar held or the middle button, and
-//   a double click on an object or connection opens it (`onOpen`), also on its label;
+//   and the marquee select, the space bar and the middle button move the view, and a double click
+//   on an object or connection opens it (`onOpen`), also on its label;
 // - with `onSelect`, the diagram is a viewer: a press reports the object or connection under the
-//   pointer to `onSelect`, or nothing for a click on the background, which a drag pans; a double
-//   click opens as above.
+//   pointer to `onSelect`, or nothing for a click on the background, which a drag pans; the space
+//   bar moves the view and a double click opens as above.
 // A double click on the background is reported as in an editable diagram (`onOpenBackground`, in
 // the select mode), for the host to answer.
 // Touch (touch-shell-plan §2.9, `touch.ts`), each part an option of `TouchOptions` that a shell
@@ -167,6 +169,7 @@ import {
 } from './touch.ts';
 import type { Viewport } from './viewport.ts';
 import { createViewportPresenter, viewportCalls, type PinchOrigin } from './viewportPresenter.ts';
+import { zooms } from './wheel.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -285,6 +288,13 @@ export interface TouchOptions {
 }
 
 export interface DiagramOptions {
+  /**
+   * What holds the diagram's host together with what the host page shows over the drawing, such as the
+   * action bar of the selection. A scroll and a pinch on a trackpad over any of it move and zoom the
+   * view, but a scroll over what scrolls itself is left to that. Without it, only those over the drawing
+   * do, and a scroll ends as the view brings such a bar under the pointer (#686).
+   */
+  readonly area?: HTMLElement;
   /** Where a connection may start and end, for drawing one; nowhere without them. */
   readonly connectRules?: ConnectRules;
   /**
@@ -397,6 +407,12 @@ export interface Diagram {
   targetAt(client: Point): DiagramTarget | undefined;
   /** A point of the window in the model's coordinates, such as where something was dropped. */
   pointAt(client: Point): Point;
+  /**
+   * Whether the space bar is held, as far as the diagram knows: a press of the main button then moves
+   * the view, and does nothing else. What the host page does with the presses itself, before or beside
+   * the diagram, asks this first (#686).
+   */
+  spaceHeld(): boolean;
   /** The container at a point of the window that takes a dropped object; the view for none. */
   containerAt(client: Point): string | undefined;
   /** Ends a gesture under way without its result. */
@@ -450,6 +466,22 @@ const CLICK_TOLERANCE = 3;
  * of the value was not recorded (#312).
  */
 const GUIDE_THRESHOLD = 5;
+/**
+ * A pinch on a trackpad as Safari on a Mac tells it, with the scale since the pinch began, where
+ * other browsers send a wheel with Ctrl (`wheel.ts`). The event is WebKit's own, so the DOM's types
+ * lack it.
+ */
+interface TrackpadPinch extends UIEvent {
+  readonly scale: number;
+  readonly clientX: number;
+  readonly clientY: number;
+}
+declare global {
+  interface GlobalEventHandlersEventMap {
+    gesturestart: TrackpadPinch;
+    gesturechange: TrackpadPinch;
+  }
+}
 /** How long the arrow keys rest before their moves are one change. */
 export const NUDGE_REST_MS = 400;
 /** What a drag works out once: the objects it moves with what is nested in them, and the rest. */
@@ -781,7 +813,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       options.onViewport?.(viewport);
     },
   });
-  const { modelPoint, setViewport, settleShown } = presenter;
+  const { modelPoint, setViewport } = presenter;
 
   let scene = initial;
   let mode: DiagramMode = 'select';
@@ -804,6 +836,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   /** Whether gestures that change the scene are off (see `setFrozen`). */
   let frozen = false;
   let spaceDown = false;
+  /** The cursor that the tool, the gesture, or what lies under the pointer asks for. */
+  let cursor = '';
   let selected: Selection = NO_SELECTION;
   let touchOptions: TouchOptions = options.touch ?? {};
   /** The fingers on the diagram, by pointer, where they are in the window. */
@@ -848,6 +882,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    */
   const modeFor = (set: DiagramMode): DiagramMode =>
     readOnly && (set === 'create' || set === 'connect') ? 'select' : set;
+  /** Shows a cursor, or the hand over everything while the space bar is held. */
+  const showCursor = (next: string) => {
+    cursor = next;
+    svg.style.cursor = spaceDown ? 'grab' : next;
+  };
 
   const placeObject = (node: SVGElement, object: SceneObject) => {
     node.setAttribute('transform', `translate(${object.bounds.x} ${object.bounds.y})`);
@@ -1369,9 +1408,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   };
 
   /**
-   * Whether a press of the mouse moves the view, which the presenter then does. Pan on the
-   * background: for a viewer with a drag, else with the space bar held or the middle button.
-   * Objects, connections, and the marquee take their own gestures.
+   * Whether a press of the mouse moves the view, which the presenter then does: with the space bar
+   * held or by the middle button from anywhere, also from an object or a handle, as in Archi. In a
+   * viewer the middle button does nothing, and a plain press on the background moves the view as
+   * well. Every other press is that of a gesture.
    */
   const mouseMovesView = (event: MouseEvent): boolean => {
     if (event.button === 1) {
@@ -1380,10 +1420,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if (event.button !== 0) {
       return false;
     }
-    if (!viewer() && !spaceDown) {
-      return false;
-    }
-    return targetAt({ x: event.clientX, y: event.clientY }) === undefined;
+    return (
+      spaceDown || (viewer() && targetAt({ x: event.clientX, y: event.clientY }) === undefined)
+    );
   };
   /** Ends a pinch: the view that it showed is set, and the layer ends. */
   const endPinch = () => {
@@ -1746,6 +1785,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
   };
   const onPointerDown = (event: PointerEvent) => {
+    lastPlace = event;
     const client = { x: event.clientX, y: event.clientY };
     if (longPressed === event.pointerId) {
       // A new press of a pointer whose long press was reported: its old gesture is over.
@@ -1761,7 +1801,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if ((gesture?.kind === 'click' || gesture?.kind === 'background') && follows(gesture, event)) {
       gesture = undefined;
     }
-    if (event.button !== 0 || (spaceDown && !viewer())) {
+    // With the space bar held, the mouse moves the view (`mouseMovesView`), and nothing else begins. A
+    // viewer's finger still moves the view by a gesture of its own, as it does without the key.
+    if (event.button !== 0 || (spaceDown && !(viewer() && event.pointerType === 'touch'))) {
       return;
     }
     // At most one gesture (#317): what another pointer began ends without its result, as the first
@@ -1892,7 +1934,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     endGesture(changed);
   };
   const clearCursor = () => {
-    svg.style.cursor = '';
+    showCursor('');
   };
   /**
    * Ends drawing a connection at a point of the window, and reports it: at the component that takes
@@ -2088,7 +2130,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
           ...(over === undefined ? {} : { targetId: over }),
           allowed,
         };
-        svg.style.cursor = allowed ? 'crosshair' : 'not-allowed';
+        showCursor(allowed ? 'crosshair' : 'not-allowed');
         showFeedback();
       },
       release({ handle: { connectionId, end }, line, moved }) {
@@ -2114,7 +2156,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         }
         plus.moved = true;
         plus.line = connectTo(plus.line, scene, modelPoint(client), rules, plus.lineReach);
-        svg.style.cursor = plus.line.allowed ? 'crosshair' : '';
+        showCursor(plus.line.allowed ? 'crosshair' : '');
         showFeedback();
       },
       release({ line, moved, lineReach }, client) {
@@ -2149,8 +2191,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     connect: {
       move(connect, client) {
         connect.line = connectTo(connect.line, scene, modelPoint(client), rules);
-        svg.style.cursor =
-          connect.line.allowed || rules.endsAnywhere === true ? 'crosshair' : 'not-allowed';
+        showCursor(
+          connect.line.allowed || rules.endsAnywhere === true ? 'crosshair' : 'not-allowed',
+        );
         showFeedback();
       },
       release(connect, client, event) {
@@ -2303,19 +2346,18 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if (mode === 'connect') {
       // GEF's disabled cursor where no connection can start.
       const over = componentAt(scene, at);
-      svg.style.cursor = over !== undefined && rules.canStart(over) ? 'crosshair' : 'not-allowed';
+      showCursor(over !== undefined && rules.canStart(over) ? 'crosshair' : 'not-allowed');
       return;
     }
     // The handle that a press here would take shows its cursor.
     const { handle, nearest } = handlesAt(at, false);
-    svg.style.cursor =
+    showCursor(
       nearest.kind === 'bend' && nearest.distance !== Infinity
         ? 'move'
         : nearest.kind === 'resize' && handle !== undefined
           ? CURSORS[handle.direction]
-          : spaceDown
-            ? 'grab'
-            : '';
+          : '',
+    );
   };
   /** One pointer move, as the frame that takes the moves handles it; a pinch's take `pinchTo`. */
   const handleMove = (event: PointerEvent) => {
@@ -2346,6 +2388,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    */
   const waitingMoves = new Map<number, PointerEvent>();
   let movesFrame: number | undefined;
+  /**
+   * The last press or move of any pointer, which says where that pointer is; nothing once it left the
+   * drawing, as a mouse that goes on to a bar over it does, and a finger that is lifted.
+   */
+  let lastPlace: PointerEvent | undefined;
   /** Runs a step of a frame; one that fails ends its gesture, and is reported after it. */
   const guarded = (step: () => void) => {
     try {
@@ -2452,10 +2499,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
     }
   };
-  const onPointerMove = (event: PointerEvent) => {
-    if (!(touchSpent && event.pointerType === 'touch') && longPressed !== event.pointerId) {
-      noteWay(event);
-    }
+  /** Keeps a move of a pointer until the next frame. */
+  const awaitFrame = (event: PointerEvent) => {
     // The last move of a pointer comes last, after the other pointers' moves.
     waitingMoves.delete(event.pointerId);
     waitingMoves.set(event.pointerId, event);
@@ -2469,6 +2514,70 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       });
       movesFrame = request.ran ? undefined : asked;
     }
+  };
+  const onPointerMove = (event: PointerEvent) => {
+    lastPlace = event;
+    if (!(touchSpent && event.pointerType === 'touch') && longPressed !== event.pointerId) {
+      noteWay(event);
+    }
+    awaitFrame(event);
+  };
+  /** A pointer left the drawing. One that is captured, as in a drag, is taken to be over it. */
+  const onPointerLeave = (event: PointerEvent) => {
+    if (lastPlace?.pointerId === event.pointerId) {
+      lastPlace = undefined;
+    }
+  };
+  /**
+   * The view went on under a pointer that stayed where it was: what lies under it, and what it
+   * drags, follow in the next frame, as after a move to the same place (#686). A finger's move of the
+   * view and a pinch are left out, which would take the view back to where they have it.
+   */
+  const followView = () => {
+    if (lastPlace !== undefined && gesture?.kind !== 'pan' && gesture?.kind !== 'pinch') {
+      awaitFrame(lastPlace);
+    }
+  };
+  /** What a scroll over the drawing, or over what is shown over it, comes to (`area`). */
+  const area = options.area ?? svg;
+  /** Whether an event is over something in the area that scrolls itself, such as a bar with more than fits. */
+  const scrollsItself = ({ target }: Event): boolean => {
+    for (let at = target; at instanceof HTMLElement && at !== area; at = at.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(at);
+      if (
+        (at.scrollWidth > at.clientWidth && /auto|scroll/.test(overflowX)) ||
+        (at.scrollHeight > at.clientHeight && /auto|scroll/.test(overflowY))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+  /** A scroll moves the view or zooms (`wheel.ts`), and neither scrolls the page nor zooms it. */
+  const onWheel = (event: WheelEvent) => {
+    if (!zooms(event) && scrollsItself(event)) {
+      return;
+    }
+    event.preventDefault();
+    presenter.scroll(event, { x: event.clientX, y: event.clientY });
+    followView();
+  };
+  /** The scale that the last event of a pinch on a trackpad told. */
+  let trackpadScale = 1;
+  /**
+   * A pinch on a trackpad in Safari on a Mac (`TrackpadPinch`). An iPad sends the same for fingers,
+   * which pinch by their own events (`fingerPressed`).
+   */
+  const onTrackpadPinch = (event: TrackpadPinch) => {
+    if (touches.size > 0) {
+      return;
+    }
+    event.preventDefault();
+    if (event.type === 'gesturechange') {
+      presenter.zoomBy(event.scale / trackpadScale, { x: event.clientX, y: event.clientY });
+      followView();
+    }
+    trackpadScale = event.scale;
   };
   /**
    * Ends what is under way without its result: the scene goes back to the one that a gesture
@@ -2558,16 +2667,22 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === ' ' && !spaceDown) {
+    // In a control within the host, the space bar is the control's.
+    if (event.key !== ' ' || event.target !== host) {
+      return;
+    }
+    // Nor does it scroll the page, at its first press and while it repeats.
+    event.preventDefault();
+    if (!spaceDown) {
       spaceDown = true;
-      svg.style.cursor = 'grab';
+      showCursor(cursor);
     }
   };
   /** The space bar is no longer held, as far as the diagram can know. */
   const releaseSpace = () => {
     if (spaceDown) {
       spaceDown = false;
-      svg.style.cursor = '';
+      showCursor(cursor);
     }
   };
   const onKeyUp = (event: KeyboardEvent) => {
@@ -2578,8 +2693,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   /**
    * The release of the space bar comes to whatever has the focus then. Once the focus leaves the
    * diagram, by a click elsewhere, another window, or another tab, the diagram never hears it, so
-   * it takes the key as released: held on, it would turn every later drag on the background into
-   * a move of the view and take every press from the selection tool (#328).
+   * it takes the key as released: held on, it would turn every later drag into a move of the view
+   * and take every press from the selection tool (#328).
    */
   const onFocusOut = (event: FocusEvent) => {
     if (!(event.relatedTarget instanceof Node) || !host.contains(event.relatedTarget)) {
@@ -2598,10 +2713,14 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * A double click edits the label under it, or opens the object or connection (REQ_OPEN); on the
    * background it is the host's, in the select mode, and nothing otherwise, as in Archi, whose
    * diagram takes no REQ_OPEN. Read-only, it opens what is under it, also on a label, and is the
-   * host's on the background all the same (#300).
+   * host's on the background all the same (#300). With the space bar held, its presses moved the
+   * view, or would have.
    */
   const onDoubleClick = (event: MouseEvent) => {
     if (event.button !== 0 || mode === 'create' || mode === 'connect') {
+      return;
+    }
+    if (spaceDown) {
       return;
     }
     // A finger's or pen's double tap is reported as such, not as its double click as well.
@@ -2696,12 +2815,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   listen(svg, 'lostpointercapture', onLostCapture);
   listen(host, 'keydown', onKeyDown);
   listen(host, 'keyup', onKeyUp);
-  // A wheel zooms or pans at once (d3's zoom, on the SVG element), at the view that the moves before
-  // it left, and from a pinch's shown view, which is set first (#267). Taken on the way down, before
-  // d3 takes it.
-  listen(host, 'wheel', settleShown, { capture: true, passive: true });
-  // Without `listen`: a move is what waits, and the others only let go of the space bar.
+  // At once, at the view that the moves before it left. A listener that is passive could not keep the
+  // page from scrolling.
+  listen(area, 'wheel', onWheel, { passive: false });
+  listen(area, 'gesturestart', onTrackpadPinch, { passive: false });
+  listen(area, 'gesturechange', onTrackpadPinch, { passive: false });
+  // Without `listen`: a move is what waits, a pointer that left does nothing by itself, and the others
+  // only let go of the space bar.
   svg.addEventListener('pointermove', onPointerMove, { signal });
+  svg.addEventListener('pointerleave', onPointerLeave, { signal });
   host.addEventListener('focusout', onFocusOut, { signal });
   window.addEventListener('blur', onWindowBlur, { signal });
   document.addEventListener('visibilitychange', onVisibilityChange, { signal });
@@ -2735,6 +2857,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     | 'selection'
     | 'targetAt'
     | 'pointAt'
+    | 'spaceHeld'
     | 'containerAt'
     | 'grid'
     | 'destroy'
@@ -2747,6 +2870,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     selection: () => selected,
     targetAt,
     pointAt: modelPoint,
+    spaceHeld: () => spaceDown,
     containerAt: (client) => containerAt(scene, modelPoint(client), new Set()),
     grid: () => gridSettings,
     destroy() {
@@ -2807,7 +2931,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       editable = !readOnly && options.onChange !== undefined;
       // A tool that creates or connects shows its cursor only while it is in hand.
       mode = modeFor(modeSet);
-      svg.style.cursor = mode === 'create' || mode === 'connect' ? 'crosshair' : '';
+      showCursor(mode === 'create' || mode === 'connect' ? 'crosshair' : '');
       showSelection();
     },
     setGrid(settings) {
@@ -2866,7 +2990,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       cancelGesture();
       modeSet = nextMode;
       mode = modeFor(modeSet);
-      svg.style.cursor = mode === 'create' || mode === 'connect' ? 'crosshair' : '';
+      showCursor(mode === 'create' || mode === 'connect' ? 'crosshair' : '');
       showSelection();
     },
     setTouch(touch) {

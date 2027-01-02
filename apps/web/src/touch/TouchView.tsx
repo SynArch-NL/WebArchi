@@ -89,7 +89,7 @@ import type { GenerateElement } from '../views/generateView.tsx';
 import { conceptsOf, generateElementsOf, inModelOf } from '../views/viewSelection.ts';
 import { zoomStep } from '../views/zoom.ts';
 import { timed, useViewScene } from '../views/viewScene.ts';
-import { focusIsFree, focusNow, leaveField } from '../focusMoves.ts';
+import { focusIsFree, focusNow, focusPressed, markPressedFocus } from '../focusMoves.ts';
 import { ActionBar, type ScreenBounds } from './ActionBar.tsx';
 import { AddPicker } from './AddPicker.tsx';
 import { useConnectQuestions } from './connectQuestions.tsx';
@@ -254,7 +254,10 @@ export function TouchView({
   const [sheetTab, setSheetTab] = useState<SheetTab>('details');
   /** The grid and snapping of this browser, as the classic shell keeps them (`views/grid.ts`). */
   const [grid, setGrid] = useState(storedGrid);
-  /** The point of the view pressed last, where a paste goes (PasteAction). */
+  /**
+   * The point of the view pressed last, where a paste goes (PasteAction). A press with the space bar
+   * held is none, as it only moves the view (#686).
+   */
   const lastPress = useRef<Point | undefined>(undefined);
   /** Paste Special's question while it is open, with the answer chosen. */
   const [pasteSpecial, setPasteSpecial] = useState<'reference' | 'duplicate' | undefined>(
@@ -355,6 +358,8 @@ export function TouchView({
           // The edits of the view, and `readOnly` for a reader, as the view's edits give them to
           // both shells (#300).
           ...viewEdits,
+          // A scroll goes on over the action bar, which moves with the view and comes under the pointer.
+          area: element.parentElement ?? element,
           // The grid and snapping of this browser, as the classic shell keeps them.
           grid: storedGrid(),
           // A reader's tap: the engine reports it, and the selection comes back as the prop. With
@@ -523,6 +528,9 @@ export function TouchView({
     },
     [],
   );
+
+  // The view shows the ring of the focus for the keys only (#686).
+  useEffect(() => (host.current === null ? undefined : markPressedFocus(host.current)), []);
 
   // A stage that changes its size, as a device turned or a window resized, moves what follows the
   // viewport too, without a change of the viewport or a render of its own.
@@ -1402,14 +1410,16 @@ export function TouchView({
           tabIndex={0}
           onKeyDown={onKeyDown}
           onPointerDownCapture={(event) => {
-            // The engine keeps the browser from taking the focus out of a field, as a press in the
-            // classic shell does. The press leaves it, so that its text applies (#663). What a menu,
-            // a picker, or `⊕` closes would also give the focus back to that field, and what they made
-            // would then find the user in it (`model/wentOn.ts`, #602).
-            leaveField();
+            // The keys are the view's from the press on, as in the classic shell. A field that had the
+            // focus applies its text (#663). What a menu, a picker, or `⊕` closes would also give the
+            // focus back to that field, and what they made would then find the user in it
+            // (`model/wentOn.ts`, #602).
+            focusPressed(event.currentTarget);
             lastPointer.current = event.pointerType;
             keyedMenu.current = false;
-            lastPress.current = diagram.current?.pointAt({ x: event.clientX, y: event.clientY });
+            if (event.button !== 0 || diagram.current?.spaceHeld() !== true) {
+              lastPress.current = diagram.current?.pointAt({ x: event.clientX, y: event.clientY });
+            }
           }}
           onPointerMove={(event) => {
             pointer.current = { x: event.clientX, y: event.clientY };
@@ -1462,8 +1472,13 @@ export function TouchView({
             edit={labelEdit}
             viewport={current.viewport()}
             minFontPixels={LABEL_FONT_MIN}
-            onEnd={(text) => {
+            onEnd={(text, hadFocus) => {
               setLabelEdit((now) => (now === labelEdit ? undefined : now));
+              // The keys are the view's again, as in the classic shell: with them nowhere, a drag with the
+              // space bar held would move the object under it (#686). A focus that went on stays there.
+              if (hadFocus) {
+                host.current?.focus({ preventScroll: true });
+              }
               if (text !== undefined) {
                 edits.rename(labelEdit, text);
               }

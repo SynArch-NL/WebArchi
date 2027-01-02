@@ -122,6 +122,7 @@ import { useTranslation } from 'react-i18next';
 
 import { metamodelQuery, readView, treeQuery } from '../../api/queries.ts';
 import { useEditingActions } from '../../editing/EditingContext.tsx';
+import { focusPressed, markPressedFocus } from '../../focusMoves.ts';
 import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon, MenuIcon } from '../../icons.tsx';
 import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
@@ -248,7 +249,8 @@ function ViewEditor({
   const held = useHeldCopy();
   /**
    * The point last pressed in the view, in the view's coordinates, where the next paste puts the
-   * top left of the copy (PasteAction's mouse listener); a copy and a paste forget it.
+   * top left of the copy (PasteAction's mouse listener); a copy and a paste forget it. A press with
+   * the space bar held is none, as it only moves the view (#686).
    */
   const lastPress = useRef<Point | undefined>(undefined);
   /** Paste Special's question, with the answer chosen so far. */
@@ -311,6 +313,8 @@ function ViewEditor({
     mount: (element, shownScene, viewEdits) => {
       const mounted = timed('webarchi:draw', () =>
         mountDiagram(element, shownScene, {
+          // A scroll goes on over a label's editor, which moves with the view, and not over the palette.
+          area: element.parentElement ?? element,
           grid,
           // Two fingers zoom and move the view; a finger is otherwise the mouse's left button
           // (touch-shell-plan §2.9).
@@ -445,6 +449,8 @@ function ViewEditor({
     },
     [],
   );
+  // The view shows the ring of the focus for the keys only (#686).
+  useEffect(() => (host.current === null ? undefined : markPressedFocus(host.current)), []);
 
   const view = content.data?.view;
   const viewSelection = useMemo<Selected | undefined>(
@@ -903,7 +909,8 @@ function ViewEditor({
    * connection takes its format when the painter is empty, and paints it on the component
    * otherwise, as one "Format Painter" with the formats that core's `paintedFormats` gives; a
    * junction and an image object take part in neither. A double click on the background clears
-   * the painter. The clicks do not reach the engine, so they select nothing. A user who may not
+   * the painter. The clicks do not reach the engine, so they select nothing. With the space bar
+   * held they do, as they then move the view and paint nothing (#686). A user who may not
    * edit paints nothing: with the painter in hand when the role becomes reader, the clicks are
    * the engine's, which selects (#300), and the painter is in hand again once the user may edit.
    */
@@ -946,11 +953,14 @@ function ViewEditor({
       event.stopImmediatePropagation();
       event.stopPropagation();
     };
+    /** Whether a press or a click is the painter's: one of the main button that moves no view. */
+    const paints = (event: MouseEvent) =>
+      event.button === 0 && diagram.current?.spaceHeld() !== true;
     const down = (event: PointerEvent) => {
-      if (event.button === 0) {
+      pressed = paints(event);
+      if (pressed) {
         swallow(event);
-        pressed = true;
-        element.focus({ preventScroll: true });
+        focusPressed(element);
       }
     };
     const up = (event: PointerEvent) => {
@@ -961,7 +971,7 @@ function ViewEditor({
       }
     };
     const twice = (event: MouseEvent) => {
-      if (event.button === 0) {
+      if (paints(event)) {
         swallow(event);
         if (diagram.current?.targetAt({ x: event.clientX, y: event.clientY }) === undefined) {
           setPainterSource(undefined);
@@ -1549,74 +1559,81 @@ function ViewEditor({
         </p>
       ) : null}
       <div className={styles.body}>
-        <div
-          ref={host}
-          className={styles.canvas}
-          style={painterCursorStyle === undefined ? undefined : { cursor: painterCursorStyle }}
-          role="img"
-          aria-label={viewSelection?.label ?? t('views.loading')}
-          data-view={viewId}
-          tabIndex={0}
-          onPointerDown={(event) => {
-            host.current?.focus({ preventScroll: true });
-            lastPress.current = diagram.current?.pointAt({ x: event.clientX, y: event.clientY });
-          }}
-          onPointerMove={(event) => {
-            pointer.current = { x: event.clientX, y: event.clientY };
-          }}
-          onPointerLeave={() => {
-            pointer.current = undefined;
-          }}
-          onKeyDown={onKeyDown}
-          onDragOver={(event) => {
-            if (acceptsDrag(event)) {
-              event.preventDefault();
-              event.dataTransfer.dropEffect = event.ctrlKey ? 'copy' : 'move';
-            } else if (isTreeDrag(event)) {
-              // A reader's view, or a drag of another model's tree. The dock around the view takes
-              // every drag over its panels; `none` refuses this one, so the browser shows that it
-              // does not drop here and sends no drop.
-              event.dataTransfer.dropEffect = 'none';
-            }
-          }}
-          onDrop={(event) => {
-            if (acceptsDrag(event)) {
-              event.preventDefault();
-              void dropAt(event);
-            }
-          }}
-          onContextMenu={(event) => {
-            const current = diagram.current;
-            if (current === undefined) {
-              return;
-            }
-            event.preventDefault();
-            // A right click outside the selection selects what it is on, alone; on the background,
-            // nothing (GEF's selection tool).
-            const target = current.targetAt({ x: event.clientX, y: event.clientY });
-            const chosen = current.selection();
-            if (target === undefined ? chosen.ids.length > 0 : !chosen.ids.includes(target.id)) {
-              current.select(target === undefined ? [] : [target.id]);
-              apply.current(current.selection());
-            } else {
-              again.current(chosen);
-            }
-            openMenu({ x: event.clientX, y: event.clientY });
-          }}
-        />
-        {labelEdit === undefined || diagram.current === undefined ? null : (
-          <LabelEditor
-            edit={labelEdit}
-            viewport={diagram.current.viewport()}
-            onEnd={(text) => {
-              setLabelEdit((now) => (now === labelEdit ? undefined : now));
-              host.current?.focus({ preventScroll: true });
-              if (text !== undefined) {
-                edits.rename(labelEdit, text);
+        <div className={styles.stage}>
+          <div
+            ref={host}
+            className={styles.canvas}
+            style={painterCursorStyle === undefined ? undefined : { cursor: painterCursorStyle }}
+            role="img"
+            aria-label={viewSelection?.label ?? t('views.loading')}
+            data-view={viewId}
+            tabIndex={0}
+            onPointerDown={(event) => {
+              focusPressed(event.currentTarget);
+              if (event.button !== 0 || diagram.current?.spaceHeld() !== true) {
+                lastPress.current = diagram.current?.pointAt({
+                  x: event.clientX,
+                  y: event.clientY,
+                });
               }
             }}
+            onPointerMove={(event) => {
+              pointer.current = { x: event.clientX, y: event.clientY };
+            }}
+            onPointerLeave={() => {
+              pointer.current = undefined;
+            }}
+            onKeyDown={onKeyDown}
+            onDragOver={(event) => {
+              if (acceptsDrag(event)) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = event.ctrlKey ? 'copy' : 'move';
+              } else if (isTreeDrag(event)) {
+                // A reader's view, or a drag of another model's tree. The dock around the view takes
+                // every drag over its panels; `none` refuses this one, so the browser shows that it
+                // does not drop here and sends no drop.
+                event.dataTransfer.dropEffect = 'none';
+              }
+            }}
+            onDrop={(event) => {
+              if (acceptsDrag(event)) {
+                event.preventDefault();
+                void dropAt(event);
+              }
+            }}
+            onContextMenu={(event) => {
+              const current = diagram.current;
+              if (current === undefined) {
+                return;
+              }
+              event.preventDefault();
+              // A right click outside the selection selects what it is on, alone; on the background,
+              // nothing (GEF's selection tool).
+              const target = current.targetAt({ x: event.clientX, y: event.clientY });
+              const chosen = current.selection();
+              if (target === undefined ? chosen.ids.length > 0 : !chosen.ids.includes(target.id)) {
+                current.select(target === undefined ? [] : [target.id]);
+                apply.current(current.selection());
+              } else {
+                again.current(chosen);
+              }
+              openMenu({ x: event.clientX, y: event.clientY });
+            }}
           />
-        )}
+          {labelEdit === undefined || diagram.current === undefined ? null : (
+            <LabelEditor
+              edit={labelEdit}
+              viewport={diagram.current.viewport()}
+              onEnd={(text) => {
+                setLabelEdit((now) => (now === labelEdit ? undefined : now));
+                host.current?.focus({ preventScroll: true });
+                if (text !== undefined) {
+                  edits.rename(labelEdit, text);
+                }
+              }}
+            />
+          )}
+        </div>
         {/* A reader gets no palette (ADR-0016). */}
         {workbench.canEdit ? (
           <Palette

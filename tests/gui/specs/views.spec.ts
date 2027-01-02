@@ -1,14 +1,19 @@
 // Views in the editor area: opening, selecting, linking with the tree, the outline, the
-// viewpoint filter of the tree, and the export as an image.
+// viewpoint filter of the tree, the view moved by the space bar and a scroll (#686), and the export as
+// an image.
 
 import { readFileSync } from 'node:fs';
 
 import { expect, test, type Page } from '../test.ts';
 
+import { movesTheViewByTheMouse } from '../move-view.ts';
 import {
   boxOf,
+  deleteModel,
   figure,
+  importArchisurance,
   openFolders,
+  openModel,
   openWorkbench,
   propertiesTab,
   selectClient,
@@ -108,6 +113,24 @@ test('keeps the selection while the background pans, and a click there selects t
   await expect(
     page.getByRole('heading', { level: 2, name: 'Layered View', exact: true }),
   ).toBeVisible();
+});
+
+test('moves the view by the space bar after a click, and by a scroll, and zooms it with Ctrl (#686)', async ({
+  page,
+  request,
+}) => {
+  const modelId = await importArchisurance(request);
+  try {
+    await openModel(page, modelId);
+    await treeRow(page, 'Layered View', 3).dblclick();
+    await movesTheViewByTheMouse(page, request, {
+      modelId,
+      viewId: LAYERED,
+      selected: page.getByRole('heading', { level: 2, name: 'Client (Business Actor)' }),
+    });
+  } finally {
+    await deleteModel(request, modelId);
+  }
 });
 
 /** Exports the open view with an item of its export menu, and reads the file. */
