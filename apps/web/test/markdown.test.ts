@@ -247,10 +247,12 @@ describe('documentation as Markdown', () => {
 
   it('shows a single line break as a new line, as Archi does (#355)', () => {
     // MarkdownConverterTests.toHtml_Softbreak of Archi: one break is a `br`, two are a paragraph.
-    expect(renderMarkdown('Hello\nWorld')).toBe('<p>Hello<br>\nWorld</p>\n');
+    expect(renderMarkdown('Hello\nWorld')).toBe('<p>Hello<br>World</p>\n');
     expect(renderMarkdown('Hello\n\nWorld')).toBe('<p>Hello</p>\n<p>World</p>\n');
     // A file of another system ends its lines otherwise.
-    expect(renderMarkdown('Hello\r\nWorld')).toBe('<p>Hello<br>\nWorld</p>\n');
+    expect(renderMarkdown('Hello\r\nWorld')).toBe('<p>Hello<br>World</p>\n');
+    // A `pre` within a line shows a line end in the HTML too, so there is none beside the `br`.
+    expect(renderMarkdown('Hello <pre>one\ntwo</pre>')).toContain('<pre>one<br>two</pre>');
     // In a list, a quotation, emphasis, and a link too.
     const rendered = html(
       '- one\n  more\n\n> two\n> more\n\n**three\nmore**\n\n[four\nmore](https://example.org/)',

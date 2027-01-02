@@ -8,10 +8,10 @@ The preview of documentation and of a model's purpose showed a single line break
 
 ## Changes
 
-- `apps/web/src/markdown.ts`: markdown-it's option `breaks`. Both shells render through it.
+- `apps/web/src/markdown.ts`: a single break is written as a `br` alone. markdown-it's option `breaks` writes a line end behind it, which in a `pre` within a line shows as a second new line. Both shells render through this module.
 - ADR-0022: the new line is in the decision, with what was not chosen, and the deviation leaves the consequences. Its row in `docs/adr/README.md` names it.
 
-The other place that renders documentation is the app-api's text for the label expression `${documentation}` (`apps/app-api/src/models/markdown-text.ts`): it writes a line for a single break already, as Archi's `toText` does. The exports write the text as it is stored.
+The other place that renders documentation is the app-api's text for the label expression `${documentation}` (`apps/app-api/src/models/markdown-text.ts`): it writes a line for a single break already, as Archi's `toText` does. The exports to Archi's file and to the exchange format write the text as it is stored. The CSV export replaces tabs, and line breaks when its option asks for it, as Archi's does. Neither renders the Markdown.
 
 ## Archi
 
@@ -19,7 +19,7 @@ The other place that renders documentation is the app-api's text for the label e
 
 ## Tests
 
-- `apps/web/test/markdown.test.ts`: a single break is a `br`, two make a paragraph, also with the line ends of Windows, and within a list, a quotation, emphasis, and a link. A break between the rows of a table, the items of a list, or headings, in code, or in a block of HTML makes none. The first fails without the option.
+- `apps/web/test/markdown.test.ts`: a single break is a `br`, two make a paragraph, also with the line ends of Windows, and within a list, a quotation, emphasis, and a link. A break between the rows of a table, the items of a list, or headings, in code, or in a block of HTML makes none. A `pre` within a line shows one new line per break. The first test fails without the change, and with the option `breaks`.
 - `apps/web/test/markdown.performance.ts`: the input of markdown-it's advisory about an unclosed title has its 200,000 lines in a code span now. As plain text, each of them makes a line break, and the test would time the sanitising of those instead of the parser: 2.1 to 2.6 s, where the bound is 2 s. The input still takes markdown-it 15.0.2, the version before the advisory's fix, 29 s, and 15.0.3 0.3 s.
 
 The preview renders the first 10,000 characters of a text, so at most 10,000 line breaks. Headless Chromium lays out 5,000 lines of one character in 19 ms.
