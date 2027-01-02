@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { compareSnapshots, contractOf } from './healthydata-openapi.mjs';
 
 describe('contractOf', () => {
-  it('drops prose and the title but keeps properties that carry a prose name, and orders keys', () => {
+  it('drops prose, the title, and the version but keeps properties with such a name, and orders keys', () => {
     const document = {
       paths: {
         '/triples': {
@@ -23,13 +23,19 @@ describe('contractOf', () => {
             properties: {
               summary: { type: 'string', description: 'Samenvatting.' },
               title: { type: 'string' },
+              version: { type: 'string' },
               description: { type: 'string' },
             },
             required: ['summary'],
           },
         },
       },
-      info: { title: 'Trilibre API', description: 'Generieke kern-API.', version: '0.1.0' },
+      info: {
+        title: 'Trilibre API',
+        description: 'Generieke kern-API.',
+        version: '0.1.0',
+        contact: {},
+      },
     };
 
     const contract = contractOf(document);
@@ -42,13 +48,14 @@ describe('contractOf', () => {
               description: { type: 'string' },
               summary: { type: 'string' },
               title: { type: 'string' },
+              version: { type: 'string' },
             },
             required: ['summary'],
             type: 'object',
           },
         },
       },
-      info: { version: '0.1.0' },
+      info: { contact: {} },
       paths: {
         '/triples': {
           get: {
@@ -102,8 +109,16 @@ describe('contractOf', () => {
     });
   });
 
+  it('is the same for two versions of Trilibre that differ in nothing else', () => {
+    const document = (/** @type {string} */ version) => ({
+      info: { title: 'Trilibre API', version, contact: {} },
+      paths: { '/health': { get: { operationId: 'HealthController_health' } } },
+    });
+    expect(contractOf(document('1.0.0'))).toEqual(contractOf(document('0.1.0')));
+  });
+
   it('leaves a document without paths, and a path item that is no object, as they are', () => {
-    expect(contractOf({ tags: [], info: { version: 'V' } })).toEqual({ info: { version: 'V' } });
+    expect(contractOf({ tags: [], info: { contact: {} } })).toEqual({ info: { contact: {} } });
     expect(contractOf({ paths: { '/a': null, '/b': 'x' } })).toEqual({
       paths: { '/a': null, '/b': 'x' },
     });
