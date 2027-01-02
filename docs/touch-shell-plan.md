@@ -146,6 +146,8 @@ On touch, the menu is a list of large rows anchored at the finger, or a sheet on
 - **`🔍` opens the search over the model:** a field with the filters of the classic shell's tree search (name, documentation, property values, types, specializations, views, match case, regular expressions), on the `search` route.
 - **`+` in the bar creates an element** in its folder without a view, through the picker (#191).
 - **The folder button in the bar opens the folder view** (#191): the model tree's folders, for what only folders do (new folder, rename, move, duplicate, and delete), with `New` for a folder or an element in the folder shown. What moves is dragged by its handle onto a folder of the list or of the path above it, or moved by `Move To…` in its menu at a long press or a right click, which browses the folders to the place where it goes. Dragged out of the folder view onto the view beside it, an element, a relationship, or a view is added there, as a drop from the classic shell's model tree adds it; without an open view, an element dropped beside it asks for a view generated for it (`Generate View For…`), and on a phone, where the folder view covers the view, the picker's "In this model", with its relations and views, and `Add to Current View` of an element's sheet stay the ways (#194).
+- **A folder's list is virtual** (#307): only the rows in sight and a few beside them are in the page, as in the view picker (#280), so that a folder with thousands of relations opens and scrolls on a phone. The row with the focus and the row whose handle is dragged stay in the page, and each row tells a screen reader its place and the size of the list. The path above the list stays in sight while the list scrolls, also for a row dragged onto it from far down, and a folder that the user opens shows from its first row. Show in Model brings the first object it marks to the middle of the list, once.
+- **`Find All` and `Replace All` of Find/Replace in the model show their matches in the folder view** (#307), which opens at the folder of the first, with the rows of all of them marked. A line above the list tells how many there are, and each folder how many lie in it or below it, as the matches may lie in many folders and the folder view shows one at a time; the classic shell's tree selects them all and expands their folders. One match shows its sheet, as `Find` does.
 - **Choosing a result opens its details sheet:** its properties (editable, as the classic shell's properties panel), its relations, and the views it is in, with "Add to current view", "Open view", "Generate View For…", and "Delete from Model" with the impact that the classic shell shows.
 
 ### 2.7 Every function of the classic shell
@@ -248,7 +250,7 @@ The touch shell is complete when every row has its place (the user's requirement
 | View editor: arrangement and the grid | `touch-shell-style` (Align, Order, the grid, the router); Match and Default Size by `touchStyle.test.tsx`; Reset Image Aspect Ratio is the shared arrangement, which `formatting.spec.ts` covers. |
 | View editor: the image of a view | `touch-shell-views` |
 | View editor: the Outline | `touch-shell` (a pinch and a move of the view). |
-| Find/Replace | `touch-shell-tools`; in a view by `touchMenus.test.tsx` and `touchTools.test.tsx`. |
+| Find/Replace | `touch-shell-tools`; Find All by `folderRows.test.tsx`; in a view by `touchMenus.test.tsx` and `touchTools.test.tsx`. |
 | Generate View | `touch-shell-model`, `touch-shell-menus` |
 | Validator | `touch-shell-tools` |
 | Hints | `touch-shell-tools` |

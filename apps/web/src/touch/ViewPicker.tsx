@@ -6,21 +6,19 @@
 // the list reads the next views of either, as many again each time (#183). `New View` creates a view
 // (`NewView.tsx`), and a view's `⋯` shows its sheet, which renames, duplicates, deletes, and edits
 // its properties (`ObjectSheet.tsx`, #174). On a phone it covers the screen; on a wide screen it
-// is a panel. The list of all views is virtual (#280): only the rows in sight, and a few beside
-// them, are in the page, so that thousands of views scroll and filter on a phone.
+// is a panel. The list of all views is virtual (#280, `VirtualRows.tsx`).
 
-import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Dialog, Heading, Input, Modal, ModalOverlay, SearchField } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../icons.tsx';
 import { KeptControls, NotReadAgain } from '../KeptContent.tsx';
-import { useRowKeys } from '../model/rowKeys.ts';
 import { BackLayer } from './BackLayer.tsx';
 import { useModelSearch } from './modelSearch.ts';
 import { recentViews } from './recentViews.ts';
 import { cls } from './classes.ts';
+import { VirtualRows } from './VirtualRows.tsx';
 
 interface ViewItem {
   readonly id: string;
@@ -30,118 +28,6 @@ interface ViewItem {
 
 const VIEWS = { views: true };
 const VIEW_KINDS = ['view'] as const;
-/** The height of a row before it is measured: a target of 44 px and its border. */
-const ROW_HEIGHT = 48;
-const estimateRow = () => ROW_HEIGHT;
-const idOf = (view: ViewItem) => view.id;
-
-/**
- * The rows of all views, as a list of which only the rows in sight of `scroller` and a few beside
- * them are in the page (#280). The list lies below `head`, the recent views and the notes in the
- * same scroller, whose height the virtualiser takes as its margin: it is measured whenever `head`
- * changes size, also as an element in it comes or goes. A row that holds the focus stays in the
- * page while it scrolls out of sight, so that the focus stays on it.
- */
-function AllViewRows({
-  views,
-  scroller,
-  head,
-  label,
-  rowOf,
-}: {
-  views: readonly ViewItem[];
-  scroller: HTMLElement | null;
-  head: HTMLElement | null;
-  label: string;
-  rowOf: (view: ViewItem) => ReactNode;
-}) {
-  const list = useRef<HTMLUListElement>(null);
-  const [margin, setMargin] = useState(0);
-  useLayoutEffect(() => {
-    const element = list.current;
-    if (
-      scroller === null ||
-      head === null ||
-      element === null ||
-      typeof ResizeObserver === 'undefined'
-    ) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(() => {
-      const top =
-        element.getBoundingClientRect().top -
-        scroller.getBoundingClientRect().top -
-        scroller.clientTop +
-        scroller.scrollTop;
-      setMargin((current) => (Math.abs(current - top) < 1 ? current : top));
-    });
-    // A new observation reports the size at once, so the margin is measured now too.
-    observer.observe(head, { box: 'border-box' });
-    return () => {
-      observer.disconnect();
-    };
-  }, [scroller, head]);
-  const places = useMemo(() => new Map(views.map((view, index) => [view.id, index])), [views]);
-  const [focused, setFocused] = useState<string | undefined>(undefined);
-  const rangeExtractor = useCallback(
-    (range: Range) => {
-      const indexes = defaultRangeExtractor(range);
-      const place = focused === undefined ? undefined : places.get(focused);
-      return place === undefined || indexes.includes(place)
-        ? indexes
-        : [...indexes, place].sort((a, b) => a - b);
-    },
-    [focused, places],
-  );
-  const getItemKey = useRowKeys(views, idOf);
-  const virtual = useVirtualizer({
-    count: views.length,
-    getScrollElement: () => scroller,
-    estimateSize: estimateRow,
-    getItemKey,
-    rangeExtractor,
-    overscan: 10,
-    scrollMargin: margin,
-  });
-  return (
-    <ul
-      ref={list}
-      className={cls('rows', 'virtualRows')}
-      aria-label={label}
-      style={{ height: virtual.getTotalSize() }}
-      onFocus={(event) => {
-        const row = event.target.closest('li');
-        setFocused(views[Number(row?.dataset.index)]?.id);
-      }}
-      onBlur={(event) => {
-        if (
-          !(event.relatedTarget instanceof Node) ||
-          !event.currentTarget.contains(event.relatedTarget)
-        ) {
-          setFocused(undefined);
-        }
-      }}
-    >
-      {virtual.getVirtualItems().map((item) => {
-        const view = views[item.index];
-        return view === undefined ? null : (
-          <li
-            key={item.key}
-            data-index={item.index}
-            ref={virtual.measureElement}
-            className={cls('pickRow', 'virtualRow')}
-            // The list's size and the row's place in it, as most of its rows are not in the page.
-            aria-setsize={views.length}
-            aria-posinset={item.index + 1}
-            style={{ transform: `translateY(${String(item.start - margin)}px)` }}
-          >
-            {rowOf(view)}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
 
 export function ViewPicker({
   modelId,
@@ -315,8 +201,8 @@ export function ViewPicker({
                         <p className={cls('muted')}>{t('touch.views.none')}</p>
                       ) : null
                     ) : (
-                      <AllViewRows
-                        views={shown}
+                      <VirtualRows
+                        rows={shown}
                         scroller={scroller}
                         head={head}
                         label={t('touch.views.all')}
