@@ -6,6 +6,10 @@
 // show its key, as Archi's menus show their accelerators. It keeps the entries it opened with until
 // it closes, as Archi fills a menu when it shows (a MenuManager with `setRemoveAllWhenShown`, as in
 // TreeModelView's hookContextMenu), so nothing moves under the pointer while it is open.
+//
+// A menu that asks a question (`asks`), which an edit waits for, takes its turn with the other questions
+// of the page (`useTurnToAsk`, #644): it waits for a modal dialog that asks something too, and steps
+// aside for one that opens later.
 
 import {
   useEffect,
@@ -18,6 +22,7 @@ import { createPortal } from 'react-dom';
 
 import { useBackLayer } from '../shells/backLayers.tsx';
 import styles from './ContextMenu.module.css';
+import { useTurnToAsk } from './turnToAsk.ts';
 
 export interface MenuAction {
   readonly kind: 'action';
@@ -62,6 +67,12 @@ export interface ContextMenuProps {
   readonly onClose: () => void;
   /** Renders an icon before a label. */
   readonly icon?: (type: string) => React.ReactNode;
+  /**
+   * The menu asks what an edit waits for, and the user did not open it: it shows in its turn. The press
+   * that answers another question, which has nothing to do with it, would close it as a press elsewhere
+   * does, and under a dialog it could not be used.
+   */
+  readonly asks?: boolean;
 }
 
 const isChoosable = (entry: MenuEntry): entry is MenuAction | MenuSubmenu =>
@@ -85,8 +96,10 @@ const listAt = (entries: readonly MenuEntry[], above: Path) =>
 
 /** The menu at a place of the window, with its submenus, until it closes. */
 export function ContextMenu({ label, at, onChoose, onClose, icon, ...props }: ContextMenuProps) {
+  const asks = props.asks === true;
+  const { isTurn: shows, over } = useTurnToAsk(asks);
   // In the touch shell, back closes the menu (#220).
-  useBackLayer(true, onClose);
+  useBackLayer(shows, onClose);
   // The entries of the opening. A caller may compute them again while the menu is open, from state
   // that changes meanwhile: the model tree offers Expand once it has read the model's folders. An
   // entry added or removed would move the items under the pointer, and the path, which goes by the
@@ -97,14 +110,23 @@ export function ContextMenu({ label, at, onChoose, onClose, icon, ...props }: Co
   // entry is open when the path goes on after it, and the last entry has the focus and takes the
   // keys. So no list can be left with keys that it does not take.
   const [path, setPath] = useState<Path>(() => [firstOf(entries)]);
+  // What had the focus when the menu showed first, and not what had it in a dialog before that. When that
+  // was nothing, or went meanwhile, with a dialog that the menu lay over, it is what that dialog gave the
+  // focus back to. An entry of the menu itself can stand here for nothing: it goes with the menu.
   const opener = useRef<Element | null>(null);
-  if (opener.current === null && typeof document !== 'undefined') {
-    opener.current = document.activeElement;
+  if (shows && typeof document !== 'undefined') {
+    const { activeElement, body } = document;
+    if (opener.current?.isConnected !== true || opener.current === body) {
+      opener.current = activeElement;
+    }
   }
   const root = useRef<HTMLDivElement>(null);
 
   // A press outside the menu, or the window losing the focus, closes it.
   useEffect(() => {
+    if (!shows) {
+      return;
+    }
     const onPointerDown = (event: PointerEvent) => {
       if (!(event.target instanceof Node) || root.current?.contains(event.target) !== true) {
         onClose();
@@ -121,7 +143,7 @@ export function ContextMenu({ label, at, onChoose, onClose, icon, ...props }: Co
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('resize', onBlur);
     };
-  }, [onClose]);
+  }, [onClose, shows]);
 
   const close = (restoreFocus: boolean) => {
     onClose();
@@ -214,6 +236,9 @@ export function ContextMenu({ label, at, onChoose, onClose, icon, ...props }: Co
     event.preventDefault();
   };
 
+  if (!shows) {
+    return null;
+  }
   return createPortal(
     <div
       ref={root}
@@ -235,9 +260,8 @@ export function ContextMenu({ label, at, onChoose, onClose, icon, ...props }: Co
         {...(icon === undefined ? {} : { icon })}
       />
     </div>,
-    // Inside a modal dialog, the menu goes into the dialog: what lies outside it is inert.
-    (opener.current instanceof Element ? opener.current.closest('dialog[open]') : null) ??
-      document.body,
+    // Inside or over a modal dialog, the menu goes into the dialog: what lies outside it is inert.
+    (asks ? over : opener.current?.closest('dialog[open]')) ?? document.body,
   );
 }
 

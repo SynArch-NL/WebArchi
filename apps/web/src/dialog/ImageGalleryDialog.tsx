@@ -98,7 +98,10 @@ export function ImageGalleryDialog({
       setChosen(id === modelId ? current : null);
     }
   };
+  /** How many images are being deleted: the gallery stays open, and shows them until they are gone. */
+  const [deleting, setDeleting] = useState(0);
   const modal = useModalDialog(onCancel, {
+    waits: deleting > 0,
     onKeyDown(event) {
       if (event.key === 'Enter') {
         const target = event.target instanceof HTMLElement ? event.target : undefined;
@@ -250,9 +253,12 @@ export function ImageGalleryDialog({
             onClick={() => {
               if (selected !== undefined && !selected.used) {
                 setChosen(null);
+                setDeleting((count) => count + 1);
                 void run(t('editing.labels.deleteImage'), {
                   type: 'deleteImage',
                   path: selected.path,
+                }).finally(() => {
+                  setDeleting((count) => count - 1);
                 });
               }
             }}

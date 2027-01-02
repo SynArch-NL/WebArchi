@@ -8,7 +8,7 @@
 // edit that shows it, and an unused image deleted in the gallery.
 
 import { focusManager } from '@tanstack/react-query';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { MAX_IMAGE_BYTES } from '@webarchi/core';
 import { http, HttpResponse } from 'msw';
@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
 import { editsOver } from '../src/api/changesUnderWay.ts';
 import { Notices } from '../src/editing/EditingControls.tsx';
+import { ContextMenu } from '../src/menu/ContextMenu.tsx';
 import { editLostOptions } from '../src/session/session.ts';
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
 import {
@@ -553,6 +554,43 @@ describe('a new image (iteration 15)', () => {
     expect(remove).toHaveProperty('disabled', false);
     fireEvent.click(remove);
     expect(await lastSent(sent)).toEqual({ type: 'deleteImage', path: 'images/unused.png' });
+  });
+
+  it('has the menu of the Magic Connector over the gallery while a Delete waits behind its edit (#644)', async () => {
+    uploads();
+    withOwnImage();
+    const stored = gate();
+    server.use(
+      http.post('*/api/models/:modelId/operations', async () => {
+        await stored.passed;
+        return undefined;
+      }),
+    );
+    await openTab([client], 'Image');
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose an image' }));
+    const gallery = await screen.findByRole('dialog', { name: 'My Images' });
+    render(
+      <ContextMenu
+        label="Magic"
+        at={{ x: 0, y: 0 }}
+        entries={[{ kind: 'action', id: 'one', label: 'One' }]}
+        onChoose={() => undefined}
+        onClose={() => undefined}
+        asks
+      />,
+    );
+    const menu = () => screen.queryByRole('menu', { name: 'Magic' });
+    fireEvent.click(
+      await within(gallery).findByRole('option', { name: 'images/unused.png (not used)' }),
+    );
+    expect(menu()).toBeNull();
+    fireEvent.click(within(gallery).getByRole('button', { name: 'Delete' }));
+    expect(gallery.contains(menu())).toBe(true);
+    expect(menu()).not.toBeNull();
+    stored.open();
+    await waitFor(() => {
+      expect(menu()).toBeNull();
+    });
   });
 
   it('refuses a file above the largest image without reading it, and sends nothing', async () => {

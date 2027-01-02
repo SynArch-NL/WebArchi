@@ -1717,6 +1717,7 @@ function ViewEditor({
           label={t('views.magic.menu')}
           entries={magicMenu.entries}
           at={magicMenu.at}
+          asks
           icon={(type) => <MenuIcon icon={type} />}
           onChoose={(id) => {
             const choice = magicChoiceOf(id);

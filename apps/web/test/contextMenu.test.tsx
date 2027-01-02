@@ -5,9 +5,10 @@
 // separators, submenus by the arrows, Enter to choose, Escape or a press elsewhere to close; and the
 // submenus by the pointer, a press, and the keys in turn, and where they lie (#626).
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ConfirmDialog } from '../src/dialog/ConfirmDialog.tsx';
 import { startI18n } from '../src/i18n/index.ts';
 import { ContextMenu, type MenuEntry } from '../src/menu/ContextMenu.tsx';
 import type { TreeItem } from '../src/model/treeItems.ts';
@@ -191,6 +192,220 @@ describe('the context menu', () => {
     expect(document.activeElement).toBe(item('Two'));
     fireEvent.keyDown(screen.getByRole('menu', { name: 'More' }), { key: 'Enter' });
     expect(onChoose).toHaveBeenCalledWith('two');
+  });
+});
+
+describe('a menu that asks what an edit waits for (#644)', () => {
+  const onChoose = vi.fn();
+  const onClose = vi.fn();
+  const page = (withDialog: boolean, asks: boolean, waits = false) => (
+    <>
+      <button type="button">Opener</button>
+      {withDialog ? (
+        <ConfirmDialog
+          title="Another"
+          question="Another question"
+          waits={waits}
+          onConfirm={() => undefined}
+          onCancel={() => undefined}
+        />
+      ) : null}
+      <ContextMenu
+        label="A menu"
+        entries={ENTRIES}
+        at={{ x: 10, y: 10 }}
+        onChoose={onChoose}
+        onClose={onClose}
+        asks={asks}
+      />
+    </>
+  );
+  /** Renders the page with the focus on the opener, as it is when the menu comes. */
+  const show = (withDialog: boolean, asks = true) => {
+    const view = render(<button type="button">Opener</button>);
+    screen.getByRole('button').focus();
+    view.rerender(page(withDialog, asks));
+    return {
+      dialogOpens: () => {
+        view.rerender(page(true, asks));
+      },
+      dialogGoes: () => {
+        view.rerender(page(false, asks));
+      },
+      dialogWaits: (waits: boolean) => {
+        view.rerender(page(true, asks, waits));
+      },
+    };
+  };
+  const pressDialog = () => {
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Yes' }));
+  };
+  beforeEach(async () => {
+    onChoose.mockClear();
+    onClose.mockClear();
+    // The menu of the test before leaves the line in the next task.
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve);
+        }),
+    );
+  });
+
+  it('steps aside for a dialog that opens, and comes back where it was', () => {
+    const { dialogOpens, dialogGoes } = show(false);
+    fireEvent.keyDown(item('One'), { key: 'ArrowDown' });
+    fireEvent.keyDown(item('More'), { key: 'ArrowRight' });
+    fireEvent.keyDown(item('Two'), { key: 'ArrowDown' });
+    dialogOpens();
+    expect(screen.queryByRole('menu')).toBeNull();
+    // Nothing of what closes an open menu ends its question.
+    pressDialog();
+    fireEvent.blur(window);
+    fireEvent(window, new Event('resize'));
+    dialogGoes();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(item('Three'));
+    fireEvent.keyDown(item('Three'), { key: 'Enter' });
+    expect(onChoose).toHaveBeenCalledWith('three');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Opener' }));
+  });
+
+  it('waits for a dialog that is open, and closes as any menu after it', () => {
+    const { dialogGoes } = show(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+    pressDialog();
+    dialogGoes();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(item('One'));
+    // In the page, and not in the dialog that had the focus when the menu came.
+    expect(screen.getByRole('menu').closest('dialog')).toBeNull();
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Opener' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('lies over a dialog that waits for its edit, until that asks something again', () => {
+    const { dialogWaits, dialogGoes } = show(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+    dialogWaits(true);
+    // Outside the dialog it would be inert.
+    expect(screen.getByRole('menu').closest('dialog')).toBe(screen.getByRole('dialog'));
+    expect(document.activeElement).toBe(item('One'));
+    fireEvent.keyDown(item('One'), { key: 'ArrowDown' });
+    dialogWaits(false);
+    expect(screen.queryByRole('menu')).toBeNull();
+    dialogWaits(true);
+    expect(document.activeElement).toBe(item('More'));
+    // The edit of the dialog can also be stored before the menu is answered.
+    dialogGoes();
+    expect(screen.getByRole('menu').closest('dialog')).toBeNull();
+    expect(document.activeElement).toBe(item('More'));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(item('More'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Opener' }));
+  });
+
+  /** The page with a dialog, and one over it. */
+  const withTwo = (firstWaits: boolean, second: 'asks' | 'waits' | undefined) => (
+    <>
+      {page(true, true, firstWaits)}
+      {second === undefined ? null : (
+        <ConfirmDialog
+          title="A question over it"
+          question="Another question"
+          waits={second === 'waits'}
+          onConfirm={() => undefined}
+          onCancel={() => undefined}
+        />
+      )}
+    </>
+  );
+
+  it('lies over a dialog that waits, also when that lies over one that asks', () => {
+    // As the gallery of images that the Specializations Manager opens, while its Delete is under way.
+    const view = render(withTwo(false, undefined));
+    expect(screen.queryByRole('menu')).toBeNull();
+    view.rerender(withTwo(false, 'waits'));
+    expect(screen.getByRole('menu').closest('dialog')).toBe(
+      screen.getByRole('dialog', { name: 'A question over it' }),
+    );
+    view.rerender(withTwo(false, 'asks'));
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('steps aside for a dialog that asks over one that waits', () => {
+    const view = render(withTwo(true, undefined));
+    expect(screen.getByRole('menu').closest('dialog')).toBe(screen.getByRole('dialog'));
+    view.rerender(withTwo(true, 'asks'));
+    expect(screen.queryByRole('menu')).toBeNull();
+    view.rerender(withTwo(true, undefined));
+    expect(screen.getByRole('menu').closest('dialog')).toBe(screen.getByRole('dialog'));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('gives the focus back to what the dialog that it lay over gave it to, when nothing had it at first', () => {
+    const view = render(<button type="button">Opener</button>);
+    screen.getByRole('button').focus();
+    view.rerender(
+      <>
+        <button type="button">Opener</button>
+        <ConfirmDialog
+          title="Another"
+          question="Another question"
+          waits
+          onConfirm={() => undefined}
+          onCancel={() => undefined}
+        />
+      </>,
+    );
+    // A browser takes the focus from a button that is disabled as it is pressed, such as Import.
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    view.rerender(page(true, true, true));
+    expect(document.activeElement).toBe(item('One'));
+    view.rerender(page(false, true));
+    expect(document.activeElement).toBe(item('One'));
+    fireEvent.keyDown(item('One'), { key: 'Escape' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Opener' }));
+  });
+
+  it('waits for the menu that the user has open, and comes after the press that ends that one', async () => {
+    const beside = (isOpen: boolean) => (
+      <>
+        {isOpen ? (
+          <ContextMenu
+            label="The user's"
+            entries={ENTRIES}
+            at={{ x: 10, y: 10 }}
+            onChoose={() => undefined}
+            onClose={() => undefined}
+          />
+        ) : null}
+        {page(false, true)}
+      </>
+    );
+    const view = render(beside(true));
+    expect(screen.getAllByRole('menu').map((menu) => menu.getAttribute('aria-label'))).toEqual([
+      "The user's",
+    ]);
+    fireEvent.pointerDown(item('One'));
+    expect(onClose).not.toHaveBeenCalled();
+    view.rerender(beside(false));
+    // The focus that the press gives would be taken from a menu that opens before it.
+    expect(screen.queryByRole('menu')).toBeNull();
+    screen.getByRole('button', { name: 'Opener' }).focus();
+    expect((await screen.findByRole('menu')).getAttribute('aria-label')).toBe('A menu');
+    expect(document.activeElement).toBe(item('One'));
+  });
+
+  it('is not one that the user opened, which a press in a dialog closes', () => {
+    const { dialogOpens } = show(false, false);
+    dialogOpens();
+    expect(screen.queryByRole('menu')).not.toBeNull();
+    pressDialog();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

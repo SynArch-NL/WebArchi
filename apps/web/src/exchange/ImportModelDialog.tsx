@@ -131,6 +131,7 @@ export function ImportModelDialog({
       confirmLabel={t('exchange.importModel.import')}
       cancelLabel={t('exchange.importModel.cancel')}
       confirmDisabled={file === undefined || importing}
+      waits={importing}
       onConfirm={() => {
         if (file !== undefined) {
           void start(file);
