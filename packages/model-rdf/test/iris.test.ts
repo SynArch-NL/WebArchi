@@ -13,6 +13,7 @@ import {
   classMapping,
   decodeIriSegment,
   encodeIriSegment,
+  featureIri,
   imageIri,
   isIriOfKind,
   isModelId,
@@ -23,6 +24,7 @@ import {
   modelOfImage,
   modelToTriples,
   ownedIri,
+  ownerOfFeature,
   ownersOf,
   propertyIri,
   refOf,
@@ -110,6 +112,10 @@ describe('the IRIs of owned objects and images', () => {
       createObject('Property', { key: 'a', value: '1' }),
       createObject('Property', { key: 'b', value: '2' }),
     ],
+    features: [
+      createObject('Feature', { name: 'a', value: '1' }),
+      createObject('Feature', { name: 'b', value: '2' }),
+    ],
   };
   const triples = modelToTriples(model, {
     baseIri: BASE,
@@ -124,6 +130,8 @@ describe('the IRIs of owned objects and images', () => {
     expect(subjects).toContain(ownedIri(metadataIri(M), 'entry', 0));
     expect(subjects).toContain(propertyIri(M, 0));
     expect(subjects).toContain(propertyIri(M, 1));
+    expect(subjects).toContain(featureIri(M, 0));
+    expect(subjects).toContain(featureIri(M, 1));
     expect(subjects).toContain(imageIri(M, 'images/a b.png'));
   });
 
@@ -131,6 +139,26 @@ describe('the IRIs of owned objects and images', () => {
     expect(isPropertyOf(propertyIri(M, 1), M)).toBe(true);
     expect(isPropertyOf(ownedIri(metadataIri(M), 'entry', 0), M)).toBe(false);
     expect(isPropertyOf(propertyIri(resourceIri(M, 'concept', 'a'), 0), M)).toBe(false);
+  });
+
+  it('give the object of a feature, and nothing for another IRI (issue #645)', () => {
+    const line = resourceIri(M, 'component', 'line');
+    expect(ownerOfFeature(featureIri(line, 12))).toBe(line);
+    expect(ownerOfFeature(featureIri(M, 0))).toBe(M);
+    // Also those of a model and an object whose ID is the name of the list.
+    const named = modelIri(BASE, 'feature');
+    expect(ownerOfFeature(featureIri(named, 0))).toBe(named);
+    for (const iri of [
+      M,
+      line,
+      propertyIri(line, 0),
+      resourceIri(M, 'component', 'feature'),
+      propertyIri(resourceIri(M, 'component', 'feature'), 0),
+      metadataIri(named),
+      ownedIri(metadataIri(named), 'entry', 0),
+    ]) {
+      expect(ownerOfFeature(iri), iri).toBeUndefined();
+    }
   });
 
   it('give the model of an image, and nothing for another IRI', () => {

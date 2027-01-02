@@ -144,8 +144,9 @@ export function appearanceDefaultsProblem(defaults: AppearanceDefaults): string 
  * The features of a model with its appearance defaults: those at Archi's defaults leave the model,
  * the others replace their feature, once each; the model's other features stay as they are. One that
  * has none yet comes among the others in a fixed order, or at the end without another. So the same
- * defaults again change nothing, and an Undo of one that left gives the model the version that it
- * had, for the Undo before that (#570). Colours are written in lower case.
+ * defaults again change nothing, and the Undo of one that left puts it among the others again, which
+ * need not be the place that it had (#570). That the model has its earlier version then does not
+ * depend on the place (#645). Colours are written in lower case.
  */
 export function withAppearanceDefaults<
   Feature extends { readonly name: string; readonly value: string },

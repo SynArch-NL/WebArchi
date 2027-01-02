@@ -8,13 +8,20 @@
  * The hash is over the content of the triples, not their IDs, so an operation knows the new version
  * from what it wrote, and an object whose content returns to an earlier state gets its earlier
  * version: no edit of it can be lost.
+ *
+ * The order of an object's features is no part of its content: they are found by their names, and a
+ * value that is set back to its default leaves the list, so that its Undo adds it at the end, as
+ * Archi does (`FeaturesEList.putString`). A version takes them in the order of their names
+ * (issue #645).
  */
 
 import { createHash } from 'node:crypto';
 
 import { RDF_CLASSES, RDF_TERMS } from '@webarchi/core';
 import {
+  featureIri,
   isOwnedBy,
+  ownerOfFeature,
   ownersOf,
   storedObject,
   type RdfObject,
@@ -23,6 +30,7 @@ import {
 } from '@webarchi/model-rdf';
 
 import type { StoredTriple } from '../healthydata/client.ts';
+import { predicateOf } from './mapping.ts';
 
 /** The classes of the mapping: those of the objects, the model, and the images. */
 const MAPPED_CLASSES: ReadonlySet<string> = new Set([
@@ -30,6 +38,8 @@ const MAPPED_CLASSES: ReadonlySet<string> = new Set([
   RDF_TERMS.modelClass,
   RDF_TERMS.imageClass,
 ]);
+
+const FEATURE_NAME = predicateOf('Feature.name');
 
 /** The object of a stored triple outside the mapping that its caller reads too, by its raw value. */
 export type ExtraObject = (predicate: string, raw: string) => RdfObject | undefined;
@@ -93,25 +103,78 @@ function versionKey(triple: RdfTriple): string {
   ]);
 }
 
-function versionOfKeys(keys: string[]): string {
-  keys.sort();
+/** A feature of an object by its triples, with what its place among the others follows from. */
+interface StoredFeature {
+  readonly triples: RdfTriple[];
+  name: string;
+  position: number;
+}
+
+/**
+ * The triples with the features of each object numbered in the order of their names, in their IRIs
+ * and their places, whatever their order as stored. Features of one name, which a file can hold,
+ * keep their order among themselves, as the first of them is the one that counts. So features that
+ * stand in this order already, such as a single one, are left as they are, and their object has the
+ * hash of its triples as stored.
+ */
+function withFeaturesByName(triples: Iterable<RdfTriple>): RdfTriple[] {
+  const result: RdfTriple[] = [];
+  const features = new Map<string, Map<string, StoredFeature>>();
+  for (const triple of triples) {
+    const { subject, predicate, object } = triple;
+    const owner = ownerOfFeature(subject);
+    if (owner === undefined) {
+      result.push(triple);
+      continue;
+    }
+    const own = features.get(owner) ?? new Map<string, StoredFeature>();
+    features.set(owner, own);
+    const feature = own.get(subject) ?? { triples: [], name: '', position: 0 };
+    own.set(subject, feature);
+    feature.triples.push(triple);
+    if (predicate === FEATURE_NAME) {
+      feature.name = object.value;
+    } else if (predicate === RDF_TERMS.position) {
+      feature.position = Number(object.value);
+    }
+  }
+  for (const [owner, own] of features) {
+    const byName = [...own.values()].sort((a, b) =>
+      a.name === b.name ? a.position - b.position : a.name < b.name ? -1 : 1,
+    );
+    for (const [index, feature] of byName.entries()) {
+      const subject = featureIri(owner, index);
+      for (const { predicate, object } of feature.triples) {
+        result.push({
+          subject,
+          predicate,
+          object: predicate === RDF_TERMS.position ? { ...object, value: String(index) } : object,
+        });
+      }
+    }
+  }
+  return result;
+}
+
+function versionOf(triples: Iterable<RdfTriple>): string {
+  const keys = withFeaturesByName(triples).map(versionKey).sort();
   return createHash('sha256').update(keys.join('\n')).digest('hex').slice(0, 32);
 }
 
 /** The version of the whole content of a model: a hash of all triples of its mapping. */
 export function contentVersion(triples: Iterable<RdfTriple>): string {
-  return versionOfKeys(Array.from(triples, versionKey));
+  return versionOf(triples);
 }
 
 /** The version of the object `owner` from triples that hold at least all of its own. */
 export function objectVersion(owner: string, triples: Iterable<RdfTriple>): string {
-  const keys: string[] = [];
+  const own: RdfTriple[] = [];
   for (const triple of triples) {
     if (belongsTo(owner, triple.subject)) {
-      keys.push(versionKey(triple));
+      own.push(triple);
     }
   }
-  return versionOfKeys(keys);
+  return versionOf(own);
 }
 
 /**
@@ -124,21 +187,16 @@ export function objectVersions(
   owners: Iterable<string>,
   triples: Iterable<RdfTriple>,
 ): Map<string, string> {
-  const keys = new Map<string, string[]>();
+  const own = new Map<string, RdfTriple[]>();
   for (const owner of owners) {
-    keys.set(owner, []);
+    own.set(owner, []);
   }
   for (const triple of triples) {
-    let key: string | undefined;
     for (const owner of ownersOf(triple.subject)) {
-      const list = keys.get(owner);
-      if (list !== undefined) {
-        key ??= versionKey(triple);
-        list.push(key);
-      }
+      own.get(owner)?.push(triple);
     }
   }
-  return new Map([...keys].map(([owner, list]) => [owner, versionOfKeys(list)]));
+  return new Map([...own].map(([owner, list]) => [owner, versionOf(list)]));
 }
 
 /** The version of each of the objects `owners` from stored triples, as a read model answers it. */

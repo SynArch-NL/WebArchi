@@ -1,16 +1,30 @@
 // The undo of operations as a property (ADR-0014; issue #325): any sequence of operations, undone
-// by their inverses in reverse order, leaves the stored model as it was. The sequences are drawn
-// from the operations of the model tree and of the views, over a small model
-// (`rules-model.ts`), so that many sequences run within seconds. The model holds a junction that
-// breaks a relationship rule, as an imported model can, and the inverse of turning its
-// relationship round puts back what was stored (issue #386).
+// by their inverses in reverse order, leaves the stored model as it was, and each inverse gives
+// every object the version from before its operation (issue #645). The sequences are drawn from the
+// operations of the model tree and of the views, over a small model (`rules-model.ts`), so that
+// many sequences run within seconds. The model holds a junction that breaks a relationship rule, as
+// an imported model can, and the inverse of turning its relationship round puts back what was
+// stored (issue #386).
+//
+// The features of an object are compared by their names, as the order of their list is the one
+// thing that an inverse does not put back: a value at its default has no feature, and comes back at
+// the end of the list, as in Archi.
 //
 // An operation that a rule refuses (an object that an earlier one deleted, a place that is taken)
 // changes nothing and is no part of the sequence. A run in which everything is refused shows
 // nothing, so the test counts what was accepted per operation type: every type that the
 // sequences draw must have been accepted, and most operations must have been.
 
-import { RDF_TERMS } from '@webarchi/core';
+import {
+  DEFAULT_APPEARANCE_DEFAULTS,
+  DEFAULT_ARM_SETTINGS,
+  RDF_TERMS,
+  createObject,
+  visitModel,
+  type ArchimateModel,
+  type Feature,
+} from '@webarchi/core';
+import { ownerOfFeature } from '@webarchi/model-rdf';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -22,10 +36,36 @@ import type {
   ObjectTarget,
 } from '../src/models/operations-contract.ts';
 import type { MemoryHealthyData } from '@webarchi/healthydata-client/testing';
-import { operate, operationsApp, versionOf } from './operations-app.ts';
+import { predicateOf } from '../src/models/mapping.ts';
+import { operate, operationsApp, versionOf, versionsOfEveryObject } from './operations-app.ts';
 import { rulesModel, topFolderId } from './rules-model.ts';
 
-const model = rulesModel();
+/** The figures in the view that show an element, which have the formats stored as features. */
+const FIGURES = ['in-group-0', 'in-group-1'];
+
+const features = (...pairs: (readonly [string, string])[]) =>
+  pairs.map(([name, value]) => createObject('Feature', { name, value }));
+
+/** The model with features in an order that no edit gives them, as an imported model can have. */
+const model: ArchimateModel = {
+  ...rulesModel(),
+  features: features(
+    ['arm.useNestedConnections', 'false'],
+    ['appearance.figure.Goal', '1'],
+    ['imported', 'kept'],
+    ['appearance.elementLineColour', '#112233'],
+  ),
+};
+visitModel(model, (object) => {
+  const figure = object as { readonly id?: string; features?: Feature[] };
+  if (FIGURES.includes(figure.id ?? '')) {
+    figure.features = features(
+      ['lineAlpha', '100'],
+      ['labelExpression', '${name}'],
+      ['gradient', '1'],
+    );
+  }
+});
 
 const concept = (id: string): ObjectTarget => ({ kind: 'concept', id });
 const view = (id: string): ObjectTarget => ({ kind: 'view', id });
@@ -51,15 +91,31 @@ const LAST_CHANGE: readonly string[] = [
   RDF_TERMS.lastChangedAt,
   RDF_TERMS.lastOperation,
 ];
+const FEATURE_NAME = predicateOf('Feature.name');
 
-/** The stored triples of the mapping, without their IDs and the model's last change. */
+/**
+ * The stored triples of the mapping, without their IDs and the model's last change, and with each
+ * feature by its name in place of its place in the list.
+ */
 function stateOf(healthyData: MemoryHealthyData): string[] {
-  return healthyData
-    .stored()
-    .filter(({ triple }) => !LAST_CHANGE.includes(triple.predicate))
+  const stored = healthyData.stored();
+  const features = new Map(
+    stored.flatMap(({ triple: { subject, predicate, object } }) => {
+      const owner = ownerOfFeature(subject);
+      return owner === undefined || predicate !== FEATURE_NAME
+        ? []
+        : [[subject, `${owner} feature ${object.value}`] as const];
+    }),
+  );
+  return stored
+    .filter(
+      ({ triple }) =>
+        !LAST_CHANGE.includes(triple.predicate) &&
+        !(features.has(triple.subject) && triple.predicate === RDF_TERMS.position),
+    )
     .map(({ triple }) =>
       JSON.stringify([
-        triple.subject,
+        features.get(triple.subject) ?? triple.subject,
         triple.predicate,
         triple.object.termType,
         triple.object.value,
@@ -320,7 +376,7 @@ const setContent = on(aNote, text, (target, content, version) => ({
   content,
   expected: version,
 }));
-const setFormat = on(
+const setFillColour = on(
   anObject,
   fc.constantFrom('#ff0000', '#00ff00', '#c0c0c0'),
   (target, fillColor, version) => ({
@@ -330,6 +386,55 @@ const setFormat = on(
     expected: version,
   }),
 );
+// The formats that are stored as features, at their default (the first of each) and not.
+const setFeatureFormat = on(
+  fc.constantFrom(...FIGURES).map(component),
+  fc.oneof(
+    fc.record({ lineAlpha: fc.constantFrom(255, 100) }),
+    fc.record({ iconColor: fc.constantFrom(null, '#ff0000') }),
+    fc.record({ gradient: fc.constantFrom(-1, 1) }),
+    fc.record({ deriveElementLineColor: fc.boolean() }),
+  ),
+  (target, formats, version) => ({ type: 'setFormat', target, formats, expected: version }),
+);
+const setFormat = fc.oneof(setFillColour, { arbitrary: setFeatureFormat, weight: 3 });
+const setLabelExpression = on(
+  fc.constantFrom(...FIGURES).map(component),
+  fc.constantFrom('', '${name}'),
+  (target, expression, version) => ({
+    type: 'setLabelExpression',
+    target,
+    expression,
+    expected: version,
+  }),
+);
+// The values of the model that are stored as its features, each part at its default or not.
+const setArmSettings = fc
+  .tuple(fc.boolean(), fc.boolean(), fc.boolean())
+  .map(([nested, moving, types]): Step => async (app) => ({
+    type: 'setArmSettings',
+    settings: {
+      ...DEFAULT_ARM_SETTINGS,
+      useNestedConnections: nested,
+      createRelationWhenMovingElement: moving,
+      newRelationsTypes: types ? [...DEFAULT_ARM_SETTINGS.newRelationsTypes] : [],
+      newReverseRelationsTypes: [...DEFAULT_ARM_SETTINGS.newReverseRelationsTypes],
+      hiddenRelationsTypes: [...DEFAULT_ARM_SETTINGS.hiddenRelationsTypes],
+    },
+    expected: await modelVersion(app),
+  }));
+const setAppearanceDefaults = fc
+  .tuple(fc.boolean(), fc.boolean(), fc.boolean())
+  .map(([fill, line, figure]): Step => async (app) => ({
+    type: 'setAppearanceDefaults',
+    defaults: {
+      ...DEFAULT_APPEARANCE_DEFAULTS,
+      fillColours: fill ? { BusinessActor: '#abcdef' } : {},
+      elementLineColour: line ? '#112233' : null,
+      figures: figure ? { Goal: 1 as const } : {},
+    },
+    expected: await modelVersion(app),
+  }));
 const reconnect = on(
   aConnection,
   fc.tuple(fc.constantFrom('source' as const, 'target' as const), fc.constantFrom(...NOTES)),
@@ -380,6 +485,9 @@ const STEPS = {
   setConnectionRouter,
   setContent,
   setFormat,
+  setLabelExpression,
+  setArmSettings,
+  setAppearanceDefaults,
   reconnect,
   compound,
 } satisfies Partial<Record<Operation['type'], fc.Arbitrary<Step>>>;
@@ -409,15 +517,21 @@ describe('the operations of the model and its views, and their inverses', () => 
         const used = shared;
         shared = undefined;
         const before = stateOf(healthyData);
-        const inverses: Operation[] = [];
+        const versions = () =>
+          new Map(
+            [...versionsOfEveryObject(healthyData)].map(([key, { version }]) => [key, version]),
+          );
+        /** The inverses, the last one first, each with the versions from before its operation. */
+        const inverses: (readonly [Operation, ReadonlyMap<string, string>])[] = [];
         const outcomes: (readonly [string, boolean])[] = [];
         let inverted = 0;
         for (const [index, step] of sequence.entries()) {
           const operation = await step(app, index);
+          const earlier = versions();
           const response = await operate(app, operation);
           if (response.statusCode === 200) {
             const result = response.json<OperationResult>();
-            inverses.unshift(result.inverse);
+            inverses.unshift([result.inverse, earlier]);
             outcomes.push([operation.type, true]);
             unchanged += result.changed ? 0 : 1;
             if (
@@ -435,12 +549,13 @@ describe('the operations of the model and its views, and their inverses', () => 
             outcomes.push([operation.type, false]);
           }
         }
-        for (const inverse of inverses) {
+        for (const [inverse, earlier] of inverses) {
           const response = await operate(app, inverse);
           expect(
             response.statusCode,
             `${JSON.stringify(inverse)} answered ${JSON.stringify(response.json())}`,
           ).toBe(200);
+          expect(versions(), `after ${JSON.stringify(inverse)}`).toEqual(earlier);
           inverseTypes.add(inverse.type);
         }
         // The triples that differ, so that a failure names them.
@@ -463,7 +578,7 @@ describe('the operations of the model and its views, and their inverses', () => 
 
     // What the run showed: every type was accepted, and most operations were.
     const types = Object.keys(STEPS);
-    expect(types).toHaveLength(28);
+    expect(types).toHaveLength(31);
     expect(types.filter((type) => (accepted.get(type) ?? 0) === 0)).toEqual([]);
     const total = (counts: Map<string, number>) =>
       [...counts.values()].reduce((sum, value) => sum + value, 0);

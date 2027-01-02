@@ -196,6 +196,21 @@ export function isPropertyOf(iri: string, owner: string): boolean {
   return iri.startsWith(`${owner}/property/`);
 }
 
+/** The IRI of the feature at an index of an object's features: `<owner IRI>/feature/<index>`. */
+export function featureIri(owner: string, index: number): string {
+  return ownedIri(owner, 'feature', index);
+}
+
+/** The IRI of the object whose feature an IRI is ({@link featureIri}); `undefined` for another. */
+export function ownerOfFeature(iri: string): string | undefined {
+  const slash = iri.lastIndexOf('/');
+  const list = '/feature';
+  // A model may have the ID `feature`, so the segment before the last alone does not tell.
+  return iri.endsWith(list, slash) && /^\d+$/.test(iri.slice(slash + 1))
+    ? iri.slice(0, slash - list.length)
+    : undefined;
+}
+
 /** The IRI of the model that holds an image, from the image's IRI; `undefined` for another IRI. */
 export function modelOfImage(iri: string): string | undefined {
   const at = iri.lastIndexOf('/image/');
