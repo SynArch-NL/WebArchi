@@ -15,7 +15,7 @@ Closes #697.
 
 Which test failed depends on where those 5 s ended. In the failed run of CI they ended in the test named above, and its log has no read of the folder that was answered 404, where a run that passes has three. "shows what changed meanwhile also when an own edit is answered before the model" (#596) failed by the same cause in a run for this issue. It is likely that the two failures of issue #646 had this cause too: that issue held them for a tree that drew its answer late.
 
-A user cannot meet it: a browser tells an `EventSource` once that it is closed for good, and nothing after that. So the app sets one timer for each stream, and its end clears it. `apps/web/test/modelEvents.test.ts` holds that no stream opens after the end.
+A user cannot meet it: a browser tells an `EventSource` once that it is closed for good, and nothing after that. So the app sets one timer for each stream, and its end clears it. `apps/web/test/liveUpdates.test.tsx` holds that no stream opens after the end.
 
 ## Changes
 
