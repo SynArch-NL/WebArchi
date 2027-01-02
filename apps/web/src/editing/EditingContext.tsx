@@ -48,6 +48,7 @@ import {
   addsObjects,
   changesOneOf,
   CommandStack,
+  connectionsChangedBy,
   DroppedEdit,
   EVERYTHING_READ,
   historyKeeps,
@@ -117,7 +118,7 @@ import {
 } from './historySteps.ts';
 import { knownChangeOf } from './knownChange.ts';
 import { ModelEdits } from './modelEdits.ts';
-import { opensModel, openEditing } from './openEditing.ts';
+import { lastEditsOf, opensModel, openEditing } from './openEditing.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 import { OwnTexts } from './ownTexts.ts';
 import { staleTogether, staleViews, type Stale } from './staleReads.ts';
@@ -413,6 +414,10 @@ const ACCESS_READ: ReadsChanged = {
   ownViewOnly: false,
   confirmsGesture: false,
 };
+
+/** The types of an operation's parts, as a model's event stream names them. */
+const partTypes = (operation: Operation): readonly string[] =>
+  operation.type === 'compound' ? operation.operations.map(({ type }) => type) : [operation.type];
 
 /** A count of zero for every kind of read. */
 const noStale = (): Record<ReadKind, number> =>
@@ -720,7 +725,7 @@ export function EditingProvider({
   /** What the view of each edit shows of it at once (#448), for the Undos and Redos of it too (#566). */
   const [shownEdits] = useState(() => new ShownEdits());
   /** What came into the containers of the open views, by whatever way, or left them (#506, #585). */
-  const [objects] = useState(() => new AddedObjects());
+  const [objects] = useState(() => new AddedObjects(lastEditsOf(client, modelId)));
   /** The last change of which everything is read, or asked for (#586). */
   const [known] = useState(() => knownChangeOf(client, modelId));
   /**
@@ -980,19 +985,7 @@ export function EditingProvider({
     };
     const begin = () => {
       ended = false;
-      closes = opensModel(client, modelId, {
-        objectsChanged: () => {
-          objects.changed();
-        },
-        changed: (reads) => {
-          modelEdits.answered(nextEventSequence());
-          elsewhere(reads);
-        },
-        reread: () => {
-          modelEdits.answered(nextEventSequence());
-          reread();
-        },
-      });
+      closes = opensModel(client, modelId, { changed: elsewhere, reread });
       tryFlush();
     };
     /** Drops the edits of a group that wait in the stack, for its owner to count (`takeDropped`). */
@@ -1005,7 +998,7 @@ export function EditingProvider({
     /** The Undos and Redos handed over, for the reads of every open view. */
     const stepsMade = new EditsMade(nextEventSequence);
     const viewReads = () => new ViewReads(nextEventSequence, stepsMade);
-    const modelEdits = new ModelEdits(() => editAskedIn(session));
+    const modelEdits = new ModelEdits(() => editAskedIn(session), lastEditsOf(client, modelId));
     /** The Undos and Redos, as the open views follow them (#566). */
     const steps = new HistorySteps(dropWaiting, stepsMade);
     /** An Undo or a Redo of what `entry` tells has its place in the line, until the answer is called. */
@@ -1080,11 +1073,17 @@ export function EditingProvider({
         }
       };
     };
-    /** An edit may have changed the children of the containers, in the views of the model open now too. */
-    const objectsChanged = () => {
-      objects.changed();
-      atHand()?.objectsChanged();
-    };
+    /**
+     * Whether the children of the containers as the views show them may be others until they are read again:
+     * after an edit that adds objects, and after every Undo and Redo, whatever it did (#585). After the end
+     * they show nothing of the edit at once, so it counts as another tab's does (`mayBringObjects`), and so
+     * do the connections that it moved (#423).
+     */
+    const changesChildren = (sent: Operation, step: Step) =>
+      step !== 'run' ||
+      (ended
+        ? mayBringObjects(partTypes(sent)) || connectionsChangedBy(sent).length > 0
+        : addsObjects(sent));
     const execute: Executor<Operation, OperationResult, Operation | EditInTurn> = async (
       operation,
       step,
@@ -1107,9 +1106,6 @@ export function EditingProvider({
       if (sessionNow() !== session) {
         throw new DroppedEdit(step);
       }
-      // The children of the containers as the views show them may be others until they are read again:
-      // after an edit that adds objects, and after every Undo and Redo, whatever it did (#585).
-      const others = step !== 'run' || addsObjects(sent);
       const shownStep = step === 'run' ? undefined : steps.underWay();
       /** What gives the texts of the operation: a step gives others than its edit did. */
       const gives = shownStep ?? edit;
@@ -1131,8 +1127,8 @@ export function EditingProvider({
           shownStep?.end(result.changed ? 'stored' : 'unchanged', answeredAt);
         }
         if (result.changed) {
-          if (others) {
-            objectsChanged();
+          if (changesChildren(sent, step)) {
+            objects.changed();
           }
           takeLastChange(result.lastChange);
           known.own(result.lastChange, stream);
@@ -1164,8 +1160,8 @@ export function EditingProvider({
         own.forget(
           step !== 'run' && outcomeUnknown(error) ? expectations(sent) : conflictsOf(error, sent),
         );
-        if (others && outcomeUnknown(error)) {
-          objectsChanged();
+        if (outcomeUnknown(error) && changesChildren(sent, step)) {
+          objects.changed();
         }
         if (rereadsAfter(error)) {
           reread();

@@ -14,7 +14,7 @@ Looked up in both shells. They share one editing, above the shell (ADR-0020), so
 
 - **The model tree of the classic shell** reads its folders itself and follows the stale counts. It is read again now.
 - **The folders of the touch shell** (`Browse.tsx`), its search, its sheets, and its views follow the query cache, so they were read again since #583. They wait now while a gesture is under way, which they did not.
-- **A gesture that depends on every child of a container** (Order ▸, Delete from View (keep children), a nesting, a drop) asks the editing whether an object came (`childrenMayDiffer`). It counts one that an edit of the closed workbench brought now, from the answer on.
+- **A gesture that depends on every child of a container** (Order ▸, Delete from View (keep children), a nesting, a drop) asks the editing whether an object came (`childrenMayDiffer`). It counts a new object that an edit of the closed workbench brought now, from the answer on; one that was nested counts since the review (`commit-summary-423-review-fixes.md`).
 - **A view that opens** asks the editing when the last edit was answered (`ModelEdits`). One that opens before the read waits for it now.
 - **A field of the Properties and of the details sheet** that keeps a text that was refused gives way once something is read again (the revision of the editing). It does so now too.
 
@@ -25,7 +25,7 @@ The names that the user's own edits gave (`OwnTexts`) and the last change that i
 - `apps/web/src/editing/openEditing.ts` (new): which editing has a model open now, by the query client and the model, and what it hears from one that has ended.
 - `apps/web/src/editing/EditingContext.tsx`: an editing says that it has the model open from its beginning to its end. One that ended hands over what its edits changed after their last answer, a refusal or a lost answer that has everything read again, and at each answer that objects may have come. The open one reads it as another tab's change: once, when its own edits and gestures leave the reads free.
 - `apps/web/src/editing/staleReads.ts` (new): what is stale and how two such sets go together, which three places need now. It was written out in two of them.
-- ADR-0014 has the rule with what was not chosen, and lost two known limitations that named this issue. `docs/testing.md` names the tests.
+- ADR-0014 has the rule with what was not chosen. Its two known limitations that named this issue now say what is left of them: an edit of the closed model is not known until it is answered. It has a third one in the new bullet: what such an edit changed may be read twice. `docs/testing.md` names the tests.
 
 No Archi source was ported. Archi's edits are made at once, and its command stack goes with the model as that is closed (`EditorModelManager.closeModel`).
 

@@ -14,9 +14,12 @@
 //
 // Which view the objects are in is not told: an operation names their container, and an event of the
 // model's stream only the types of its parts. So they count for every open view, which costs such a
-// gesture in another view one read more until that view has read itself again.
+// gesture in another view one read more until that view has read itself again. An edit that was made before
+// the model was closed and opened again counts here too, also a nesting or a connection (#423): no view
+// shows it at once any more.
 
 import { nextEventSequence } from '../api/queries.ts';
+import { noEdits, type LastEdits } from './openEditing.ts';
 
 export class AddedObjects {
   /**
@@ -25,8 +28,12 @@ export class AddedObjects {
    * while it still reads, as a paste that waits for its copy does.
    */
   private readonly line = new Map<object, boolean>();
-  /** When the children of a container changed last, or may have, in the order of events. */
-  private lastAt = Number.NEGATIVE_INFINITY;
+  /** When the children of a container changed last, or may have, which the editings of the model share. */
+  private readonly last: Pick<LastEdits, 'childrenAt'>;
+
+  constructor(last: Pick<LastEdits, 'childrenAt'> = noEdits()) {
+    this.last = last;
+  }
 
   /** An edit or a step has its place in the line (`Placed`), or it is known now that it counts. */
   placed(asked: object, counts: boolean): void {
@@ -40,7 +47,7 @@ export class AddedObjects {
 
   /** The children of a container changed, or may have; told before the reads that follow begin. */
   changed(): void {
-    this.lastAt = nextEventSequence();
+    this.last.childrenAt = nextEventSequence();
   }
 
   /**
@@ -53,7 +60,7 @@ export class AddedObjects {
     const at = line.findIndex(([each]) => each === asked);
     return (
       line.slice(0, at < 0 ? undefined : at).some(([, counts]) => counts) ||
-      this.lastAt > (began ?? Number.NEGATIVE_INFINITY)
+      this.last.childrenAt > (began ?? Number.NEGATIVE_INFINITY)
     );
   }
 }

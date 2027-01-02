@@ -3,13 +3,14 @@
 // A model that is closed and opened again while the edits made in it are under way or wait (#423). The
 // editing that is open then did not ask for them, but it hears of each as the closed one is answered: what
 // either shell shows, the folders that the model tree reads itself among it, is read once after the last
-// answer and not while a gesture is under way, and a gesture on a view counts the objects that came. It
-// tells of nothing, and has nothing to undo. What nobody shows is only marked (`editing.test.tsx`).
+// answer and not while a gesture is under way, and a gesture on a view counts what came. It tells of
+// nothing, and has nothing to undo. So it is for what was answered before the model was closed and not read
+// yet. What nobody shows is only marked (`editing.test.tsx`).
 
 import type { QueryClient } from '@tanstack/react-query';
 import { useQuery } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import type { Operation } from '@webarchi/app-api-client';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { LastChange, Operation } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { Fragment, useState, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -37,20 +38,24 @@ import {
   drag,
   drawnAt,
   drawNote,
+  editElsewhere,
   figure,
   FIRST,
   holdStaleReads,
   loads,
   openView,
+  pointIn,
   SECOND,
   startOpening,
   storedAt,
+  storedUnread,
+  tellChange,
   THIRD,
   types,
   useLayeredView,
 } from './layeredView.tsx';
 import { OWNER, readsSettled, renderWithProviders, server } from './render.tsx';
-import { LAYERED, SERVICES } from './storedView.ts';
+import { LAYERED, SERVICES, type StoredView } from './storedView.ts';
 
 useLayeredView();
 // A test that failed leaves nothing held.
@@ -76,9 +81,9 @@ function Again({ children }: { children: ReactNode }) {
 const closeAndOpen = () => {
   fireEvent.click(screen.getByRole('button', { name: 'Close and open' }));
 };
-/** The stream that the open model has now says hello, with nothing missed. */
-const hello = (stream: string) => {
-  FakeEventSource.opened.at(-1)?.emit('hello', { stream, lastChange: null });
+/** The stream that the open model has now says hello, with the last change, which the tab knows. */
+const hello = (stream: string, lastChange: LastChange | null = null) => {
+  FakeEventSource.opened.at(-1)?.emit('hello', { stream, lastChange });
 };
 
 describe('what a model that is opened again shows of an edit that is answered only then (#423)', () => {
@@ -394,20 +399,15 @@ describe('what a model that is opened again shows of an edit that is answered on
 });
 
 describe('a gesture on a view of a model that is opened again (#423)', () => {
-  /**
-   * The Layered View in a workbench, of which an edit is under way as the model is opened again, with the
-   * view as the user left it. Its answer comes, or is lost, as the gate opens.
-   */
-  const withEditUnderWay = async (type: Operation['type'], make: () => void, lost: boolean) => {
+  const layeredView = async () => {
     const stored = await openView((workbench) => <Again>{workbench}</Again>);
     answersStayFresh();
-    const store = stored.holdStore(type);
-    if (lost) {
-      stored.loseAnswer(type);
-    }
-    make();
+    return stored;
+  };
+  /** Opens the model again once the app-api got edits of these types, with the view as the user left it. */
+  const openAgain = async (stored: StoredView, ...got: readonly Operation['type'][]) => {
     await waitFor(() => {
-      expect(types(stored)).toEqual([type]);
+      expect(types(stored)).toEqual(got);
     });
     closeAndOpen();
     hello('S2');
@@ -415,46 +415,130 @@ describe('a gesture on a view of a model that is opened again (#423)', () => {
       expect(figure(FIRST)).not.toBeNull();
     });
     await readsSettled();
-    return { stored, store };
   };
+  const answers = (stored: StoredView, ...statuses: readonly number[]) =>
+    waitFor(() => {
+      expect(stored.statuses).toEqual(statuses);
+    });
+  const moveAfter = () => {
+    drag(AFTER, 24, 0);
+  };
+  const nestAfter = () => {
+    drag(AFTER, 0, -180);
+  };
+  const isStale = (stored: StoredView, id: string) => drawnAt(id) !== storedAt(stored, id);
   const ends = [
     ['is answered', false],
     ['loses its answer', true],
   ] as const;
+  const brings = [
+    ['a new object', 'addComponents', drawNote],
+    ['an object that was nested', 'reparentComponents', nestAfter],
+  ] as const;
 
-  it.each(ends)(
-    'Order ▸ counts an object of an edit that %s, before the view is read',
-    async (_end, lost) => {
-      const { stored, store } = await withEditUnderWay('addComponents', drawNote, lost);
+  it.each(
+    ends.flatMap(([end, lost]) =>
+      brings.map(([what, ...edit]) => [what, end, lost, ...edit] as const),
+    ),
+  )(
+    'Order ▸ counts %s of an edit that %s, before the view is read',
+    async (_what, _end, lost, type, make) => {
+      const stored = await layeredView();
+      const store = stored.holdStore(type);
+      if (lost) {
+        stored.loseAnswer(type);
+      }
+      make();
+      await openAgain(stored, type);
       const onScreen = holdStaleReads(stored);
       store.open();
       await waitFor(() => {
         expect(onScreen.begun()).toBe(true);
       });
-      const note = stored.childrenOf(SERVICES).at(-1) ?? '';
-      expect(figure(note)).toBeNull();
+      const came = stored.childrenOf(SERVICES).at(-1) ?? '';
+      expect([FIRST, SECOND, THIRD]).not.toContain(came);
+      expect(isStale(stored, came)).toBe(true);
       await bringToFront(FIRST);
       onScreen.open();
+      await answers(stored, lost ? 0 : 200, 200);
+      expect(stored.childrenOf(SERVICES)).toEqual([SECOND, THIRD, came, FIRST]);
+    },
+  );
+
+  // The services that the two objects show, and a relationship between them.
+  const [PARENT, CHILD] = ['1202', '1214'];
+  const component = (id: string) => ({ kind: 'component' as const, id });
+  const connection: Operation = {
+    type: 'addComponents',
+    components: [
+      {
+        container: component(SECOND),
+        object: {
+          eClass: 'DiagramModelArchimateConnection',
+          id: 'of-before',
+          source: SECOND,
+          target: THIRD,
+          archimateRelationship: 'r1',
+        },
+      },
+    ],
+  };
+  const turn: Operation = {
+    type: 'invertRelationships',
+    targets: [{ target: { kind: 'concept', id: 'r1' }, expected: '' }],
+  };
+  it.each([
+    ['drew', connection, false],
+    ['turned', turn, true],
+  ] as const)(
+    'a nesting adds no connection beside the one that an edit of the closed model %s',
+    async (_what, edit, shown) => {
+      const stored = await layeredView();
+      stored.relate('r1', PARENT, CHILD, 'CompositionRelationship');
+      if (shown) {
+        stored.byAnother.connect('of-before', SECOND, THIRD, 'r1');
+        tellChange('addComponents');
+        await waitFor(() => {
+          expect(figure('of-before')).not.toBeNull();
+        });
+        await readsSettled();
+      }
+      const store = stored.holdStore(edit.type);
+      editElsewhere(edit);
+      await openAgain(stored, edit.type);
+      const onScreen = holdStaleReads(stored);
+      store.open();
       await waitFor(() => {
-        expect(stored.statuses).toEqual([lost ? 0 : 200, 200]);
+        expect(onScreen.begun()).toBe(true);
       });
-      expect(stored.childrenOf(SERVICES)).toEqual([SECOND, THIRD, note, FIRST]);
+      const [from, to] = [pointIn(THIRD), pointIn(SECOND)];
+      drag(THIRD, to.clientX - from.clientX, to.clientY - from.clientY);
+      onScreen.open();
+      if (shown) {
+        // Only the child relates to the parent now, so a new relationship is offered.
+        const question = await screen.findByRole('dialog', { name: 'New Relationship' });
+        fireEvent.click(within(question).getByRole('button', { name: 'None' }));
+      }
+      await answers(stored, 200, 200);
+      expect(stored.containerOf(THIRD)).toBe(SECOND);
+      expect(stored.sent.at(-1)?.type).toBe('reparentComponents');
     },
   );
 
   it.each(ends)(
     'waits in a view that opens once an edit %s, until the view has read what that left',
     async (_end, lost) => {
-      const move = () => {
-        drag(AFTER, 24, 0);
-      };
-      const { stored, store } = await withEditUnderWay('setBounds', move, lost);
+      const stored = await layeredView();
+      const store = stored.holdStore('setBounds');
+      if (lost) {
+        stored.loseAnswer('setBounds');
+      }
+      moveAfter();
+      await openAgain(stored, 'setBounds');
       const before = drawnAt(AFTER);
       await closeView();
       store.open();
-      await waitFor(() => {
-        expect(stored.statuses).toEqual([lost ? 0 : 200]);
-      });
+      await answers(stored, lost ? 0 : 200);
       const read = stored.holdReads();
       await startOpening();
       await waitFor(() => {
@@ -467,4 +551,94 @@ describe('a gesture on a view of a model that is opened again (#423)', () => {
       expect(storedAt(stored, AFTER)).not.toBe(before);
     },
   );
+
+  it('waits so in a view that opens between two answers, and then takes a gesture on what it shows', async () => {
+    const stored = await layeredView();
+    const [move, later] = [stored.holdStore('setBounds'), stored.holdStore('rename')];
+    moveAfter();
+    editElsewhere({
+      type: 'rename',
+      target: { kind: 'concept', id: PARENT },
+      name: 'Another name',
+      expected: '',
+    });
+    await openAgain(stored, 'setBounds');
+    await closeView();
+    move.open();
+    // The closed editing sends the second once it has heard the first answer.
+    await waitFor(() => {
+      expect(types(stored)).toEqual(['setBounds', 'rename']);
+    });
+    const read = stored.holdReads();
+    await startOpening();
+    await waitFor(() => {
+      expect(loads()).toBe(true);
+    });
+    read.open();
+    await waitFor(() => {
+      expect(drawnAt(AFTER)).toBe(storedAt(stored, AFTER));
+    });
+    moveAfter();
+    await answers(stored, 200, 200);
+    later.open();
+    await answers(stored, 200, 200, 200);
+    expect(screen.queryByText(/was not done/)).toBeNull();
+  });
+
+  /** Has the reads of the model hold the last change, as the app-api's do. */
+  const modelHolds = (lastChange: LastChange) => {
+    server.use(
+      http.get('*/api/models/:modelId', () => HttpResponse.json({ ...fixtures.model, lastChange })),
+    );
+  };
+  const changeOf = (by: string): LastChange => ({
+    by,
+    at: '2026-01-01T00:00:01.000Z',
+    operation: 'addComponents',
+  });
+
+  it('waits until the view has read an edit that was answered, and not read, before the model closed', async () => {
+    const stored = await layeredView();
+    const own = changeOf('https://example.org/actor/own');
+    modelHolds(own);
+    const reads = await storedUnread(stored, drawNote);
+    const note = stored.childrenOf(SERVICES).at(-1) ?? '';
+    closeAndOpen();
+    hello('S2', own);
+    await waitFor(() => {
+      expect(loads()).toBe(true);
+    });
+    reads.open();
+    await waitFor(() => {
+      expect(figure(note)).not.toBeNull();
+    });
+    await bringToFront(FIRST);
+    await answers(stored, 200, 200);
+    expect(stored.childrenOf(SERVICES)).toEqual([SECOND, THIRD, note, FIRST]);
+  });
+
+  it("Order ▸ counts an object of another tab's change that the model was closed before it read", async () => {
+    const stored = await layeredView();
+    const theirs = changeOf('someone');
+    modelHolds(theirs);
+    const reads = holdStaleReads(stored);
+    stored.byAnother.addNote('theirs', SERVICES);
+    FakeEventSource.opened.at(-1)?.emit('change', {
+      lastChange: theirs,
+      operations: ['addComponents'],
+    });
+    await waitFor(() => {
+      expect(reads.begun()).toBe(true);
+    });
+    closeAndOpen();
+    hello('S2', theirs);
+    await waitFor(() => {
+      expect(figure(FIRST)).not.toBeNull();
+    });
+    expect(figure('theirs')).toBeNull();
+    await bringToFront(FIRST);
+    reads.open();
+    await answers(stored, 200);
+    expect(stored.childrenOf(SERVICES)).toEqual([SECOND, THIRD, 'theirs', FIRST]);
+  });
 });
