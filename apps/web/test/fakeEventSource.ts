@@ -11,6 +11,8 @@ export class FakeEventSource implements EventSourceLike {
   onopen: ((event: Event) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
   closed = false;
+  /** Whether it was refused (`fail(2)`), which a browser tells of a stream once. */
+  private refused = false;
   readonly url: string;
   private readonly listeners = new Map<string, ((event: MessageEvent<string>) => void)[]>();
 
@@ -41,8 +43,19 @@ export class FakeEventSource implements EventSourceLike {
     }
   }
 
-  /** An error: `0` the browser connects again by itself, `2` it does not (a refusal). */
+  /**
+   * An error: `0` the browser connects again by itself, `2` it does not (a refusal). After a refusal the
+   * next one is that of the stream that the app opens later. A second one of the same stream, which no
+   * browser tells, would have the app wait twice, and its end stops one of the two: the other then opens a
+   * stream in a later test, which takes that one for its own (#697).
+   */
   fail(readyState: 0 | 2): void {
+    if (readyState === 2) {
+      if (this.refused) {
+        throw new Error('This stream was refused before: refuse the one that the app opens next');
+      }
+      this.refused = true;
+    }
     this.readyState = readyState;
     this.onerror?.(new Event('error'));
   }
