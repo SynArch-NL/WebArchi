@@ -15,7 +15,9 @@ import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
 import insert from 'markdown-it-ins';
 
-const markdown = new MarkdownIt({ html: true, linkify: true }).use(insert);
+// A single line break in the text is a new line (`breaks`), as Archi's renderer writes it
+// (`softbreak("<br/>")`, issue #355).
+const markdown = new MarkdownIt({ html: true, linkify: true, breaks: true }).use(insert);
 
 /**
  * Beyond the most empty cells that end the rows of a text's Markdown tables

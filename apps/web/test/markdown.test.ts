@@ -245,6 +245,36 @@ describe('documentation as Markdown', () => {
     expect(outsideTheList(rendered)).toEqual([]);
   });
 
+  it('shows a single line break as a new line, as Archi does (#355)', () => {
+    // MarkdownConverterTests.toHtml_Softbreak of Archi: one break is a `br`, two are a paragraph.
+    expect(renderMarkdown('Hello\nWorld')).toBe('<p>Hello<br>\nWorld</p>\n');
+    expect(renderMarkdown('Hello\n\nWorld')).toBe('<p>Hello</p>\n<p>World</p>\n');
+    // A file of another system ends its lines otherwise.
+    expect(renderMarkdown('Hello\r\nWorld')).toBe('<p>Hello<br>\nWorld</p>\n');
+    // In a list, a quotation, emphasis, and a link too.
+    const rendered = html(
+      '- one\n  more\n\n> two\n> more\n\n**three\nmore**\n\n[four\nmore](https://example.org/)',
+    );
+    for (const place of ['li', 'blockquote', 'strong', 'a']) {
+      expect(rendered.querySelectorAll(`${place} br`), place).toHaveLength(1);
+    }
+    expect(outsideTheList(rendered)).toEqual([]);
+  });
+
+  it('leaves a line break that is none in the text as it is', () => {
+    // Between the rows of a table and the items of a list, in code, and in HTML.
+    for (const text of [
+      '| a |\n| - |\n| 1 |\n| 2 |',
+      '- one\n- two',
+      '# One\n## Two',
+      '`one\ntwo`',
+      '```\none\ntwo\n```',
+      '<div>\none\ntwo\n</div>',
+    ]) {
+      expect(html(text).querySelector('br'), text).toBeNull();
+    }
+  });
+
   it('keeps the HTML that only formats text, as Archi shows it', () => {
     const rendered = html(
       '<b>bold</b> <i>italic</i> <u>under</u> H<sub>2</sub>O x<sup>2</sup> <kbd>Ctrl</kbd> ' +
