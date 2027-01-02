@@ -640,7 +640,7 @@
       "bearer": { "bearerFormat": "<clientId>.<secret>", "scheme": "bearer", "type": "http" }
     }
   },
-  "info": { "contact": {}, "version": "0.1.0" },
+  "info": { "contact": {} },
   "openapi": "3.0.0",
   "paths": {
     "/health": {
