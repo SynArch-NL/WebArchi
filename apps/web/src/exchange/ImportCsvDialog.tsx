@@ -91,6 +91,7 @@ export function ImportCsvDialog({ onClose }: { onClose: () => void }) {
       confirmDisabled={
         files.length === 0 || unknown !== undefined || twice !== undefined || importing
       }
+      waits={importing}
       onConfirm={() => {
         void start();
       }}

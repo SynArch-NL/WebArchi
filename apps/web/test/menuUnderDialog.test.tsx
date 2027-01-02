@@ -1,25 +1,40 @@
 // @vitest-environment happy-dom
 
-// The Magic Connector's menu and a dialog that has nothing to do with it (#644): that of Delete from Model,
-// the question of a view in an area beside this one, and the dialog of another panel. None of them takes part
-// in the questions of the view (`oneQuestion.test.tsx`), and any of them can come while the menu is open, or
-// before it. The menu waits until the dialog has gone, so the user answers both, and both edits are made.
+// The Magic Connector's menu and another question that has nothing to do with it (#644): the dialog of
+// Delete from Model, the question of a view in an area beside this one, which is a dialog or the same menu,
+// and the dialog of another panel. None of them takes part in the questions of the view
+// (`oneQuestion.test.tsx`), and any of them can come while the menu is open, or before it. They show one
+// after the other, so the user answers both, and both edits are made. Over the dialog of an import, which
+// stays until its edit is stored behind the menu's, the menu shows at once.
 
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { OperationRequest } from '@webarchi/app-api-client';
+import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import type * as DockviewModule from 'dockview-react';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { openCsvImport, openModelImport } from '../src/exchange/exchangeDialogs.ts';
 import { useBrowserDialogs } from './browserDialogs.ts';
+import * as fixtures from './fixtures/archisurance.ts';
 import { gate } from './gate.ts';
-import { canvas, choose, FIRST, host, nextTask, row, useLayeredView } from './layeredView.tsx';
+import {
+  canvas,
+  choose,
+  FIRST,
+  host,
+  nextTask,
+  openView,
+  row,
+  useLayeredView,
+} from './layeredView.tsx';
 import { server } from './render.tsx';
 import {
   answerOther,
+  clickOther,
   LAYERED_NAME,
   nestOther,
   openBoth,
+  OTHER,
   OTHER_NAME,
   otherCanvas,
   settle,
@@ -54,13 +69,15 @@ beforeEach(() => {
 
 const shown = ({ role, title }: Kind) => screen.queryByRole(role, { name: title });
 const opens = ({ role, title }: Kind) => screen.findByRole(role, { name: title });
-/** Presses an answer as the pointer does: a press outside a menu closes it. */
-const press = async (kind: Kind) => {
-  const [role, name] = kind.answer;
-  const pressed = within(await opens(kind)).getByRole(role, { name });
+/** Presses as the pointer does: a press outside a menu closes it. */
+const pressOn = (pressed: Element) => {
   fireEvent.pointerDown(pressed);
   fireEvent.pointerUp(pressed);
   fireEvent.click(pressed);
+};
+const press = async (kind: Kind) => {
+  const [role, name] = kind.answer;
+  pressOn(within(await opens(kind)).getByRole(role, { name }));
 };
 
 /** Puts the two views in areas beside one another, both in sight. */
@@ -192,4 +209,157 @@ describe('the menu of the Magic Connector and another dialog (#644)', () => {
       }
     },
   );
+});
+
+describe('the menus of the Magic Connector of two views beside one another (#644)', () => {
+  /** Draws with the Magic Connector between the two elements of the other view, beside this one. */
+  const drawInOther = () => {
+    const palettes = (around: HTMLElement | null): HTMLElement[] => {
+      const found =
+        around === null ? [] : within(around).queryAllByRole('complementary', { name: 'Palette' });
+      return found.length > 0 || around === null ? found : palettes(around.parentElement);
+    };
+    const [palette] = palettes(document.querySelector<HTMLElement>(`[data-view="${OTHER}"]`));
+    fireEvent.click(
+      within(palette ?? document.body).getByRole('button', { name: 'Magic Connector' }),
+    );
+    clickOther(60);
+    clickOther(330);
+  };
+  const menus = () => screen.queryAllByRole('menu', { name: MAGIC.title });
+
+  it.each(['this view', 'the other one'])(
+    'the one of %s comes first, and then the other one',
+    async (first) => {
+      const [ofThis, ofOther] = [gate(), gate()];
+      const stored = await openBoth(ofOther);
+      const other = answerOther();
+      const sent: string[] = [];
+      server.use(
+        http.get('*/api/models/:modelId/concepts/:conceptId/relations', async ({ params }) => {
+          const isOther = params.conceptId === '1337' || params.conceptId === '275';
+          await (isOther ? ofOther : ofThis).passed;
+          return HttpResponse.json({ items: [] });
+        }),
+        http.post('*/api/models/:modelId/operations', async ({ request }) => {
+          const { operation, dryRun } = (await request.clone().json()) as OperationRequest;
+          if (dryRun !== true) {
+            sent.push(operation.type);
+          }
+          return undefined;
+        }),
+      );
+      MAGIC.ask();
+      await act(nextTask);
+      await showBeside();
+      drawInOther();
+      await act(nextTask);
+      const isThisFirst = first === 'this view';
+      (isThisFirst ? ofThis : ofOther).open();
+      const menu = await opens(MAGIC);
+      (isThisFirst ? ofOther : ofThis).open();
+      await settle();
+      expect(menus()).toEqual([menu]);
+      await press(MAGIC);
+      await waitFor(() => {
+        expect(menus()).toHaveLength(1);
+      });
+      const next = await opens(MAGIC);
+      expect(next).not.toBe(menu);
+      expect(next.contains(document.activeElement)).toBe(true);
+      await press(MAGIC);
+      await waitFor(() => {
+        expect(sent).toEqual(['compound', 'compound']);
+      });
+      expect(other).toHaveLength(1);
+      expect(menus()).toEqual([]);
+      await waitFor(() => {
+        expect(stored.statuses.filter((status) => status !== 200)).toEqual([]);
+      });
+    },
+  );
+});
+
+describe('the menu of the Magic Connector and an import that waits behind its edit (#644)', () => {
+  /**
+   * Draws with the Magic Connector, and imports a file before the menu comes. Gives the dialog, which
+   * waits, and the types of the edits that are sent, in their order.
+   */
+  const importBehind = async (openImport: typeof openCsvImport, name: string) => {
+    const reads = gate();
+    await openView();
+    const sent: string[] = [];
+    server.use(
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', async () => {
+        await reads.passed;
+        return HttpResponse.json({ items: [] });
+      }),
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const { operation, dryRun } = (await request.clone().json()) as OperationRequest;
+        if (dryRun !== true) {
+          sent.push(operation.type);
+        }
+        return operation.type !== 'importCsv' && operation.type !== 'importModel'
+          ? undefined
+          : HttpResponse.json({
+              dryRun: false,
+              changed: true,
+              valid: true,
+              violations: [],
+              versions: [],
+              inverse: operation,
+              importLog: [],
+            } satisfies OperationResult);
+      }),
+    );
+    MAGIC.ask();
+    await act(nextTask);
+    act(() => {
+      openImport(fixtures.MODEL_ID, 'Archisurance');
+    });
+    const dialog = screen.getByRole('dialog');
+    const input = dialog.querySelector('input[type="file"]') ?? dialog;
+    fireEvent.change(input, { target: { files: [new File(['"ID"'], name)] } });
+    pressOn(within(dialog).getByRole('button', { name: 'Import' }));
+    await within(dialog).findByText('Importing…');
+    await act(nextTask);
+    expect(shown(MAGIC)).toBeNull();
+    reads.open();
+    return { dialog, sent };
+  };
+  const imports = [
+    ['importCsv', openCsvImport, 'my-elements.csv'],
+    ['importModel', openModelImport, 'other.archimate'],
+  ] as const;
+
+  it.each(imports)('%s: the menu lies over the dialog, and both are stored', async (...each) => {
+    const [type, openImport, name] = each;
+    const { dialog, sent } = await importBehind(openImport, name);
+    const menu = await opens(MAGIC);
+    // What lies outside the dialog is inert.
+    expect(dialog.contains(menu)).toBe(true);
+    expect(menu.contains(document.activeElement)).toBe(true);
+    expect(sent).toEqual([]);
+    await press(MAGIC);
+    await waitFor(() => {
+      expect(sent).toEqual([MAGIC.stores, type]);
+    });
+    await waitFor(() => {
+      expect(dialog.isConnected).toBe(false);
+    });
+  });
+
+  it.each(imports)('%s: an Escape ends the menu alone, and the import goes on', async (...each) => {
+    const [type, openImport, name] = each;
+    const { dialog, sent } = await importBehind(openImport, name);
+    await opens(MAGIC);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(shown(MAGIC)).toBeNull();
+    await waitFor(() => {
+      expect(sent).toEqual([type]);
+    });
+    await waitFor(() => {
+      expect(dialog.isConnected).toBe(false);
+    });
+  });
 });

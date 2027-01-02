@@ -24,6 +24,8 @@ export interface ConfirmDialogProps {
   readonly confirmDisabled?: boolean;
   /** Why what the answer would change could not be read again, besides the panel around the dialog. */
   readonly unanswered?: readonly Error[];
+  /** Whether it stays open until its edit is stored, and cannot be cancelled (`useModalDialog`). */
+  readonly waits?: boolean;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }
@@ -37,12 +39,13 @@ export function ConfirmDialog({
   single = false,
   confirmDisabled = false,
   unanswered,
+  waits = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
   const { t } = useTranslation();
   const confirm = useRef<HTMLButtonElement>(null);
-  const modal = useModalDialog(onCancel, { first: confirm });
+  const modal = useModalDialog(onCancel, { first: confirm, waits });
   const titleId = useId();
   const questionId = useId();
 

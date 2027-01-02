@@ -198,13 +198,14 @@ describe('the context menu', () => {
 describe('a menu that asks what an edit waits for (#644)', () => {
   const onChoose = vi.fn();
   const onClose = vi.fn();
-  const page = (withDialog: boolean, asks: boolean) => (
+  const page = (withDialog: boolean, asks: boolean, waits = false) => (
     <>
       <button type="button">Opener</button>
       {withDialog ? (
         <ConfirmDialog
           title="Another"
           question="Another question"
+          waits={waits}
           onConfirm={() => undefined}
           onCancel={() => undefined}
         />
@@ -230,6 +231,9 @@ describe('a menu that asks what an edit waits for (#644)', () => {
       },
       dialogGoes: () => {
         view.rerender(page(false, asks));
+      },
+      dialogWaits: (waits: boolean) => {
+        view.rerender(page(true, asks, waits));
       },
     };
   };
@@ -271,6 +275,28 @@ describe('a menu that asks what an edit waits for (#644)', () => {
     expect(screen.getByRole('menu').closest('dialog')).toBeNull();
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Opener' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('lies over a dialog that waits for its edit, until that asks something again', () => {
+    const { dialogWaits, dialogGoes } = show(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+    dialogWaits(true);
+    // Outside the dialog it would be inert.
+    expect(screen.getByRole('menu').closest('dialog')).toBe(screen.getByRole('dialog'));
+    expect(document.activeElement).toBe(item('One'));
+    fireEvent.keyDown(item('One'), { key: 'ArrowDown' });
+    dialogWaits(false);
+    expect(screen.queryByRole('menu')).toBeNull();
+    dialogWaits(true);
+    expect(document.activeElement).toBe(item('More'));
+    // The edit of the dialog can also be stored before the menu is answered.
+    dialogGoes();
+    expect(screen.getByRole('menu').closest('dialog')).toBeNull();
+    expect(document.activeElement).toBe(item('More'));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(item('More'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Opener' }));
   });
 
   it('is not one that the user opened, which a press in a dialog closes', () => {

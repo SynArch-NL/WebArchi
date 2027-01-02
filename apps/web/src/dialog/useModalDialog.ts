@@ -31,8 +31,9 @@
 // The attribute is taken away and the dialog is not closed: that is no answer to it, and tells nobody
 // of one by a `close`.
 //
-// What a dialog must not lie over asks `useModalDialogOpen`, and waits: a menu with a question that an
-// edit waits for, which the press that answers the dialog would otherwise close (#644).
+// A question that an edit waits for and that is no dialog, as a menu, asks `useTopDialog`: it waits for a
+// dialog that asks the user something, which a press in that would otherwise close, and lies over one
+// that waits itself, as that may wait for the edit of the question (#644).
 //
 // A question follows a read, so it can come over an open sheet or menu of the touch shell. React Aria
 // closes those at a press outside them, and such a press does nothing else; a menu it also closes when
@@ -68,12 +69,20 @@ export interface ModalDialogOptions {
   readonly first?: RefObject<HTMLElement | null>;
   /** The dialog's own keys, such as Enter: it gets every key but the Escape that cancels it. */
   readonly onKeyDown?: KeyboardEventHandler<HTMLDialogElement>;
+  /**
+   * Whether the dialog stays open until the edit that it asked for is stored, and its Cancel does nothing
+   * until then, as in an import. That edit has its place in the line behind others, and one of those may
+   * ask the user something first.
+   */
+  readonly waits?: boolean;
 }
 
 /** A modal dialog whose component is there, and what shows it, also when the browser closed it. */
 interface Shown {
   readonly element: HTMLDialogElement;
   readonly show: () => void;
+  /** Whether it waits for the edit that it asked for (`ModalDialogOptions.waits`). */
+  readonly waits: () => boolean;
 }
 
 /**
@@ -81,12 +90,16 @@ interface Shown {
  * over those that are open: the last one is on top.
  */
 let dialogs: readonly Shown[] = [];
-/** Who hears of a dialog that opens or goes. */
+/** Who hears of a dialog that opens or goes, or that begins or ends to wait. */
 const listeners = new Set<() => void>();
 
 /** Takes a dialog out of those of the page, or puts it on top of them. */
 function place(shown: Shown, onTop: boolean): void {
   dialogs = [...dialogs.filter((each) => each !== shown), ...(onTop ? [shown] : [])];
+  tell();
+}
+
+function tell(): void {
   for (const listener of listeners) {
     listener();
   }
@@ -99,9 +112,17 @@ function listen(listener: () => void): () => void {
   };
 }
 
-/** Whether a modal dialog is open in the page, of any panel in sight: everything outside it is inert. */
-export function useModalDialogOpen(): boolean {
-  return useSyncExternalStore(listen, () => dialogs.length > 0);
+/**
+ * The modal dialog on top, of any panel in sight, as everything outside it is inert; and whether it asks the
+ * user something, or waits for its edit.
+ */
+export function useTopDialog(): {
+  readonly element: HTMLDialogElement | undefined;
+  readonly asks: boolean;
+} {
+  const element = useSyncExternalStore(listen, () => dialogs.at(-1)?.element);
+  const asks = useSyncExternalStore(listen, () => dialogs.at(-1)?.waits() === false);
+  return { element, asks };
 }
 
 /** Those that are in the page: React tells a component that it has gone after taking it out. */
@@ -131,7 +152,7 @@ function isEscape(event: KeyboardEvent): boolean {
  */
 export function useModalDialog(
   cancel: () => void,
-  { first, onKeyDown: ownKeys }: ModalDialogOptions = {},
+  { first, onKeyDown: ownKeys, waits = false }: ModalDialogOptions = {},
 ): ModalDialogProps {
   const dialog = useRef<HTMLDialogElement>(null);
   const cancelled = useEffectEvent(cancel);
@@ -143,6 +164,11 @@ export function useModalDialog(
   const opener = useRef<Element | null>(null);
   /** What has the focus in the dialog, or had it last, also before it went with its panel. */
   const focused = useRef<HTMLElement | null>(null);
+  const waitsNow = useRef(waits);
+  useEffect(() => {
+    waitsNow.current = waits;
+    tell();
+  }, [waits]);
   useEffect(() => {
     const element = dialog.current;
     if (element === null || !inSight) {
@@ -153,6 +179,7 @@ export function useModalDialog(
     let answered = false;
     const shown: Shown = {
       element,
+      waits: () => waitsNow.current,
       show() {
         const before = focused.current;
         place(shown, true);
