@@ -1,0 +1,470 @@
+// @vitest-environment happy-dom
+
+// A model that is closed and opened again while the edits made in it are under way or wait (#423). The
+// editing that is open then did not ask for them, but it hears of each as the closed one is answered: what
+// either shell shows, the folders that the model tree reads itself among it, is read once after the last
+// answer and not while a gesture is under way, and a gesture on a view counts the objects that came. It
+// tells of nothing, and has nothing to undo. What nobody shows is only marked (`editing.test.tsx`).
+
+import type { QueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { Operation } from '@webarchi/app-api-client';
+import { http, HttpResponse } from 'msw';
+import { Fragment, useState, type ReactElement, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { FRESH_FOR_MS, queryKeys, viewQuery } from '../src/api/queries.ts';
+import {
+  useEditingActions,
+  viewGroup,
+  type EditingActions,
+} from '../src/editing/EditingContext.tsx';
+import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
+import { OpenModel } from '../src/model/OpenModel.tsx';
+import { Browse } from '../src/touch/Browse.tsx';
+import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
+import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
+import { FakeEventSource } from './fakeEventSource.ts';
+import * as fixtures from './fixtures/archisurance.ts';
+import * as recorded from './fixtures/operations.ts';
+import { gate, openGates, type Gate } from './gate.ts';
+import {
+  AFTER,
+  answersStayFresh,
+  bringToFront,
+  closeView,
+  drag,
+  drawnAt,
+  drawNote,
+  figure,
+  FIRST,
+  holdStaleReads,
+  loads,
+  openView,
+  SECOND,
+  startOpening,
+  storedAt,
+  THIRD,
+  types,
+  useLayeredView,
+} from './layeredView.tsx';
+import { OWNER, readsSettled, renderWithProviders, server } from './render.tsx';
+import { LAYERED, SERVICES } from './storedView.ts';
+
+useLayeredView();
+// A test that failed leaves nothing held.
+afterEach(openGates);
+
+/** Has the model closed and opened again in one go, as by the library: all in it is new. */
+function Again({ children }: { children: ReactNode }) {
+  const [opened, setOpened] = useState(0);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setOpened((current) => current + 1);
+        }}
+      >
+        Close and open
+      </button>
+      <Fragment key={opened}>{children}</Fragment>
+    </>
+  );
+}
+const closeAndOpen = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Close and open' }));
+};
+/** The stream that the open model has now says hello, with nothing missed. */
+const hello = (stream: string) => {
+  FakeEventSource.opened.at(-1)?.emit('hello', { stream, lastChange: null });
+};
+
+describe('what a model that is opened again shows of an edit that is answered only then (#423)', () => {
+  const MODEL = `/api/models/${fixtures.MODEL_ID}`;
+  const CLIENT = '1337';
+  const ACTORS = Object.values(fixtures.folders).find(({ items }) =>
+    items.some(({ id }) => id === CLIENT),
+  );
+  const OTHER_VIEW = 'another-view';
+
+  /** The name of Client as it is stored. */
+  let stored = 'Client';
+  /** The paths of the reads, from when a test empties it. */
+  let reads: string[] = [];
+  const onRequest = ({ request }: { request: Request }) => {
+    const { pathname } = new URL(request.url);
+    if (request.method === 'GET' && pathname.startsWith(MODEL) && !pathname.endsWith('/events')) {
+      reads.push(pathname);
+    }
+  };
+  beforeEach(() => {
+    stored = 'Client';
+    reads = [];
+    server.events.on('request:start', onRequest);
+    server.use(
+      http.get(`*${MODEL}/tree/${ACTORS?.folder.id ?? ''}`, () =>
+        HttpResponse.json({
+          ...ACTORS,
+          items: ACTORS?.items.map((item) =>
+            item.id === CLIENT ? { ...item, name: stored, label: stored, text: stored } : item,
+          ),
+        }),
+      ),
+      http.get(`*${MODEL}/views/${OTHER_VIEW}`, () => HttpResponse.json(fixtures.views[LAYERED])),
+    );
+  });
+  afterEach(() => {
+    server.events.removeListener('request:start', onRequest);
+    cleanup();
+  });
+
+  /** An edit that the app-api got: the stream that it named, and the gate before its answer. */
+  interface Asked {
+    readonly stream: string | null;
+    readonly answer: Gate;
+  }
+  /** Holds the answer to each edit, which is stored just before it, and names them in turn. */
+  function heldEdits(answered: () => Response = () => HttpResponse.json(recorded.renameResult)) {
+    const asked: Asked[] = [];
+    server.use(
+      http.post(`*${MODEL}/operations`, async ({ request }) => {
+        const answer = gate();
+        asked.push({ stream: request.headers.get('x-webarchi-stream'), answer });
+        const { operation } = (await request.json()) as { operation: Operation };
+        await answer.passed;
+        if (operation.type === 'rename') {
+          stored = operation.name;
+        }
+        return answered();
+      }),
+    );
+    /** Answers the edit of that number, once the app-api got it. */
+    const answer = async (number: number) => {
+      await waitFor(() => {
+        expect(asked).toHaveLength(number);
+      });
+      asked[number - 1]?.answer.open();
+    };
+    return { asked, answer };
+  }
+
+  let editing: EditingActions;
+  function Editing() {
+    editing = useEditingActions();
+    return (
+      <>
+        <UndoRedo />
+        <Notices />
+      </>
+    );
+  }
+  const rename = (name: string) => {
+    void editing.run('Rename', {
+      type: 'rename',
+      target: { kind: 'concept', id: CLIENT },
+      name,
+      expected: fixtures.concepts[CLIENT]?.version ?? '',
+    });
+  };
+  const move = (viewId: string) => {
+    void editing.run(
+      'Move',
+      {
+        type: 'setBounds',
+        changes: [
+          {
+            target: { kind: 'component', id: FIRST },
+            expected: 'v1',
+            bounds: { x: 0, y: 0, width: 10, height: 10 },
+          },
+        ],
+      },
+      undefined,
+      undefined,
+      viewGroup(viewId),
+    );
+  };
+
+  /** Where each shell shows the objects of a folder, as its user opens one and sees a name. */
+  interface Shell {
+    readonly shown: ReactElement;
+    readonly role: 'treeitem' | 'button';
+    readonly open: (folder: HTMLElement) => void;
+    /** The folders that it reads again, those that it shows. */
+    readonly folders: readonly string[];
+  }
+  const nothing = () => undefined;
+  const [BUSINESS, VIEWS] = ['Business', 'Views'].map(
+    (name) => fixtures.tree.items.find(({ text }) => text === name)?.id ?? '',
+  );
+  const folderPath = (id = '') => `${MODEL}/tree/${id}`;
+  const classic: Shell = {
+    shown: <ModelTree />,
+    role: 'treeitem',
+    open: (folder) => {
+      fireEvent.doubleClick(folder);
+    },
+    folders: [
+      `${MODEL}/tree`,
+      folderPath(ACTORS?.folder.id),
+      folderPath(BUSINESS),
+      folderPath(VIEWS),
+    ],
+  };
+  const touch: Shell = {
+    shown: (
+      <Browse
+        modelId={fixtures.MODEL_ID}
+        canEdit
+        onChoose={nothing}
+        onNew={nothing}
+        onMoveTo={nothing}
+      />
+    ),
+    role: 'button',
+    open: (folder) => {
+      fireEvent.click(folder);
+    },
+    folders: [folderPath(ACTORS?.folder.id)],
+  };
+  const shells: readonly (readonly [string, Shell])[] = [
+    ['the model tree', classic],
+    ['the folders of the touch shell', touch],
+  ];
+
+  /** Opens the folders down to Client. */
+  const openFolders = async ({ role, open: opens }: Shell) => {
+    for (const name of ['Business', ACTORS?.folder.text ?? '']) {
+      opens(await screen.findByRole(role, { name }));
+    }
+    await screen.findByRole(role, { name: 'Client' });
+    await readsSettled();
+  };
+  /** The model in a shell, with its folders open down to Client and everything read, which stays fresh. */
+  const openModel = async (shell: Shell, more: ReactNode = null): Promise<QueryClient> => {
+    const { client } = renderWithProviders(
+      <Again>
+        <OpenModel modelId={fixtures.MODEL_ID}>
+          <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+            <Editing />
+            {shell.shown}
+            {more}
+          </WorkbenchProvider>
+        </OpenModel>
+      </Again>,
+    );
+    client.setDefaultOptions({ queries: { retry: false, staleTime: FRESH_FOR_MS } });
+    await openFolders(shell);
+    hello('S1');
+    return client;
+  };
+  /** Closes the model and opens it again, with the same folders, which are read already. */
+  const openAgain = async (shell: Shell) => {
+    closeAndOpen();
+    hello('S2');
+    reads = [];
+    await openFolders(shell);
+    expect(reads).toEqual([]);
+  };
+  const nameShown = (shell: Shell, name: string) => screen.queryByRole(shell.role, { name });
+  /** Nothing tells of the edits of before, and none can be undone. */
+  const showsNothingOfTheEdits = () => {
+    expect(editing.current()).toMatchObject({ busy: false, undo: undefined, redo: undefined });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Undo|Redo) ./ })).toBeNull();
+  };
+  /** Waits until the closed editing has heard of an answer, which marks the folder of Client. */
+  const marked = (client: QueryClient) =>
+    waitFor(() => {
+      expect(
+        client.getQueryState(queryKeys.folder(fixtures.MODEL_ID, ACTORS?.folder.id ?? ''))
+          ?.isInvalidated,
+      ).toBe(true);
+    });
+
+  it.each(shells)(
+    '%s reads once what the edits under way and waiting changed, after the last answer',
+    async (_name, shell) => {
+      const { asked, answer } = heldEdits();
+      const client = await openModel(shell);
+      rename('Client of before');
+      rename('Client of after');
+      await waitFor(() => {
+        expect(asked).toHaveLength(1);
+      });
+      await openAgain(shell);
+      await answer(1);
+      await marked(client);
+      // The second one is sent in the name of the stream of now, so the app-api does not tell of it.
+      await waitFor(() => {
+        expect(asked.map(({ stream }) => stream)).toEqual(['S1', 'S2']);
+      });
+      expect(reads).toEqual([]);
+      expect(nameShown(shell, 'Client')).not.toBeNull();
+      await answer(2);
+      await screen.findByRole(shell.role, { name: 'Client of after' });
+      await readsSettled();
+      expect(reads.filter((path) => path.startsWith(`${MODEL}/tree`)).sort()).toEqual(
+        [...shell.folders].sort(),
+      );
+      expect(new Set(reads).size).toBe(reads.length);
+      showsNothingOfTheEdits();
+    },
+  );
+
+  it.each(shells)('%s waits for a gesture that is under way then', async (_name, shell) => {
+    const { asked, answer } = heldEdits();
+    const client = await openModel(shell);
+    rename('Client of before');
+    await waitFor(() => {
+      expect(asked).toHaveLength(1);
+    });
+    await openAgain(shell);
+    const release = editing.hold();
+    await answer(1);
+    await marked(client);
+    await readsSettled();
+    expect(reads).toEqual([]);
+    release();
+    await screen.findByRole(shell.role, { name: 'Client of before' });
+    await readsSettled();
+    expect(new Set(reads).size).toBe(reads.length);
+  });
+
+  it.each(shells)(
+    '%s reads at once, and once, after an edit that is refused as someone else changed the model',
+    async (_name, shell) => {
+      const { asked, answer } = heldEdits(() =>
+        HttpResponse.json(recorded.conflictError, { status: 409 }),
+      );
+      await openModel(shell);
+      rename('Client of before');
+      await waitFor(() => {
+        expect(asked).toHaveLength(1);
+      });
+      await openAgain(shell);
+      await answer(1);
+      await screen.findByRole(shell.role, { name: 'Client of before' });
+      await readsSettled();
+      expect(reads.filter((path) => path.startsWith(`${MODEL}/tree`)).sort()).toEqual(
+        [...shell.folders].sort(),
+      );
+      expect(new Set(reads).size).toBe(reads.length);
+      showsNothingOfTheEdits();
+    },
+  );
+
+  it('reads the view alone that a move was made in, and neither the tree nor another view', async () => {
+    const { asked, answer } = heldEdits();
+    function Views() {
+      useQuery(viewQuery(fixtures.MODEL_ID, LAYERED));
+      useQuery(viewQuery(fixtures.MODEL_ID, OTHER_VIEW));
+      return null;
+    }
+    await openModel(classic, <Views />);
+    move(LAYERED);
+    await waitFor(() => {
+      expect(asked).toHaveLength(1);
+    });
+    await openAgain(classic);
+    await answer(1);
+    await waitFor(() => {
+      expect(reads).toEqual([`${MODEL}/views/${LAYERED}`]);
+    });
+    await readsSettled();
+    expect(reads).toEqual([`${MODEL}/views/${LAYERED}`]);
+  });
+
+  it('is told to the editing that is open last, when the model was closed and opened twice', async () => {
+    const { asked, answer } = heldEdits();
+    await openModel(classic);
+    rename('Client of before');
+    await waitFor(() => {
+      expect(asked).toHaveLength(1);
+    });
+    await openAgain(classic);
+    await openAgain(classic);
+    await answer(1);
+    await screen.findByRole('treeitem', { name: 'Client of before' });
+    await readsSettled();
+    expect(new Set(reads).size).toBe(reads.length);
+  });
+});
+
+describe('a gesture on a view of a model that is opened again (#423)', () => {
+  /**
+   * The Layered View in a workbench, of which an edit is under way as the model is opened again, with the
+   * view as the user left it. Its answer comes, or is lost, as the gate opens.
+   */
+  const withEditUnderWay = async (type: Operation['type'], make: () => void, lost: boolean) => {
+    const stored = await openView((workbench) => <Again>{workbench}</Again>);
+    answersStayFresh();
+    const store = stored.holdStore(type);
+    if (lost) {
+      stored.loseAnswer(type);
+    }
+    make();
+    await waitFor(() => {
+      expect(types(stored)).toEqual([type]);
+    });
+    closeAndOpen();
+    hello('S2');
+    await waitFor(() => {
+      expect(figure(FIRST)).not.toBeNull();
+    });
+    await readsSettled();
+    return { stored, store };
+  };
+  const ends = [
+    ['is answered', false],
+    ['loses its answer', true],
+  ] as const;
+
+  it.each(ends)(
+    'Order ▸ counts an object of an edit that %s, before the view is read',
+    async (_end, lost) => {
+      const { stored, store } = await withEditUnderWay('addComponents', drawNote, lost);
+      const onScreen = holdStaleReads(stored);
+      store.open();
+      await waitFor(() => {
+        expect(onScreen.begun()).toBe(true);
+      });
+      const note = stored.childrenOf(SERVICES).at(-1) ?? '';
+      expect(figure(note)).toBeNull();
+      await bringToFront(FIRST);
+      onScreen.open();
+      await waitFor(() => {
+        expect(stored.statuses).toEqual([lost ? 0 : 200, 200]);
+      });
+      expect(stored.childrenOf(SERVICES)).toEqual([SECOND, THIRD, note, FIRST]);
+    },
+  );
+
+  it.each(ends)(
+    'waits in a view that opens once an edit %s, until the view has read what that left',
+    async (_end, lost) => {
+      const move = () => {
+        drag(AFTER, 24, 0);
+      };
+      const { stored, store } = await withEditUnderWay('setBounds', move, lost);
+      const before = drawnAt(AFTER);
+      await closeView();
+      store.open();
+      await waitFor(() => {
+        expect(stored.statuses).toEqual([lost ? 0 : 200]);
+      });
+      const read = stored.holdReads();
+      await startOpening();
+      await waitFor(() => {
+        expect(loads()).toBe(true);
+      });
+      read.open();
+      await waitFor(() => {
+        expect(drawnAt(AFTER)).toBe(storedAt(stored, AFTER));
+      });
+      expect(storedAt(stored, AFTER)).not.toBe(before);
+    },
+  );
+});
