@@ -156,7 +156,7 @@ import {
   refuseComponents,
   refuseTwice,
 } from './editor/request-checks.ts';
-import { checkImage, checkProfile } from './editor/stored-checks.ts';
+import { checkImage, checkProfile, checkViewpoint } from './editor/stored-checks.ts';
 import { imageBytes, pathOfBytes } from './editor/stored-images.ts';
 import type { ReadingLimits } from './file-reading.ts';
 import {
@@ -931,6 +931,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         operation.type === 'createElement' || operation.type === 'createRelationship'
           ? operation.profile
           : undefined;
+      const viewpoint = operation.type === 'createView' ? (operation.viewpoint ?? '') : '';
       assertXmlText(id, 'ID');
       if (operation.name !== undefined) {
         assertXmlText(operation.name, 'name');
@@ -968,6 +969,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           operation.target,
         );
       }
+      // A new view with its viewpoint is one edit, as the client asks for both at once (#307).
+      if (viewpoint !== '' && className !== 'ArchimateDiagramModel') {
+        throw new OperationError('NotApplicable', `A ${className} has no viewpoint`);
+      }
+      await checkViewpoint(viewpoints, viewpoint);
       // Archi's New menu names an element of a specialization after it, and adds it
       // (TreeModelViewActionFactory.createNewSpecializationAction).
       const profileName =
@@ -996,6 +1002,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           ? { source: operation.source, target: operation.target }
           : {}),
         ...(profile === undefined ? {} : { profiles: [profile] }),
+        ...(viewpoint === '' ? {} : { viewpoint }),
       } as unknown as ModelObject;
       const next = objectsToTriples(
         [
@@ -2213,12 +2220,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       at: string,
     ): Promise<Built> {
       assertXmlText(operation.name, 'name');
-      if (operation.viewpoint !== '' && !(await viewpoints()).includes(operation.viewpoint)) {
-        throw new OperationError(
-          'UnknownViewpoint',
-          `No viewpoint ${operation.viewpoint} is installed`,
-        );
-      }
+      await checkViewpoint(viewpoints, operation.viewpoint);
       const viewpoint = getViewpoint(operation.viewpoint);
       /** The class of every concept read so far, and the ends of every relationship. */
       const classes = new Map<string, string>();

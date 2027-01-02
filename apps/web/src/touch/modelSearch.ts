@@ -4,6 +4,10 @@
 // the field asks the app-api for the names typed, as many again at most, and the next matches of
 // either search are read on request, as many again each time (#183), so that every match can be
 // reached.
+//
+// Both find a text in the stored name, as the search of both shells and Archi's (SearchFilter) do, so
+// that a text finds the same in a small model as in a large one (#307): not in the label, which is the
+// name of the type for an object without a name, and the name on one line for one of several lines.
 
 import {
   useInfiniteQuery,
@@ -39,7 +43,7 @@ export interface ModelSearch {
   readonly later: readonly Error[];
   /** Every match of the filter read so far, without the name; empty while it is read. */
   readonly all: readonly SearchNode[];
-  /** The matches whose names hold the text typed, of those read so far. */
+  /** The matches whose stored names hold the text typed, of those read so far. */
   readonly shown: readonly SearchNode[];
   /** How many matches the search has read, of how many, while it has more. */
   readonly limited: { readonly shown: number; readonly total: number } | undefined;
@@ -123,7 +127,7 @@ export function useModelSearch(
     ? found
     : wanted === ''
       ? every
-      : every.filter((match) => match.label.toLowerCase().includes(wanted));
+      : every.filter((match) => match.name.toLowerCase().includes(wanted));
   const pages = search.data?.pages ?? [];
   const read = pages.reduce((sum, page) => sum + page.matches.length, 0);
   const total = pages.at(-1)?.total ?? 0;

@@ -54,6 +54,6 @@ The design, the issues, the agent's further choices, and the risks are in [touch
 - The editing state of an open model moves from the classic workbench to a provider above both shells.
 - The engine gets the pinch, two fingers, the long press, the double tap, hit areas by the type of pointer, and the `⊕` handle; the classic shell turns on the pinch and the two fingers and keeps the rest of its behaviour.
 - React Aria Components is a new dependency of the web app.
-- The app-api's contracts do not change for the shell; the bearer session and the CORS setting stay for other clients.
+- No change of the app-api's contracts was planned for the shell, and an issue that needs one follows data-first (`docs/touch-shell-plan.md`, decision 13), as the `offset` of the search and the `viewpoint` of `createView` did (decisions 19 and 23). The bearer session and the CORS setting stay for other clients.
 - The GUI suite gets touch projects for a phone, a tablet, and a PC, and a WebKit run of the touch shell's flows.
 - Deviations from Archi's presentation (no palette or dockable panels, a picker that finds existing elements too, the magic connector's order, the double tap on an empty spot) are recorded in the plan, section 2.12.

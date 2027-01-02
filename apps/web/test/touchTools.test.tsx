@@ -10,6 +10,7 @@ import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { queryKeys } from '../src/api/queries.ts';
 import { App } from '../src/App.tsx';
 import { openFindReplace } from '../src/model/findReplace.ts';
 import { closeManager } from '../src/model/managers.ts';
@@ -70,14 +71,15 @@ function recordOperations(): OperationRequest[] {
   return sent;
 }
 
-/** Shows the Layered View in the touch shell. */
+/** Shows the Layered View in the touch shell, and answers with what it reads by. */
 async function showLayered() {
   window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
   switchShell('touch');
-  renderWithProviders(<App />);
+  const { client } = renderWithProviders(<App />);
   await waitFor(() => {
     expect(document.querySelector(`[data-view="${LAYERED}"] > div > svg`)).not.toBeNull();
   });
+  return { client };
 }
 
 /** Chooses an entry of the bar's `⋯`. */
@@ -255,6 +257,58 @@ describe("the touch shell's model tools", () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
     expect(screen.getByRole('button', { name: 'The Validator: 1 issue' })).toBeTruthy();
   });
+
+  it.each([{ found: 'issues' }, { found: 'nothing' }])(
+    'tells in its sheet and by its count that the model changed since it found $found (#307)',
+    async ({ found }) => {
+      withRole('editor');
+      const issues = found === 'nothing' ? [] : validation.issues;
+      server.use(
+        http.get('*/api/models/:modelId/validation', () =>
+          HttpResponse.json({ ...validation, issues }),
+        ),
+      );
+      const { client } = await showLayered();
+      await more('Validate Model');
+      const sheet = await screen.findByRole('dialog', { name: 'Validator' });
+      const validated = await within(sheet).findByText(/^Archisurance: validated at /);
+      const changed = 'The model has changed since.';
+      expect(within(sheet).queryByText(changed)).toBeNull();
+      const count = `The Validator: ${String(issues.length)} issues`;
+      expect(screen.getByRole('button', { name: count, hidden: true })).toBeTruthy();
+
+      // Someone else changes the model, whose last change the next read of it tells.
+      const lastChange = {
+        by: 'urn:user',
+        at: '2026-10-17T12:00:00.000Z',
+        operation: 'rename',
+      } as const;
+      server.use(
+        http.get(`*/api/models/${MODEL}`, () =>
+          HttpResponse.json({
+            ...fixtures.model,
+            access: { role: 'editor', manage: false },
+            lastChange,
+          }),
+        ),
+        http.get('*/api/models/:modelId/validation', () =>
+          HttpResponse.json({ ...validation, issues, lastChange }),
+        ),
+      );
+      await act(() => client.refetchQueries({ queryKey: queryKeys.model(MODEL), exact: true }));
+      await waitFor(() => {
+        expect(validated.textContent).toContain(changed);
+      });
+      const past = screen.getByRole('button', { name: `${count}. ${changed}`, hidden: true });
+
+      // The next validation is of the model as it is now.
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Validate' }));
+      await waitFor(() => {
+        expect(past.getAttribute('aria-label')).toBe(count);
+      });
+      expect(within(sheet).queryByText(changed)).toBeNull();
+    },
+  );
 
   it('lists the objects whose ID no new object may have, and repairs one with Undo (#459)', async () => {
     withRole('editor');

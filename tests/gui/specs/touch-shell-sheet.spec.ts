@@ -7,8 +7,8 @@
 //   the bar, which the action bar gives way to, a swipe down returns to expanded, and back folds
 //   it from full (#229);
 // - from 1024 pixels, the panel beside the view does not follow a swipe;
-// - a text that is typed in it stays, at its place on the screen, while the relations of its concept
-//   cannot be read again, and applies as the user goes to the other tab after that; while the concept
+// - a text that is typed in it stays, at its place on the screen, while the relations of its concept, which
+//   are in sight, cannot be read again, and applies as the user goes to the other tab after that; while the concept
 //   cannot be read after an edit, nothing can be changed in the sheet, and the note about that covers no
 //   control with the focus; and a text whose field is left meanwhile applies with the next answer (#596).
 // The export passes Archi's checker after every flow.
@@ -24,6 +24,7 @@ import {
   importArchisurance,
   middleOf,
   notReadAgain,
+  partsRead,
   returnAfterAMinute,
   stopAnswering,
 } from '../support.ts';
@@ -171,6 +172,9 @@ test('keeps a text that is typed while the relations cannot be read again, and a
   await detailsRead(details);
   const field = details.getByRole('textbox', { name: 'Documentation' });
   await field.fill('Half a text');
+  // Only what is in sight is read, and read again (#307).
+  await details.getByRole('heading', { name: 'Model Relations' }).scrollIntoViewIfNeeded();
+  await detailsRead(details);
   const place = await boxOf(field);
   const goesOn = async () => {
     await expect(field).toBeFocused();
@@ -209,6 +213,8 @@ test('changes nothing while the concept cannot be read after an edit, hides no f
   const details = page.getByRole('complementary', { name: 'Details' });
   await details.getByRole('button', { name: 'Show the details' }).tap();
   await detailsRead(details);
+  // The relations and the views are there to go through below.
+  await partsRead(details);
   const field = details.getByRole('textbox', { name: 'Documentation' });
   const stored = await field.inputValue();
 

@@ -43,7 +43,7 @@ import {
 } from './layeredView.tsx';
 import { model } from './fixtures/archisurance.ts';
 import { readsSettled, server } from './render.tsx';
-import type { StoredView } from './storedView.ts';
+import { SERVICES, type StoredView } from './storedView.ts';
 
 /** Three objects of External Business Services, and the services that they show. */
 const [PARENT, CHILD, SIBLING] = ['4079', '4080', '4081'];
@@ -308,6 +308,34 @@ describe('a connection drawn, or the Magic Connector, right after a relationship
     }
     await stores(stored, edit, how === 'made' ? 'addComponents' : 'compound');
     expect(stored.related().filter(([source]) => source === PARENT_SERVICE)).toHaveLength(1);
+  });
+
+  it.each([
+    ['Association relation', [PARENT_SERVICE, CHILD_SERVICE]],
+    // It goes by none, so it reads none, of whatever it starts at or comes over.
+    ['Connection', []],
+  ])('%s reads the relationships of %j as it is drawn (#307)', async (name, reads) => {
+    const stored = await openView();
+    await storedAndRead(stored, drawNote);
+    const [note = ''] = stored.childrenOf(SERVICES).slice(-1);
+    const read = new Set<string>();
+    server.use(
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', ({ params }) => {
+        read.add(String(params.conceptId));
+      }),
+    );
+    // From an object with a concept, and from the note, which has none, over one.
+    for (const [from, over] of [
+      [PARENT, CHILD],
+      [note, PARENT],
+    ] as const) {
+      fireEvent.click(tool(name));
+      click(from);
+      point('pointermove', pointIn(over));
+      await readsSettled();
+      fireEvent.keyDown(canvas() ?? document.body, { key: 'Escape' });
+    }
+    expect([...read].sort()).toEqual(reads);
   });
 
   it('makes a new one after a Redo of its deletion', async () => {

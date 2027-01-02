@@ -17,6 +17,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type Ref,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -30,9 +31,18 @@ import { isField } from '../focusMoves.ts';
 import { cls } from './classes.ts';
 
 /** A part of a sheet under its heading. */
-export function Section({ heading, children }: { heading: string; children: ReactNode }) {
+export function Section({
+  heading,
+  place,
+  children,
+}: {
+  heading: string;
+  /** The ref of the part, for what follows whether it is in sight (`inSight.ts`). */
+  place?: Ref<HTMLElement>;
+  children: ReactNode;
+}) {
   return (
-    <section className={cls('section')}>
+    <section ref={place} className={cls('section')}>
       <h3 className={cls('sectionHeading')}>{heading}</h3>
       {children}
     </section>

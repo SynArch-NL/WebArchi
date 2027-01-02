@@ -227,12 +227,11 @@ describe('a new view while the folders are read (#598)', () => {
     expect(folders.read.count).toBe(1);
     folders.answer();
     await waitFor(() => {
-      expect(sent.map(({ type }) => type)).toEqual(['createView', 'setViewpoint']);
+      expect(sent).toHaveLength(1);
     });
-    expect(sent[0]).toMatchObject(created);
-    expect(sent[1]).toMatchObject({ viewpoint: 'layered', expected: 'v-new' });
+    expect(sent[0]).toMatchObject({ ...created, viewpoint: 'layered' });
     await settled();
-    expect(sent).toHaveLength(2);
+    expect(sent).toHaveLength(1);
     expect(screen.queryByRole('dialog', { name: 'New View' })).toBeNull();
   });
 

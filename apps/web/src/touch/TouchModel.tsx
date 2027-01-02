@@ -21,7 +21,7 @@ import { FindReplaceDialog } from '../dialog/FindReplaceDialog.tsx';
 import { ManagerDialogs } from '../dialog/ManagerDialogs.tsx';
 import { useEditingActions, useHistoryLabels, useUndoKeys } from '../editing/EditingContext.tsx';
 import { Notices } from '../editing/EditingControls.tsx';
-import { readExpected, type Expected } from '../editing/operations.ts';
+import type { Expected } from '../editing/operations.ts';
 import { AccessDialog } from '../access/AccessDialog.tsx';
 import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
 import {
@@ -283,26 +283,13 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     if (folder === undefined) {
       return t('touch.views.noFolder');
     }
-    const id = create(
+    // With its viewpoint as one edit, which one Undo takes back (#307).
+    create(
       choice.viewType === 'SketchModel' ? 'new:view:SketchModel' : 'new:view:ArchimateDiagramModel',
       { id: folder.id, path: [] },
       choice.name,
+      choice.viewpoint,
     );
-    const { viewpoint } = choice;
-    // Whoever may not edit any more is told so by the create.
-    if (id !== undefined && viewpoint !== '' && canEdit) {
-      // It has its place right behind the create (#567), so an Undo meanwhile is of it, and it does nothing
-      // when there is no view, as the create was refused.
-      void editing.run(t('editing.labels.setViewpoint'), async (_left, movedOn) => {
-        const [view] = await readExpected(modelId, client, [{ id, kind: 'view' }], {
-          leaveOutGone: true,
-        });
-        const target = { kind: 'view', id } as const;
-        return (
-          view && movedOn({ type: 'setViewpoint', target, viewpoint, expected: view.expected })
-        );
-      });
-    }
     setNewViewOpen(false);
     return undefined;
   };

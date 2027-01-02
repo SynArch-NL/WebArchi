@@ -18,14 +18,7 @@ import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
 import { panelReads } from '../api/panelReads.ts';
-import {
-  conceptQuery,
-  conceptViewsQuery,
-  folderQuery,
-  relationsQuery,
-  useModel,
-  viewQuery,
-} from '../api/queries.ts';
+import { conceptQuery, folderQuery, useModel, viewQuery } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
 import { KeptControls } from '../KeptContent.tsx';
 import { Place } from '../model/leaving.ts';
@@ -35,7 +28,14 @@ import { canMove } from '../model/treeMove.ts';
 import { useGenerateView } from '../views/generateView.tsx';
 import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
-import { ConceptDetails, FolderDetails, ModelDetails, type ModelObject } from './ObjectDetails.tsx';
+import {
+  ConceptContent,
+  FolderDetails,
+  ModelDetails,
+  useConceptParts,
+  type ConceptParts,
+  type ModelObject,
+} from './ObjectDetails.tsx';
 import { ViewDetails } from './ViewDetails.tsx';
 import { MoveTo } from './MoveTo.tsx';
 
@@ -261,6 +261,7 @@ function SheetContent({
         <Details
           modelId={modelId}
           object={object}
+          parts={read.parts}
           canEdit={canEdit}
           onChoose={onChoose}
           onOpenView={onOpenView}
@@ -287,16 +288,20 @@ function SheetContent({
  * The object as its details read it: its title, so that a rename shows in it, or the one it was
  * chosen with until it is read; and whether it left the model, as an undo of its creation or a
  * delete by someone else makes it go; and why its details could not be read again. The reads are those
- * of the details, which ask for nothing more.
+ * of the details, which ask for nothing more; `parts` are a concept's, read while they are in sight.
  */
 function useObjectRead(
   modelId: string,
   object: ModelObject,
-): { readonly title: string; readonly gone: boolean; readonly unanswered: readonly Error[] } {
+): {
+  readonly title: string;
+  readonly gone: boolean;
+  readonly unanswered: readonly Error[];
+  readonly parts: ConceptParts;
+} {
   const enabled = object.kind === 'element' || object.kind === 'relationship';
   const concept = useQuery({ ...conceptQuery(modelId, object.id), enabled });
-  const relations = useQuery({ ...relationsQuery(modelId, object.id), enabled });
-  const views = useQuery({ ...conceptViewsQuery(modelId, object.id), enabled });
+  const parts = useConceptParts(modelId, object.id);
   const folder = useQuery({
     ...folderQuery(modelId, object.id),
     enabled: object.kind === 'folder',
@@ -306,11 +311,12 @@ function useObjectRead(
   const missing = (error: Error | null) => error instanceof AppApiError && error.status === 404;
   switch (object.kind) {
     case 'model':
-      return { title: model.data?.name ?? object.label, gone: false, ...panelReads(model) };
+      return { title: model.data?.name ?? object.label, gone: false, parts, ...panelReads(model) };
     case 'folder':
       return {
         title: folder.data?.folder.label ?? object.label,
         gone: missing(folder.error),
+        parts,
         ...panelReads(folder),
       };
     case 'view': {
@@ -318,6 +324,7 @@ function useObjectRead(
       return {
         title: typeof name === 'string' && name !== '' ? name : object.label,
         gone: missing(view.error),
+        parts,
         ...panelReads(view),
       };
     }
@@ -325,7 +332,8 @@ function useObjectRead(
       return {
         title: concept.data === undefined ? object.label : conceptTitle(concept.data),
         gone: missing(concept.error),
-        ...panelReads(concept, relations, views),
+        parts,
+        unanswered: [...panelReads(concept).unanswered, ...parts.unanswered],
       };
   }
 }
@@ -333,12 +341,15 @@ function useObjectRead(
 function Details({
   modelId,
   object,
+  parts,
   canEdit,
   onChoose,
   onOpenView,
 }: {
   modelId: string;
   object: ModelObject;
+  /** The relations and the views, for a concept. */
+  parts: ConceptParts;
   canEdit: boolean;
   onChoose: (object: ModelObject) => void;
   onOpenView: (viewId: string) => void;
@@ -351,9 +362,10 @@ function Details({
     case 'element':
     case 'relationship':
       return (
-        <ConceptDetails
+        <ConceptContent
           modelId={modelId}
           conceptId={object.id}
+          parts={parts}
           canEdit={canEdit}
           onChoose={onChoose}
           onOpenView={onOpenView}

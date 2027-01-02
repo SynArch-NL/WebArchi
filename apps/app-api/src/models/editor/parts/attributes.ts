@@ -19,10 +19,9 @@ import {
 
 import type { Operation, Target } from '../../operations-contract.ts';
 import type { Built, EditorContext } from '../context.ts';
-import { OperationError } from '../errors.ts';
 import { buildObjectEdit, type EditedObject, type ObjectChange } from '../object-edit.ts';
 import { assertXmlText } from '../request-checks.ts';
-import { checkProfile } from '../stored-checks.ts';
+import { checkProfile, checkViewpoint } from '../stored-checks.ts';
 
 /** The operations that change such an attribute. */
 type AttributeOperation = Extract<
@@ -217,14 +216,9 @@ export function attributeEdits(context: EditorContext) {
       if (
         operation.type === 'setViewpoint' &&
         operation.restore !== true &&
-        operation.viewpoint !== '' &&
-        object.eClass === 'ArchimateDiagramModel' &&
-        !(await viewpoints()).includes(operation.viewpoint)
+        object.eClass === 'ArchimateDiagramModel'
       ) {
-        throw new OperationError(
-          'UnknownViewpoint',
-          `No viewpoint ${operation.viewpoint} is installed`,
-        );
+        await checkViewpoint(viewpoints, operation.viewpoint);
       }
       return changeAttribute(edited, operation);
     });

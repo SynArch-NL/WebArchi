@@ -282,10 +282,33 @@ export async function deleteModel(request: APIRequestContext, modelId: string): 
  * Waits until Modern UI's details sheet holds what it reads (#283). Shown, it says "Reading…"
  * until its reads arrive, and then grows to the height of what they hold, so that a tap or a drag
  * on its head before then can land on whatever comes under the finger, as a tap on `Hide the
- * details` once landed in the Documentation field.
+ * details` once landed in the Documentation field. A part below the lower edge of what shows says so
+ * too, and is not waited for: it is read once it is scrolled in sight (#307).
  */
 export async function detailsRead(sheet: Locator): Promise<void> {
-  await expect(sheet.getByText('Reading…', { exact: true })).toHaveCount(0);
+  await expect
+    .poll(() =>
+      sheet.getByText('Reading…', { exact: true }).evaluateAll(
+        (texts) =>
+          texts.filter((text) => {
+            const { top, height } = text.getBoundingClientRect();
+            const shown = text.closest('aside, [role="dialog"]')?.getBoundingClientRect();
+            return height > 0 && (shown === undefined || top < shown.bottom);
+          }).length,
+      ),
+    )
+    .toBe(0);
+}
+
+/**
+ * Scrolls a sheet to the relations and then to the views of its concept, which it reads as they come in
+ * sight (#307), and waits for them: what lies below them moves as they come.
+ */
+export async function partsRead(sheet: Locator): Promise<void> {
+  for (const name of ['Model Relations', 'Used in Views']) {
+    await sheet.getByRole('heading', { name, exact: true }).scrollIntoViewIfNeeded();
+    await detailsRead(sheet);
+  }
 }
 
 /** Opens the workbench of a copy of Archisurance, with its Views folder open. */

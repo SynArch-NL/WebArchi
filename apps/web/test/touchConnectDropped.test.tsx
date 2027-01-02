@@ -9,7 +9,7 @@
 // the questions of two gestures come one after the other, as do one of `⊕` and one of an edit before it,
 // such as ARM's (#619). And `⊕` goes by the relationships as an edit
 // just before it leaves them (#609), as the gestures of the classic shell do
-// (`relationshipsBefore.test.tsx`), and gives up a read of them that is not answered in time (#574), as
+// (`relationshipsBefore.test.tsx`), reads them as it is dragged and not for a selection (#307), and gives up a read of them that is not answered in time (#574), as
 // those do (`readsInTime.test.tsx`). And what it makes, or a note of `Add…`, is selected as it shows only
 // when the user selected nothing since (#602), as in the classic shell (`newObjects.test.tsx`).
 
@@ -443,8 +443,8 @@ interface WindowPoint {
   readonly clientY: number;
 }
 
-/** Drags with the mouse from a point of the window to another. */
-function dragMouse(svg: SVGSVGElement, from: WindowPoint, to: WindowPoint) {
+/** Drags with the mouse from a point of the window to another, and lets go there unless it `holds`. */
+function dragMouse(svg: SVGSVGElement, from: WindowPoint, to: WindowPoint, holds = false) {
   const mouse = (type: string, at: WindowPoint) => {
     svg.dispatchEvent(
       new PointerEvent(type, {
@@ -459,7 +459,9 @@ function dragMouse(svg: SVGSVGElement, from: WindowPoint, to: WindowPoint) {
   act(() => {
     mouse('pointerdown', from);
     mouse('pointermove', to);
-    mouse('pointerup', to);
+    if (!holds) {
+      mouse('pointerup', to);
+    }
   });
 }
 
@@ -1202,6 +1204,27 @@ describe('`⊕` and the relationships of its two ends (#609)', () => {
     held.open();
     await press(QUESTION, 'Associated to');
     await stores(stored, type, 'compound');
+  });
+
+  it('reads those of both as it is dragged over the other, and none for a selection (#307)', async () => {
+    const read: string[] = [];
+    const { svg } = await shown(false);
+    server.use(
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', ({ params }) => {
+        read.push(String(params.conceptId));
+      }),
+    );
+    const client = onFigure(svg, 'Client');
+    dragMouse(svg, client, client);
+    await waitFor(() => {
+      expect(svg.querySelector('[data-connect-handle]')).not.toBeNull();
+    });
+    await readsSettled();
+    expect(read).toEqual([]);
+    dragMouse(svg, onHandle(svg), onFigure(svg, 'Archisurance'), true);
+    await waitFor(() => {
+      expect(new Set(read)).toEqual(new Set([CLIENT, ARCHISURANCE]));
+    });
   });
 
   it('offers the one that a `⊕` just before it made', async () => {

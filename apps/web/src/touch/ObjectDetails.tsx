@@ -4,7 +4,7 @@
 // (`workbench/properties/PropertiesPanel.tsx`, Archi's property sections):
 // - a concept: name, documentation in Markdown, specialization, what its class adds (access type,
 //   directed, strength, junction type), its properties, and its relations and views (the Analysis
-//   tab);
+//   tab), each read while its part of the sheet is in sight (#307);
 // - a folder: name (kept by a top-level folder), documentation, properties, and the label expression
 //   of its contents with WebArchi's preview;
 // - the model: name, file, purpose, and properties, its ARM settings, and its appearance defaults
@@ -14,8 +14,9 @@
 // (`model/propertyEdits.ts`, ADR-0020); a reader reads the fields. A concept's specialization opens
 // the Specializations Manager, and its properties the Properties Manager (#176).
 
-import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import type { ConceptViewsResponse, RelationsResponse } from '@webarchi/app-api-client';
+import { useEffect, useMemo, useState, type RefCallback } from 'react';
 import type { AppearanceDefaults, ArmSettings } from '@webarchi/core';
 import { useTranslation } from 'react-i18next';
 
@@ -54,6 +55,7 @@ import { forgetCreated, wasCreated } from '../model/newModel.ts';
 import { cls } from './classes.ts';
 import { Check, Choice, Field, onFieldKey, Section, TextArea, TextInput } from './ObjectFields.tsx';
 import { AboutType } from './AboutType.tsx';
+import { useInSight } from './inSight.ts';
 import { AppearanceDefaultsSection, ArmSettingsSection } from './ModelSettings.tsx';
 import { PropertyList } from './PropertyList.tsx';
 
@@ -97,33 +99,127 @@ function Reading() {
   );
 }
 
+/** A part of a concept's details that is read only while it is in sight. */
+interface ConceptPart<Data> {
+  /** The ref of the part. */
+  readonly place: RefCallback<Element>;
+  readonly read: UseQueryResult<Data>;
+}
+
+/** The relations and the views of a concept, as its details show them. */
+export interface ConceptParts {
+  readonly relations: ConceptPart<RelationsResponse>;
+  readonly views: ConceptPart<ConceptViewsResponse>;
+  /** Why those in sight could not be read again; one out of sight is read again when it shows. */
+  readonly unanswered: readonly Error[];
+}
+
+/**
+ * The relations and the views of a concept, each read while its part of the details is in sight, and not
+ * for every selection or in a folded sheet (#307), as the classic shell reads them while its Analysis tab
+ * shows. What was read stays when the part goes out of sight.
+ */
+export function useConceptParts(modelId: string, conceptId: string): ConceptParts {
+  const [relationsPlace, relationsShow] = useInSight();
+  const [viewsPlace, viewsShow] = useInSight();
+  const relations = useQuery({ ...relationsQuery(modelId, conceptId), enabled: relationsShow });
+  const views = useQuery({ ...conceptViewsQuery(modelId, conceptId), enabled: viewsShow });
+  return {
+    relations: { place: relationsPlace, read: relations },
+    views: { place: viewsPlace, read: views },
+    unanswered: [
+      ...(relationsShow ? panelReads(relations).unanswered : []),
+      ...(viewsShow ? panelReads(views).unanswered : []),
+    ],
+  };
+}
+
+/** An object in such a part. */
+interface PartRow {
+  readonly id: string;
+  readonly type: string;
+  readonly text: string;
+}
+
+/** A part as a list of objects to open, under its heading. */
+function PartList<Data extends object>({
+  heading,
+  part: { place, read },
+  rowsOf,
+  onOpen,
+}: {
+  heading: string;
+  part: ConceptPart<Data>;
+  rowsOf: (data: Data) => readonly PartRow[];
+  onOpen: (row: PartRow) => void;
+}) {
+  const { t } = useTranslation();
+  const { failed } = panelReads(read);
+  const rows = read.data === undefined ? undefined : rowsOf(read.data);
+  return (
+    <Section heading={heading} place={place}>
+      {failed !== undefined ? (
+        <Failed message={failed.message} />
+      ) : rows === undefined ? (
+        <Reading />
+      ) : rows.length === 0 ? (
+        <p className={cls('muted')}>{t('touch.details.none')}</p>
+      ) : (
+        <ul className={cls('list')}>
+          {rows.map((row) => (
+            <li key={row.id}>
+              <button
+                type="button"
+                className={cls('listButton')}
+                onClick={() => {
+                  onOpen(row);
+                }}
+              >
+                <ClassIcon type={row.type} className={cls('listIcon')} />
+                {row.text}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+interface ConceptDetailsProps {
+  readonly modelId: string;
+  readonly conceptId: string;
+  readonly canEdit: boolean;
+  readonly onChoose: (object: ModelObject) => void;
+  readonly onOpenView: (viewId: string) => void;
+}
+
 /**
  * A concept's details: its fields, its properties, its relations, and its views. A relation
  * chosen shows its own details (`onChoose`); a view opens (`onOpenView`), which leaves the sheets
  * that cover it.
  */
-export function ConceptDetails({
+export function ConceptDetails(props: ConceptDetailsProps) {
+  const parts = useConceptParts(props.modelId, props.conceptId);
+  return <ConceptContent {...props} parts={parts} />;
+}
+
+/** The same, for a sheet whose other controls go by the parts too. */
+export function ConceptContent({
   modelId,
   conceptId,
   canEdit,
   onChoose,
   onOpenView,
-}: {
-  modelId: string;
-  conceptId: string;
-  canEdit: boolean;
-  onChoose: (object: ModelObject) => void;
-  onOpenView: (viewId: string) => void;
-}) {
+  parts,
+}: ConceptDetailsProps & { readonly parts: ConceptParts }) {
   const { t } = useTranslation();
   const concept = useQuery(conceptQuery(modelId, conceptId));
-  const relations = useQuery(relationsQuery(modelId, conceptId));
-  const views = useQuery(conceptViewsQuery(modelId, conceptId));
-  const { failed, unanswered } = panelReads(concept, relations, views);
+  const { failed, unanswered } = panelReads(concept);
   if (failed !== undefined) {
     return <Failed message={failed.message} />;
   }
-  if (concept.data === undefined || relations.data === undefined || views.data === undefined) {
+  if (concept.data === undefined) {
     return <Reading />;
   }
   const data = concept.data;
@@ -134,61 +230,28 @@ export function ConceptDetails({
     label: data.name,
   };
   return (
-    <KeptContent unanswered={unanswered}>
+    <KeptContent unanswered={[...unanswered, ...parts.unanswered]}>
       <ConceptFields modelId={modelId} object={object} concept={data} canEdit={canEdit} />
       <Section heading={t('touch.details.properties')}>
         <PropertyList modelId={modelId} object={object} canEdit={canEdit} />
       </Section>
-      <Section heading={t('touch.details.relations')}>
-        {relations.data.items.length === 0 ? (
-          <p className={cls('muted')}>{t('touch.details.none')}</p>
-        ) : (
-          <ul className={cls('list')}>
-            {relations.data.items.map(({ relationship }) => (
-              <li key={relationship.id}>
-                <button
-                  type="button"
-                  className={cls('listButton')}
-                  onClick={() => {
-                    onChoose({
-                      id: relationship.id,
-                      kind: 'relationship',
-                      type: relationship.type,
-                      label: relationship.text,
-                    });
-                  }}
-                >
-                  <ClassIcon type={relationship.type} className={cls('listIcon')} />
-                  {relationship.text}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
+      <PartList
+        heading={t('touch.details.relations')}
+        part={parts.relations}
+        rowsOf={({ items }) => items.map(({ relationship }) => relationship)}
+        onOpen={({ id, type, text }) => {
+          onChoose({ id, kind: 'relationship', type, label: text });
+        }}
+      />
       <AboutType subject={{ kind: data.kind, type: data.type }} />
-      <Section heading={t('touch.details.views')}>
-        {views.data.items.length === 0 ? (
-          <p className={cls('muted')}>{t('touch.details.none')}</p>
-        ) : (
-          <ul className={cls('list')}>
-            {views.data.items.map((each) => (
-              <li key={each.id}>
-                <button
-                  type="button"
-                  className={cls('listButton')}
-                  onClick={() => {
-                    onOpenView(each.id);
-                  }}
-                >
-                  <ClassIcon type={each.type} className={cls('listIcon')} />
-                  {each.label}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
+      <PartList
+        heading={t('touch.details.views')}
+        part={parts.views}
+        rowsOf={({ items }) => items.map(({ id, type, label }) => ({ id, type, text: label }))}
+        onOpen={({ id }) => {
+          onOpenView(id);
+        }}
+      />
     </KeptContent>
   );
 }
