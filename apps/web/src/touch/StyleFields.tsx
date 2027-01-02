@@ -100,7 +100,7 @@ function ColourField({ control, readOnly }: { control: ColourStyle; readOnly: bo
   );
 }
 
-/** The two figures of an element class, as their previews; the chosen one is pressed. */
+/** The two figures of an element class, as their previews; the chosen one has a thicker border. */
 function FigureField({ control, readOnly }: { control: FigureStyle; readOnly: boolean }) {
   const label = plain(control.label);
   return (

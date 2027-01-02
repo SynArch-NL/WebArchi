@@ -357,7 +357,9 @@
   cursor: default;
 }
 
-.segment[aria-pressed='true'] {
+/* A choice of pictures is one of radio buttons, which are checked and not pressed. */
+.segment[aria-pressed='true'],
+.segment[aria-checked='true'] {
   border-color: var(--color-accent);
   background: var(--color-selection);
   font-weight: 600;
@@ -1145,6 +1147,13 @@
   align-items: center;
   justify-content: center;
   padding: 4px;
+}
+
+/* A picture has no text to write bolder, so the border of the chosen one is thicker, in the same
+   space (#681). */
+.figureChoice[aria-checked='true'] {
+  padding: 2px;
+  border-width: 3px;
 }
 
 .figureChoice img {

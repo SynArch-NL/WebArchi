@@ -2,9 +2,9 @@
 
 // What is behind the pictures that are drawn for a light background, in the light and the dark
 // theme (#655): the figures to choose from and the image of an object in both shells, and the icon of
-// a specialization. The application's own stylesheets are in the
-// document, under the names that this run gives the classes of a CSS module: a test without them
-// could not tell one theme from the other.
+// a specialization. And what marks the chosen one of two figures (#681). The application's own
+// stylesheets are in the document, under the names that this run gives the classes of a CSS module: a
+// test without them could not tell one theme from the other, nor the chosen figure.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -63,6 +63,8 @@ afterEach(() => {
 
 /** The least contrast of a text with what is behind it (WCAG 2, 1.4.3). */
 const READABLE = 4.5;
+/** The least contrast of what marks a control with what is beside it (WCAG 2, 1.4.11). */
+const VISIBLE = 3;
 
 /** The contrast of two colours, `#rgb` or `#rrggbb` (WCAG 2, relative luminance). */
 function contrast(one: string, other: string): number {
@@ -88,6 +90,14 @@ function pageBehind(image: Element): string {
     }
   }
   throw new Error('Nothing is behind the image');
+}
+
+/** How thick the border is that shows around an element, in pixels. */
+function shownBorder(element: Element): number {
+  const { borderTopColor, borderTopStyle, borderTopWidth } = window.getComputedStyle(element);
+  return borderTopStyle === 'none' || borderTopColor === 'transparent'
+    ? 0
+    : Number.parseFloat(borderTopWidth);
 }
 
 /** An attribute of a tag as the notation writes it. */
@@ -137,38 +147,50 @@ async function show(element: ReactElement): Promise<HTMLElement> {
 
 const shown = { defaults: fixtures.model.appearance, version: fixtures.model.version };
 
+/** The touch shell's choice of a figure for every element class that has two, with the second chosen. */
+function styleOfFigures(readOnly: boolean): ReactElement {
+  return (
+    <>
+      {FIGURE_CLASSES.map((elementClass) => (
+        <StyleField
+          key={elementClass}
+          modelId={fixtures.MODEL_ID}
+          readOnly={readOnly}
+          control={{
+            kind: 'figure',
+            id: 'figure',
+            label: 'Figure:',
+            elementClass,
+            value: 1,
+            options: [
+              { value: 0, label: 'The box' },
+              { value: 1, label: 'The figure' },
+            ],
+            onValue: () => undefined,
+          }}
+        />
+      ))}
+    </>
+  );
+}
+
 /** The places that show both figures of every element class that has two. */
 const FIGURES: readonly { readonly place: string; readonly element: ReactElement }[] = [
   {
     place: "the touch shell's settings of the model",
     element: <AppearanceDefaultsSection shown={shown} canEdit />,
   },
-  {
-    place: "the touch shell's Style",
-    element: (
-      <>
-        {FIGURE_CLASSES.map((elementClass) => (
-          <StyleField
-            key={elementClass}
-            modelId={fixtures.MODEL_ID}
-            control={{
-              kind: 'figure',
-              id: 'figure',
-              label: 'Figure:',
-              elementClass,
-              value: 1,
-              options: [
-                { value: 0, label: 'The box' },
-                { value: 1, label: 'The figure' },
-              ],
-              onValue: () => undefined,
-            }}
-          />
-        ))}
-      </>
-    ),
-  },
+  { place: "the touch shell's Style", element: styleOfFigures(false) },
   { place: "the classic shell's Figures tab", element: <FiguresTab {...shown} /> },
+];
+
+/** The same places for a reader, whose figures cannot be chosen. */
+const READ_FIGURES: typeof FIGURES = [
+  {
+    place: "the touch shell's settings of the model, for a reader",
+    element: <AppearanceDefaultsSection shown={shown} canEdit={false} />,
+  },
+  { place: "the touch shell's Style, for a reader", element: styleOfFigures(true) },
 ];
 
 /** The places that show an image of the model, which may be transparent and drawn in black. */
@@ -231,6 +253,32 @@ describe.each(['light', 'dark'])('in the %s theme', (scheme) => {
       }
     }
   });
+
+  it.each([...FIGURES, ...READ_FIGURES])(
+    'marks the chosen figure in $place by more than a colour',
+    async ({ element }) => {
+      const container = await show(element);
+      const choices = container.querySelectorAll('[role="radiogroup"]');
+      expect(choices).toHaveLength(FIGURE_CLASSES.length);
+      for (const choice of choices) {
+        const [chosen, ...others] = choice.querySelectorAll('[aria-checked="true"]');
+        const other = choice.querySelector('[aria-checked="false"]');
+        if (chosen === undefined || other === null) {
+          throw new Error('not one figure of two is chosen');
+        }
+        expect(others).toEqual([]);
+        expect(shownBorder(chosen)).toBeGreaterThanOrEqual(shownBorder(other) + 2);
+        const { borderTopColor } = window.getComputedStyle(chosen);
+        expect(contrast(borderTopColor, pageBehind(chosen))).toBeGreaterThanOrEqual(VISIBLE);
+        // The chosen figure takes as much room, so that nothing moves as another one is chosen.
+        const [inChosen, inOther] = [chosen, other].map((each) => {
+          const { borderTopWidth, paddingTop } = window.getComputedStyle(each);
+          return Number.parseFloat(borderTopWidth) + Number.parseFloat(paddingTop);
+        });
+        expect(inChosen).toBe(inOther);
+      }
+    },
+  );
 
   it.each(IMAGES)('shows what is black in $place, or its name', async ({ element }) => {
     const image = (await show(element)).querySelector('img');
