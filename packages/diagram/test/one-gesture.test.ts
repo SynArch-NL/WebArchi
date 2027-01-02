@@ -828,6 +828,9 @@ describe('the pointer moves that wait for their frame come first (#317)', () => 
     setTouch: (diagram) => {
       diagram.setTouch({});
     },
+    rulesChanged: (diagram) => {
+      diagram.rulesChanged();
+    },
   };
   it.each(Object.entries(changes))('before %s()', (_name, call) => {
     expect(

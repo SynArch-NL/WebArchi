@@ -115,13 +115,12 @@ export async function longPress(page: Page, at: ScreenPoint): Promise<void> {
 
 /**
  * Waits, with the menu of an element open, until the touch shell has the relationship rules, as
- * `rulesRead` of `support.ts` waits in the classic shell (#565). Until then ARM asks nothing, and an
- * element that is selected shows no connect handle (`⊕`), also not once the rules come, until the
- * selection changes. The menu shows them, also when they come while it is open: it offers
- * `Connect…` where a connection may start. It stays open.
+ * `rulesRead` of `support.ts` waits in the classic shell (#565). Until then an element that is selected
+ * shows no connect handle (`⊕`), and `Connect…` waits in the menu, disabled; once they are read both
+ * are there, without another gesture (#575). The menu stays open.
  */
 export async function connectOffered(page: Page): Promise<void> {
-  await expect(page.getByRole('menuitem', { name: 'Connect…', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Connect…', exact: true })).toBeEnabled();
 }
 
 /**

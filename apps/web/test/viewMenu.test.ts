@@ -59,15 +59,31 @@ describe('Invert Connection Direction in the view menu (InvertConnectionAction)'
   ];
 
   it('is shown before Rename when a selected relationship may be turned round', () => {
-    const items = labels({ ...state(connection), invertible: true });
+    const items = labels({ ...state(connection), invertible: 'allowed' });
     expect(items.indexOf('Invert Connection Direction')).toBe(items.indexOf('Rename') - 1);
   });
 
   it('is not shown otherwise', () => {
     expect(labels(state(connection))).not.toContain('Invert Connection Direction');
-    expect(labels({ ...state(connection), invertible: false })).not.toContain(
+    expect(labels({ ...state(connection), invertible: 'refused' })).not.toContain(
       'Invert Connection Direction',
     );
+  });
+
+  it('waits in the same place while the relationship rules are not read (#575)', () => {
+    const shown = viewMenu({ ...state(connection), invertible: 'unread' }, t, MAY_EDIT);
+    const at = shown.findIndex(
+      (entry) => entry.kind === 'action' && entry.id === 'invertConnection',
+    );
+    expect(shown.slice(at, at + 2)).toMatchObject([
+      { label: 'Invert Connection Direction', waits: true },
+      { label: 'Rename' },
+    ]);
+    // The entry of a menu that opens once they are read waits for nothing.
+    const [entry] = viewMenu({ ...state(connection), invertible: 'allowed' }, t, MAY_EDIT).slice(
+      at,
+    );
+    expect(entry).not.toHaveProperty('waits');
   });
 });
 

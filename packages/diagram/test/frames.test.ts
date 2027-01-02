@@ -7,7 +7,8 @@
 // transform of the drawing, and sets it when the fingers rest or lift (#267), and every
 // `PINCH_REFRESH_MS` while they move (#274), in a view of `PINCH_TRANSFORM_FROM` objects or more;
 // a smaller view is set in every frame (#271). What a pointer drags follows a scroll of the view under
-// it, in the next frame (#686).
+// it, in the next frame (#686), and so does what the rules of connections say there once they change
+// (#575).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -31,6 +32,7 @@ import {
   type ConnectionDrawn,
   type ConnectRules,
   type Diagram,
+  type DiagramOptions,
   type DiagramPress,
   type TouchOptions,
   type Viewport,
@@ -136,6 +138,7 @@ function mount(
     readonly touch?: TouchOptions;
     readonly viewports?: Viewport[];
     readonly scene?: Scene;
+    readonly reconnect?: Pick<DiagramOptions, 'canReconnect' | 'onReconnect'>;
   } = {},
 ) {
   const host = document.createElement('div');
@@ -146,6 +149,7 @@ function mount(
     onChange: (changed) => changes.push(changed),
     grid: { ...DEFAULT_GRID, snap: false, visible: false, guides: false, ...grid },
     ...(extra.connectRules === undefined ? {} : { connectRules: extra.connectRules }),
+    ...extra.reconnect,
     ...(connected === undefined
       ? {}
       : { onConnect: (drawn: ConnectionDrawn | undefined) => connected.push(drawn) }),
@@ -1086,5 +1090,68 @@ describe('the update of a scene (performance plan D6)', () => {
     expect(performance.getEntriesByName(UPDATE_MEASURE)).toHaveLength(0);
     fire(diagram, 'pointerup', 560, 60);
     expect(performance.getEntriesByName(UPDATE_MEASURE)).toHaveLength(1);
+  });
+});
+
+describe('a change of the rules of connections under a pointer that rests (#575)', () => {
+  /** Rules that allow nothing until they are `read`, and everything from then on. */
+  const late = () => {
+    const rules = { read: false };
+    const allows = () => rules.read;
+    return { rules, allows, connectRules: { canStart: allows, canConnect: allows } };
+  };
+
+  it("shows a tool's cursor over what may start a connection, and where none may", () => {
+    const { rules, connectRules } = late();
+    const { diagram } = mount({}, { connectRules });
+    diagram.setMode('connect');
+    fire(diagram, 'pointermove', 560, 320);
+    frame();
+    expect(diagram.svg.style.cursor).toBe('not-allowed');
+    rules.read = true;
+    diagram.rulesChanged();
+    frame();
+    expect(diagram.svg.style.cursor).toBe('crosshair');
+    rules.read = false;
+    diagram.rulesChanged();
+    frame();
+    expect(diagram.svg.style.cursor).toBe('not-allowed');
+  });
+
+  it.each(['in the next frame', 'at a release before that frame'])(
+    'lets the end of a connection that is dragged go where it is, %s',
+    (when) => {
+      const { rules, allows } = late();
+      const moved: unknown[] = [];
+      const { diagram, feedback } = mount(
+        {},
+        { reconnect: { canReconnect: allows, onReconnect: (end) => moved.push(end) } },
+      );
+      diagram.select(['c1']);
+      const from = diagram.scene().connections[0]?.points[0] ?? { x: 0, y: 0 };
+      fire(diagram, 'pointerdown', from.x, from.y);
+      fire(diagram, 'pointermove', 40, 20);
+      frame();
+      expect(feedback?.querySelector('[data-connect-target]')).toBeNull();
+      rules.read = true;
+      diagram.rulesChanged();
+      if (when === 'in the next frame') {
+        frame();
+        expect(feedback?.querySelector('[data-connect-target="a"]')).not.toBeNull();
+        expect(diagram.svg.style.cursor).toBe('crosshair');
+      }
+      fire(diagram, 'pointerup', 40, 20);
+      expect(moved).toEqual([{ connectionId: 'c1', end: 'source', componentId: 'a' }]);
+    },
+  );
+
+  it('asks for no frame while no pointer is over the diagram', () => {
+    const { diagram } = mount();
+    diagram.rulesChanged();
+    fire(diagram, 'pointermove', 560, 320);
+    fire(diagram, 'pointerleave', 560, 320);
+    frame();
+    diagram.rulesChanged();
+    expect(frames).toEqual([]);
   });
 });

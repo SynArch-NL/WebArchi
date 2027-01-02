@@ -54,7 +54,7 @@ import {
 } from '@webarchi/editing';
 import { defaultSize, type Point, type Scene } from '@webarchi/notation';
 import type { TFunction } from 'i18next';
-import { useRef, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 import { conceptQuery, inTime, readQuery, relationsQuery } from '../api/queries.ts';
 import {
@@ -159,14 +159,11 @@ export interface ReconnectedEnd {
 }
 
 /**
- * A relationship that Invert Connection Direction may turn round, with its ends as the view shows
- * them.
+ * What the relationship rules say of something that a shell offers; `unread` while they are not read. A
+ * menu then shows it in its place, disabled, and offers it once they are there, without another gesture
+ * (#575).
  */
-export interface InvertibleRelationship {
-  readonly id: string;
-  readonly source: string;
-  readonly target: string;
-}
+export type RulesSay = 'allowed' | 'refused' | 'unread';
 
 /** What a shell's view has at the moment, read at each use: it changes with every read. */
 export interface ConnectionEditsState {
@@ -282,8 +279,11 @@ export interface ConnectionEdits {
   ) => boolean;
   /** Moves an end of a connection to a component, after `askReconnect` when other views change. */
   readonly reconnectAt: (moved: ReconnectedEnd) => Promise<void>;
-  /** The relationships of the connections `ids` that may be turned round. */
-  readonly invertibleRelationships: (ids: readonly string[]) => InvertibleRelationship[];
+  /**
+   * Whether the rules let Invert Connection Direction turn a relationship of the connections `ids` round;
+   * nothing when none of them shows a relationship.
+   */
+  readonly mayInvert: (ids: readonly string[]) => RulesSay | undefined;
   /** Invert Connection Direction of the connections `ids`. */
   readonly invertConnections: (ids: readonly string[]) => Promise<void>;
   /** Delete Bendpoints of the connections `ids`. */
@@ -311,6 +311,12 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     askChoice: input.askChoice,
     askReconnect: input.askReconnect,
   };
+
+  // What follows from the rules shows once they are read, in the commit that has them, and without
+  // another gesture (#575): the engine asks for them when it draws, and when the pointer moves.
+  useLayoutEffect(() => {
+    diagram.current?.rulesChanged();
+  }, [diagram, matrix]);
 
   /** Reads the relationships of a component's concept for the rules, when they are not read yet. */
   const readRelationsOf = (componentId: string) => {
@@ -807,18 +813,16 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     });
   };
 
-  /**
-   * The relationships of the connections `ids` that may be turned round (InvertConnectionAction:
-   * valid from the target to the source, with what the rules know), each with its ends as the view
-   * shows them.
-   */
-  const invertibleRelationships = (ids: readonly string[]): InvertibleRelationship[] => {
-    const current = diagram.current;
-    if (current === undefined || matrix === undefined) {
+  /** The relationships that the connections `ids` show, each with its ends as the view shows them. */
+  const shownRelationships = (ids: readonly string[]) => {
+    const scene = diagram.current?.scene();
+    if (scene === undefined) {
       return [];
     }
-    const scene = current.scene();
-    const shown = new Map<string, { id: string; source: string; target: string }>();
+    const shown = new Map<
+      string,
+      { id: string; type: RelationshipType; source: ConceptRef; target: ConceptRef }
+    >();
     for (const id of ids) {
       const connection = scene.connections.find((each) => each.id === id);
       const relationship = connection?.relationshipId;
@@ -829,13 +833,31 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
         relationship !== undefined &&
         type !== undefined &&
         source !== undefined &&
-        target !== undefined &&
-        isValidRelationship(knownRelations([source.id, target.id]), target, source, type, matrix)
+        target !== undefined
       ) {
-        shown.set(relationship, { id: relationship, source: source.id, target: target.id });
+        shown.set(relationship, { id: relationship, type, source, target });
       }
     }
     return [...shown.values()];
+  };
+  /**
+   * Those of them that may be turned round (InvertConnectionAction): valid from the target to the source,
+   * with what the rules know.
+   */
+  const invertibleRelationships = (ids: readonly string[]) =>
+    matrix === undefined
+      ? []
+      : shownRelationships(ids).filter(({ type, source, target }) =>
+          isValidRelationship(knownRelations([source.id, target.id]), target, source, type, matrix),
+        );
+  const mayInvert: ConnectionEdits['mayInvert'] = (ids) => {
+    if (shownRelationships(ids).length === 0) {
+      return undefined;
+    }
+    if (matrix === undefined) {
+      return 'unread';
+    }
+    return invertibleRelationships(ids).length > 0 ? 'allowed' : 'refused';
   };
 
   /** A relationship as the model has it now, for a turn. */
@@ -879,7 +901,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
           }
           const changed = relationships.filter((shown, index) => {
             const stored = read[index];
-            return stored?.source?.id !== shown.source || stored.target?.id !== shown.target;
+            return stored?.source?.id !== shown.source.id || stored.target?.id !== shown.target.id;
           });
           if (changed.length > 0) {
             editing.report(
@@ -956,7 +978,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     magicAt,
     reconnectAllowed,
     reconnectAt,
-    invertibleRelationships,
+    mayInvert,
     invertConnections,
     deleteBendpoints,
   };

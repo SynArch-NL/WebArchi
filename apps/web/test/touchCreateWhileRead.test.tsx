@@ -432,11 +432,15 @@ describe('a new element while the folders are read (#598)', () => {
     };
   }
 
-  /** An entry of the menu of a figure. */
+  /** An entry of the menu of a figure, which waits there for the rules until they are read (#575). */
   async function chooseInMenuOf(svg: SVGSVGElement, label: string, entry: string) {
     rightClick(svg, onFigure(svg, label));
     const menu = await screen.findByRole('menu', { name: label });
-    fireEvent.click(within(menu).getByRole('menuitem', { name: entry }));
+    const item = within(menu).getByRole('menuitem', { name: entry });
+    await waitFor(() => {
+      expect(item.getAttribute('aria-disabled')).not.toBe('true');
+    });
+    fireEvent.click(item);
   }
 
   /** The three pickers that name a new element, each opened over the Layered View. */
@@ -462,10 +466,7 @@ describe('a new element while the folders are read (#598)', () => {
     {
       picker: 'Connect from Client',
       ofTheView: true,
-      open: async (svg: SVGSVGElement) => {
-        // The entry comes with the rules, once they are read.
-        await waitFor(() => chooseInMenuOf(svg, 'Client', 'Connect…'));
-      },
+      open: (svg: SVGSVGElement) => chooseInMenuOf(svg, 'Client', 'Connect…'),
       // The relationship to the new element is asked for once the picker made its choice.
       then: async () => {
         const choice = await screen.findByRole('dialog', { name: 'Connect Client to Broker' });
@@ -747,7 +748,7 @@ describe('a new element while the folders are read (#598)', () => {
       }),
     );
     const svg = await showLayered();
-    await waitFor(() => chooseInMenuOf(svg, by, 'Connect…'));
+    await chooseInMenuOf(svg, by, 'Connect…');
     const [asking] = PICKERS.filter(({ picker }) => picker === from);
     await asking?.open(svg);
     const { picker } = await askForBrokerIn(from);

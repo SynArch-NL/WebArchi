@@ -127,6 +127,8 @@ Two things come another way:
 - **A drag of the mouse that moves the view** (the middle button, the space bar, or a viewer's) is d3-zoom's. It listens to the mouse itself, and sets the viewport at every move, without waiting for a frame.
 - **The engine's own waits** act when their time has come: for a long press, for the rest of the arrow keys, and for the rest of a pinch. Moves that wait at that moment are handled in the next frame.
 
+**The host tells when its rules for connections change** (`rulesChanged`), as when it has read them only after the view was drawn (#575). The engine asks for the rules when it draws the connect handle and when it handles a move, and keeps no answer. So it draws the handle again at once, and handles the pointer's last place again in the next frame, as after a scroll: the cursor and the line of a gesture follow without a move. That ends no gesture and no long press.
+
 ## What is kept, and until when
 
 The engine keeps what is slow to make. Each kept thing has a key: what has to stay the same for it to be used again.
@@ -319,6 +321,7 @@ Each rule names tests that fail when it is broken. That was tried for every rule
 | What a pointer drags stays under it while the view scrolls, and a pointer that is gone has no place | `frames.test.ts`, "a scroll of the view under a pointer" |
 | The host hears of every new viewport on the screen once. When one is set, the grid is first drawn again for its place and its scale, and the handles for its scale | `viewport-presenter.test.ts`, "what the host hears of the viewport" and "what is drawn again for the viewport"; `frames.test.ts`, "keep the grid on the drawing"; `dom.test.ts`, "shows the grid when it is visible" |
 | The lines that a gesture draws are as wide in pixels at every scale, and a press or a drag has to come as many pixels close. The line of a connection is the exception: it is taken within 4 units of the model, or by a finger or pen with large targets within 12 pixels where that is more | `scale.test.ts` |
+| What the rules for connections decide follows them where the pointer rests: the connect handle, the cursor, and the line of a gesture | `touch.test.ts`, "shows the connect handle of what is selected once the rules let it, and takes it away" and "goes on with a long press when the rules change meanwhile"; `frames.test.ts`, "a change of the rules of connections under a pointer that rests" |
 | Of handles that overlap, a press takes the nearest, and the cursor shows which | `touch.test.ts`, "the nearest handle" |
 | A move that fails ends its gesture, and its error is reported | `frames.test.ts`, "ends a gesture whose move fails without its result" and "reports a move that fails" |
 | `destroy` leaves no listener, no wait, and no element | `dom.test.ts`, "its host no longer once it is destroyed" and "reports the moves by the keys when it is destroyed"; `touch.test.ts`, "forgets the long press of a finger that is gone, or of a diagram that is"; `frames.test.ts`, "end with the host as it was when" and "drops the waiting moves when it is destroyed"; `viewport-presenter.test.ts`, "changes nothing of a diagram that is destroyed, nor does a scroll or a trackpad" |
@@ -367,3 +370,4 @@ What a figure and a view look like is not the engine's. The notation draws them,
 | 2026-12-25 | This description takes the place of the decision's first text. There is one gesture at most, in one variable, and it is one pointer's; the waiting moves come first by the way that events and calls come in (#317) |
 | 2026-12-26 | The viewport presenter is a module of its own, the first part of the split (#317) |
 | 2026-12-30 | A scroll moves the view, and zooms with Ctrl or Cmd, where the wheel zoomed until then. With the space bar held, a drag moves the view from anywhere, not only from an empty spot (#686) |
+| 2027-01-02 | `rulesChanged`, by which what the rules for connections decide shows once the host has read them (#575) |

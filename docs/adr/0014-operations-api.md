@@ -251,6 +251,7 @@ For conflicts, which the user decided:
     - the relationships for a connection drawn, the Magic Connector's menu, and the touch shell's `⊕`;
     - the dry run of a reconnect, and the ends of the relationships that Invert Connection Direction turns;
     - the copy that a Cut makes, and the one that a paste right after it or after a Copy waits for;
+    - the relationship rules, for a nesting made before the page has read them (issue #575, below);
     - all that an edit reads in its turn (issue #567, above), such as the find, the names, the versions, and the view of a replace;
     - the bytes of an image that is set on an object, and its dry run.
   - **A read that is answered with an error** does what it did before: a nesting, a move out, and a new element are stored without what the read was for, a drop into an element without ARM's question, and the other edits are not made, with a notice. The copy has a rule of its own (next).
@@ -264,6 +265,13 @@ For conflicts, which the user decided:
   - **Not chosen: a limit on every read of the web,** which would end a read that others wait for, and a long one that nothing waits behind, such as the validation of a large model.
   - **Not chosen: one limit for the whole wait of an edit.** It would have to leave out the answers to the edits before it and the time of each question, for each gesture in its own way.
   - **Known limitations:** when the app-api answers nothing at all, each edit that waits has its own limit in its turn, so several drops take 10 s each. And an edit that is sent has no limit in the web, as its outcome would not be known then.
+
+- **What follows from the relationship rules shows once they are read** (issue #575, 2027-01-02). A view is drawn and edited before the web has read them (`GET /api/metamodel`), and that read can fail and be made again. In both shells everything that they decide then follows them at once, without another gesture.
+  - **On the canvas:** `⊕` at the element that is selected, the pointer's shape with a connection tool, and the line of a connection or an end that is being dragged, which can be let go where it is (`rulesChanged` of the engine, ADR-0012).
+  - **In an open menu,** an entry that they decide is there from the start, disabled, and can be chosen once they allow it: Invert Connection Direction in both shells, and the touch shell's `Connect…`. When they refuse it, it stays there, disabled, until the menu closes. So no other entry moves under the pointer, and the focus stays. A menu that opens after the read leaves out what they refuse, as Archi's does.
+  - **ARM's question waits for them,** as it waits for the relationships, with the same limit (issue #574, above). Before, a nesting was stored without it, and nothing said so. After an error it still is, as after one of the relationships.
+  - **Not chosen for the menu:** to add the entry when the rules come, which moves the others under the pointer, also at the end of the menu, where the menu grows or moves at the edge of the window; to open the menu only after the read; and to leave the entry out until the menu opens again.
+  - **Known limitation:** the relationships of a concept are read when the pointer comes to it or it is selected, and a few rules go by them too, such as that all those of a junction have one type. The pointer's shape and the classic shell's open menu do not follow that read: they show it at the next move, and in the next menu.
 
 **The last change per model (the user, 2026-10-11):**
 

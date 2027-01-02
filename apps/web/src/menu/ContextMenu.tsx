@@ -5,7 +5,8 @@
 // its item, and a press on that item opens it or leaves it open, and chooses nothing. Each item may
 // show its key, as Archi's menus show their accelerators. It keeps the entries it opened with until
 // it closes, as Archi fills a menu when it shows (a MenuManager with `setRemoveAllWhenShown`, as in
-// TreeModelView's hookContextMenu), so nothing moves under the pointer while it is open.
+// TreeModelView's hookContextMenu), so nothing moves under the pointer while it is open. An entry that
+// waits for a read (`waits`) is there from the start, and can be chosen once the read lets it (#575).
 
 import {
   useEffect,
@@ -26,6 +27,12 @@ export interface MenuAction {
   /** The key that does the same, as the menu shows it, such as Ctrl+Shift+O. */
   readonly keys?: string;
   readonly disabled?: boolean;
+  /**
+   * What decides whether it can be chosen is not read yet. Such an entry of the menu itself, not of a
+   * submenu, is disabled until the `entries` of a later render have it without this. It stays disabled
+   * when they leave it out, and keeps its place either way (#575).
+   */
+  readonly waits?: boolean;
   /** An icon class of the app's icons, such as BusinessActor. */
   readonly icon?: string;
   /** A setting that is on or off, shown with a check mark, as Archi's Snap to Grid. */
@@ -54,7 +61,10 @@ export type MenuEntry = MenuAction | MenuSubmenu | MenuSeparator;
 
 export interface ContextMenuProps {
   readonly label: string;
-  /** The entries as they are when the menu opens; it shows no later ones while it is open. */
+  /**
+   * The entries as they are when the menu opens; it shows no later ones while it is open, but for what
+   * becomes of an entry that `waits`.
+   */
   readonly entries: readonly MenuEntry[];
   /** Where it opens, in the coordinates of the window. */
   readonly at: { readonly x: number; readonly y: number };
@@ -64,8 +74,16 @@ export interface ContextMenuProps {
   readonly icon?: (type: string) => React.ReactNode;
 }
 
+/** Whether an action shows disabled: it does not apply, or what decides that is not read yet. */
+const isDisabled = (entry: MenuAction) => entry.disabled === true || entry.waits === true;
 const isChoosable = (entry: MenuEntry): entry is MenuAction | MenuSubmenu =>
-  entry.kind !== 'separator' && !(entry.kind === 'action' && entry.disabled === true);
+  entry.kind !== 'separator' && !(entry.kind === 'action' && isDisabled(entry));
+
+/** An entry of the opening as it shows now: one that waited, as the entries of now have it, if they do. */
+const asOfNow = (entry: MenuEntry, now: readonly MenuEntry[]): MenuEntry =>
+  entry.kind === 'action' && entry.waits === true
+    ? (now.find((each) => each.kind === 'action' && each.id === entry.id) ?? entry)
+    : entry;
 
 /** The place of the first entry that can be chosen, or -1 in a list without one. */
 const firstOf = (entries: readonly MenuEntry[]) => entries.findIndex(isChoosable);
@@ -92,7 +110,8 @@ export function ContextMenu({ label, at, onChoose, onClose, icon, ...props }: Co
   // entry added or removed would move the items under the pointer, and the path, which goes by the
   // places of the entries, would lead to others: Import ▸ open instead of the Export ▸ that was
   // opened.
-  const [entries] = useState(props.entries);
+  const [opened] = useState(props.entries);
+  const entries = opened.map((entry) => asOfNow(entry, props.entries));
   // The one state of the menu (#626): the active entry of every list that shows. The submenu of an
   // entry is open when the path goes on after it, and the last entry has the focus and takes the
   // keys. So no list can be left with keys that it does not take.
@@ -366,7 +385,7 @@ function MenuList(props: MenuListProps) {
               aria-checked={
                 entry.kind === 'action' && entry.checked !== undefined ? entry.checked : undefined
               }
-              aria-disabled={entry.kind === 'action' && entry.disabled === true ? true : undefined}
+              aria-disabled={entry.kind === 'action' && isDisabled(entry) ? true : undefined}
               aria-haspopup={entry.kind === 'submenu' ? 'menu' : undefined}
               aria-expanded={
                 entry.kind === 'submenu' ? submenu !== undefined && index === active : undefined

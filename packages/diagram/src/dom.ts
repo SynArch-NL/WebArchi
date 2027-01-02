@@ -282,7 +282,7 @@ export interface TouchOptions {
   /**
    * Shows the connect handle of the one selected component where `connectRules.canStart` lets a
    * connection start, and reports its tap and drag. What is drawn decides: a change of the rules
-   * shows with the next redraw of the selection, such as by `select` or `setTouch`.
+   * shows once the host tells of it (`rulesChanged`), or with the next redraw of the selection.
    */
   readonly onConnectHandle?: (gesture: ConnectHandleGesture) => void;
 }
@@ -449,6 +449,13 @@ export interface Diagram {
   panTo(centre: Point): void;
   /** The touch gestures from now on. */
   setTouch(touch: TouchOptions): void;
+  /**
+   * The rules of connections (`connectRules`, `canReconnect`) answer otherwise than before, such as once
+   * the host has read them (#575). What follows from them shows without another move or press: the
+   * connect handle at once, and in the next frame the pointer's shape, and the line of a connection or
+   * of an end that is dragged.
+   */
+  rulesChanged(): void;
   destroy(): void;
 }
 
@@ -2529,9 +2536,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
   };
   /**
-   * The view went on under a pointer that stayed where it was: what lies under it, and what it
-   * drags, follow in the next frame, as after a move to the same place (#686). A finger's move of the
-   * view and a pinch are left out, which would take the view back to where they have it.
+   * The view went on under a pointer that stayed where it was, or the rules changed there (#575): what lies
+   * under it, and what it drags, follow in the next frame, as after a move to the same place (#686). A
+   * finger's move of the view and a pinch are left out, which would take the view back to where they have
+   * it.
    */
   const followView = () => {
     if (lastPlace !== undefined && gesture?.kind !== 'pan' && gesture?.kind !== 'pinch') {
@@ -3003,6 +3011,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         touchSpent = touches.size > 0;
       }
       showSelection();
+    },
+    rulesChanged() {
+      showSelection();
+      followView();
     },
     fit() {
       calls.fit(sceneExtent(scene));

@@ -104,6 +104,7 @@ import {
   labelEditOf,
   labelEditOperation,
   leavingConnections,
+  matrixOf,
   missingOperations,
   outcomeOf,
   type Addressable,
@@ -134,6 +135,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import {
   conceptQuery,
   inTime,
+  metamodelQuery,
   queryKeys,
   readAgain,
   readAnew,
@@ -474,7 +476,7 @@ export interface ViewEditsInput {
   readonly read: ViewScene;
   /** The model tree as read, for the top-level folder of a new element; nothing until it is. */
   readonly tree: TreeResponse | undefined;
-  /** The rules that the app-api installed (`matrixOf`), for ARM; nothing until they are read. */
+  /** The rules that the app-api installed (`matrixOf`), for ARM, which reads them itself until they are. */
   readonly matrix: RelationshipsMatrix | undefined;
   /** The functions of the editing of the open model (`useEditingActions`). */
   readonly editing: EditingActions;
@@ -2022,9 +2024,9 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * one (`relationshipsStored`), the dialog asks when it offers new relationships, and the operations of
    * the chosen relationships and of the missing connections follow; none is chosen when the view closes
    * before the answer. Missing are the connections that the view lacks in the edit's turn (`knownInTurn`),
-   * none when that is not known. Nothing when the model's settings do not offer it for this kind of
-   * nesting, when the relationships cannot be read, or when a refusal dropped the edit meanwhile; a new
-   * element has none yet.
+   * none when that is not known. It waits for the rules too when they are not read yet (#575). Nothing when
+   * the model's settings do not offer it for this kind of nesting, when the rules or the relationships
+   * cannot be read, or when a refusal dropped the edit meanwhile; a new element has none yet.
    */
   const armFor = async (
     found: FoundInTurn,
@@ -2043,9 +2045,16 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     if (
       parent === undefined ||
       children.length === 0 ||
-      matrix === undefined ||
       !offersNewRelationship(settings, input.offer)
     ) {
+      return [];
+    }
+    const rules =
+      matrix ??
+      (await inTime(() => readQuery(queries, metamodelQuery()))
+        .then(matrixOf)
+        .catch(unlessTooLate));
+    if (rules === undefined || wasDropped(found.guard.dropped)) {
       return [];
     }
     const conceptIds = [parent, ...children]
@@ -2070,7 +2079,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       ],
       connections: [...(view?.connections ?? []), ...(input.added ?? [])],
       graph,
-      matrix,
+      matrix: rules,
       allowed: (type) => isAllowedConcept(viewpoint, type),
     });
     if (plan === undefined) {
