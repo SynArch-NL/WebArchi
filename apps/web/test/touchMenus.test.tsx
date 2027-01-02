@@ -565,6 +565,49 @@ describe("the rest of the touch shell's menus", () => {
     });
   });
 
+  it('offers Order ▸ for the object in front of the view after an add to an element that someone else deleted meanwhile, as the object goes into the view (#507)', async () => {
+    withRole('editor');
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+    );
+    const stored = storedView();
+    stored.relate('r0', '1368', '1337', 'AssociationRelationship');
+    const svg = await showLayered();
+    const third = stored.childrenOf(SERVICES).at(-1) ?? '';
+    const front = stored.childrenOf(LAYERED).at(-1) ?? '';
+    rightClick(svg, pointOf(svg, third));
+    await choose('Customer Information Service', 'Add…');
+    const picker = within(await screen.findByRole('dialog', { name: 'Add to View' }));
+    fireEvent.change(picker.getByRole('searchbox'), { target: { value: 'Client' } });
+    const found = await picker.findAllByRole('button', { name: /^Client/ });
+    stored.byAnother.remove(third);
+    act(() => {
+      FakeEventSource.opened.at(-1)?.emit('change', {
+        lastChange: { by: 'someone', at: '2027-01-02T10:00:00.000Z', operation: 'delete' },
+        operations: ['delete'],
+      });
+    });
+    await waitFor(() => {
+      expect(svg.querySelector(`[data-id="${third}"]`)).toBeNull();
+    });
+    const onScreen = await storedUnread(client, stored, () => {
+      fireEvent.click(found[0] ?? document.body);
+    });
+    expect(stored.childrenOf(LAYERED).at(-1)).not.toBe(front);
+    rightClick(svg, pointOf(svg, front));
+    fireEvent.click(
+      itemsIn(await screen.findByRole('menu')).find((each) => each.textContent === 'Order…') ??
+        document.body,
+    );
+    const order = await screen.findByRole('menu', { name: 'Order…' });
+    expect(
+      within(order).getByRole('menuitem', { name: 'Bring to Front' }).getAttribute('aria-disabled'),
+    ).not.toBe('true');
+    onScreen.open();
+  });
+
   it("makes Order ▸ right after `⊕`'s new element on the view as stored with it, as Archi counts it (#476)", async () => {
     withRole('editor');
     // The new element's answer waits until the view as read holds it.

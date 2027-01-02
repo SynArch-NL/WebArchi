@@ -662,6 +662,38 @@ describe("the menu right after the view's own edit that adds an object (#507)", 
     onScreen.open();
   });
 
+  it('offers it for the object in front of the group that a drop from the model tree goes into', async () => {
+    const stored = await openView();
+    stored.relate('r0', 'elA', 'elB', 'AssociationRelationship');
+    const front = stored.childrenOf(LAYERED).at(-1) ?? '';
+    const relations = stored.holdRelations();
+    drop('1226', { clientX: 620, clientY: 230 });
+    // While the drop reads the relationships, and once it is stored.
+    expect(await offers(THIRD)).toMatchObject(between);
+    expect(await offers(front)).toMatchObject(inFront);
+    const onScreen = await storedUnread(stored, () => {
+      relations.open();
+    });
+    expect(stored.childrenOf(SERVICES)).toHaveLength(4);
+    expect(await offers(THIRD)).toMatchObject(between);
+    expect(await offers(front)).toMatchObject(inFront);
+    onScreen.open();
+  });
+
+  it('does not offer it after a drop that only connects what the view shows', async () => {
+    const stored = await openView();
+    stored.relate('r1', '1202', '1226', 'AssociationRelationship');
+    const front = stored.childrenOf(LAYERED).at(-1) ?? '';
+    const children = stored.childrenOf(LAYERED);
+    const onScreen = await storedUnread(stored, () => {
+      drop('r1', OUTSIDE);
+    });
+    expect(types(stored)).toEqual(['addComponents']);
+    expect(stored.childrenOf(LAYERED)).toEqual(children);
+    expect(await offers(front)).toMatchObject(inFront);
+    onScreen.open();
+  });
+
   it('offers Delete from View (keep children) for an element that held nothing, once a note goes into it', async () => {
     const stored = await openView();
     expect(await offers(THIRD)).toMatchObject({ keeps: false });
@@ -681,16 +713,20 @@ describe("the menu right after the view's own edit that adds an object (#507)", 
     });
   });
 
-  it('offers what the view shows again once the paste is refused', async () => {
+  it('offers what the view shows again once the paste is refused, before the view has read itself', async () => {
     const stored = await openedWithCopy();
     const front = stored.childrenOf(LAYERED).at(-1) ?? '';
+    const store = stored.holdStore('paste');
     stored.refuse('paste');
     paste();
     expect(await offers(front)).toMatchObject(between);
+    const onScreen = holdStaleReads(stored);
+    store.open();
     await waitFor(() => {
-      expect(stored.statuses).toEqual([409]);
+      expect(onScreen.begun()).toBe(true);
     });
-    await readsSettled();
+    expect(stored.statuses).toEqual([409]);
     expect(await offers(front)).toMatchObject(inFront);
+    onScreen.open();
   });
 });

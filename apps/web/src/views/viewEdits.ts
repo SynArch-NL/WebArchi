@@ -311,13 +311,14 @@ export interface Guard extends Asker {
 
 /**
  * What an own edit adds to the view, until a read of the view shows it: objects, from when the edit is
- * asked for (#476), with the containers that get them (#507), and the connections that it adds or moves
+ * asked for (#476), with the containers that get them, as far as it is known then, and exactly once it is
+ * handed over (#507), and the connections that it adds or moves
  * (`connectionsChangedBy`), from when it is handed over, as ARM, a drop, and a reconnect know theirs only
  * then (#603); and when the edit was answered, in the order of events, once it was.
  */
 interface Adding {
   readonly objects: boolean;
-  readonly containers: readonly string[];
+  containers: readonly string[];
   connections: readonly ChangedConnection[];
   answeredAt: number | undefined;
 }
@@ -944,6 +945,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       unshown.current.delete(adding);
     } else {
       adding.answeredAt = answeredAt ?? nextEventSequence();
+      if (outcome === 'refused') {
+        // The gestures still wait for the read that tells why, but nothing comes into a container.
+        adding.containers = [];
+      }
     }
   };
   /** The size of a component as stored after the own edits that the scene shows (`OwnStored`). */
@@ -1245,6 +1250,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     handOver(guard);
     const back = onScene ?? (diagram.current === undefined ? undefined : sceneNow(diagram.current));
     const connections = typeof operation === 'function' ? [] : connectionsChangedBy(operation);
+    if (guard.adding?.objects === true && typeof operation !== 'function') {
+      // A drop knows only now whether it adds objects or connections alone.
+      guard.adding.containers = containersAddedTo(operation);
+    }
     if (connections.length > 0) {
       guard.adding ??= beginAdding();
       guard.adding.connections = connections;
@@ -2704,7 +2713,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     }
     const figure = current.scene();
     const label = t('editing.labels.addElements');
-    const parent = armObjectOf(figure.objects.find((object) => object.id === containerId));
+    const container = figure.objects.find((object) => object.id === containerId);
+    const parent = armObjectOf(container);
     return new Promise((resolve) => {
       const add = async (guard: Guard) => {
         // The view as shown at the drop. When the drop connects something and the edits before it may
@@ -2763,7 +2773,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       // ARM may relate what it adds to the element that it is dropped into.
       const changed = parent === undefined ? [] : 'any';
       guardedInOrder(label, add, resolve, {
-        adding: beginAdding([containerId ?? viewId]),
+        adding: beginAdding([container?.id ?? viewId]),
         changed,
       });
     });
