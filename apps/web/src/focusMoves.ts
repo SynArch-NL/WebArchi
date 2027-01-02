@@ -45,8 +45,9 @@ export function focusPressed(view: HTMLElement): void {
  * focus that the page gives after a press: at a press on the view, and when a menu, a question, or a
  * picker that a press opened gives the focus back. So a view that gets the focus, in whatever way, is
  * marked for its style (`data-focus-from-press`) when the last thing that the user did was a press and
- * not a key, until the focus goes elsewhere. A window that loses the focus leaves it at the view, and so
- * leaves the mark.
+ * not a key, until the focus goes elsewhere. Typing in a field is no such key, also by the keyboard on the
+ * screen, such as in a label that a double tap opened; Tab is one there too. A window that loses the focus
+ * leaves it at the view, and so leaves the mark.
  *
  * It listens until what it answers is called.
  */
@@ -57,8 +58,10 @@ export function markPressedFocus(view: HTMLElement): () => void {
   const pressed = () => {
     pressedLast = true;
   };
-  const keyed = () => {
-    pressedLast = false;
+  const keyed = ({ key, target }: KeyboardEvent) => {
+    if (key === 'Tab' || !(target instanceof Element && isField(target))) {
+      pressedLast = false;
+    }
   };
   const got = () => {
     if (pressedLast) {

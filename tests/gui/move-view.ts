@@ -113,10 +113,16 @@ export async function movesTheViewByTheMouse(
   await expect(host).toBeFocused();
   await expect(host).toHaveCSS('outline-style', 'none');
 
-  // The space bar and a drag from the selected element, and from one that is not selected.
-  for (const element of [client, insurant]) {
-    await dragsTheViewFrom(page, root, element);
-  }
+  // The space bar and a drag from the selected element, and from one that is not selected, which goes
+  // also after a key ended the editor of a label.
+  const editor = page.getByRole('textbox', { name: 'Label', exact: true });
+  await dragsTheViewFrom(page, root, client);
+  await page.keyboard.press('F2');
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await expect(host).toBeFocused();
+  await dragsTheViewFrom(page, root, insurant);
 
   // A scroll over an element, down and to the right: the view goes up and to the left by as much.
   await recordWheel(page);
@@ -147,7 +153,6 @@ export async function movesTheViewByTheMouse(
   if (bar !== undefined) {
     await goesOnOver(bar);
   }
-  const editor = page.getByRole('textbox', { name: 'Label', exact: true });
   await page.keyboard.press('F2');
   await expect(editor).toBeFocused();
   await goesOnOver(editor);

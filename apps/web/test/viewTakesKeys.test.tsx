@@ -133,6 +133,26 @@ describe.each(['touch', 'classic'] as const)(
       expect(field.value).toBe('Client');
     });
 
+    it.each(['Enter', 'Escape'])(
+      'has the keys again when %s ends the editor of a label',
+      async (ends) => {
+        press('mouse');
+        key({ key: 'F2' });
+        const field = await screen.findByRole('textbox', { name: 'Label' });
+        expect(document.activeElement).toBe(field);
+        fireEvent.change(field, { target: { value: 'Customer' } });
+        key({ key: ends });
+        await waitFor(() => {
+          expect(screen.queryByRole('textbox', { name: 'Label' })).toBeNull();
+        });
+        withSpace(() => {
+          expect(view().svg.style.cursor).toBe('grab');
+        });
+        await readsSettled();
+        expect(sent).toHaveLength(ends === 'Enter' ? 1 : 0);
+      },
+    );
+
     it('lets Delete take what it selected from the view', async () => {
       press('mouse');
       key({ key: 'Delete' });
@@ -227,6 +247,29 @@ describe.each(['touch', 'classic'] as const)(
     });
   },
 );
+
+describe('the focus that goes on from the editor of a label in the touch shell (#686)', () => {
+  it('stays where it went, and is not taken to the view', async () => {
+    await showIn('touch');
+    press('mouse');
+    key({ key: 'F2' });
+    await screen.findByRole('textbox', { name: 'Label' });
+    // The test's browser lets the element beside win at the end in any case, so the focus that the
+    // view would get meanwhile tells.
+    const took = vi.fn();
+    view().host.addEventListener('focus', took);
+    const beside = document.body.appendChild(document.createElement('input'));
+    act(() => {
+      beside.focus();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('textbox', { name: 'Label' })).toBeNull();
+    });
+    expect(document.activeElement).toBe(beside);
+    expect(took).not.toHaveBeenCalled();
+    beside.remove();
+  });
+});
 
 describe('the Format Painter of the classic shell and a press that moves the view (#686)', () => {
   /** The painter of the palette, by what it holds. */

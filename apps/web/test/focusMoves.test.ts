@@ -165,6 +165,22 @@ describe('the ring of a view, which the mark of a press takes away (#686)', () =
     expect(isMarked()).toBe(false);
   });
 
+  it('is not shown after typing in a field that a press opened, and is after Tab there', () => {
+    const { view, press, isMarked } = marked();
+    const field = element('<textarea aria-label="Label"></textarea>');
+    press(view);
+    focusPressed(view);
+    for (const [key, marks] of [
+      ['Enter', true],
+      ['Tab', false],
+    ] as const) {
+      field.focus();
+      field.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      view.focus();
+      expect(isMarked(), key).toBe(marks);
+    }
+  });
+
   it('is known of a press or a key that goes no further on the page', () => {
     const { view, button, press, key, isMarked } = marked();
     const stop = (event: Event) => {

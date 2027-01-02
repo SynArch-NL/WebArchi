@@ -1472,8 +1472,13 @@ export function TouchView({
             edit={labelEdit}
             viewport={current.viewport()}
             minFontPixels={LABEL_FONT_MIN}
-            onEnd={(text) => {
+            onEnd={(text, hadFocus) => {
               setLabelEdit((now) => (now === labelEdit ? undefined : now));
+              // The keys are the view's again, as in the classic shell: with them nowhere, a drag with the
+              // space bar held would move the object under it (#686). A focus that went on stays there.
+              if (hadFocus) {
+                host.current?.focus({ preventScroll: true });
+              }
               if (text !== undefined) {
                 edits.rename(labelEdit, text);
               }
