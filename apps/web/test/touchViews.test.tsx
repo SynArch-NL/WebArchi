@@ -106,7 +106,7 @@ async function showLayered() {
 
 describe('views in the touch shell', () => {
   /** Creates an ArchiMate view with a name and a viewpoint, from the view picker, once `ready` is. */
-  const createLandscape = async (ready = () => Promise.resolve()) => {
+  const createLandscape = async (ready?: (sheet: HTMLElement) => void | Promise<void>) => {
     window.location.hash = `#/models/${MODEL}`;
     switchShell('touch');
     renderWithProviders(<App />);
@@ -120,7 +120,7 @@ describe('views in the touch shell', () => {
     fireEvent.change(within(sheet).getByRole('combobox', { name: 'Viewpoint' }), {
       target: { value: 'layered' },
     });
-    await ready();
+    await ready?.(sheet);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
   };
 
@@ -149,6 +149,24 @@ describe('views in the touch shell', () => {
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     await readsSettled();
     expect(sent).toHaveLength(2);
+  });
+
+  it('creates a sketch without the viewpoint that was chosen for an ArchiMate view before (#307)', async () => {
+    const sent = recordOperations();
+    await createLandscape((sheet) => {
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Sketch View' }));
+    });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // The app-api refuses a sketch with one.
+    expect(sent[0]?.operation).toEqual({
+      type: 'createView',
+      id: expect.any(String) as string,
+      folder: VIEWS_FOLDER,
+      viewType: 'SketchModel',
+      name: 'Landscape',
+    });
   });
 
   it.each([

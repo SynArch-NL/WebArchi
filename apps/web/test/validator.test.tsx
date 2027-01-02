@@ -214,12 +214,16 @@ describe('the Validator panel', () => {
     );
   });
 
-  it('marks the result when the model changed since', async () => {
+  it('marks the result when the model changed since, also by another edit of the same kind', async () => {
+    const renamedAt = (at: string) => ({ by: 'urn:user', at, operation: 'rename' });
     server.use(
+      http.get('*/api/models/:modelId/validation', () =>
+        HttpResponse.json({ ...validation, lastChange: renamedAt('2026-10-17T11:00:00.000Z') }),
+      ),
       http.get(`*/api/models/${fixtures.MODEL_ID}`, () =>
         HttpResponse.json({
           ...fixtures.model,
-          lastChange: { by: 'urn:user', at: '2026-10-17T12:00:00.000Z', operation: 'rename' },
+          lastChange: renamedAt('2026-10-17T12:00:00.000Z'),
         }),
       ),
     );
