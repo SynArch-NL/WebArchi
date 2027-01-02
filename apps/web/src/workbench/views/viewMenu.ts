@@ -64,11 +64,11 @@ export interface ViewMenuState {
     readonly kind: 'object' | 'connection';
     /** Whether it shows a concept (an element or a relationship). */
     readonly concept: boolean;
-    /** Whether it is an object with objects nested in it. */
+    /** Whether it is an object with objects nested in it, or about to be (#507). */
     readonly container: boolean;
     /** Whether it is a connection with bendpoints (DeleteBendpointsAction). */
     readonly bendpoints?: boolean;
-    /** Whether it is the first or the last among the children of its container (an object). */
+    /** Whether it is the first or the last among the children of its container, as `container` counts. */
     readonly first?: boolean;
     readonly last?: boolean;
   }[];

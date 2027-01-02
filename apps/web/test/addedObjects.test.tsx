@@ -9,23 +9,24 @@
 // what the app-api stores (`storedView.ts`), which is what Archi's list of children holds after the same
 // commands (DeleteDiagramObjectCommand and CreateDiagramObjectCommand with ObjectPositionAction and
 // DeleteContainerAction). The view's own edits that add objects are tested in `views.test.tsx`
-// (#476), the steps that take objects away or change them in `afterUndo.test.tsx` (#585), and the
+// (#476), and here what the menu offers right after one (#507), the steps that take objects away or change them in `afterUndo.test.tsx` (#585), and the
 // touch shell in `touchMenus.test.tsx`.
 
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { Operation } from '@webarchi/app-api-client';
+import type { CopySnapshot, Operation } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { openModelImport } from '../src/exchange/exchangeDialogs.ts';
 import { setModelImportOptions } from '../src/exchange/importModel.ts';
-import { clearCopy } from '../src/views/clipboard.ts';
+import { clearCopy, holdCopy } from '../src/views/clipboard.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import {
   AFTER,
   BEFORE,
   bringToFront,
+  canvas,
   click,
   closeView,
   deleteKeeping,
@@ -33,6 +34,7 @@ import {
   drawnAt,
   drawnOf,
   drawNote,
+  drop,
   figure,
   FIRST,
   HOLDING,
@@ -41,6 +43,7 @@ import {
   nextTask,
   open,
   openView,
+  OUTSIDE,
   PROCESSES,
   redo,
   row,
@@ -48,14 +51,16 @@ import {
   select,
   startOpening,
   storedAndRead,
+  storedUnread,
   tellChange,
   THIRD,
   types,
   undo,
   useLayeredView,
 } from './layeredView.tsx';
+import { notices } from './notices.ts';
 import { readsSettled, server } from './render.tsx';
-import { IMPORTED_NOTE, LAYERED, SERVICES, type StoredView } from './storedView.ts';
+import { IMPORTED_NOTE, LAYERED, PASTED_NOTE, SERVICES, type StoredView } from './storedView.ts';
 
 /** The name in the model tree of the element that the third shows. */
 const THIRD_NAME = 'Customer Information Service';
@@ -545,4 +550,147 @@ describe('a gesture right after objects came into the view by another way than i
       );
     },
   );
+});
+
+describe("the menu right after the view's own edit that adds an object (#507)", () => {
+  const FORWARD = /^Bring (to Front|Forward)/;
+  const BACK = /^Send (to Back|Backward)/;
+  const paste = () => {
+    fireEvent.keyDown(host(), { key: 'v', ctrlKey: true });
+  };
+  /** Takes the Note of the palette, which the next press on the canvas puts there. */
+  const chooseNote = () => {
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', {
+        name: 'Note',
+      }),
+    );
+  };
+  /** The view with a copy of a note held, which a paste puts into the view itself, as Archi does. */
+  const openedWithCopy = async () => {
+    const stored = await openView();
+    onTestFinished(clearCopy);
+    const bounds = { eClass: 'Bounds', x: 0, y: 0, width: 80, height: 60 };
+    holdCopy({
+      model: fixtures.MODEL_ID,
+      viewClass: 'ArchimateDiagramModel',
+      objects: [{ eClass: 'DiagramModelNote', id: 'copied', content: 'A note', bounds }],
+      connections: [],
+      concepts: [],
+      profiles: [],
+    } satisfies CopySnapshot);
+    return stored;
+  };
+  /** What the menu of an object offers: which entries of Order ▸, and whether its children can be kept. */
+  const offers = async (id: string) => {
+    fireEvent.contextMenu(canvas() ?? host(), click(id));
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    const keeps = within(menu).queryByRole('menuitem', { name: /^Delete from View \(keep/ });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /^Order/ }));
+    const order = await screen.findByRole('menu', { name: 'Order' });
+    const enabled = (name: RegExp) =>
+      within(order)
+        .getAllByRole('menuitem', { name })
+        .map((entry) => entry.getAttribute('aria-disabled') !== 'true');
+    const offered = { forward: enabled(FORWARD), back: enabled(BACK), keeps: keeps !== null };
+    fireEvent.keyDown(order, { key: 'Escape' });
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    return offered;
+  };
+  const inFront = { forward: [false, false], back: [true, true] };
+  const between = { forward: [true, true], back: [true, true] };
+
+  it('offers Order ▸ for the object in front of the view after a paste, as Archi does, and not for the one in front in a group', async () => {
+    const stored = await openedWithCopy();
+    const front = stored.childrenOf(LAYERED).at(-1) ?? '';
+    expect(await offers(front)).toMatchObject(inFront);
+    const store = stored.holdStore('paste');
+    const onScreen = holdStaleReads(stored);
+    paste();
+    // From when it is asked for, and until the view has read it.
+    expect(await offers(front)).toMatchObject(between);
+    expect(await offers(THIRD)).toMatchObject(inFront);
+    store.open();
+    await waitFor(() => {
+      expect(onScreen.begun()).toBe(true);
+    });
+    expect(figure(PASTED_NOTE)).toBeNull();
+    expect(await offers(front)).toMatchObject(between);
+    expect(await offers(THIRD)).toMatchObject(inFront);
+    await bringToFront(front);
+    // Until the read it stays offered, and then does nothing.
+    await bringToFront(front);
+    onScreen.open();
+    await waitFor(() => {
+      expect(stored.childrenOf(LAYERED).slice(-2)).toEqual([PASTED_NOTE, front]);
+    });
+    await waitFor(() => {
+      expect(drawnOf([PASTED_NOTE, front])).toEqual([PASTED_NOTE, front]);
+    });
+    expect(await offers(front)).toMatchObject(inFront);
+    expect(types(stored)).toEqual(['paste', 'reorderComponents']);
+    expect(notices()).toEqual([]);
+  });
+
+  it('offers it for the object in front of the group that a new note goes into, and not for the one in front of the view', async () => {
+    const stored = await openView();
+    const front = stored.childrenOf(LAYERED).at(-1) ?? '';
+    const onScreen = await storedUnread(stored, drawNote);
+    expect(await offers(THIRD)).toMatchObject(between);
+    expect(await offers(front)).toMatchObject(inFront);
+    await bringToFront(THIRD);
+    onScreen.open();
+    await waitFor(() => {
+      expect(stored.childrenOf(SERVICES).at(-1)).toBe(THIRD);
+    });
+    expect(stored.childrenOf(SERVICES)).toHaveLength(4);
+  });
+
+  it('offers it for what a drop from the model tree puts a new object in front of', async () => {
+    const stored = await openView();
+    // The drop reads the relationships of what it adds.
+    stored.relate('r0', 'elA', 'elB', 'AssociationRelationship');
+    const front = stored.childrenOf(LAYERED).at(-1) ?? '';
+    const onScreen = await storedUnread(stored, () => {
+      drop('1226', OUTSIDE);
+    });
+    expect(await offers(front)).toMatchObject(between);
+    expect(await offers(THIRD)).toMatchObject(inFront);
+    onScreen.open();
+  });
+
+  it('offers Delete from View (keep children) for an element that held nothing, once a note goes into it', async () => {
+    const stored = await openView();
+    expect(await offers(THIRD)).toMatchObject({ keeps: false });
+    const onScreen = await storedUnread(stored, () => {
+      chooseNote();
+      click(THIRD);
+    });
+    const [note = ''] = stored.childrenOf(THIRD);
+    expect(note).not.toBe('');
+    expect(figure(note)).toBeNull();
+    expect(await offers(THIRD)).toMatchObject({ ...inFront, keeps: true });
+    expect(await offers(SECOND)).toMatchObject({ keeps: false });
+    await deleteKeeping(THIRD);
+    onScreen.open();
+    await waitFor(() => {
+      expect(stored.childrenOf(SERVICES)).toEqual([FIRST, SECOND, note]);
+    });
+  });
+
+  it('offers what the view shows again once the paste is refused', async () => {
+    const stored = await openedWithCopy();
+    const front = stored.childrenOf(LAYERED).at(-1) ?? '';
+    stored.refuse('paste');
+    paste();
+    expect(await offers(front)).toMatchObject(between);
+    await waitFor(() => {
+      expect(stored.statuses).toEqual([409]);
+    });
+    await readsSettled();
+    expect(await offers(front)).toMatchObject(inFront);
+  });
 });

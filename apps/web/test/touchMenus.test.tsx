@@ -4,10 +4,11 @@
 // (#200), on the Layered View of Archisurance: Zoom, Show in Model of an element and of the view,
 // a failed Show in Model, Generate View For… and Ctrl+G, Delete from View (keep children),
 // Find/Replace from the canvas's menu, Shift+Delete, Alt+Enter, Shift+F10 and the menu key, and a
-// reader's edit keys, and a reader's folder view without handles to drag by (#357); Order ▸ right
-// after a paste or `⊕`'s new element, and what is asked for after it (#476, #510), and right after an
-// Undo that brings an object back (#506) or takes one away (#585); a drag right after an Undo and a
-// Redo (#566); and a menu under the question that deletes what it is of (#618).
+// reader's edit keys, and a reader's folder view without handles to drag by (#357); what the menu of an
+// object offers right after a new one (#507); Order ▸ right after a paste or `⊕`'s new element, and what
+// is asked for after it (#476, #510), and right after an Undo that brings an object back (#506) or takes
+// one away (#585); a drag right after an Undo and a Redo (#566); and a menu under the question that
+// deletes what it is of (#618).
 
 import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -503,6 +504,67 @@ describe("the rest of the touch shell's menus", () => {
     expect(order.slice(-2)).toEqual(['pasted-client', '4096']);
   });
 
+  it('offers Order ▸ for the object in front of the view right after a paste, as Archi does, and not for the one in front in a group (#507)', async () => {
+    withRole('editor');
+    const shown = fixtures.views[LAYERED]?.view as Record<string, unknown> | undefined;
+    const front = (shown?.children as { id: string }[] | undefined)?.at(-1)?.id ?? '';
+    const shownAs = async (svg: SVGSVGElement, id: string) => {
+      rightClick(svg, pointOf(svg, id));
+      const menu = await screen.findByRole('menu');
+      fireEvent.click(itemsIn(menu).find((each) => each.textContent === 'Order…') ?? menu);
+      const order = await screen.findByRole('menu', { name: 'Order…' });
+      const offered = itemsIn(order)
+        .filter((each) => each.getAttribute('aria-disabled') !== 'true')
+        .map((each) => each.textContent);
+      fireEvent.keyDown(order, { key: 'Escape' });
+      await waitFor(() => {
+        expect(screen.queryByRole('menu')).toBeNull();
+      });
+      return offered;
+    };
+    const back = ['Send to Back', 'Send Backward'];
+    const both = ['Bring to Front', 'Bring Forward', ...back];
+    const { svg, answer } = await pasteHeld(async (view) => {
+      expect(await shownAs(view, front)).toEqual(back);
+    });
+    expect(await shownAs(svg, front)).toEqual(both);
+    expect(await shownAs(svg, CLIENT)).toEqual(back);
+    answer();
+    await waitFor(() => {
+      expect(svg.querySelector('[data-id="pasted-client"]')).not.toBeNull();
+    });
+    // Once the view has read the object, which is in front of it, the entries go by what it shows.
+    expect(await shownAs(svg, front)).toEqual(both);
+    expect(await shownAs(svg, CLIENT)).toEqual(back);
+  });
+
+  it('offers Delete from View (keep children) for an element that held nothing right after a note goes into it, as Archi does (#507)', async () => {
+    withRole('editor');
+    const stored = storedView();
+    const svg = await showLayered();
+    const [first = '', second = '', third = ''] = stored.childrenOf(SERVICES);
+    const NAME = 'Customer Information Service';
+    rightClick(svg, pointOf(svg, third));
+    const menu = await screen.findByRole('menu', { name: NAME });
+    expect(itemsIn(menu).map((each) => each.textContent)).not.toContain(
+      'Delete from View (keep children)',
+    );
+    const onScreen = await storedUnread(client, stored, async () => {
+      await choose(NAME, 'Add…');
+      const picker = within(await screen.findByRole('dialog', { name: 'Add to View' }));
+      fireEvent.click(await picker.findByRole('button', { name: 'Note' }));
+    });
+    const [note = ''] = stored.childrenOf(third);
+    expect(note).not.toBe('');
+    expect(svg.querySelector(`[data-id="${note}"]`)).toBeNull();
+    rightClick(svg, pointOf(svg, third));
+    await choose(NAME, 'Delete from View (keep children)');
+    onScreen.open();
+    await waitFor(() => {
+      expect(stored.childrenOf(SERVICES)).toEqual([first, second, note]);
+    });
+  });
+
   it("makes Order ▸ right after `⊕`'s new element on the view as stored with it, as Archi counts it (#476)", async () => {
     withRole('editor');
     // The new element's answer waits until the view as read holds it.
@@ -565,6 +627,16 @@ describe("the rest of the touch shell's menus", () => {
       .flatMap((each) => each.components ?? [])
       .find(({ object }) => object.eClass === 'DiagramModelArchimateObject');
     expect(element?.container).toEqual({ kind: 'component', id: GROUP });
+    // Client, in front of the group as shown, can go in front of the new element (#507).
+    rightClick(svg, pointOf(svg, CLIENT));
+    await choose('Client', 'Order…');
+    const offered = await screen.findByRole('menu', { name: 'Order…' });
+    expect(
+      within(offered)
+        .getByRole('menuitem', { name: 'Bring to Front' })
+        .getAttribute('aria-disabled'),
+    ).not.toBe('true');
+    fireEvent.keyDown(offered, { key: 'Escape' });
     // Insurant, the first child of the same group, to the front.
     rightClick(svg, pointOf(svg, INSURANT));
     await choose('Insurant', 'Order…');

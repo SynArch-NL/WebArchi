@@ -95,6 +95,7 @@ import {
 import type { Creation, Diagram, DiagramOptions, Selection } from '@webarchi/diagram';
 import {
   addsObjects,
+  containersAddedTo,
   armOperations,
   armPlan,
   componentIn,
@@ -310,12 +311,13 @@ export interface Guard extends Asker {
 
 /**
  * What an own edit adds to the view, until a read of the view shows it: objects, from when the edit is
- * asked for (#476), and the connections that it adds or moves (`connectionsChangedBy`), from when it is
- * handed over, as ARM, a drop, and a reconnect know theirs only then (#603); and when the edit was
- * answered, in the order of events, once it was.
+ * asked for (#476), with the containers that get them (#507), and the connections that it adds or moves
+ * (`connectionsChangedBy`), from when it is handed over, as ARM, a drop, and a reconnect know theirs only
+ * then (#603); and when the edit was answered, in the order of events, once it was.
  */
 interface Adding {
   readonly objects: boolean;
+  readonly containers: readonly string[];
   connections: readonly ChangedConnection[];
   answeredAt: number | undefined;
 }
@@ -625,18 +627,24 @@ export interface ViewEdits {
   /**
    * Takes the place in the line of a gesture that reads or asks before its edit is known
    * (`PlaceInOrder`): the edits after it wait for it, and a refusal before it hands its edit over
-   * drops it and closes its open question. With `adding`, its edit adds objects, such as a paste,
-   * and counts as one from now on, also while it waits (#476): a gesture that `runOnChildren` runs,
-   * asked for after it, counts its objects. Without it, an edit that it sends and that adds
+   * drops it and closes its open question. With `adding`, its edit adds objects to that container, such as
+   * a paste to the view, and counts as one from now on, also while it waits (#476): a gesture that
+   * `runOnChildren` runs, asked for after it, counts its objects. Without it, an edit that it sends and that adds
    * objects counts as one from when it is sent, and a view that opens waits for the gesture from now on, as
    * a Cut or a connection drawn changes what the view shows (#587). With `after`, the view shows what its edit
    * leaves when its turn comes. While an Undo or a Redo waits for its turn, the gesture is dropped at once,
    * with a notice (#566).
    */
   readonly placeInOrder: (options?: {
-    readonly adding?: boolean;
+    readonly adding?: string;
     readonly after?: ShownAfter;
   }) => PlaceInOrder;
+  /**
+   * Whether own edits add objects to a container, or to the view itself, that the view does not show yet.
+   * They come in front of all that it shows there, so the menus offer Order ▸ and Delete from View (keep
+   * children) by them, as Archi does, which shows them at once (#507).
+   */
+  readonly addsInto: (containerId: string | undefined) => boolean;
   /**
    * The version of a component, or of the view, as the read that the engine shows has it, or, for one
    * that an Undo or a Redo brought back since, the version that it left with (#566).
@@ -904,12 +912,27 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * the connections of those handed over (#603).
    */
   const unshown = useRef(new Set<Adding>());
-  /** An own edit that adds objects is asked for: its objects count from now on (#476). */
-  const beginAdding = (objects = true): Adding => {
-    const adding: Adding = { objects, connections: [], answeredAt: undefined };
+  /**
+   * An own edit that adds objects to `containers` is asked for: its objects count from now on (#476). Without
+   * containers it is one that adds or moves connections alone.
+   */
+  const beginAdding = (containers?: readonly string[]): Adding => {
+    const adding: Adding = {
+      objects: containers !== undefined,
+      containers: containers ?? [],
+      connections: [],
+      answeredAt: undefined,
+    };
     unshown.current.add(adding);
     return adding;
   };
+  /** The same for an operation, if it adds any. */
+  const addingOf = (operation: Operation | undefined): Adding | undefined =>
+    operation !== undefined && addsObjects(operation)
+      ? beginAdding(containersAddedTo(operation))
+      : undefined;
+  const addsInto = (containerId = viewId) =>
+    [...unshown.current].some(({ containers }) => containers.includes(containerId));
   /** The connections that the own edits handed over added or moved and that no read shows yet (#603). */
   const unshownConnections = () => [...unshown.current].flatMap(({ connections }) => connections);
   /**
@@ -1223,7 +1246,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const back = onScene ?? (diagram.current === undefined ? undefined : sceneNow(diagram.current));
     const connections = typeof operation === 'function' ? [] : connectionsChangedBy(operation);
     if (connections.length > 0) {
-      guard.adding ??= beginAdding(false);
+      guard.adding ??= beginAdding();
       guard.adding.connections = connections;
     }
     return editing
@@ -1393,7 +1416,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           resolve(undefined);
         },
         {
-          adding: known !== undefined && addsObjects(known) ? beginAdding() : undefined,
+          adding: addingOf(known),
           changed: [],
           operation: known,
         },
@@ -1796,7 +1819,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       };
     }
     const { signal } = generation.current;
-    const adding = options?.adding === true ? beginAdding() : undefined;
+    const adding = options?.adding === undefined ? undefined : beginAdding([options.adding]);
     const asked = editing.ask(editGroup, { adds: adding !== undefined });
     tellChange(asked.edit, options?.after);
     let give: (turn: (() => Promise<void>) | undefined) => void = () => undefined;
@@ -1849,12 +1872,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
           makesNothing();
           return Promise.resolve(undefined);
         }
-        const guard = newGuard(
-          signal,
-          performance.now(),
-          asked,
-          adding ?? (addsObjects(operation) ? beginAdding() : undefined),
-        );
+        const guard = newGuard(signal, performance.now(), asked, adding ?? addingOf(operation));
         return new Promise((resolve) => {
           give(async () => {
             let result: OperationResult | undefined;
@@ -2518,7 +2536,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       });
     };
     // No gesture before the next read can go by a relationship of the new element, which ARM may make.
-    guardedInOrder(label, createNew, undefined, { adding: beginAdding(), changed: [] });
+    const adding = beginAdding([place.container.id]);
+    guardedInOrder(label, createNew, undefined, { adding, changed: [] });
     return 'asked';
   };
 
@@ -2743,7 +2762,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       };
       // ARM may relate what it adds to the element that it is dropped into.
       const changed = parent === undefined ? [] : 'any';
-      guardedInOrder(label, add, resolve, { adding: beginAdding(), changed });
+      guardedInOrder(label, add, resolve, {
+        adding: beginAdding([containerId ?? viewId]),
+        changed,
+      });
     });
   };
 
@@ -3198,6 +3220,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     refusedForStep,
     dropped: (guard) => wasDropped(guard.dropped),
     placeInOrder,
+    addsInto,
     versionOf,
     knownRelations,
     readRelationships: (...by) => readStoredRelationships(undefined, false, ...by),

@@ -152,7 +152,7 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
       pressed.current = undefined;
       // Counted as an edit that adds objects from now on, also while it waits for the copy: a
       // gesture asked for after it waits for the pasted objects (#476).
-      const place = placeInOrder({ adding: true });
+      const place = placeInOrder({ adding: viewId });
       const label = t('editing.labels.paste');
       try {
         const copied = await copyToPaste();

@@ -46,6 +46,25 @@ export function addsObjects(operation: Operation): boolean {
 }
 
 /**
+ * The containers, views among them, at whose end an own edit of a view adds objects: what it draws,
+ * drops, or pastes, which goes into the view itself. Each comes in front of what the container shows.
+ */
+export function containersAddedTo(operation: Operation): readonly string[] {
+  switch (operation.type) {
+    case 'compound':
+      return operation.operations.flatMap((each) => containersAddedTo(each));
+    case 'addComponents':
+      return operation.components
+        .filter(({ object }) => !isConnection(object))
+        .map(({ container }) => container.id);
+    case 'paste':
+      return [operation.view];
+    default:
+      return [];
+  }
+}
+
+/**
  * Whether another tab's operation may have brought objects into a container of a view that exists, new
  * or nested there, from the types of its parts alone, as a model's event stream names them (ADR-0019):
  * so may one without parts, and one of a type that this client does not know.

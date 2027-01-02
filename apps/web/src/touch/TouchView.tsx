@@ -782,13 +782,16 @@ export function TouchView({
       : paintableComponent(storedView, id, (conceptId) => concepts.get(conceptId)?.type);
   /**
    * Whether Order has something to move forward, and backward (ObjectPositionAction); asked only
-   * by an open menu, as it looks at the siblings of every selected object.
+   * by an open menu, as it looks at the siblings of every selected object. What the view's own edits add
+   * in front of them and it does not show yet counts, as in Archi (#507).
    */
   const orderable = () => {
     const siblingsOf = (object: (typeof selectedObjects)[number]) =>
       figure?.objects.filter((each) => each.parentId === object.parentId) ?? [];
     return {
-      forward: selectedObjects.some((object) => siblingsOf(object).at(-1)?.id !== object.id),
+      forward: selectedObjects.some(
+        (object) => siblingsOf(object).at(-1)?.id !== object.id || edits.addsInto(object.parentId),
+      ),
       backward: selectedObjects.some((object) => siblingsOf(object)[0]?.id !== object.id),
     };
   };
@@ -905,8 +908,10 @@ export function TouchView({
       });
       // A selected element or group with objects in it (DeleteContainerAction).
       if (
-        selectedObjects.some((object) =>
-          figure?.objects.some((each) => each.parentId === object.id),
+        selectedObjects.some(
+          (object) =>
+            figure?.objects.some((each) => each.parentId === object.id) === true ||
+            edits.addsInto(object.id),
         )
       ) {
         entries.push({ id: 'deleteKeepChildren', label: t('views.menu.deleteKeepChildren') });
