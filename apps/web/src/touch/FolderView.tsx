@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import type { NewId } from '../model/treeActions.ts';
 import type { CreateIn } from '../model/treeCreate.ts';
 import { BackLayer } from './BackLayer.tsx';
-import { Browse, type OutsideDrop } from './Browse.tsx';
+import { Browse, type OutsideDrop, type Reveal } from './Browse.tsx';
 import { cls } from './classes.ts';
 import { MoveTo } from './MoveTo.tsx';
 
@@ -37,8 +37,8 @@ export function FolderView({
   onNew: (what: NewId, folder: CreateIn, label: string) => void;
   /** What a drop beside the folder view does: into the open view, or a view generated. */
   outside?: OutsideDrop | undefined;
-  /** Objects to show at their folder, with their rows marked (Show in Model, #200). */
-  reveal?: readonly string[] | undefined;
+  /** Objects to show at their folder, with their rows marked (Show in Model, #200; Find All, #307). */
+  reveal?: Reveal | undefined;
   /** The viewpoint of the open view, outside which concepts are grey (#179). */
   viewpoint?: string | undefined;
 }) {
@@ -73,19 +73,17 @@ export function FolderView({
               <span aria-hidden="true">✕</span>
             </button>
           </div>
-          <div className={cls('pickerBody')}>
-            <Browse
-              modelId={modelId}
-              canEdit={canEdit}
-              onChoose={onChoose}
-              onNew={onNew}
-              onMoveTo={setMoving}
-              outside={outside}
-              panel={panel}
-              reveal={reveal}
-              viewpoint={viewpoint}
-            />
-          </div>
+          <Browse
+            modelId={modelId}
+            canEdit={canEdit}
+            onChoose={onChoose}
+            onNew={onNew}
+            onMoveTo={setMoving}
+            outside={outside}
+            panel={panel}
+            reveal={reveal}
+            viewpoint={viewpoint}
+          />
           <MoveTo
             modelId={modelId}
             item={moving}

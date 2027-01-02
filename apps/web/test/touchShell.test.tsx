@@ -368,11 +368,20 @@ describe('the touch shell', () => {
     expect(await within(list).findByRole('button', { name: 'View 99' })).toBeTruthy();
     expect(button.isConnected).toBe(true);
     expect(document.activeElement).toBe(button);
-    // Once the focus leaves the list, the row leaves the page with the others out of sight.
+    // The last one that had it stays once the focus leaves the list, as what the row opened gives it back (#307).
     act(() => {
       within(screen.getByRole('dialog', { name: 'Views' }))
         .getByRole('searchbox', { name: 'Search the views' })
         .focus();
+    });
+    act(() => {
+      fireEvent.scroll(scroller);
+    });
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+    expect(button.isConnected).toBe(true);
+    // Once another row has the focus, it leaves the page with the others out of sight.
+    act(() => {
+      within(list).getByRole('button', { name: 'View 99' }).focus();
     });
     act(() => {
       fireEvent.scroll(scroller);

@@ -41,7 +41,7 @@ import {
   openPropertiesManager,
   openSpecializationsManager,
 } from '../model/managers.ts';
-import { useModelFind } from '../model/modelFind.ts';
+import { useModelFind, type FindMatch } from '../model/modelFind.ts';
 import { forgetCreated, wasCreated } from '../model/newModel.ts';
 import { menuProfiles } from '../model/profiles.ts';
 import type { NewId } from '../model/treeActions.ts';
@@ -58,8 +58,9 @@ import { useCompact, useExpanded } from './compact.ts';
 import { rememberView } from './recentViews.ts';
 import { TouchBar } from './TouchBar.tsx';
 import { HistoryButtons, UndoOffer } from './TouchHistory.tsx';
-import type { OutsideDrop } from './Browse.tsx';
+import type { OutsideDrop, Reveal } from './Browse.tsx';
 import { FolderView } from './FolderView.tsx';
+import { placesOf } from './foundPlaces.ts';
 import { ModelSearch } from './ModelSearch.tsx';
 import type { ModelObject } from './ObjectDetails.tsx';
 import { NewView, type NewViewChoice } from './NewView.tsx';
@@ -77,6 +78,19 @@ const EXCHANGE = new Map<string, (modelId: string, modelName: string) => void>([
   ['exportCsv', openCsvExport],
   ['saveAsTemplate', openSaveAsTemplate],
 ]);
+
+/** The matches of Find All as the folder view shows them; the model itself has no row there. */
+function revealAll(matches: readonly FindMatch[]): Reveal {
+  const inFolders = matches.filter((match) => match.kind !== 'model');
+  return {
+    ids: inFolders.map(({ id }) => id),
+    found: {
+      count: matches.length,
+      model: inFolders.length < matches.length,
+      places: placesOf(inFolders),
+    },
+  };
+}
 
 export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: string }) {
   const { t } = useTranslation();
@@ -102,8 +116,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   const [browsing, setBrowsing] = useState(false);
   /** The Validator's sheet (#176). */
   const [validating, setValidating] = useState(false);
-  /** What Show in Model shows in the folder view, at its folder (#200). */
-  const [revealing, setRevealing] = useState<readonly string[] | undefined>(undefined);
+  /** What Show in Model (#200), or Find All (#307), shows in the folder view, at its folder. */
+  const [revealing, setRevealing] = useState<Reveal | undefined>(undefined);
   /** Closes the folder view, which forgets what it showed for Show in Model. */
   const closeFolders = () => {
     setBrowsing(false);
@@ -484,9 +498,10 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     },
   };
   // Find/Replace in the model (#176): from the object whose sheet shows, or else the match shown
-  // last, and a match shows its sheet, over which the dialog stays. Replace needs the stored name,
-  // which the find searches: a match that the find showed brings it; another object's sheet shows
-  // a label that may differ (a default name), so Replace finds on from it rather than renaming.
+  // last, and a match shows its sheet, over which the dialog stays; several, of Find All or Replace
+  // All, show marked in the folder view, as the classic tree selects them all (#307). Replace needs the
+  // stored name, which the find searches: a match that the find showed brings it; another object's sheet
+  // shows a label that may differ (a default name), so Replace finds on from it rather than renaming.
   const modelFindOwner = `touch-model:${modelId}`;
   const lastFound = useRef<{ readonly object: ModelObject; readonly name: string } | undefined>(
     undefined,
@@ -508,6 +523,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     },
     show: (matches) => {
       const [first] = matches;
+      // What an earlier search marks in the folder view is not of this one.
+      setRevealing(matches.length > 1 ? revealAll(matches) : undefined);
       if (first !== undefined) {
         const found: ModelObject = {
           id: first.kind === 'model' ? modelId : first.id,
@@ -517,7 +534,12 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           ...(first.folderType === undefined ? {} : { folderType: first.folderType }),
         };
         lastFound.current = { object: found, name: first.name };
-        setObject(found);
+        if (matches.length === 1) {
+          setObject(found);
+          return;
+        }
+        setObject(undefined);
+        setBrowsing(true);
       }
     },
   });
@@ -770,7 +792,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             }}
             onShowInModel={(ids) => {
               if (ids.length > 0) {
-                setRevealing(ids);
+                setRevealing({ ids });
                 setBrowsing(true);
               }
             }}

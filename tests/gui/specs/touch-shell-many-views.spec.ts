@@ -7,7 +7,8 @@
 // - "map" typed, which every view's name holds, asks the app-api, which answers 5,000 of 5,002;
 //   "More views" reads the last two, and "Map" opens.
 // The list is virtual (#280): it holds only the rows in sight, fewer than 200, whatever it lists,
-// and names its size and each row's place in it.
+// and names its size and each row's place in it. So is the folder view's list of the folder that
+// holds all these views (#307).
 // The search reads a page the same way in every project, so it runs on the phone alone, and after
 // the parallel flows (`touch-phone-alone` in `playwright.config.ts`), as its import of 5,002 views
 // and their reads would load the stack under them.
@@ -126,6 +127,19 @@ test('reaches every view of a model with more views than one answer holds (#183)
   await expect(last).toHaveText(NAME);
   await last.click();
   await expect(page).toHaveURL(new RegExp(`/views/id-cap-${String(SAME_NAME)}$`));
+
+  // The folder view at the folder of the 5,002 views, whose list is virtual as the picker's is.
+  await page.getByRole('button', { name: 'Folders' }).click();
+  const folders = page.getByRole('dialog', { name: 'Folders' });
+  await folders.getByRole('button', { name: 'Views', exact: true }).click();
+  const items = folders.getByRole('list', { name: 'Views' });
+  const shown = items.locator(':scope > li');
+  await expect(shown.first()).toHaveAttribute('aria-setsize', '5002', { timeout: 60_000 });
+  expect(await shown.count()).toBeLessThan(IN_PAGE);
+  await scrollToEnd(items);
+  const map = items.locator(`:scope > li[aria-posinset="${String(SAME_NAME + 1)}"]`);
+  await expect(map.getByRole('button', { name: 'Map', exact: true })).toBeVisible();
+  expect(await shown.count()).toBeLessThan(IN_PAGE);
 
   // A fresh read of the model's screen, whose views are not all read: the name goes to the app-api.
   await page.goto(modelScreen);

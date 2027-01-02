@@ -12,9 +12,12 @@
 // - by `Move To…` in its menu at a right click or a long press, which opens the folder chooser
 //   (`MoveTo.tsx`).
 // Show in Model (#200) opens it at the folder of the objects asked for, with their rows marked, as
-// the classic shell's Select in Model Tree selects them in the tree. With a view open, a concept
-// that its viewpoint does not allow is grey, as in the classic tree (Archi's
-// TreeViewpointFilterProvider, `model/treeItems.ts`, #179).
+// the classic shell's Select in Model Tree selects them in the tree. Find All and Replace All of
+// Find/Replace in the model (#307) do so for their matches: each folder with matches in or below it
+// tells how many, as they may lie in many folders, which the classic tree expands (`foundPlaces.ts`). Only the rows in
+// sight are in the page (`VirtualRows.tsx`, #307). With a view open, a concept that its viewpoint does
+// not allow is grey, as in the classic tree (Archi's TreeViewpointFilterProvider,
+// `model/treeItems.ts`, #179).
 // An element, a relationship, or a view dragged out of the folder view, over what lies beside it,
 // goes where the open model says (`outside`, #194): into the view, or into a view generated for it;
 // the label under the finger says which.
@@ -46,7 +49,25 @@ import type { CreateIn } from '../model/treeCreate.ts';
 import { canGoInto, canMove, parentOf, useMove, type Placed } from '../model/treeMove.ts';
 import { keepBrowserMenuAway } from './browserMenu.ts';
 import { cls } from './classes.ts';
+import { countInside, seenIn, type FoundPlaces } from './foundPlaces.ts';
 import { PointMenu, type MenuEntry } from './PointMenu.tsx';
+import { VirtualRows } from './VirtualRows.tsx';
+
+/** Objects that the folder view shows at their folder, the first's, with their rows marked. */
+export interface Reveal {
+  readonly ids: readonly string[];
+  /** What Find All found, when it is that (#307). */
+  readonly found?: FoundAll | undefined;
+}
+
+/** The matches of Find All, which may lie in many folders, of which the folder view shows one. */
+export interface FoundAll {
+  readonly count: number;
+  /** Whether the model itself is one of them, which has no row. */
+  readonly model: boolean;
+  /** The folders that they were found in, for the number that each folder tells. */
+  readonly places: FoundPlaces;
+}
 
 /** What a release beside the folder view does with an item: add it to the view, or generate one. */
 export type OutsideAction = 'view' | 'generate';
@@ -110,8 +131,8 @@ export function Browse({
   outside?: OutsideDrop | undefined;
   /** The folder view's own panel: a point outside it lies beside the folder view. */
   panel?: RefObject<Element | null> | undefined;
-  /** Objects to show at their folder, the first's, with their rows marked (Show in Model). */
-  reveal?: readonly string[] | undefined;
+  /** What to show at its folder: what Show in Model was asked for, or the matches of Find All. */
+  reveal?: Reveal | undefined;
   /** The viewpoint of the open view, outside which concepts are grey. */
   viewpoint?: string | undefined;
 }) {
@@ -123,28 +144,38 @@ export function Browse({
   );
   /** The folders opened, from a top-level folder down. */
   const [path, setPath] = useState<readonly TreeNode[]>([]);
-  /** The rows that Show in Model marks, and whether the first came into sight. */
+  /** The rows that Show in Model or Find All marks. */
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
-  const scrolled = useRef(false);
+  /** The first of them, until it came into sight, also when another marked row comes before it. */
+  const [toShow, setToShow] = useState<string | undefined>(undefined);
+  const onShown = useCallback(() => {
+    setToShow(undefined);
+  }, []);
+  /** The element that scrolls the rows, once it is in the page. */
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   /** Whether the folders of Show in Model could not be read. */
   const [revealFailed, setRevealFailed] = useState(false);
   /** Whether the user went to another folder while they were read, which then stays. */
   const moved = useRef(false);
-  /** Goes to a folder at the user's hand. */
+  /** Goes to a folder at the user's hand, which shows from its first row. */
   const go = (folders: readonly TreeNode[]) => {
     moved.current = true;
+    if (scroller !== null) {
+      scroller.scrollTop = 0;
+    }
     setPath(folders);
   };
   // Show in Model: the folders down to the first object's, read one after the other from the top,
   // as the tree path names them by their IDs.
   useEffect(() => {
-    const [first] = reveal ?? [];
+    const [first] = reveal?.ids ?? [];
     if (first === undefined) {
+      // Another search shows its match elsewhere, or had none.
+      setMarked(new Set());
       return;
     }
     const run = { live: true };
     moved.current = false;
-    scrolled.current = false;
     setRevealFailed(false);
     void (async () => {
       const where = await readQuery(client, treePathQuery(modelId, first));
@@ -162,7 +193,8 @@ export function Browse({
         if (!moved.current) {
           setPath(folders);
         }
-        setMarked(new Set(reveal));
+        setMarked(new Set(reveal?.ids));
+        setToShow(first);
       }
     })().catch(() => {
       if (run.live) {
@@ -198,6 +230,26 @@ export function Browse({
   const { failed, unanswered } = panelReads(read);
   const kept = unanswered.length > 0;
   const items: readonly TreeNode[] | undefined = read.data?.items;
+  const found = reveal?.found;
+  /** Where the matches lie, as far as the folders shown since the search tell. */
+  const [places, setPlaces] = useState<FoundPlaces | undefined>(undefined);
+  useEffect(() => {
+    setPlaces(found?.places);
+  }, [found]);
+  useEffect(() => {
+    if (items !== undefined) {
+      setPlaces(
+        (current) =>
+          current &&
+          seenIn(
+            current,
+            path.map(({ id }) => id),
+            items,
+          ),
+      );
+    }
+  }, [found, items, path]);
+  const foundInside = useMemo(() => places && countInside(places), [places]);
   const topType = path[0]?.folderType;
   // New ▸ of the folder's layer, without the views, which the view picker creates.
   const entries = useMemo((): MenuEntry[] => {
@@ -241,8 +293,6 @@ export function Browse({
   };
   const takes = (placed: Placed, target: Placed) =>
     canGoInto(placed, target) && parentOf(placed) !== target.item.id;
-  /** The list's own element, the panel when none is given. */
-  const root = useRef<HTMLDivElement>(null);
   /** The drop target under a point of the window, as a drag of a finger has no hover. */
   const overAt = (
     { item, placed }: Pick<Dragging, 'item' | 'placed'>,
@@ -250,7 +300,7 @@ export function Browse({
     y: number,
   ): Over | undefined => {
     const under = document.elementFromPoint(x, y);
-    const own = panel?.current ?? root.current;
+    const own = panel?.current ?? scroller;
     if (under !== null && own !== null && !own.contains(under)) {
       const action = outside?.at(item, x, y);
       return action === undefined ? undefined : { kind: 'outside', action };
@@ -388,8 +438,109 @@ export function Browse({
     },
   };
 
+  const rowOf = (item: TreeNode) => {
+    const inside = foundInside?.get(item.id);
+    return (
+      <>
+        {hasHandle(item) ? (
+          <button
+            type="button"
+            className={cls('dragHandle')}
+            disabled={kept}
+            aria-label={t('touch.browse.drag', { name: item.text })}
+            onPointerDown={(event) => {
+              startDrag(event, item);
+            }}
+            onPointerMove={dragOn}
+            onPointerUp={drop}
+            onPointerCancel={() => {
+              setDragging(undefined);
+            }}
+            onLostPointerCapture={(event) => {
+              // A capture lost without the release ends the drag without a move.
+              if (dragging?.pointerId === event.pointerId) {
+                setDragging(undefined);
+              }
+            }}
+          >
+            <span aria-hidden="true">⠿</span>
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className={cls(
+            'row',
+            item.usedInViews === false ? 'unused' : undefined,
+            shownViewpoint !== undefined && isOutsideViewpoint(item, shownViewpoint)
+              ? 'outside'
+              : undefined,
+            marked.has(item.id) ? 'marked' : undefined,
+          )}
+          aria-current={marked.has(item.id) ? 'true' : undefined}
+          data-drop={item.kind === 'folder' ? `row:${item.id}` : undefined}
+          data-over={folderOver(dragging, `row:${item.id}`)}
+          onPointerDown={(event) => {
+            rowPress.onPointerDown(event, item);
+          }}
+          onPointerMove={rowPress.onPointerMove}
+          onPointerUp={rowPress.onPointerEnd}
+          onPointerCancel={rowPress.onPointerEnd}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            // A finger's long press opened the menu already.
+            if (longPressed.current) {
+              return;
+            }
+            // The browser's own long press of a finger still down, before the timer: it is
+            // the long press, whose release opens nothing.
+            if (press.current !== undefined) {
+              clearPress();
+              longPressed.current = true;
+              keepBrowserMenuAway();
+            }
+            openMenu(event, item);
+          }}
+          onClick={() => {
+            if (longPressed.current) {
+              longPressed.current = false;
+              return;
+            }
+            if (item.kind === 'folder') {
+              go([...path, item]);
+            } else {
+              onChoose(item, false);
+            }
+          }}
+        >
+          <ClassIcon type={item.type} className={cls('listIcon')} />
+          <span className={cls('rowText')}>{item.text}</span>
+          {inside === undefined ? null : (
+            <span className={cls('rowAside')}>
+              {t('touch.browse.foundInside', { count: inside })}
+            </span>
+          )}
+          {item.kind === 'folder' ? <span aria-hidden="true">›</span> : null}
+        </button>
+        {item.kind === 'folder' || item.kind === 'view' ? (
+          <button
+            type="button"
+            className={cls('barButton')}
+            aria-label={t('touch.browse.details', { name: item.text })}
+            onClick={() => {
+              onChoose(item, true);
+            }}
+          >
+            <span aria-hidden="true">⋯</span>
+          </button>
+        ) : null}
+      </>
+    );
+  };
+
   return (
-    <div ref={root}>
+    <>
+      {/* Above what scrolls, so that the path, onto which a row is dragged too, and how many matches
+          there are stay in sight in a long folder. */}
       <div className={cls('browseHead')}>
         <nav className={cls('crumbs')} aria-label={t('touch.browse.path')}>
           <button
@@ -440,183 +591,93 @@ export function Browse({
           {t('touch.browse.revealFailed')}
         </p>
       ) : null}
-      {failed !== undefined ? (
-        <p role="alert" className={cls('error', 'pickerNote')}>
-          {t('touch.browse.failed', { message: failed.message })}
-        </p>
-      ) : shown === undefined ? (
+      {found === undefined ? null : (
         <p role="status" className={cls('muted', 'pickerNote')}>
-          {t('touch.browse.loading')}
+          {t('touch.browse.found', { count: found.count })}
+          {found.model ? ` ${t('touch.browse.foundModel')}` : ''}
         </p>
-      ) : shown.length === 0 ? (
-        <p className={cls('muted', 'pickerNote')}>{t('touch.browse.empty')}</p>
-      ) : (
-        <ul
-          className={cls('rows')}
-          aria-label={folder === undefined ? t('touch.browse.model') : folder.label}
-        >
-          {shown.map((item) => (
-            <li key={item.id} className={cls('pickRow')}>
-              {hasHandle(item) ? (
-                <button
-                  type="button"
-                  className={cls('dragHandle')}
-                  disabled={kept}
-                  aria-label={t('touch.browse.drag', { name: item.text })}
-                  onPointerDown={(event) => {
-                    startDrag(event, item);
-                  }}
-                  onPointerMove={dragOn}
-                  onPointerUp={drop}
-                  onPointerCancel={() => {
-                    setDragging(undefined);
-                  }}
-                  onLostPointerCapture={(event) => {
-                    // A capture lost without the release ends the drag without a move.
-                    if (dragging?.pointerId === event.pointerId) {
-                      setDragging(undefined);
-                    }
-                  }}
-                >
-                  <span aria-hidden="true">⠿</span>
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className={cls(
-                  'row',
-                  item.usedInViews === false ? 'unused' : undefined,
-                  shownViewpoint !== undefined && isOutsideViewpoint(item, shownViewpoint)
-                    ? 'outside'
-                    : undefined,
-                  marked.has(item.id) ? 'marked' : undefined,
-                )}
-                aria-current={marked.has(item.id) ? 'true' : undefined}
-                ref={(element) => {
-                  // The first object asked for comes into sight once its folder shows, also when
-                  // another marked row comes before it.
-                  if (
-                    element !== null &&
-                    item.id === reveal?.[0] &&
-                    marked.has(item.id) &&
-                    !scrolled.current
-                  ) {
-                    scrolled.current = true;
-                    element.scrollIntoView({ block: 'center' });
-                  }
-                }}
-                data-drop={item.kind === 'folder' ? `row:${item.id}` : undefined}
-                data-over={folderOver(dragging, `row:${item.id}`)}
-                onPointerDown={(event) => {
-                  rowPress.onPointerDown(event, item);
-                }}
-                onPointerMove={rowPress.onPointerMove}
-                onPointerUp={rowPress.onPointerEnd}
-                onPointerCancel={rowPress.onPointerEnd}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  // A finger's long press opened the menu already.
-                  if (longPressed.current) {
-                    return;
-                  }
-                  // The browser's own long press of a finger still down, before the timer: it is
-                  // the long press, whose release opens nothing.
-                  if (press.current !== undefined) {
-                    clearPress();
-                    longPressed.current = true;
-                    keepBrowserMenuAway();
-                  }
-                  openMenu(event, item);
-                }}
-                onClick={() => {
-                  if (longPressed.current) {
-                    longPressed.current = false;
-                    return;
-                  }
-                  if (item.kind === 'folder') {
-                    go([...path, item]);
-                  } else {
-                    onChoose(item, false);
-                  }
-                }}
-              >
-                <ClassIcon type={item.type} className={cls('listIcon')} />
-                <span className={cls('rowText')}>{item.text}</span>
-                {item.kind === 'folder' ? <span aria-hidden="true">›</span> : null}
-              </button>
-              {item.kind === 'folder' || item.kind === 'view' ? (
-                <button
-                  type="button"
-                  className={cls('barButton')}
-                  aria-label={t('touch.browse.details', { name: item.text })}
-                  onClick={() => {
-                    onChoose(item, true);
-                  }}
-                >
-                  <span aria-hidden="true">⋯</span>
-                </button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
       )}
-      <NotReadAgain unanswered={unanswered} />
-      {dragging === undefined ? null : (
-        <div
-          ref={ghost}
-          className={cls('dragGhost')}
-          style={{ left: ghostAt.current.x + 12, top: ghostAt.current.y + 12 }}
-          data-over={dragging.over?.kind === 'outside' ? 'true' : undefined}
-          aria-hidden="true"
-        >
-          {dragging.item.text}
-          {dragging.over?.kind === 'outside' ? (
-            <span className={cls('dragAction')}>
-              {dragging.over.action === 'view'
-                ? t('touch.browse.dropOnView')
-                : t('touch.browse.dropGenerate')}
-            </span>
-          ) : null}
-        </div>
-      )}
-      <PointMenu
-        at={menu?.at}
-        label={t('touch.edit.actionsOf', { name: menu?.item.text ?? '' })}
-        entries={menu === undefined ? [] : menuEntries(menu.item)}
-        onAction={(id) => {
-          longPressed.current = false;
-          if (menu === undefined) {
-            return;
-          }
-          if (id === 'moveTo') {
-            onMoveTo(menu.item);
-          } else {
-            onChoose(menu.item, true);
-          }
-        }}
-        onClose={() => {
-          longPressed.current = false;
-          setMenu(undefined);
-        }}
-      />
-      <PointMenu
-        at={newAt}
-        label={t('touch.browse.new')}
-        entries={kept ? entries.map((entry) => ({ ...entry, disabled: true })) : entries}
-        onAction={(id) => {
-          if (folder !== undefined) {
-            const label = entries.find((entry) => entry.id === id)?.label ?? '';
-            onNew(
-              id as NewId,
-              { id: folder.id, path: path.slice(0, -1).map((each) => each.id) },
-              label,
-            );
-          }
-        }}
-        onClose={() => {
-          setNewAt(undefined);
-        }}
-      />
-    </div>
+      <div ref={setScroller} className={cls('pickerBody')}>
+        {failed !== undefined ? (
+          <p role="alert" className={cls('error', 'pickerNote')}>
+            {t('touch.browse.failed', { message: failed.message })}
+          </p>
+        ) : shown === undefined ? (
+          <p role="status" className={cls('muted', 'pickerNote')}>
+            {t('touch.browse.loading')}
+          </p>
+        ) : shown.length === 0 ? (
+          <p className={cls('muted', 'pickerNote')}>{t('touch.browse.empty')}</p>
+        ) : (
+          <VirtualRows
+            rows={shown}
+            scroller={scroller}
+            label={folder === undefined ? t('touch.browse.model') : folder.label}
+            rowOf={rowOf}
+            // The handle under the finger holds the drag.
+            held={dragging?.item.id}
+            toShow={toShow}
+            onShown={onShown}
+          />
+        )}
+        <NotReadAgain unanswered={unanswered} />
+        {dragging === undefined ? null : (
+          <div
+            ref={ghost}
+            className={cls('dragGhost')}
+            style={{ left: ghostAt.current.x + 12, top: ghostAt.current.y + 12 }}
+            data-over={dragging.over?.kind === 'outside' ? 'true' : undefined}
+            aria-hidden="true"
+          >
+            {dragging.item.text}
+            {dragging.over?.kind === 'outside' ? (
+              <span className={cls('dragAction')}>
+                {dragging.over.action === 'view'
+                  ? t('touch.browse.dropOnView')
+                  : t('touch.browse.dropGenerate')}
+              </span>
+            ) : null}
+          </div>
+        )}
+        <PointMenu
+          at={menu?.at}
+          label={t('touch.edit.actionsOf', { name: menu?.item.text ?? '' })}
+          entries={menu === undefined ? [] : menuEntries(menu.item)}
+          onAction={(id) => {
+            longPressed.current = false;
+            if (menu === undefined) {
+              return;
+            }
+            if (id === 'moveTo') {
+              onMoveTo(menu.item);
+            } else {
+              onChoose(menu.item, true);
+            }
+          }}
+          onClose={() => {
+            longPressed.current = false;
+            setMenu(undefined);
+          }}
+        />
+        <PointMenu
+          at={newAt}
+          label={t('touch.browse.new')}
+          entries={kept ? entries.map((entry) => ({ ...entry, disabled: true })) : entries}
+          onAction={(id) => {
+            if (folder !== undefined) {
+              const label = entries.find((entry) => entry.id === id)?.label ?? '';
+              onNew(
+                id as NewId,
+                { id: folder.id, path: path.slice(0, -1).map((each) => each.id) },
+                label,
+              );
+            }
+          }}
+          onClose={() => {
+            setNewAt(undefined);
+          }}
+        />
+      </div>
+    </>
   );
 }

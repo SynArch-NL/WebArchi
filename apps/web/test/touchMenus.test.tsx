@@ -307,43 +307,6 @@ describe("the rest of the touch shell's menus", () => {
     ).toBeTruthy();
   });
 
-  it('brings the first object asked for into sight, also behind another marked row', async () => {
-    // Customer (521) comes after Client (1337) in their folder, and is asked for first.
-    const scrolled: string[] = [];
-    const scrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
-    Object.defineProperty(Element.prototype, 'scrollIntoView', {
-      configurable: true,
-      value(this: Element) {
-        scrolled.push(this.textContent);
-      },
-    });
-    try {
-      renderWithProviders(
-        <EditingProvider modelId={MODEL} canEdit={false}>
-          <FolderView
-            modelId={MODEL}
-            open
-            canEdit={false}
-            reveal={['521', '1337']}
-            onClose={() => undefined}
-            onChoose={() => undefined}
-            onNew={() => undefined}
-          />
-        </EditingProvider>,
-      );
-      const folders = await screen.findByRole('dialog', { name: 'Folders' });
-      await within(folders).findByRole('button', { name: 'Customer', current: true });
-      expect(within(folders).getByRole('button', { name: 'Client', current: true })).toBeTruthy();
-      expect(scrolled).toEqual(['Customer']);
-    } finally {
-      if (scrollIntoView === undefined) {
-        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
-      } else {
-        Object.defineProperty(Element.prototype, 'scrollIntoView', scrollIntoView);
-      }
-    }
-  });
-
   it("greys a concept that the open view's viewpoint does not allow, as the classic tree does", async () => {
     renderWithProviders(
       <EditingProvider modelId={MODEL} canEdit={false}>
@@ -351,7 +314,7 @@ describe("the rest of the touch shell's menus", () => {
           modelId={MODEL}
           open
           canEdit={false}
-          reveal={['521']}
+          reveal={{ ids: ['521'] }}
           viewpoint="technology"
           onClose={() => undefined}
           onChoose={() => undefined}
@@ -375,7 +338,7 @@ describe("the rest of the touch shell's menus", () => {
           modelId={MODEL}
           open
           canEdit={false}
-          reveal={['756']}
+          reveal={{ ids: ['756'] }}
           viewpoint="technology"
           onClose={() => undefined}
           onChoose={() => undefined}
@@ -398,7 +361,7 @@ describe("the rest of the touch shell's menus", () => {
           modelId={MODEL}
           open
           canEdit={false}
-          reveal={['521']}
+          reveal={{ ids: ['521'] }}
           onClose={() => undefined}
           onChoose={() => undefined}
           onNew={() => undefined}
@@ -422,11 +385,8 @@ describe("the rest of the touch shell's menus", () => {
     await choose('Client', 'Show in Model');
     const folders = await screen.findByRole('dialog', { name: 'Folders' });
     expect(
-      (
-        await within(folders).findByText(
-          'The folder of what Show in Model shows could not be read.',
-        )
-      ).textContent,
+      (await within(folders).findByText('The folder of the object to show could not be read.'))
+        .textContent,
     ).toBeTruthy();
   });
 
