@@ -20,7 +20,7 @@ Each of the three places that name a container was given a wrong one, and a test
 
 ## Validation
 
-- `pnpm check`: CHECKRESULT
+- `pnpm check`, with `main` and the branch of #568 merged in: 10,074 tests passed (4 skipped), and the 32 of the performance suite.
 - Not run here: the smoke suite and the GUI flows, which run in the pull request's CI. So no Trilibre commit was used.
 
 ## Known limitations
