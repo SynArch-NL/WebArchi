@@ -15,7 +15,7 @@ import { server } from './render.tsx';
 export const [CLIENT, ARCHISURANCE, SERVING] = ['4071', '4095', '4150'];
 
 /** Takes a tool of the palette. */
-export const useTool = (name: string) => {
+export const useTool = (name: string | RegExp) => {
   fireEvent.click(
     within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', { name }),
   );

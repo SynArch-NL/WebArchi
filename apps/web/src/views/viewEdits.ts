@@ -1265,6 +1265,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         hooks,
         (error, sent) => {
           const outcome = sent ? outcomeOf(error) : 'dropped';
+          if (outcome !== 'dropped') {
+            // Moves by the keys that have not come to rest are reported now, to be dropped and counted with
+            // what waits behind the edit (#568). While the view takes no change it would only refuse them.
+            diagram.current?.flush();
+          }
           endGuard(guard, outcome);
           if (outcome === 'dropped') {
             // The refusal before it said so, and took the engine back; or it was not made in its turn, and
