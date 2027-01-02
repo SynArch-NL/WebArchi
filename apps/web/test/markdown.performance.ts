@@ -13,10 +13,12 @@ import { PREVIEW_LENGTH, previewedText } from '../src/model/markdownPreview.ts';
  * The inputs of markdown-it's advisories, as the app-api's test of the documentation's text has
  * them: an unclosed link title (GHSA-gfr2-rv44-r23c) and, with HTML enabled, the four HTML openers
  * without their end (GHSA-vfgh-jcmw-g37q). With 15.0.2 each took between 6 and 20 s, in which the
- * browser's tab did nothing else; with 15.0.3 at most 0.7 s, growing with the length.
+ * browser's tab did nothing else; with 15.0.3 at most 0.7 s, growing with the length. The lines of
+ * the unclosed title are a code span here: as plain text each would end with a line break (#355),
+ * and the time would be that of sanitising 200,000 of them. In the span, 15.0.2 takes 29 s for it.
  */
 const ADVISORY_INPUTS = [
-  ['an unclosed title', '[a]: /u "' + 'x\n'.repeat(200_000)],
+  ['an unclosed title', '[a]: /u "`' + 'x\n'.repeat(200_000) + '`'],
   ['unclosed comments', 'x ' + '<!--'.repeat(64_000)],
   ['unclosed processing instructions', 'x ' + '<?x'.repeat(128_000)],
   ['unclosed declarations', 'x ' + '<!A'.repeat(64_000)],

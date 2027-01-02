@@ -245,6 +245,38 @@ describe('documentation as Markdown', () => {
     expect(outsideTheList(rendered)).toEqual([]);
   });
 
+  it('shows a single line break as a new line, as Archi does (#355)', () => {
+    // MarkdownConverterTests.toHtml_Softbreak of Archi: one break is a `br`, two are a paragraph.
+    expect(renderMarkdown('Hello\nWorld')).toBe('<p>Hello<br>World</p>\n');
+    expect(renderMarkdown('Hello\n\nWorld')).toBe('<p>Hello</p>\n<p>World</p>\n');
+    // A file of another system ends its lines otherwise.
+    expect(renderMarkdown('Hello\r\nWorld')).toBe('<p>Hello<br>World</p>\n');
+    // A `pre` within a line shows a line end in the HTML too, so there is none beside the `br`.
+    expect(renderMarkdown('Hello <pre>one\ntwo</pre>')).toContain('<pre>one<br>two</pre>');
+    // In a list, a quotation, emphasis, and a link too.
+    const rendered = html(
+      '- one\n  more\n\n> two\n> more\n\n**three\nmore**\n\n[four\nmore](https://example.org/)',
+    );
+    for (const place of ['li', 'blockquote', 'strong', 'a']) {
+      expect(rendered.querySelectorAll(`${place} br`), place).toHaveLength(1);
+    }
+    expect(outsideTheList(rendered)).toEqual([]);
+  });
+
+  it('leaves a line break that is none in the text as it is', () => {
+    // Between the rows of a table and the items of a list, in code, and in HTML.
+    for (const text of [
+      '| a |\n| - |\n| 1 |\n| 2 |',
+      '- one\n- two',
+      '# One\n## Two',
+      '`one\ntwo`',
+      '```\none\ntwo\n```',
+      '<div>\none\ntwo\n</div>',
+    ]) {
+      expect(html(text).querySelector('br'), text).toBeNull();
+    }
+  });
+
   it('keeps the HTML that only formats text, as Archi shows it', () => {
     const rendered = html(
       '<b>bold</b> <i>italic</i> <u>under</u> H<sub>2</sub>O x<sup>2</sup> <kbd>Ctrl</kbd> ' +
@@ -530,6 +562,30 @@ describe('documentation as Markdown', () => {
     expect(rendered.textContent).toBe('Before  after\n');
     expect(outsideTheList(rendered)).toEqual([]);
     expect(addresses(rendered)).toEqual([]);
+  });
+
+  it('writes no `br` for a line break inside SVG, MathML, a list of options, or a text field (#355)', () => {
+    // A browser's parser ends SVG and MathML at a `br`, and what they hold would show. A break
+    // behind them is a new line again.
+    expect(
+      renderMarkdown(
+        'Logo:\n<svg viewBox="0 0 24 24"><style>\n.a { fill: #f00 }\n</style>\n<svg>\n<text>inner</text>' +
+          '</svg>\n<g/>\n<text>ACME</text>\n</svg>\nafter',
+      ),
+    ).toBe('<p>Logo:<br><br>after</p>\n');
+    expect(
+      renderMarkdown('Sum: <MATH>\n<mi>x</mi> <script>\nalert(1)\n</script></MATH>\nafter'),
+    ).toBe('<p>Sum: <br>after</p>\n');
+    // One that ends itself holds nothing, and a name that only begins so is another tag.
+    expect(renderMarkdown('a <svg/>one\ntwo')).toBe('<p>a one<br>two</p>\n');
+    expect(renderMarkdown('a <svg-icon>one\ntwo</svg-icon>')).toBe('<p>a one<br>two</p>\n');
+    // Of these two the tags go and the text stays: no `br` as text, and no two words as one.
+    expect(renderMarkdown('a <textarea>one\ntwo</textarea>\nb')).toBe('<p>a one\ntwo<br>b</p>\n');
+    expect(renderMarkdown('a <select><option>one\ntwo</option></select>\nb')).toBe(
+      '<p>a one\ntwo<br>b</p>\n',
+    );
+    // An end without its beginning changes nothing.
+    expect(renderMarkdown('a</svg>\nb')).toBe('<p>a<br>b</p>\n');
   });
 
   describe('an image', () => {

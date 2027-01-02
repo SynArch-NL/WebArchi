@@ -16,6 +16,36 @@ import MarkdownIt from 'markdown-it';
 import insert from 'markdown-it-ins';
 
 const markdown = new MarkdownIt({ html: true, linkify: true }).use(insert);
+// A single line break in the text is a new line, as Archi's renderer writes it
+// (`softbreak("<br/>")`, issue #355). The option `breaks` writes a line end behind the `br`, which in
+// a `pre` of the text is a second new line.
+markdown.renderer.rules.softbreak = () => '<br>';
+
+/**
+ * Inside SVG, MathML, a `select`, or a `textarea` of the text, a break stays a line end. A browser's
+ * parser ends the first two at a `br`, so that what they hold would show, where it goes with them
+ * (ADR-0022). It may leave a `br` out of a `select`, and shows it as text in a `textarea`.
+ */
+const HOLDS_NO_BREAK = /^<(\/?)(svg|math|select|textarea)(?=[\s/>])/i;
+markdown.core.ruler.push('breaks_in_html', (state) => {
+  for (const { children } of state.tokens) {
+    let within = '';
+    let depth = 0;
+    for (const token of children ?? []) {
+      if (token.type === 'html_inline') {
+        const [, end, name = ''] = HOLDS_NO_BREAK.exec(token.content) ?? [];
+        const tag = name.toLowerCase();
+        if (tag !== '' && (depth === 0 || tag === within) && !token.content.endsWith('/>')) {
+          within = tag;
+          depth = Math.max(0, depth + (end === '/' ? -1 : 1));
+        }
+      } else if (token.type === 'softbreak' && depth > 0) {
+        token.type = 'text';
+        token.content = '\n';
+      }
+    }
+  }
+});
 
 /**
  * Beyond the most empty cells that end the rows of a text's Markdown tables
