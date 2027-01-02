@@ -6,7 +6,8 @@
 // HealthyData describes its API in Dutch, and repository content is in English (AGENTS.md), so the
 // snapshot keeps the contract and leaves out the prose: descriptions, summaries, and examples. It
 // also leaves out the tags that group operations in HealthyData's Swagger UI: they shape no request,
-// answer, or generated type, so a renamed tag is no change of the contract.
+// answer, or generated type, so a renamed tag is no change of the contract. The same holds for the
+// name and the version number of the API.
 
 import { format, resolveConfig } from 'prettier';
 
@@ -34,23 +35,25 @@ const OPERATION_KEYS = new Set([
 ]);
 
 /**
- * The contract of an OpenAPI document without its prose, its title, and its operation tags, with
- * object keys in a fixed order, so that two documents with the same contract are equal as text.
+ * The contract of an OpenAPI document without its prose, its title, its version, and its operation
+ * tags, with object keys in a fixed order, so that two documents with the same contract are equal
+ * as text.
  * @param {unknown} document the OpenAPI document as HealthyData serves it
  * @returns {unknown}
  */
 export function contractOf(document) {
-  return withoutProse(withoutTitle(withoutTags(document)));
+  return withoutProse(withoutName(withoutTags(document)));
 }
 
 /**
- * A copy of a document without the title in its `info`: the name of the API, which changed when
- * HealthyData became Trilibre, and no part of what a client calls. A property named `title` in a
- * schema stays.
+ * A copy of a document without the title and the version in its `info`, which are no part of what a
+ * client calls: the name of the API, which changed when HealthyData became Trilibre, and its version
+ * number, which goes up with every version of Trilibre, also when no route or schema changes. A
+ * property named `title` or `version` in a schema stays.
  * @param {unknown} document
  * @returns {unknown}
  */
-function withoutTitle(document) {
+function withoutName(document) {
   if (typeof document !== 'object' || document === null || Array.isArray(document)) {
     return document;
   }
@@ -58,6 +61,7 @@ function withoutTitle(document) {
   if (typeof rest.info === 'object' && rest.info !== null) {
     const info = { .../** @type {Record<string, unknown>} */ (rest.info) };
     delete info.title;
+    delete info.version;
     rest.info = info;
   }
   return rest;
