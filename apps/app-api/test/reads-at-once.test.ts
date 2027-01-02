@@ -1,7 +1,7 @@
 // The reads that ask HealthyData at once for what they need of it together (performance plan F4,
-// F5, and F8; #248). HealthyData in memory holds every call LATENCY_MS before it answers, so the
-// calls of one round trip start together and the next round trip at least LATENCY_MS later: a
-// round trip begins wherever more than half of LATENCY_MS lies between two calls' starts.
+// F5, and F8; #248). HealthyData in memory answers the calls of one round trip together, once the app
+// starts no more of them, so what counts is which call waits for which, and not how long the machine
+// takes (#710).
 
 import { readFileSync } from 'node:fs';
 
@@ -21,7 +21,6 @@ const ARCHISURANCE = new URL(
   import.meta.url,
 );
 const archisurance = () => loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
-const LATENCY_MS = 200;
 const LAYERED_VIEW = '4056';
 // The "Goal and Principle View": three groups with three goals each.
 const GOALS_VIEW = '16fe3cf9';
@@ -29,24 +28,45 @@ const GOAL = '859942c2';
 const SECOND_GOAL = 'da42643d';
 const SECOND_GROUP = '9c7d3573';
 
-/** The app over Archisurance, whose HealthyData counts the calls and round trips of a run. */
+/**
+ * How many turns of the event loop without a new call tell that the app waits for answers. What the app does
+ * between an answer and its next call takes a few turns, and no time of its own.
+ */
+const QUIET_TURNS = 50;
+const nextTurn = () =>
+  new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+
+/** The app over Archisurance, whose Trilibre counts the calls and round trips of a run. */
 async function appCountingRoundTrips() {
-  const starts: number[] = [];
+  let calls = 0;
+  let roundTrips = 0;
+  /** What answers the calls of the round trip that gathers, if one does. */
+  let gathering: Promise<void> | undefined;
+  const answerTogether = async () => {
+    let seen: number;
+    do {
+      seen = calls;
+      for (let turn = 0; turn < QUIET_TURNS; turn += 1) {
+        await nextTurn();
+      }
+    } while (calls > seen);
+    gathering = undefined;
+    roundTrips += 1;
+  };
   const built = await operationsApp([['m1', archisurance()]], {
-    latencyMs: LATENCY_MS,
     beforeCall: () => {
-      starts.push(performance.now());
-      return Promise.resolve();
+      calls += 1;
+      gathering ??= answerTogether();
+      return gathering;
     },
   });
   const roundTripsOf = async (run: () => Promise<void>) => {
-    starts.length = 0;
+    calls = 0;
+    roundTrips = 0;
     await run();
-    const sorted = [...starts].sort((a, b) => a - b);
-    const roundTrips = sorted.filter(
-      (at, index) => index === 0 || at - (sorted[index - 1] ?? at) > LATENCY_MS / 2,
-    ).length;
-    return { calls: starts.length, roundTrips };
+    return { calls, roundTrips };
   };
   return { ...built, roundTripsOf };
 }
