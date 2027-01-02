@@ -11,7 +11,7 @@ The review of this issue's change (correctness, security, tests, and documentati
 
 ## Not fixed
 
-- **Moves by the keys just before the edit that is refused** are dropped with those after it, and the notice counts them as an edit after it. It takes an edit asked for and refused within the 400 ms in which the keys come to rest. When the refusal came later, such moves were lost before this issue too. To tell them apart, every edit of the view would have to report the moves as it is asked for, which changes the order of the edits for every gesture, for a case that a user hardly meets and is told of. ADR-0014 names it under the known limitations of the order.
+- **Moves by the keys just before the edit that is refused** are dropped with those after it, and the notice counts them as an edit after it. It takes an edit that is asked for within the 400 ms in which the keys come to rest, and that is refused, however late the refusal comes. To tell them apart, every edit of the view would have to report the moves as it is asked for, which changes the order of the edits for every gesture, for a case that a user hardly meets and is told of. ADR-0014 names it under the known limitations of the order.
 
 ## Archi
 
