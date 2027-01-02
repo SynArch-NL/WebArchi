@@ -60,6 +60,7 @@ import { TouchBar } from './TouchBar.tsx';
 import { HistoryButtons, UndoOffer } from './TouchHistory.tsx';
 import type { OutsideDrop, Reveal } from './Browse.tsx';
 import { FolderView } from './FolderView.tsx';
+import { placesOf } from './foundPlaces.ts';
 import { ModelSearch } from './ModelSearch.tsx';
 import type { ModelObject } from './ObjectDetails.tsx';
 import { NewView, type NewViewChoice } from './NewView.tsx';
@@ -81,13 +82,13 @@ const EXCHANGE = new Map<string, (modelId: string, modelName: string) => void>([
 /** The matches of Find All as the folder view shows them; the model itself has no row there. */
 function revealAll(matches: readonly FindMatch[]): Reveal {
   const inFolders = matches.filter((match) => match.kind !== 'model');
-  const inside = new Map<string, number>();
-  for (const folder of inFolders.flatMap(({ path }) => path)) {
-    inside.set(folder, (inside.get(folder) ?? 0) + 1);
-  }
   return {
     ids: inFolders.map(({ id }) => id),
-    found: { count: matches.length, model: inFolders.length < matches.length, inside },
+    found: {
+      count: matches.length,
+      model: inFolders.length < matches.length,
+      places: placesOf(inFolders),
+    },
   };
 }
 
@@ -522,6 +523,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     },
     show: (matches) => {
       const [first] = matches;
+      // What an earlier search marks in the folder view is not of this one.
+      setRevealing(matches.length > 1 ? revealAll(matches) : undefined);
       if (first !== undefined) {
         const found: ModelObject = {
           id: first.kind === 'model' ? modelId : first.id,
@@ -536,7 +539,6 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           return;
         }
         setObject(undefined);
-        setRevealing(revealAll(matches));
         setBrowsing(true);
       }
     },

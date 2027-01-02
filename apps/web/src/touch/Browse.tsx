@@ -14,7 +14,7 @@
 // Show in Model (#200) opens it at the folder of the objects asked for, with their rows marked, as
 // the classic shell's Select in Model Tree selects them in the tree. Find All and Replace All of
 // Find/Replace in the model (#307) do so for their matches: each folder with matches in or below it
-// tells how many, as they may lie in many folders, which the classic tree expands. Only the rows in
+// tells how many, as they may lie in many folders, which the classic tree expands (`foundPlaces.ts`). Only the rows in
 // sight are in the page (`VirtualRows.tsx`, #307). With a view open, a concept that its viewpoint does
 // not allow is grey, as in the classic tree (Archi's TreeViewpointFilterProvider,
 // `model/treeItems.ts`, #179).
@@ -49,6 +49,7 @@ import type { CreateIn } from '../model/treeCreate.ts';
 import { canGoInto, canMove, parentOf, useMove, type Placed } from '../model/treeMove.ts';
 import { keepBrowserMenuAway } from './browserMenu.ts';
 import { cls } from './classes.ts';
+import { countInside, seenIn, type FoundPlaces } from './foundPlaces.ts';
 import { PointMenu, type MenuEntry } from './PointMenu.tsx';
 import { VirtualRows } from './VirtualRows.tsx';
 
@@ -64,8 +65,8 @@ export interface FoundAll {
   readonly count: number;
   /** Whether the model itself is one of them, which has no row. */
   readonly model: boolean;
-  /** How many lie below a folder, by its ID. */
-  readonly inside: ReadonlyMap<string, number>;
+  /** The folders that they were found in, for the number that each folder tells. */
+  readonly places: FoundPlaces;
 }
 
 /** What a release beside the folder view does with an item: add it to the view, or generate one. */
@@ -169,6 +170,8 @@ export function Browse({
   useEffect(() => {
     const [first] = reveal?.ids ?? [];
     if (first === undefined) {
+      // Another search shows its match elsewhere, or had none.
+      setMarked(new Set());
       return;
     }
     const run = { live: true };
@@ -228,6 +231,25 @@ export function Browse({
   const kept = unanswered.length > 0;
   const items: readonly TreeNode[] | undefined = read.data?.items;
   const found = reveal?.found;
+  /** Where the matches lie, as far as the folders shown since the search tell. */
+  const [places, setPlaces] = useState<FoundPlaces | undefined>(undefined);
+  useEffect(() => {
+    setPlaces(found?.places);
+  }, [found]);
+  useEffect(() => {
+    if (items !== undefined) {
+      setPlaces(
+        (current) =>
+          current &&
+          seenIn(
+            current,
+            path.map(({ id }) => id),
+            items,
+          ),
+      );
+    }
+  }, [found, items, path]);
+  const foundInside = useMemo(() => places && countInside(places), [places]);
   const topType = path[0]?.folderType;
   // New ▸ of the folder's layer, without the views, which the view picker creates.
   const entries = useMemo((): MenuEntry[] => {
@@ -417,7 +439,7 @@ export function Browse({
   };
 
   const rowOf = (item: TreeNode) => {
-    const inside = found?.inside.get(item.id);
+    const inside = foundInside?.get(item.id);
     return (
       <>
         {hasHandle(item) ? (

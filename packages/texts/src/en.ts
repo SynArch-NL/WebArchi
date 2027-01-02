@@ -1744,7 +1744,7 @@ export const en = {
       failed: 'The folder could not be read: {{message}}',
       revealFailed: 'The folder of the object to show could not be read.',
       // Find All of Find/Replace in the model (#307). Smallest count: 2, as one match shows its sheet.
-      found: '{{count}} matches, marked in their folders.',
+      found: '{{count}} matches found, marked in their folders.',
       foundModel: 'One of them is the model itself.',
       foundInside: 'Found: {{count}}',
       empty: 'The folder is empty.',

@@ -198,6 +198,21 @@ describe('a folder with thousands of items in the touch shell (#307)', () => {
     expect(document.activeElement).toBe(first);
   });
 
+  it('has the path, `New`, and the notes above what scrolls', async () => {
+    const { folders, scroller } = await showActors({
+      ids: ['id-4000'],
+      found: { count: 1, model: false, places: new Map([['id-4000', [BUSINESS, ACTORS]]]) },
+    });
+    const above = [
+      within(folders).getByRole('navigation', { name: 'Folders' }),
+      within(folders).getByRole('button', { name: 'New' }),
+      within(folders).getByText(/marked in their folders/),
+    ];
+    expect(above.filter((each) => scroller.contains(each))).toEqual([]);
+    // Nothing above the list scrolls with it, which would move each row off its place.
+    expect(scroller.firstElementChild).toBe(within(folders).getByRole('list', { name: 'Actors' }));
+  });
+
   it('keeps the row whose handle is dragged, so that the drop is made after a scroll', async () => {
     const sent: unknown[] = [];
     server.use(
@@ -275,42 +290,64 @@ describe('Find All in the model in the touch shell (#307)', () => {
     match('id-7', inMany(7).text, [BUSINESS, ACTORS], 'relationship'),
     match('1368', 'Insurant', [BUSINESS]),
   ];
-  /** Asks for all matches, which the app-api answers so. */
+  /** Opens the model, and asks for all matches, which the app-api answers so. */
   const findAll = async (matches: readonly unknown[]) => {
-    server.use(
-      http.get('*/api/models/:modelId/find', () =>
-        HttpResponse.json({ matches, total: matches.length }),
-      ),
-    );
     window.location.hash = `#/models/${MODEL}`;
     switchShell('touch');
-    renderWithProviders(<App />);
+    const { client } = renderWithProviders(<App />);
     await screen.findByRole('dialog', { name: 'Views' });
     act(() => {
       openFindReplace(`touch-model:${MODEL}`);
     });
     const dialog = await screen.findByRole('dialog', { name: 'Find/Replace' });
-    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Find:' }), {
-      target: { value: 'i' },
-    });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Find All' }));
+    /** Asks again, with the dialog that stays. */
+    const again = (next: readonly unknown[], text = 'a') => {
+      server.use(
+        http.get('*/api/models/:modelId/find', () =>
+          HttpResponse.json({ matches: next, total: next.length }),
+        ),
+      );
+      fireEvent.change(within(dialog).getByRole('combobox', { name: 'Find:' }), {
+        target: { value: text },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Find All' }));
+    };
+    again(matches, 'i');
+    return { client, dialog, again };
+  };
+  const TWO = [
+    match('id-3', inMany(3).text, [BUSINESS, ACTORS], 'relationship'),
+    match('id-7', inMany(7).text, [BUSINESS, ACTORS], 'relationship'),
+  ];
+  /** The folder Business, which holds one item more beside its folders. */
+  const inBusiness = (item: TreeNode) => {
+    const business = folderOf(BUSINESS);
+    return http.get(`*/api/models/${MODEL}/tree/${BUSINESS}`, () =>
+      HttpResponse.json({ ...business, items: [...business.items, item] }),
+    );
+  };
+  const markedIn = (folders: HTMLElement) =>
+    within(folders)
+      .queryAllByRole('button', { current: true })
+      .map((each) => each.textContent);
+  const goTo = (folders: HTMLElement, name: string) => {
+    const path = within(folders).getByRole('navigation', { name: 'Folders' });
+    fireEvent.click(within(path).getByRole('button', { name }));
   };
 
   it('marks every match in its folder, and tells how many there are, and below each folder', async () => {
+    server.use(inBusiness({ ...inMany(1368), id: '1368', text: 'Insurant' }));
     await findAll(FOUND);
     const folders = await screen.findByRole('dialog', { name: 'Folders' });
     // At the folder of the first that has a row.
     const list = await within(folders).findByRole('list', { name: 'Actors' });
-    const marked = () =>
-      within(folders)
-        .queryAllByRole('button', { current: true })
-        .map((each) => each.textContent);
+    const marked = () => markedIn(folders);
     await waitFor(() => {
       expect(marked()).toContain(inMany(4000).text);
     });
     expect(
       within(folders).getByText(
-        '4 matches, marked in their folders. One of them is the model itself.',
+        '4 matches found, marked in their folders. One of them is the model itself.',
       ),
     ).toBeTruthy();
     const scroller = scrollerOf(list);
@@ -332,9 +369,105 @@ describe('Find All in the model in the touch shell (#307)', () => {
     expect(within(folders).getByRole('button', { name: 'Strategy' })).toBeTruthy();
   });
 
+  it('counts a match no more in a folder that it left, and in the one that holds it once that shows', async () => {
+    const { client } = await findAll([...TWO, match('1368', 'Insurant', [BUSINESS])]);
+    const folders = await screen.findByRole('dialog', { name: 'Folders' });
+    await waitFor(() => {
+      expect(markedIn(folders)).toEqual([inMany(3).text, inMany(7).text]);
+    });
+    // One goes to Business itself, as by its handle dragged onto the path.
+    server.use(
+      http.get(`*/api/models/${MODEL}/tree/${ACTORS}`, () =>
+        HttpResponse.json({ ...actors, items: [inMany(1), inMany(7)] }),
+      ),
+      inBusiness(inMany(3)),
+    );
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.model(MODEL) }));
+    await waitFor(() => {
+      expect(markedIn(folders)).toEqual([inMany(7).text]);
+    });
+    goTo(folders, 'Business');
+    expect(await within(folders).findByRole('button', { name: /^Actors\s*Found: 1/ })).toBeTruthy();
+    await waitFor(() => {
+      expect(markedIn(folders)).toEqual([inMany(3).text]);
+    });
+    goTo(folders, 'Model');
+    // The two, and not the third, which Business no longer holds.
+    expect(
+      await within(folders).findByRole('button', { name: /^Business\s*Found: 2/ }),
+    ).toBeTruthy();
+  });
+
   it('shows the sheet of the only match', async () => {
     await findAll([match('1337', 'Client', [BUSINESS, ACTORS])]);
     expect(await screen.findByRole('dialog', { name: /^Client/ })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Folders' })).toBeNull();
+  });
+
+  it('closes the sheet of an earlier match for the matches of the next search', async () => {
+    const { again } = await findAll([match('1337', 'Client', [BUSINESS, ACTORS])]);
+    await screen.findByRole('dialog', { name: /^Client/ });
+    again(TWO);
+    const folders = await screen.findByRole('dialog', { name: 'Folders' });
+    await waitFor(() => {
+      expect(markedIn(folders)).toHaveLength(2);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /^Client/ })).toBeNull();
+    });
+  });
+
+  it.each([
+    ['no match', []],
+    ['one match', [match('1337', 'Client', [BUSINESS, ACTORS])]],
+  ])('forgets the matches of an earlier search at one with %s', async (_name, next) => {
+    const { dialog, again } = await findAll(TWO);
+    const folders = await screen.findByRole('dialog', { name: 'Folders' });
+    await waitFor(() => {
+      expect(markedIn(folders)).toHaveLength(2);
+    });
+    again(next);
+    await (next.length === 0
+      ? within(dialog).findByText('Not Found')
+      : screen.findByRole('dialog', { name: /^Client/ }));
+    await waitFor(() => {
+      expect(folders.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
+    });
+    expect(folders.textContent).not.toMatch(/matches found|Found:/);
+  });
+
+  it('gives the focus back to the row whose sheet closes, also when a rename moved it out of sight', async () => {
+    const client0 = { ...inMany(0), id: '1337', kind: 'element', type: 'BusinessActor' } as const;
+    const many = Array.from({ length: COUNT }, (_, at) => inMany(at + 1));
+    const read = (items: readonly TreeNode[]) =>
+      http.get(`*/api/models/${MODEL}/tree/${ACTORS}`, () =>
+        HttpResponse.json({ ...actors, items }),
+      );
+    server.use(read([{ ...client0, text: 'Client' }, ...many]));
+    window.location.hash = `#/models/${MODEL}`;
+    switchShell('touch');
+    const { client } = renderWithProviders(<App />);
+    const views = await screen.findByRole('dialog', { name: 'Views' });
+    fireEvent.click(within(views).getByRole('button', { name: 'Close' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Folders' }));
+    const folders = await screen.findByRole('dialog', { name: 'Folders' });
+    fireEvent.click(await within(folders).findByRole('button', { name: 'Business' }));
+    fireEvent.click(await within(folders).findByRole('button', { name: 'Actors' }));
+    const row = await within(folders).findByRole('button', { name: 'Client' });
+    act(() => {
+      row.focus();
+    });
+    fireEvent.click(row);
+    const sheet = await screen.findByRole('dialog', { name: /^Client/ });
+    await waitFor(() => {
+      expect(sheet.contains(document.activeElement)).toBe(true);
+    });
+    server.use(read([...many.slice(0, 4000), { ...client0, text: 'Zed' }, ...many.slice(4000)]));
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.model(MODEL) }));
+    await settled();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(document.activeElement?.textContent).toBe('Zed');
+    });
   });
 });

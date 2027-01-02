@@ -17,7 +17,9 @@ const idOf = ({ id }: { readonly id: string }) => id;
  * The rows, as a list of which only those in sight of `scroller` and a few beside them are in the page.
  * The list may lie below a `head`, such as notes in the same scroller, whose height the virtualiser takes
  * as its margin: it is measured whenever `head` changes size, also as an element in it comes or goes. A row
- * that holds the focus stays in the page while it scrolls out of sight, so that the focus stays on it.
+ * that holds the focus stays in the page while it scrolls out of sight, so that the focus stays on it. So
+ * does the one that had it last, as a sheet or a menu that it opened gives the focus back to it, also when a
+ * rename there gave the row another place.
  */
 export function VirtualRows<Row extends { readonly id: string }>({
   rows,
@@ -109,14 +111,6 @@ export function VirtualRows<Row extends { readonly id: string }>({
       onFocus={(event) => {
         const row = event.target.closest('li');
         setFocused(rows[Number(row?.dataset.index)]?.id);
-      }}
-      onBlur={(event) => {
-        if (
-          !(event.relatedTarget instanceof Node) ||
-          !event.currentTarget.contains(event.relatedTarget)
-        ) {
-          setFocused(undefined);
-        }
       }}
     >
       {virtual.getVirtualItems().map((item) => {

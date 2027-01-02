@@ -96,7 +96,7 @@ test('replaces a name in the model, and shows an issue of the Validator on its o
   // which the dialog stays usable: it closes first.
   const folders = page.getByRole('dialog', { name: 'Folders' });
   await expect(
-    folders.getByText(`${String(clients)} matches, marked in their folders.`),
+    folders.getByText(`${String(clients)} matches found, marked in their folders.`),
   ).toBeVisible();
   const marked = folders.locator('[aria-current="true"]');
   await expect(marked.first()).toContainText('Patron');
