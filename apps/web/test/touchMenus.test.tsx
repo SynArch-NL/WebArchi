@@ -7,11 +7,13 @@
 // reader's edit keys, and a reader's folder view without handles to drag by (#357); Order ▸ right
 // after a paste or `⊕`'s new element, and what is asked for after it (#476, #510), and right after an
 // Undo that brings an object back (#506) or takes one away (#585); a drag right after an Undo and a
-// Redo (#566); and a menu under the question that deletes what it is of (#618).
+// Redo (#566); moves by the keys behind an edit that is refused (#568); and a menu under the question that
+// deletes what it is of (#618).
 
 import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import { NUDGE_REST_MS } from '@webarchi/diagram';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -734,6 +736,51 @@ describe("the rest of the touch shell's menus", () => {
     expect(stored.sent.map(({ type }) => type)).toEqual(['delete', 'setBounds', 'setBounds']);
     expect(stored.containerOf(first)).toBe(SERVICES);
   });
+
+  it.each([
+    ['Delete from View (keep children)', 'compound'],
+    ['Order ▸', 'reorderComponents'],
+  ] as const)(
+    'moves by the keys behind a refused %s are dropped and counted, although they have not come to rest (#568)',
+    async (name, type) => {
+      withRole('editor');
+      const stored = storedView();
+      const svg = await showLayered();
+      const [first = '', , third = ''] = stored.childrenOf(SERVICES);
+      const drawn = () =>
+        svg.querySelector(`[data-id="${third}"]`)?.getAttribute('transform') ?? '';
+      const before = drawn();
+      stored.refuse(type);
+      const store = stored.holdStore(type);
+      if (type === 'compound') {
+        rightClick(svg, pointOf(svg, SERVICES));
+        await choose('External Business Services', name);
+      } else {
+        rightClick(svg, pointOf(svg, first));
+        await choose('Claims Payment Service', 'Order…');
+        await choose('Order…', 'Bring to Front');
+      }
+      await waitFor(() => {
+        expect(stored.sent).toHaveLength(1);
+      });
+      rightClick(svg, pointOf(svg, third));
+      fireEvent.keyDown(await screen.findByRole('menu'), { key: 'Escape' });
+      fireEvent.keyDown(svg.parentElement?.parentElement ?? svg, { key: 'ArrowRight' });
+      expect(drawn()).not.toBe(before);
+      store.open();
+      await screen.findByText(/The edit of this view after it was not done either\./);
+      // They would be stored once the keys rest.
+      await act(
+        () =>
+          new Promise<void>((resolve) => {
+            setTimeout(resolve, NUDGE_REST_MS + 50);
+          }),
+      );
+      await readsSettled();
+      expect(stored.sent.map((operation) => operation.type)).toEqual([type]);
+      expect(drawn()).toBe(before);
+    },
+  );
 
   it('Order ▸ right after the Undo of a drag of a sibling is stored, and not refused (#585)', async () => {
     withRole('editor');
