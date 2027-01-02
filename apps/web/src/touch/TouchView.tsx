@@ -71,7 +71,11 @@ import {
   exportSvg,
   PNG_SCALES,
 } from '../views/exportView.ts';
-import { useConnectionEdits, type ConnectionEdits } from '../views/connectionEdits.ts';
+import {
+  useConnectionEdits,
+  type ConnectionEdits,
+  type RulesSay,
+} from '../views/connectionEdits.ts';
 import {
   paintableComponent,
   paintOperation,
@@ -719,11 +723,15 @@ export function TouchView({
       figure?.connections.some((connection) => connection.id === id) === true,
   );
   // A menu of what is selected goes with that, as when the answer to a question over the menu deletes
-  // it (#618).
-  const menuOf = useRef<{ readonly menu: OpenMenu; readonly ids: readonly string[] }>(undefined);
+  // it (#618). It remembers whether it opened before the rules were read (`byRules`).
+  const menuOf = useRef<{
+    readonly menu: OpenMenu;
+    readonly ids: readonly string[];
+    readonly beforeRules: boolean;
+  }>(undefined);
   if (menu !== undefined && OF_SELECTION.includes(menu.of)) {
     if (menuOf.current?.menu !== menu) {
-      menuOf.current = { menu, ids: selectedIds };
+      menuOf.current = { menu, ids: selectedIds, beforeRules: matrix === undefined };
     }
     const { ids } = menuOf.current;
     if (!selectedIds.some((id) => ids.includes(id))) {
@@ -793,6 +801,18 @@ export function TouchView({
     };
   };
 
+  /**
+   * An entry that the relationship rules decide. While they are not read it is there, disabled. A menu
+   * that opened then keeps it in its place, also when the rules refuse it, so that they move nothing
+   * under the finger when they come (#575).
+   */
+  const byRules = (entry: MenuEntry, say: RulesSay | undefined): MenuEntry[] => {
+    const opened = menuOf.current;
+    const keeps = opened !== undefined && opened.menu === menu && opened.beforeRules;
+    return say === undefined || (say === 'refused' && !keeps)
+      ? []
+      : [{ ...entry, disabled: say !== 'allowed' }];
+  };
   /** The entries of the selection's menu, in the order of use (§2.5). */
   const selectionEntries = (pressed = false): MenuEntry[] => {
     const entries: MenuEntry[] = [];
@@ -816,8 +836,13 @@ export function TouchView({
     }
     // `⊕`'s picker, from the menu, where a connection may start (§2.5).
     const first = selectedIds[0];
-    if (canEdit && one && first !== undefined && connect.rules.canStart(first)) {
-      entries.push({ id: 'connect', label: t('touch.edit.connect'), separated: true });
+    if (canEdit && one && first !== undefined) {
+      entries.push(
+        ...byRules(
+          { id: 'connect', label: t('touch.edit.connect'), separated: true },
+          connect.mayStart(first),
+        ),
+      );
     }
     // Cut and Copy copy objects (CopyAction); a reader copies.
     const copyable = canCopySelection(storedView, selectedIds);
@@ -833,13 +858,16 @@ export function TouchView({
       },
     );
     if (canEdit && selectedConnections.length > 0) {
-      if (connections.invertibleRelationships(selectedIds).length > 0) {
-        entries.push({
-          id: 'invertConnection',
-          label: t('touch.edit.invertConnection'),
-          separated: true,
-        });
-      }
+      entries.push(
+        ...byRules(
+          {
+            id: 'invertConnection',
+            label: t('touch.edit.invertConnection'),
+            separated: true,
+          },
+          connections.mayInvert(selectedIds),
+        ),
+      );
       if (selectedConnections.some((connection) => connection.bendpoints.length > 0)) {
         entries.push({ id: 'deleteBendpoints', label: t('touch.edit.deleteBendpoints') });
       }

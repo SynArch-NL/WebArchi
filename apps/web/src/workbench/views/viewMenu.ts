@@ -14,6 +14,7 @@ import type { GridSettings } from '@webarchi/diagram';
 import type { TFunction } from 'i18next';
 
 import type { MenuEntry } from '../../menu/ContextMenu.tsx';
+import type { RulesSay } from '../../views/connectionEdits.ts';
 
 /** What the menu can do; the view carries it out. */
 export type ViewActionId =
@@ -91,10 +92,10 @@ export interface ViewMenuState {
   /** The grid and snapping, for the toggles of Position ▸ (Archi's ToggleGrid* actions). */
   readonly grid: GridSettings;
   /**
-   * Whether a selected connection's relationship may be turned round (InvertConnectionAction,
-   * shown only then, before Rename).
+   * Whether a selected connection's relationship may be turned round (InvertConnectionAction, shown
+   * only then, before Rename); while the rules are not read, the entry waits in that place (#575).
    */
-  readonly invertible?: boolean;
+  readonly invertible?: RulesSay | undefined;
   /** The router of the view's connections (ConnectionRouterAction); Manual when not given. */
   readonly router?: 'manual' | 'manhattan';
   /**
@@ -124,13 +125,14 @@ export function viewMenu(
   const action = (
     id: ViewActionId,
     label: string,
-    options: { readonly keys?: string; readonly enabled?: boolean } = {},
+    options: { readonly keys?: string; readonly enabled?: boolean; readonly waits?: boolean } = {},
   ): MenuEntry => ({
     kind: 'action',
     id,
     label,
     ...(options.keys === undefined ? {} : { keys: options.keys }),
     disabled: options.enabled === false,
+    ...(options.waits === true ? { waits: true } : {}),
   });
   const groups: MenuEntry[][] = [
     [
@@ -185,8 +187,12 @@ export function viewMenu(
         : []),
     ],
     [
-      ...(state.invertible === true
-        ? [action('invertConnection', t('views.menu.invertConnection'))]
+      ...(state.invertible === 'allowed' || state.invertible === 'unread'
+        ? [
+            action('invertConnection', t('views.menu.invertConnection'), {
+              waits: state.invertible === 'unread',
+            }),
+          ]
         : []),
       action('rename', t('views.menu.rename'), { keys: 'F2', enabled: selected.length === 1 }),
       // SelectElementInTreeAction and SelectSameObjectTypeAction, each shown when it applies.

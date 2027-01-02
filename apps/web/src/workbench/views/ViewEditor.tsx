@@ -1210,7 +1210,7 @@ function ViewEditor({
       inTree: inTreeOf(chosen.ids).length > 0,
       generate: generateElements().some((element) => isElementType(element.type)),
       paste: canPasteInto(held, latest.current.view, modelId),
-      invertible: connections.invertibleRelationships(chosen.ids).length > 0,
+      invertible: connections.mayInvert(chosen.ids),
       router: diagram.current?.scene().router === 'manhattan' ? 'manhattan' : 'manual',
       aspectRatio: aspectRatioChanges().length > 0,
     });
@@ -1806,7 +1806,17 @@ function ViewEditor({
       {menuAt === undefined || menuState === undefined ? null : (
         <ContextMenu
           label={t('views.menuLabel')}
-          entries={viewMenu(menuState, t, { canEdit: workbench.canEdit })}
+          entries={viewMenu(
+            // A menu that opened before the rules were read offers by them once they are (#575).
+            menuState.invertible === 'unread'
+              ? {
+                  ...menuState,
+                  invertible: connections.mayInvert(menuState.selected.map(({ id }) => id)),
+                }
+              : menuState,
+            t,
+            { canEdit: workbench.canEdit },
+          )}
           at={menuAt}
           onChoose={(id) => {
             act(id as ViewActionId);

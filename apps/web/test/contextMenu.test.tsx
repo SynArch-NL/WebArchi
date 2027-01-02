@@ -3,7 +3,8 @@
 // The context menu (menu/ContextMenu.tsx) and the entries of the model tree's menu (treeMenu.ts),
 // as Archi's menus behave: the first enabled item in focus, the arrows past disabled items and
 // separators, submenus by the arrows, Enter to choose, Escape or a press elsewhere to close; and the
-// submenus by the pointer, a press, and the keys in turn, and where they lie (#626).
+// submenus by the pointer, a press, and the keys in turn, and where they lie (#626); and an entry that
+// waits for a read (#575).
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -192,6 +193,44 @@ describe('the context menu', () => {
     fireEvent.keyDown(screen.getByRole('menu', { name: 'More' }), { key: 'Enter' });
     expect(onChoose).toHaveBeenCalledWith('two');
   });
+
+  it.each<[string, MenuEntry[], boolean]>([
+    ['can be chosen once it is read', [{ kind: 'action', id: 'late', label: 'Late' }], true],
+    ['stays disabled when the entries of then leave it out', [], false],
+  ])(
+    'shows an entry that waits for a read in its place, where it %s (#575)',
+    (_what, then, offered) => {
+      const onChoose = vi.fn();
+      const menu = (...first: readonly MenuEntry[]) => (
+        <ContextMenu
+          label="A menu"
+          entries={[...first, ...ENTRIES]}
+          at={{ x: 10, y: 10 }}
+          onChoose={onChoose}
+          onClose={vi.fn()}
+        />
+      );
+      const names = () => screen.getAllByRole('menuitem').map((each) => each.textContent);
+      const { rerender } = render(menu({ kind: 'action', id: 'late', label: 'Late', waits: true }));
+      expect(item('Late').getAttribute('aria-disabled')).toBe('true');
+      // The focus and the keys pass it over, as any entry that is disabled.
+      expect(document.activeElement).toBe(item('One'));
+      fireEvent.keyDown(item('One'), { key: 'Home' });
+      expect(document.activeElement).toBe(item('One'));
+      fireEvent.click(item('Late'));
+      expect(onChoose).not.toHaveBeenCalled();
+      const before = names();
+
+      rerender(menu(...then));
+      expect(names()).toEqual(before);
+      expect(document.activeElement).toBe(item('One'));
+      expect(item('Late').getAttribute('aria-disabled')).toBe(offered ? null : 'true');
+      fireEvent.keyDown(item('One'), { key: 'Home' });
+      expect(document.activeElement).toBe(item(offered ? 'Late' : 'One'));
+      fireEvent.click(item('Late'));
+      expect(onChoose.mock.calls).toEqual(offered ? [['late']] : []);
+    },
+  );
 });
 
 /** Two submenus beside each other, the second with a submenu of its own. */

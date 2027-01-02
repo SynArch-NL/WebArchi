@@ -326,18 +326,17 @@ export async function fromHandleClaim(
 /**
  * Waits until the view editor of the classic shell has the relationship rules (`/api/metamodel`),
  * which the page reads when its first view opens (#565). Until then a connection tool starts
- * nothing, an end of a connection moves nowhere, its menu does not offer to invert it, and a
- * nesting in an element asks no question of ARM: all without a word, so a flow that comes first,
- * as on a busy machine, fails at a later check while the code is correct. Once read, the rules
- * stay for every view of the page.
+ * nothing and an end of a connection moves nowhere, without a word, so a flow that comes first, as
+ * on a busy machine, fails at a later check while the code is correct. Once read, the rules stay
+ * for every view of the page.
  *
  * It waits for what a user sees of them: with the Magic Connector in hand, the pointer is "not
  * allowed" over a concept, and a crosshair once a connection may start there. The tool shows a
  * crosshair by itself too, from when it is taken until the pointer moves over the view: so the
  * pointer first goes to a place without a figure, where it is always "not allowed". That place is
- * at the top of the canvas, above the first group of Archisurance's Layered View. The pointer's
- * shape changes only when it moves, so every look moves it by a pixel. Afterwards the selection
- * tool is in hand again, as when the view opened.
+ * at the top of the canvas, above the first group of Archisurance's Layered View. Every look
+ * moves the pointer by a pixel, though its shape follows the rules where it rests too (#575).
+ * Afterwards the selection tool is in hand again, as when the view opened.
  */
 export async function rulesRead(page: Page, viewId: string, concept: string): Promise<void> {
   const tool = (name: string) =>

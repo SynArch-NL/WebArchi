@@ -676,6 +676,36 @@ describe('the touch gestures after the review of #181', () => {
     tap(diagram, plus.x, plus.y, 'mouse');
     expect(gestures).toHaveLength(1);
   });
+
+  it('shows the connect handle of what is selected once the rules let it, and takes it away (#575)', () => {
+    let starts = false;
+    const { diagram, selectionLayer } = mount(
+      { onConnectHandle: () => undefined },
+      { connectRules: { canStart: () => starts, canConnect: () => false } },
+    );
+    const handleOf = () =>
+      selectionLayer?.querySelector('[data-connect-handle]')?.getAttribute('data-connect-handle') ??
+      undefined;
+    diagram.select(['s']);
+    expect(handleOf()).toBeUndefined();
+    starts = true;
+    diagram.rulesChanged();
+    expect(handleOf()).toBe('s');
+    expect(diagram.selection().ids).toEqual(['s']);
+    starts = false;
+    diagram.rulesChanged();
+    expect(handleOf()).toBeUndefined();
+  });
+
+  it('goes on with a long press when the rules change meanwhile (#575)', () => {
+    vi.useFakeTimers();
+    const presses: DiagramPress[] = [];
+    const { diagram } = mount({ onLongPress: (press) => presses.push(press) });
+    fire(diagram, 'pointerdown', 560, 320);
+    diagram.rulesChanged();
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(presses).toMatchObject([{ target: { id: 's' } }]);
+  });
 });
 
 describe('the touch gestures after the external review of #181', () => {

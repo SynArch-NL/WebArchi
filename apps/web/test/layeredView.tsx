@@ -207,10 +207,10 @@ export const editElsewhere = (operation: Operation, group?: string) => {
 };
 /** Waits until all that was asked for so far is done, wherever it was, as the snapshot of a copy does. */
 export const allSettled = () => editing.allSettled();
-/** The workbench with the Layered View open, over the view as stored; `around` gives what it stands in. */
-export async function openView(
-  around: (workbench: ReactElement) => ReactElement = (workbench) => workbench,
-): Promise<StoredView> {
+/** What the workbench of a test stands in: nothing, unless the test gives it. */
+type Around = (workbench: ReactElement) => ReactElement;
+/** `openView` without its wait for the reads, for a test that holds one of them. */
+export async function openReading(around: Around = (workbench) => workbench): Promise<StoredView> {
   const stored = storedView();
   ({ client } = renderWithProviders(
     around(
@@ -225,6 +225,11 @@ export async function openView(
     expect(figure(FIRST)).not.toBeNull();
   });
   FakeEventSource.opened.at(-1)?.emit('hello', { stream: 'S1', lastChange: null });
+  return stored;
+}
+/** The workbench with the Layered View open, over the view as stored; `around` gives what it stands in. */
+export async function openView(around?: Around): Promise<StoredView> {
+  const stored = await openReading(around);
   await readsSettled();
   return stored;
 }

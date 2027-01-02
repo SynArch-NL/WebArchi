@@ -42,13 +42,13 @@ import {
   type RelationshipsMatrix,
 } from '@webarchi/core';
 import type { ConnectHandleGesture, ConnectRules, Diagram } from '@webarchi/diagram';
-import { conceptIn, magicExistingOperation, relationshipsOf } from '@webarchi/editing';
+import { conceptIn, endIn, magicExistingOperation, relationshipsOf } from '@webarchi/editing';
 import { defaultSize, type Bounds, type Point, type Scene } from '@webarchi/notation';
 import type { TFunction } from 'i18next';
 import { useRef, useState, type RefObject } from 'react';
 
 import type { EditingActions } from '../editing/EditingContext.tsx';
-import { typesGoBy, type ConnectionEdits } from '../views/connectionEdits.ts';
+import { typesGoBy, type ConnectionEdits, type RulesSay } from '../views/connectionEdits.ts';
 import { magicContainerAt } from '../views/magicConnector.ts';
 import { wasDropped, whenDropped, type PlaceInOrder, type ViewEdits } from '../views/viewEdits.ts';
 import type { ConnectMode } from './AddPicker.tsx';
@@ -101,6 +101,8 @@ export interface TouchConnectInput {
 export interface TouchConnect {
   /** Where `⊕` may start and end, as the engine takes them. */
   readonly rules: ConnectRules;
+  /** Whether the rules let `⊕` start at a component; nothing for one that is never an end. */
+  readonly mayStart: (id: string) => RulesSay | undefined;
   /** What `⊕`'s tap or drag does. */
   readonly gesture: (gesture: ConnectHandleGesture) => void;
   /** Opens the picker of `⊕` from a component, as its tap and `Connect…` do. */
@@ -249,6 +251,17 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
         ).length > 0
       );
     },
+  };
+
+  const mayStart: TouchConnect['mayStart'] = (id) => {
+    const scene = sceneNow();
+    if (scene === undefined || endIn(scene, id).kind === 'other') {
+      return undefined;
+    }
+    if (matrix === undefined) {
+      return 'unread';
+    }
+    return rules.canStart(id) ? 'allowed' : 'refused';
   };
 
   /** The one relationship that is valid, for which no question waits, or the one that the user chooses. */
@@ -621,6 +634,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
 
   return {
     rules,
+    mayStart,
     gesture,
     pickFrom: (sourceId) => {
       void pickAt(sourceId, undefined, undefined);
