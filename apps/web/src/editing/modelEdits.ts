@@ -2,17 +2,24 @@
 // wherever it was made, and when the last of it was answered. A view that opens shows a read that has all of
 // that, so it needs to know none of the edits. An open view goes by its own edits and the Undos and Redos
 // (`ViewReads`). A sign-out waits for them too, of every model of the page (`api/changesUnderWay.ts`, #612).
+// The last answer is the model's and not this editing's, as it may come to one that has ended (#423).
+
+import { noEdits, type LastEdits } from './openEditing.ts';
 
 export class ModelEdits {
   private readonly edits = new Set<{ readonly counts: () => boolean }>();
-  /** When the last edit was answered, in the order of events that the reads of views share. */
-  private lastAnswerAt = Number.NEGATIVE_INFINITY;
   private readonly followers = new Set<() => void>();
   private readonly count: () => () => void;
+  /** When the last edit was answered, in the order of events that the reads of views share. */
+  private readonly last: Pick<LastEdits, 'answeredAt'>;
 
-  /** `count` counts an edit for a sign-out, until its answer is called. */
-  constructor(count: () => () => void) {
+  /**
+   * `count` counts an edit for a sign-out, until its answer is called; `last` is what the editings of the
+   * model share.
+   */
+  constructor(count: () => () => void, last: Pick<LastEdits, 'answeredAt'> = noEdits()) {
     this.count = count;
+    this.last = last;
   }
 
   /**
@@ -34,7 +41,7 @@ export class ModelEdits {
 
   /** An edit, an Undo, or a Redo was answered, whatever the answer, before the reads that it sets off began. */
   answered(at: number): void {
-    this.lastAnswerAt = at;
+    this.last.answeredAt = at;
   }
 
   /** Whether there is no edit that a view that opens waits for. */
@@ -47,7 +54,7 @@ export class ModelEdits {
    * not known counts as begun now.
    */
   shownBy(began: number | undefined): boolean {
-    return this.atRest() && (began === undefined || began > this.lastAnswerAt);
+    return this.atRest() && (began === undefined || began > this.last.answeredAt);
   }
 
   /** Calls `follower` each time that no edit is waited for any more; the answer ends that. */

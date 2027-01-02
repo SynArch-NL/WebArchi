@@ -16,6 +16,9 @@
 // gestures leave the reads free, so that an edit under way keeps its place on the screen. What the stream
 // missed is found by the last change that is known (`knownChange.ts`), and has everything read again.
 //
+// So is an edit that is answered once its workbench is closed: when the model is open again by then, the
+// editing that has it open now reads what the edit changed (`openEditing.ts`, #423).
+//
 // Every edit, Undo, and Redo has its place in the one line of the command stack from when the user asks for
 // it (#567, ADR-0014), as in Archi's, and what comes after it waits: one that is known at once is handed
 // over then (`run`), and a gesture that reads or asks first takes its place with `ask`. Only a view that asks
@@ -114,8 +117,10 @@ import {
 } from './historySteps.ts';
 import { knownChangeOf } from './knownChange.ts';
 import { ModelEdits } from './modelEdits.ts';
+import { lastEditsOf, opensModel, openEditing } from './openEditing.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 import { OwnTexts } from './ownTexts.ts';
+import { staleTogether, staleViews, type Stale } from './staleReads.ts';
 
 /** A message about an edit that was not made. */
 export interface Notice {
@@ -408,18 +413,6 @@ const ACCESS_READ: ReadsChanged = {
   ownViewOnly: false,
   confirmsGesture: false,
 };
-
-/** The reads marked stale by the edits since the last flush, and what scopes them. */
-interface Stale {
-  readonly kinds: Set<ReadKind>;
-  /** The views whose reads can have changed, when not every view's. */
-  readonly views: Set<string>;
-  allViews: boolean;
-  /** Whether every edit since the last flush only confirms a gesture. */
-  confirmsOnly: boolean;
-  /** Whether an edit changed a relationship (#609). */
-  relationships?: boolean;
-}
 
 /** A count of zero for every kind of read. */
 const noStale = (): Record<ReadKind, number> =>
@@ -727,7 +720,7 @@ export function EditingProvider({
   /** What the view of each edit shows of it at once (#448), for the Undos and Redos of it too (#566). */
   const [shownEdits] = useState(() => new ShownEdits());
   /** What came into the containers of the open views, by whatever way, or left them (#506, #585). */
-  const [objects] = useState(() => new AddedObjects());
+  const [objects] = useState(() => new AddedObjects(lastEditsOf(client, modelId)));
   /** The last change of which everything is read, or asked for (#586). */
   const [known] = useState(() => knownChangeOf(client, modelId));
   /**
@@ -753,9 +746,12 @@ export function EditingProvider({
      * a read of it under way, whose answer from before the edit would take the mark away (#582). What
      * nobody shows or reads then stays marked. No timer waits, and no state of the provider is set, a
      * notice included. A refusal or an unknown outcome answered late reads the model again at once,
-     * as before the end (`reread`).
+     * as before the end (`reread`). When another provider has the model open by then, it does these
+     * reads in place of this one, so that what holds reads of its own there hears of them (`atHand`, #423).
      */
     let ended = false;
+    /** Ends that this one has the model open, for another one that ended (`openEditing.ts`). */
+    let closes: (() => void) | undefined;
     /** How many times the model is being read again after edits, which `atRest` waits for. */
     let reading = 0;
     /** Whether an edit that was made, or whose outcome is not known, may not be read yet. */
@@ -802,10 +798,13 @@ export function EditingProvider({
       });
       setRevision((current) => current + 1);
     };
+    /** Once this one has ended, the editing that has the model open now, if any does (#423). */
+    const atHand = () => (ended ? openEditing(client, modelId) : undefined);
     /**
      * Reads again what the edits changed; after the end too, but without the stale counts, which
-     * nothing of the closed workbench follows. At the end itself (`close`) it only marks it stale,
-     * after cancelling a read of it under way, as that read is the closing workbench's.
+     * nothing of the closed workbench follows: those of the provider that has the model open now rise,
+     * if any does (`atHand`). At the end itself (`close`) it only marks it stale, after cancelling a
+     * read of it under way, as that read is the closing workbench's.
      */
     const flush = (how: 'read' | 'close' = 'read') => {
       const pending = stale;
@@ -813,6 +812,11 @@ export function EditingProvider({
         return;
       }
       stale = undefined;
+      const open = how === 'read' ? atHand() : undefined;
+      if (open !== undefined) {
+        open.changed(pending);
+        return;
+      }
       invalidateReads(client, modelId, pending, how);
       if (!ended) {
         bump(pending.kinds);
@@ -905,52 +909,30 @@ export function EditingProvider({
     const markStale = (sent: Operation, viewId: string | undefined, step: Step) => {
       const reads = readsChangedBy(sent);
       unread = true;
-      const current = stale ?? {
-        kinds: new Set<ReadKind>(),
-        views: new Set<string>(),
-        allViews: false,
-        confirmsOnly: true,
-      };
-      for (const kind of reads.kinds) {
-        current.kinds.add(kind);
-      }
-      if (reads.kinds.has('view') || reads.kinds.has('componentLabelPreview')) {
-        if (reads.ownViewOnly && viewId !== undefined) {
-          current.views.add(viewId);
-        } else {
-          current.allViews = true;
-        }
-      }
-      current.confirmsOnly &&= step === 'run' && reads.confirmsGesture;
-      current.relationships ||= relationshipsChangedBy(sent).length > 0;
-      stale = current;
+      stale = staleTogether(stale, {
+        kinds: reads.kinds,
+        ...staleViews(reads, viewId),
+        confirmsOnly: step === 'run' && reads.confirmsGesture,
+        relationships: relationshipsChangedBy(sent).length > 0,
+      });
       lastEventAt = Date.now();
       if (ended) {
-        invalidateReads(client, modelId, current, 'mark');
+        invalidateReads(client, modelId, stale, 'mark');
         void stack.settled().then(tryFlush);
       }
     };
     /**
-     * Another tab's change (ADR-0019): its reads are marked stale as an edit's, for every view, and
-     * read once the user's own edits and gestures leave the reads free.
+     * A change that is no edit of this provider: its reads are marked stale as an edit's, and read once the
+     * user's own edits and gestures leave the reads free, without a quiet moment.
      */
-    const remote = (reads: ReadsChanged) => {
-      const current = stale ?? {
-        kinds: new Set<ReadKind>(),
-        views: new Set<string>(),
-        allViews: false,
-        confirmsOnly: false,
-      };
-      for (const kind of reads.kinds) {
-        current.kinds.add(kind);
-      }
-      if (reads.kinds.has('view') || reads.kinds.has('componentLabelPreview')) {
-        current.allViews = true;
-      }
-      current.confirmsOnly = false;
-      stale = current;
+    const elsewhere = (changed: Omit<Stale, 'confirmsOnly'>) => {
+      stale = staleTogether(stale, { ...changed, confirmsOnly: false });
       lastEventAt = Date.now();
       tryFlush();
+    };
+    /** Another tab's change (ADR-0019), which may have been made in any view. */
+    const remote = (reads: ReadsChanged) => {
+      elsewhere({ kinds: reads.kinds, ...staleViews(reads) });
     };
     /**
      * Everything at once: after a refusal that found the model changed, or an outcome not known.
@@ -960,13 +942,18 @@ export function EditingProvider({
      * again (`readAgain`). What the closed workbench's components showed was cancelled as they left;
      * a folder that its model tree was reading may still be read (`readQuery`), and starts again with
      * them. What nobody shows or reads is only marked, and the stale counts of the provider that ended
-     * are not raised.
+     * are not raised, but those of the one that has the model open now (`atHand`).
      */
     const reread = () => {
       stale = undefined;
       if (timer !== undefined) {
         clearTimeout(timer);
         timer = undefined;
+      }
+      const open = atHand();
+      if (open !== undefined) {
+        open.reread();
+        return;
       }
       invalidateModel(client, modelId);
       if (!ended) {
@@ -984,6 +971,7 @@ export function EditingProvider({
      */
     const end = () => {
       ended = true;
+      closes?.();
       if (timer !== undefined) {
         clearTimeout(timer);
         timer = undefined;
@@ -992,6 +980,7 @@ export function EditingProvider({
     };
     const begin = () => {
       ended = false;
+      closes = opensModel(client, modelId, { changed: elsewhere, reread });
       tryFlush();
     };
     /** Drops the edits of a group that wait in the stack, for its owner to count (`takeDropped`). */
@@ -1004,7 +993,7 @@ export function EditingProvider({
     /** The Undos and Redos handed over, for the reads of every open view. */
     const stepsMade = new EditsMade(nextEventSequence);
     const viewReads = () => new ViewReads(nextEventSequence, stepsMade);
-    const modelEdits = new ModelEdits(() => editAskedIn(session));
+    const modelEdits = new ModelEdits(() => editAskedIn(session), lastEditsOf(client, modelId));
     /** The Undos and Redos, as the open views follow them (#566). */
     const steps = new HistorySteps(dropWaiting, stepsMade);
     /** An Undo or a Redo of what `entry` tells has its place in the line, until the answer is called. */
@@ -1079,6 +1068,14 @@ export function EditingProvider({
         }
       };
     };
+    /**
+     * Whether the children of the containers as the views show them may be others until they are read again:
+     * after an edit that adds objects, and after every Undo and Redo, whatever it did (#585). After the end
+     * they show nothing of the edit at once, also not what it nested, deleted, or connected, so every one
+     * counts then (#423).
+     */
+    const changesChildren = (sent: Operation, step: Step) =>
+      step !== 'run' || ended || addsObjects(sent);
     const execute: Executor<Operation, OperationResult, Operation | EditInTurn> = async (
       operation,
       step,
@@ -1101,9 +1098,6 @@ export function EditingProvider({
       if (sessionNow() !== session) {
         throw new DroppedEdit(step);
       }
-      // The children of the containers as the views show them may be others until they are read again:
-      // after an edit that adds objects, and after every Undo and Redo, whatever it did (#585).
-      const others = step !== 'run' || addsObjects(sent);
       const shownStep = step === 'run' ? undefined : steps.underWay();
       /** What gives the texts of the operation: a step gives others than its edit did. */
       const gives = shownStep ?? edit;
@@ -1125,7 +1119,7 @@ export function EditingProvider({
           shownStep?.end(result.changed ? 'stored' : 'unchanged', answeredAt);
         }
         if (result.changed) {
-          if (others) {
+          if (changesChildren(sent, step)) {
             objects.changed();
           }
           takeLastChange(result.lastChange);
@@ -1158,7 +1152,7 @@ export function EditingProvider({
         own.forget(
           step !== 'run' && outcomeUnknown(error) ? expectations(sent) : conflictsOf(error, sent),
         );
-        if (others && outcomeUnknown(error)) {
+        if (outcomeUnknown(error) && changesChildren(sent, step)) {
           objects.changed();
         }
         if (rereadsAfter(error)) {
