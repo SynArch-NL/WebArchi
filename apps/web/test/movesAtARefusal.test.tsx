@@ -8,11 +8,17 @@
 // `touchMenus.test.tsx`.
 
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { Operation, OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import type {
+  CopySnapshot,
+  Operation,
+  OperationRequest,
+  OperationResult,
+} from '@webarchi/app-api-client';
 import { NUDGE_REST_MS } from '@webarchi/diagram';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
+import { clearCopy } from '../src/views/clipboard.ts';
 import { painterSourceOf, setPainterSource } from '../src/views/formatPainter.ts';
 import { MODEL_ID } from './fixtures/archisurance.ts';
 import { conflictError } from './fixtures/operations.ts';
@@ -153,6 +159,35 @@ const kinds: readonly Kind[] = [
     name: 'Delete from View',
     type: 'delete',
     make: () => choose(FIRST, ['View menu', /^Delete from View(?! \(keep)/]),
+  },
+  {
+    name: 'a Cut',
+    type: 'delete',
+    make: () => {
+      onTestFinished(clearCopy);
+      server.use(
+        http.post('*/api/models/:modelId/views/:viewId/snapshot', () =>
+          HttpResponse.json({
+            model: MODEL_ID,
+            viewClass: 'ArchimateDiagramModel',
+            objects: [],
+            connections: [],
+            concepts: [],
+            profiles: [],
+          } satisfies CopySnapshot),
+        ),
+      );
+      click(FIRST);
+      fireEvent.keyDown(host(), { key: 'x', ctrlKey: true });
+    },
+  },
+  {
+    name: 'Delete from Model',
+    type: 'delete',
+    make: async () => {
+      await choose(FIRST, ['View menu', /^Delete from Model/]);
+      fireEvent.click(await screen.findByRole('button', { name: 'Yes' }));
+    },
   },
   {
     name: 'Delete from View (keep children)',

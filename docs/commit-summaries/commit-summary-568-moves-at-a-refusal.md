@@ -22,7 +22,7 @@ Nothing ported. In Archi an edit is not refused after the fact.
 
 - `apps/web/test/movesAtARefusal.test.tsx`: a drag, a drag out of a group, Order ▸, Align, Delete from View with and without the children, a reconnect, a turn of a relationship, a bendpoint, the Connection Router, and a painted format. The moves behind each are dropped and counted, nothing more is sent, and the object is where it was. Two more: the moves beside a drag that waits, and an edit whose answer is lost.
 - `apps/web/test/touchMenus.test.tsx`: Delete from View (keep children) and Order ▸ in the touch shell.
-- Each fails without the change, but for the plain drag, whose test was tried without it in an earlier form and failed then.
+- Each fails without the change.
 
 ## Validation
 
@@ -31,4 +31,4 @@ Nothing ported. In Archi an edit is not refused after the fact.
 
 ## Known limitations
 
-None.
+Moves by the keys just before an edit that is refused at once are dropped with it (the summary of the review fixes, and ADR-0014).
