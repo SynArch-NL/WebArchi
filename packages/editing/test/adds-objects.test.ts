@@ -7,7 +7,7 @@
 import type { Operation } from '@webarchi/app-api-client';
 import { describe, expect, it } from 'vitest';
 
-import { addsObjects, mayBringObjects } from '../src/adds-objects.ts';
+import { addsObjects, containersAddedTo, mayBringObjects } from '../src/adds-objects.ts';
 
 type Restore = Extract<Operation, { type: 'restore' }>;
 
@@ -126,5 +126,62 @@ describe('the objects that an operation brings into a view that exists', () => {
     ['a generated view', ['generateView'], false],
   ])("another tab's operation may, by its types: %s", (_name, types, may) => {
     expect(mayBringObjects(types)).toBe(may);
+  });
+});
+
+describe('the containers at whose end an own edit of a view adds objects (#507)', () => {
+  const copied = { eClass: 'DiagramModelNote', id: 'copied' };
+  it.each<readonly [string, Operation, readonly string[]]>([
+    [
+      'an addComponents, one for each object and none for a connection',
+      {
+        type: 'addComponents',
+        components: [
+          { container: inGroup, object: note },
+          { container: inGroup, object: connection },
+          { container: inView, object: { ...note, id: 'n2' } },
+        ],
+      },
+      ['g1', 'v1'],
+    ],
+    [
+      'an addComponents of connections alone',
+      { type: 'addComponents', components: [{ container: inGroup, object: connection }] },
+      [],
+    ],
+    [
+      'a paste, which goes into the view itself',
+      {
+        type: 'paste',
+        view: 'v1',
+        snapshot: {
+          model: 'm1',
+          viewClass: 'ArchimateDiagramModel',
+          objects: [copied],
+          connections: [],
+          concepts: [],
+          profiles: [],
+        },
+        offset: { x: 10, y: 10 },
+      },
+      ['v1'],
+    ],
+    [
+      'the parts of a compound',
+      {
+        type: 'compound',
+        operations: [
+          deletion,
+          { type: 'addComponents', components: [{ container: inGroup, object: note }] },
+        ],
+      },
+      ['g1'],
+    ],
+    ['a nesting, which the view shows at once', reparent, []],
+    ['a rename', rename, []],
+  ])('of %s', (_what, operation, containers) => {
+    expect(containersAddedTo(operation)).toEqual(containers);
+    // What adds objects has a container that gets them, and the other way round.
+    expect(addsObjects(operation)).toBe(containers.length > 0);
   });
 });

@@ -1177,14 +1177,15 @@ function ViewEditor({
         const object = figure.objects.find((each) => each.id === id);
         if (object !== undefined) {
           const siblings = figure.objects.filter((each) => each.parentId === object.parentId);
+          // What the view's own edits add there and it does not show yet counts, as in Archi (#507).
           return [
             {
               id,
               kind: 'object' as const,
               concept: object.elementId !== undefined,
-              container: figure.objects.some((each) => each.parentId === id),
+              container: figure.objects.some((each) => each.parentId === id) || edits.addsInto(id),
               first: siblings[0]?.id === id,
-              last: siblings.at(-1)?.id === id,
+              last: siblings.at(-1)?.id === id && !edits.addsInto(object.parentId),
             },
           ];
         }
