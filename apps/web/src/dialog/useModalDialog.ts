@@ -31,6 +31,9 @@
 // The attribute is taken away and the dialog is not closed: that is no answer to it, and tells nobody
 // of one by a `close`.
 //
+// What a dialog must not lie over asks `useModalDialogOpen`, and waits: a menu with a question that an
+// edit waits for, which the press that answers the dialog would otherwise close (#644).
+//
 // A question follows a read, so it can come over an open sheet or menu of the touch shell. React Aria
 // closes those at a press outside them, and such a press does nothing else; a menu it also closes when
 // the focus leaves it. An element with the attribute `data-react-aria-top-layer` does not count as
@@ -42,6 +45,7 @@ import {
   useEffect,
   useEffectEvent,
   useRef,
+  useSyncExternalStore,
   type KeyboardEventHandler,
   type RefObject,
 } from 'react';
@@ -77,10 +81,27 @@ interface Shown {
  * over those that are open: the last one is on top.
  */
 let dialogs: readonly Shown[] = [];
+/** Who hears of a dialog that opens or goes. */
+const listeners = new Set<() => void>();
 
 /** Takes a dialog out of those of the page, or puts it on top of them. */
 function place(shown: Shown, onTop: boolean): void {
   dialogs = [...dialogs.filter((each) => each !== shown), ...(onTop ? [shown] : [])];
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function listen(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Whether a modal dialog is open in the page, of any panel in sight: everything outside it is inert. */
+export function useModalDialogOpen(): boolean {
+  return useSyncExternalStore(listen, () => dialogs.length > 0);
 }
 
 /** Those that are in the page: React tells a component that it has gone after taking it out. */

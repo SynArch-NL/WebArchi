@@ -8,6 +8,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ConfirmDialog } from '../src/dialog/ConfirmDialog.tsx';
 import { startI18n } from '../src/i18n/index.ts';
 import { ContextMenu, type MenuEntry } from '../src/menu/ContextMenu.tsx';
 import type { TreeItem } from '../src/model/treeItems.ts';
@@ -191,6 +192,93 @@ describe('the context menu', () => {
     expect(document.activeElement).toBe(item('Two'));
     fireEvent.keyDown(screen.getByRole('menu', { name: 'More' }), { key: 'Enter' });
     expect(onChoose).toHaveBeenCalledWith('two');
+  });
+});
+
+describe('a menu that asks what an edit waits for (#644)', () => {
+  const onChoose = vi.fn();
+  const onClose = vi.fn();
+  const page = (withDialog: boolean, asks: boolean) => (
+    <>
+      <button type="button">Opener</button>
+      {withDialog ? (
+        <ConfirmDialog
+          title="Another"
+          question="Another question"
+          onConfirm={() => undefined}
+          onCancel={() => undefined}
+        />
+      ) : null}
+      <ContextMenu
+        label="A menu"
+        entries={ENTRIES}
+        at={{ x: 10, y: 10 }}
+        onChoose={onChoose}
+        onClose={onClose}
+        asks={asks}
+      />
+    </>
+  );
+  /** Renders the page with the focus on the opener, as it is when the menu comes. */
+  const show = (withDialog: boolean, asks = true) => {
+    const view = render(<button type="button">Opener</button>);
+    screen.getByRole('button').focus();
+    view.rerender(page(withDialog, asks));
+    return {
+      dialogOpens: () => {
+        view.rerender(page(true, asks));
+      },
+      dialogGoes: () => {
+        view.rerender(page(false, asks));
+      },
+    };
+  };
+  const pressDialog = () => {
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Yes' }));
+  };
+  beforeEach(() => {
+    onChoose.mockClear();
+    onClose.mockClear();
+  });
+
+  it('steps aside for a dialog that opens, and comes back where it was', () => {
+    const { dialogOpens, dialogGoes } = show(false);
+    fireEvent.keyDown(item('One'), { key: 'ArrowDown' });
+    fireEvent.keyDown(item('More'), { key: 'ArrowRight' });
+    fireEvent.keyDown(item('Two'), { key: 'ArrowDown' });
+    dialogOpens();
+    expect(screen.queryByRole('menu')).toBeNull();
+    // Nothing of what closes an open menu ends its question.
+    pressDialog();
+    fireEvent.blur(window);
+    fireEvent(window, new Event('resize'));
+    dialogGoes();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(item('Three'));
+    fireEvent.keyDown(item('Three'), { key: 'Enter' });
+    expect(onChoose).toHaveBeenCalledWith('three');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Opener' }));
+  });
+
+  it('waits for a dialog that is open, and closes as any menu after it', () => {
+    const { dialogGoes } = show(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+    pressDialog();
+    dialogGoes();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(item('One'));
+    // In the page, and not in the dialog that had the focus when the menu came.
+    expect(screen.getByRole('menu').closest('dialog')).toBeNull();
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Opener' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not one that the user opened, which a press in a dialog closes', () => {
+    const { dialogOpens } = show(false, false);
+    dialogOpens();
+    expect(screen.queryByRole('menu')).not.toBeNull();
+    pressDialog();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
