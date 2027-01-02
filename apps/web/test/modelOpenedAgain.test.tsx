@@ -42,16 +42,20 @@ import {
   figure,
   FIRST,
   holdStaleReads,
+  host,
   loads,
   openView,
+  point,
   pointIn,
   SECOND,
   startOpening,
+  storedAndRead,
   storedAt,
   storedUnread,
   tellChange,
   THIRD,
   types,
+  undo,
   useLayeredView,
 } from './layeredView.tsx';
 import { OWNER, readsSettled, renderWithProviders, server } from './render.tsx';
@@ -524,6 +528,61 @@ describe('a gesture on a view of a model that is opened again (#423)', () => {
       expect(stored.sent.at(-1)?.type).toBe('reparentComponents');
     },
   );
+
+  it('a nesting adds the connection of a relationship again that an edit of the closed model deleted', async () => {
+    const stored = await layeredView();
+    stored.relate('r1', PARENT, CHILD, 'CompositionRelationship');
+    stored.byAnother.connect('of-before', SECOND, THIRD, 'r1');
+    tellChange('addComponents');
+    await waitFor(() => {
+      expect(figure('of-before')).not.toBeNull();
+    });
+    await readsSettled();
+    const store = stored.holdStore('delete');
+    // By a press on the middle of its line, and the key.
+    const line = figure('of-before')?.querySelector('polyline')?.getAttribute('points') ?? '';
+    const [x = 0, y = 0, toX = 0, toY = 0] = line.split(/[ ,]/).map(Number);
+    for (const type of ['pointerdown', 'pointerup']) {
+      point(type, { clientX: (x + toX) / 2, clientY: (y + toY) / 2 });
+    }
+    fireEvent.keyDown(host(), { key: 'Delete', code: 'Delete' });
+    await openAgain(stored, 'delete');
+    const onScreen = holdStaleReads(stored);
+    store.open();
+    await waitFor(() => {
+      expect(onScreen.begun()).toBe(true);
+    });
+    expect(figure('of-before')).not.toBeNull();
+    const [from, to] = [pointIn(THIRD), pointIn(SECOND)];
+    drag(THIRD, to.clientX - from.clientX, to.clientY - from.clientY);
+    onScreen.open();
+    await answers(stored, 200, 200);
+    expect(stored.containerOf(THIRD)).toBe(SECOND);
+    expect(stored.sent.at(-1)).toMatchObject({
+      type: 'compound',
+      operations: [
+        { type: 'reparentComponents' },
+        { type: 'addComponents', components: [{ object: { archimateRelationship: 'r1' } }] },
+      ],
+    });
+  });
+
+  it('Order ▸ counts an Undo that is answered once the model is opened again', async () => {
+    const stored = await layeredView();
+    await storedAndRead(stored, drawNote);
+    const store = stored.holdStore('delete');
+    undo();
+    await openAgain(stored, 'addComponents', 'delete');
+    const onScreen = holdStaleReads(stored);
+    store.open();
+    await waitFor(() => {
+      expect(onScreen.begun()).toBe(true);
+    });
+    await bringToFront(FIRST);
+    onScreen.open();
+    await answers(stored, 200, 200, 200);
+    expect(stored.childrenOf(SERVICES)).toEqual([SECOND, THIRD, FIRST]);
+  });
 
   it.each(ends)(
     'waits in a view that opens once an edit %s, until the view has read what that left',

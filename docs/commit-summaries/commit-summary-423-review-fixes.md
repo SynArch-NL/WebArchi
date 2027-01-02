@@ -45,4 +45,4 @@ No Archi source was ported.
 ## Known limitations and follow-up
 
 - Until an edit of the closed workbench is answered, the model opened again does not know of it, and what it changed may be read twice, as the [first summary](commit-summary-423-model-opened-again.md) says.
-- A reconnect or a turn that another tab makes is not counted for the connections of a nesting that follows before the view has read it, as `mayBringObjects` does not count these two. That is not new, and outside this issue.
+- A reconnect, a turn, or a delete of a connection that another tab makes is not counted for the connections of a nesting that follows before the view has read it, as `mayBringObjects` does not count these. That is not new, and ADR-0014 names it among its known limitations (#603).

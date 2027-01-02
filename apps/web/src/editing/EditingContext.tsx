@@ -48,7 +48,6 @@ import {
   addsObjects,
   changesOneOf,
   CommandStack,
-  connectionsChangedBy,
   DroppedEdit,
   EVERYTHING_READ,
   historyKeeps,
@@ -414,10 +413,6 @@ const ACCESS_READ: ReadsChanged = {
   ownViewOnly: false,
   confirmsGesture: false,
 };
-
-/** The types of an operation's parts, as a model's event stream names them. */
-const partTypes = (operation: Operation): readonly string[] =>
-  operation.type === 'compound' ? operation.operations.map(({ type }) => type) : [operation.type];
 
 /** A count of zero for every kind of read. */
 const noStale = (): Record<ReadKind, number> =>
@@ -1076,14 +1071,11 @@ export function EditingProvider({
     /**
      * Whether the children of the containers as the views show them may be others until they are read again:
      * after an edit that adds objects, and after every Undo and Redo, whatever it did (#585). After the end
-     * they show nothing of the edit at once, so it counts as another tab's does (`mayBringObjects`), and so
-     * do the connections that it moved (#423).
+     * they show nothing of the edit at once, also not what it nested, deleted, or connected, so every one
+     * counts then (#423).
      */
     const changesChildren = (sent: Operation, step: Step) =>
-      step !== 'run' ||
-      (ended
-        ? mayBringObjects(partTypes(sent)) || connectionsChangedBy(sent).length > 0
-        : addsObjects(sent));
+      step !== 'run' || ended || addsObjects(sent);
     const execute: Executor<Operation, OperationResult, Operation | EditInTurn> = async (
       operation,
       step,

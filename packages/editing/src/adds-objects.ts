@@ -3,8 +3,8 @@
 // in another container. A shell shows a new object only once it has read the view again, and so it shows
 // a nesting that the view did not make itself, so a gesture that depends on every child of a container
 // (Order ▸, Delete from View (keep children)) has to know that one may be missing from the container as
-// shown. After an Undo or a Redo it asks nothing here: every one counts, whatever it does (#585). A
-// connection is no object here: no container has it among its children. A view that an operation makes
+// shown. After an Undo or a Redo it asks nothing here: every one counts, whatever it does (#585), as does
+// an edit that is answered after its model was closed (#423). A connection is no object here: no container has it among its children. A view that an operation makes
 // or restores as a whole is not open yet, so nothing is missing from it. The app-api's tests hold this
 // to what the operations and inverses that they run do to a stored model.
 
