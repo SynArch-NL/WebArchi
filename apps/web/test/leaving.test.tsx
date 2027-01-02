@@ -1670,10 +1670,10 @@ describe('a field that goes while the user stays (#571)', () => {
       expect(field.isConnected).toBe(false);
     });
 
-  /** What a read of its concept's relations answers from then on, which another tab's edit asks for. */
-  const relationsAnswer = (status: number, message: string) => {
+  /** What a read of its concept, or of a part of it, answers from then on, after an edit in another tab. */
+  const conceptAnswers = (part: '' | '/relations', status: number, message: string) => {
     server.use(
-      http.get(`*/api/models/${MODEL}/concepts/${client.id}/relations`, () =>
+      http.get(`*/api/models/${MODEL}/concepts/${client.id}${part}`, () =>
         HttpResponse.json({ statusCode: status, message, code: 'Unread' }, { status }),
       ),
     );
@@ -1683,7 +1683,7 @@ describe('a field that goes while the user stays (#571)', () => {
   it('stays with its focus when a read of its panel gets no answer (#596)', async () => {
     const { sent, field, sheet } = await typedName();
     field.focus();
-    relationsAnswer(503, 'Not now');
+    conceptAnswers('/relations', 503, 'Not now');
     await within(sheet()).findByText(/until it is read again: Not now$/);
     expect(document.activeElement).toBe(field);
     expect(field).toHaveProperty('value', 'Cus');
@@ -1692,7 +1692,7 @@ describe('a field that goes while the user stays (#571)', () => {
 
   it('sends nothing when a read of its panel answers that its object is gone', async () => {
     const { sent, field, press, sheet } = await typedName();
-    relationsAnswer(404, 'No concept 1337');
+    conceptAnswers('', 404, 'No concept 1337');
     await gone(field);
     expect(within(sheet()).getByRole('alert').textContent).toContain('No concept 1337');
     press(INSURANT);

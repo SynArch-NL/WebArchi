@@ -11,11 +11,11 @@ import { expect, test, type APIRequestContext, type Page } from '../test.ts';
 import {
   boxOf,
   deleteModel,
-  detailsRead,
   exportPassesTheChecker,
   figure,
   importArchisurance,
   MUTATION_HEADERS,
+  partsRead,
   viewCanvas,
   viewRoot,
 } from '../support.ts';
@@ -357,9 +357,8 @@ test('nests a new element in another with ARM, and selects several', async ({ pa
   await tap(page, await middleOf(page, 'Helper'));
   const sheet = page.getByRole('complementary', { name: 'Details' });
   await sheet.getByRole('button', { name: 'Show the details' }).tap();
-  await expect(sheet.getByRole('heading', { name: 'Model Relations' })).toBeVisible();
+  await partsRead(sheet);
   await expect(sheet.getByText('Client', { exact: false }).first()).toBeVisible();
-  await detailsRead(sheet);
   await sheet.getByRole('button', { name: 'Hide the details' }).tap();
 
   // Another element beside them, then two selected by taps in `Select Several`.

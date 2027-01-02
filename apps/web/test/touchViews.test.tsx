@@ -73,7 +73,7 @@ function recordOperations(create = Promise.resolve(true)): OperationRequest[] {
           operation.type === 'createView' && operation.id !== undefined
             ? [{ target: { kind: 'view', id: operation.id }, version: 'v-new' }]
             : [],
-        inverse: operation.type === 'setViewpoint' ? operation : { type: 'delete', targets: [] },
+        inverse: { type: 'delete', targets: [] },
       });
     }),
   );
@@ -124,33 +124,38 @@ describe('views in the touch shell', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
   };
 
-  it('creates an ArchiMate view with its viewpoint from the view picker', async () => {
+  it('creates an ArchiMate view with its viewpoint from the view picker, as one edit that one Undo takes back (#307)', async () => {
     const sent = recordOperations();
     await createLandscape();
     await waitFor(() => {
-      expect(sent).toHaveLength(2);
+      expect(sent).toHaveLength(1);
     });
-    const created = sent[0]?.operation as { type: string; id: string };
-    expect(created).toMatchObject({
+    expect(sent[0]?.operation).toEqual({
       type: 'createView',
+      id: expect.any(String) as string,
       folder: VIEWS_FOLDER,
       viewType: 'ArchimateDiagramModel',
       name: 'Landscape',
-    });
-    // The viewpoint, at the version that the creation answered.
-    expect(sent[1]?.operation).toEqual({
-      type: 'setViewpoint',
-      target: { kind: 'view', id: created.id },
       viewpoint: 'layered',
-      expected: 'v-new',
     });
+    const undo = await screen.findByRole('button', { name: /^Undo New ArchiMate View/ });
+    await readsSettled();
+    fireEvent.click(undo);
+    await waitFor(() => {
+      expect(sent.map(({ operation }) => operation.type)).toEqual(['createView', 'delete']);
+    });
+    await readsSettled();
+    // Nothing of it is left to take back.
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    await readsSettled();
+    expect(sent).toHaveLength(2);
   });
 
   it.each([
-    { made: true, sends: ['createView', 'setViewpoint', 'setViewpoint'] },
+    { made: true, sends: ['createView', 'delete'] },
     { made: false, sends: ['createView'] },
   ])(
-    'gives a new view its viewpoint in the turn behind its creation, with an Undo of that (#567): $made',
+    'takes a new view with its viewpoint back whole at an Undo before its answer: $made',
     async ({ made, sends }) => {
       const create = gate();
       const sent = recordOperations(create.passed.then(() => made));
@@ -165,7 +170,6 @@ describe('views in the touch shell', () => {
       });
       await readsSettled();
       expect(sent).toHaveLength(sends.length);
-      expect(notices().filter((notice) => notice?.includes('Viewpoint'))).toEqual([]);
     },
   );
 

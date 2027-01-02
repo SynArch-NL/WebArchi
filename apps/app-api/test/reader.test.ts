@@ -757,6 +757,41 @@ describe('the search criteria of Archi', () => {
     ]);
   });
 
+  it('finds a text in the stored name, not in the label that the tree shows for it (#307)', async () => {
+    const unnamed = createObject('AssociationRelationship', {
+      id: 'unnamed',
+      name: '',
+      source: 'actor',
+      target: 'role',
+    });
+    const lines = createObject('BusinessRole', { id: 'lines', name: 'Claim\nhandler' });
+    const named = {
+      ...model,
+      folders: model.folders.map((folder) =>
+        folder === business
+          ? { ...folder, elements: [actor, role, lines] }
+          : folder.type === 'relations'
+            ? { ...folder, elements: [unnamed] }
+            : folder,
+      ),
+    } as ArchimateModel;
+    const labelled = readerOver([['n1', named]]).reader;
+    const types = ['BusinessRole', 'AssociationRelationship'];
+    const all = (await labelled.search('n1', { types })).matches;
+    expect(new Map(all.map(({ id, name, label }) => [id, { name, label }]))).toEqual(
+      new Map([
+        ['role', { name: 'Customer', label: 'Customer' }],
+        ['lines', { name: 'Claim\nhandler', label: 'Claim handler' }],
+        ['unnamed', { name: '', label: 'Association relation' }],
+      ]),
+    );
+    const found = async (text: string) =>
+      (await labelled.search('n1', { types, text })).matches.map(({ id }) => id);
+    expect(await found('association')).toEqual([]);
+    expect(await found('claim handler')).toEqual([]);
+    expect(await found('claim')).toEqual(['lines']);
+  });
+
   it('decides on the first property with a chosen key', async () => {
     expect(await ids({ propertyKeys: ['owner'] })).toEqual(['actor']);
     expect(await ids({ propertyKeys: ['owner'], text: 'alice', in: ['properties'] })).toEqual([

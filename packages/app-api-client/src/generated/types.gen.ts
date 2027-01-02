@@ -4581,6 +4581,10 @@ export type PostApiModelsByModelIdImportResponses = {
           name?: string;
           type: 'createView';
           viewType: 'ArchimateDiagramModel' | 'SketchModel';
+          /**
+           * The viewpoint of a new ArchiMate view, the ID of an installed one, such as layered; none without it, or when it is empty. One that is not installed answers 400 UnknownViewpoint; one for a sketch, 400 NotApplicable.
+           */
+          viewpoint?: string;
         }
       | {
           /**
@@ -6111,6 +6115,10 @@ export type PostApiModelsByModelIdImportResponses = {
                 name?: string;
                 type: 'createView';
                 viewType: 'ArchimateDiagramModel' | 'SketchModel';
+                /**
+                 * The viewpoint of a new ArchiMate view, the ID of an installed one, such as layered; none without it, or when it is empty. One that is not installed answers 400 UnknownViewpoint; one for a sketch, 400 NotApplicable.
+                 */
+                viewpoint?: string;
               }
             | {
                 /**
@@ -7721,6 +7729,10 @@ export type PostApiModelsByModelIdOperationsData = {
           name?: string;
           type: 'createView';
           viewType: 'ArchimateDiagramModel' | 'SketchModel';
+          /**
+           * The viewpoint of a new ArchiMate view, the ID of an installed one, such as layered; none without it, or when it is empty. One that is not installed answers 400 UnknownViewpoint; one for a sketch, 400 NotApplicable.
+           */
+          viewpoint?: string;
         }
       | {
           /**
@@ -9251,6 +9263,10 @@ export type PostApiModelsByModelIdOperationsData = {
                 name?: string;
                 type: 'createView';
                 viewType: 'ArchimateDiagramModel' | 'SketchModel';
+                /**
+                 * The viewpoint of a new ArchiMate view, the ID of an installed one, such as layered; none without it, or when it is empty. One that is not installed answers 400 UnknownViewpoint; one for a sketch, 400 NotApplicable.
+                 */
+                viewpoint?: string;
               }
             | {
                 /**
@@ -11391,6 +11407,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
           name?: string;
           type: 'createView';
           viewType: 'ArchimateDiagramModel' | 'SketchModel';
+          /**
+           * The viewpoint of a new ArchiMate view, the ID of an installed one, such as layered; none without it, or when it is empty. One that is not installed answers 400 UnknownViewpoint; one for a sketch, 400 NotApplicable.
+           */
+          viewpoint?: string;
         }
       | {
           /**
@@ -12921,6 +12941,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
                 name?: string;
                 type: 'createView';
                 viewType: 'ArchimateDiagramModel' | 'SketchModel';
+                /**
+                 * The viewpoint of a new ArchiMate view, the ID of an installed one, such as layered; none without it, or when it is empty. One that is not installed answers 400 UnknownViewpoint; one for a sketch, 400 NotApplicable.
+                 */
+                viewpoint?: string;
               }
             | {
                 /**

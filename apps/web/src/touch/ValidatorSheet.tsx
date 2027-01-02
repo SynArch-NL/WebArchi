@@ -1,7 +1,8 @@
 // The Validator in the touch shell (touch-shell-plan §2.7, #176), after Archi's Validator view
 // (com.archimatetool.hammer/src/com/archimatetool/hammer/view/ValidatorView.java) as the classic
 // shell's Validator panel shows it: the issues of the last validation of the open model in the
-// categories Errors, Warnings, and Advice, with their counts, or OK. `Validate` validates again with
+// categories Errors, Warnings, and Advice, with their counts, or OK, and whether the model changed
+// since (#307), which the count beside the view tells too. `Validate` validates again with
 // the rules to check (`Rules…`, kept for this browser); a tap on an issue shows its object (Reveal
 // Object): a concept's sheet, a view opened, or a component selected in its opened view; an issue's
 // `Explanation` shows Archi's explanation of it (Show Explanation Hint). The read, the wording, the
@@ -24,6 +25,7 @@ import { ClassIcon } from '../icons.tsx';
 import { NotReadAgain } from '../KeptContent.tsx';
 import { useIdRepair, useInvalidIdTexts } from '../model/idRepair.ts';
 import {
+  changedSince,
   LEVEL_ICONS,
   requestValidation,
   translateWith,
@@ -41,11 +43,19 @@ export type Revealed =
   | { readonly kind: 'object'; readonly object: ModelObject }
   | { readonly kind: 'view'; readonly viewId: string; readonly componentId?: string };
 
-/** The issues of the last validation: their count and highest level, or nothing before one. */
-export function useValidationCount(
-  modelId: string,
-): { readonly count: number; readonly level: IssueLevel | undefined } | undefined {
+/** What the count beside the view tells of the last validation. */
+export interface ValidationCount {
+  readonly count: number;
+  /** The highest level of its issues. */
+  readonly level: IssueLevel | undefined;
+  /** Whether the model changed since, so that they may be out of date. */
+  readonly changed: boolean;
+}
+
+/** The count of the issues of the last validation, or nothing before one. */
+export function useValidationCount(modelId: string): ValidationCount | undefined {
   const validation = useQuery({ ...validationQuery(modelId, enabledRules), enabled: false });
+  const model = useModel(modelId);
   const data = validation.data;
   if (data === undefined) {
     return undefined;
@@ -57,7 +67,11 @@ export function useValidationCount(
     (each) =>
       (each === 'error' && invalidIds.length > 0) || issues.some((issue) => issue.level === each),
   );
-  return { count: issues.length + invalidIds.length, level };
+  return {
+    count: issues.length + invalidIds.length,
+    level,
+    changed: changedSince(data, model.data),
+  };
 }
 
 /** The objects whose ID no new object may have, each with its repair for an editor (#459). */
@@ -296,22 +310,21 @@ export function ValidatorSheet({
               </p>
             ) : (
               <>
-                {validation.isFetching ? (
-                  // Over the issues of before, as in the classic panel.
-                  <p role="status" className={cls('muted', 'pickerNote')}>
-                    {t('validator.validating')}
-                  </p>
-                ) : model.data === undefined || categories.length === 0 ? null : (
-                  <p className={cls('muted', 'pickerNote')}>
-                    {t('validator.validated', {
-                      model: model.data.name,
-                      // In the interface's language, as the classic Validator (ADR-0013).
-                      time: new Intl.DateTimeFormat(i18n.language, {
-                        timeStyle: 'medium',
-                      }).format(new Date(validation.data.validatedAt)),
-                    })}
-                  </p>
-                )}
+                {/* Over the issues of before while it validates again, as in the classic panel. */}
+                <p role="status" className={cls('muted', 'pickerNote')}>
+                  {validation.isFetching
+                    ? t('validator.validating')
+                    : t('validator.validated', {
+                        model: model.data?.name ?? '',
+                        // In the interface's language, as the classic Validator (ADR-0013).
+                        time: new Intl.DateTimeFormat(i18n.language, {
+                          timeStyle: 'medium',
+                        }).format(new Date(validation.data.validatedAt)),
+                      })}
+                  {!validation.isFetching && changedSince(validation.data, model.data) ? (
+                    <span className={cls('changed')}> {t('validator.changed')}</span>
+                  ) : null}
+                </p>
                 <InvalidIds
                   modelId={modelId}
                   entries={validation.data.invalidIds}

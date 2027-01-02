@@ -215,12 +215,13 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     latest.current.nameOf(concept.id) ?? fallback ?? defaultName(concept.type);
 
   const rules: ConnectRules = {
+    // At a concept too, where a plain connection may start as well as a relationship. `⊕` shows at every
+    // selection, for which its rules read nothing (#307): those of a relationship read at its drag.
     canStart: (id) => {
       const { canEdit, connections: now } = latest.current;
       return (
         canEdit &&
-        (now.connectRules({ kind: 'magic' }).canStart(id) ||
-          now.connectRules({ kind: 'connection', connectionType: PLAIN_CONNECTION }).canStart(id))
+        now.connectRules({ kind: 'connection', connectionType: PLAIN_CONNECTION }).canStart(id)
       );
     },
     canConnect: (sourceId, targetId) => {
@@ -238,6 +239,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       if (target === undefined || rules === undefined) {
         return false;
       }
+      now.readRelationsOf(sourceId);
       return (
         now.connectRules({ kind: 'magic' }).canConnect(sourceId, targetId) &&
         optionsBetween(

@@ -452,11 +452,21 @@ export const CreateViewOperation = Type.Object(
         description: 'The name; "New ArchiMate View" or "New Sketch" without it.',
       }),
     ),
+    viewpoint: Type.Optional(
+      Type.String({
+        maxLength: 200,
+        description:
+          'The viewpoint of a new ArchiMate view, the ID of an installed one, such as layered; ' +
+          'none without it, or when it is empty. One that is not installed answers 400 ' +
+          'UnknownViewpoint; one for a sketch, 400 NotApplicable.',
+      }),
+    ),
   },
   {
     description:
       'Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder ' +
-      'below it (Archi: NewDiagramCommand); otherwise the answer is 400 WrongFolder.',
+      'below it (Archi: NewDiagramCommand, whose new view has no viewpoint); otherwise the ' +
+      'answer is 400 WrongFolder.',
   },
 );
 

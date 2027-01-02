@@ -55,7 +55,7 @@ import { isTextField, useEditingActions } from '../editing/EditingContext.tsx';
 import { ClassIcon } from '../icons.tsx';
 import { addressable, useIdChanges } from '../model/idRepair.ts';
 import { openFindReplace } from '../model/findReplace.ts';
-import { LEVEL_ICONS, type IssueLevel } from '../model/validation.ts';
+import { LEVEL_ICONS } from '../model/validation.ts';
 import { menuProfiles } from '../model/profiles.ts';
 import { navigate } from '../routing.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
@@ -101,6 +101,7 @@ import { DetailsSheet, type SheetTab } from './DetailsSheet.tsx';
 import type { ModelObject } from './ObjectDetails.tsx';
 import { PointMenu, type MenuEntry } from './PointMenu.tsx';
 import styles from './Touch.module.css';
+import type { ValidationCount } from './ValidatorSheet.tsx';
 
 const sameIds = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((id, index) => b[index] === id);
@@ -201,10 +202,10 @@ export function TouchView({
   /** Shows the sheet of an object of the model, such as a relation in the details sheet. */
   onChoose: (object: ModelObject) => void;
   /**
-   * The count of the last validation's issues, with their highest level, shown beside `⤢`; nothing
-   * before one (#176).
+   * The count of the last validation's issues, with their highest level and whether the model changed
+   * since (#307), shown beside `⤢`; nothing before one (#176).
    */
-  validatorCount?: { readonly count: number; readonly level: IssueLevel | undefined } | undefined;
+  validatorCount?: ValidationCount | undefined;
   /** Opens the Validator's sheet from its count. */
   onValidator?: () => void;
   /** Shows objects of the model in the folder view, at their folder (Show in Model, #200). */
@@ -1513,10 +1514,17 @@ export function TouchView({
         {sheetCovers || validatorCount === undefined ? null : (
           <button
             type="button"
-            className={cls('validatorCount', sheetBeside ? 'validatorBeside' : undefined)}
-            aria-label={t(keyForCount('touch.validator.count', validatorCount.count), {
-              count: validatorCount.count,
-            })}
+            className={cls(
+              'validatorCount',
+              sheetBeside ? 'validatorBeside' : undefined,
+              validatorCount.changed ? 'validatorPast' : undefined,
+            )}
+            aria-label={[
+              t(keyForCount('touch.validator.count', validatorCount.count), {
+                count: validatorCount.count,
+              }),
+              ...(validatorCount.changed ? [t('validator.changed')] : []),
+            ].join('. ')}
             onClick={onValidator}
           >
             <ClassIcon

@@ -20,6 +20,7 @@ import {
   figure,
   importArchisurance,
   openWorkbench,
+  partsRead,
   treeRow,
   viewCanvas,
   viewRoot,
@@ -79,13 +80,21 @@ test.describe('in the touch shell', () => {
     // `⤢` fits the view again, so that the element is on the screen to tap.
     await page.getByRole('button', { name: 'Fit' }).tap();
     await expect.poll(async () => (await viewportOf(page)).k).toBeCloseTo(before.k, 2);
+    const partsAsked: string[] = [];
+    page.on('request', (each) => {
+      partsAsked.push(...(/\/concepts\/[^/]+\/(?:relations|views)$/.exec(each.url()) ?? []));
+    });
     await client.tap();
     const sheet = page.getByRole('complementary', { name: 'Details' });
     await expect(sheet.getByRole('heading', { level: 2 })).toHaveText('Client (Business Actor)');
     const actions = page.getByRole('toolbar', { name: 'Actions of Client' });
     await expect(actions).toBeVisible();
+    // The relations and the views of Client are read once the open sheet shows them (#307).
+    expect(partsAsked).toEqual([]);
     await sheet.getByRole('button', { name: 'Show the details' }).tap();
-    await expect(sheet.getByRole('heading', { name: 'Model Relations' })).toBeVisible();
+    await expect(sheet.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Client');
+    await partsRead(sheet);
+    expect(new Set(partsAsked).size).toBe(2);
     await expect(sheet.getByRole('button', { name: 'Layered View' })).toBeVisible();
     // Below 1024 px the expanded sheet covers the bottom, and the action bar and `⤢` give way to
     // it until it folds (#186); from 1024 px the sheet is a panel, left of which the bar keeps.

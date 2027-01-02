@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
 import type {
+  CreateViewOperation,
   Operation,
   OperationResult,
   SingleOperation,
@@ -173,16 +174,22 @@ const createFolder = fc.constantFrom(BUSINESS, 'sub', 'folder-0').map(
     (_app, index) =>
       Promise.resolve({ type: 'createFolder', parent, id: `created-${String(index)}` }),
 );
-const createView = fc.constantFrom('ArchimateDiagramModel', 'SketchModel').map(
-  (viewType): Step =>
-    (_app, index) =>
-      Promise.resolve({
-        type: 'createView',
-        folder: DIAGRAMS,
-        viewType,
-        id: `created-${String(index)}`,
-      } as Operation),
-);
+const createView = fc
+  .constantFrom<Pick<CreateViewOperation, 'viewType' | 'viewpoint'>>(
+    { viewType: 'ArchimateDiagramModel' },
+    { viewType: 'ArchimateDiagramModel', viewpoint: 'layered' },
+    { viewType: 'SketchModel' },
+  )
+  .map(
+    (view): Step =>
+      (_app, index) =>
+        Promise.resolve({
+          type: 'createView',
+          folder: DIAGRAMS,
+          ...view,
+          id: `created-${String(index)}`,
+        }),
+  );
 const createRelationship = fc.tuple(fc.constantFrom(...CONCEPTS), fc.constantFrom(...CONCEPTS)).map(
   ([source, target]): Step =>
     (_app, index) =>

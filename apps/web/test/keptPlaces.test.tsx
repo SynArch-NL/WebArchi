@@ -490,7 +490,11 @@ const PLACES: readonly Place[] = [
         onOpenView={nothing}
       />,
     ),
-    use: typedIn('Documentation'),
+    // A text that is typed stays, and a 404 of the views takes only their place.
+    use: async () => {
+      const { holds } = await typed('Documentation');
+      return { content: await screen.findByRole('button', { name: 'Layered View' }), holds };
+    },
     reads: /\/concepts\/1337\/views$/,
     gone: /^The details could not be read/,
   },

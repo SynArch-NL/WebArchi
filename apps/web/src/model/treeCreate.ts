@@ -1,12 +1,12 @@
 // Creating in the model tree, as Archi's New ▸ creates (TreeModelViewActionFactory,
 // NewElementCommand, NewFolderCommand, NewDiagramCommand), for both shells (ADR-0020): a folder, an
 // element of the layer or of one of its specializations, or a view, at the end of the folder, with
-// Archi's default name, or for an element or a view the name that the touch shell typed, in the
-// folder of the first selected item. The new object is selected and renamed in place, unless the user
-// went on (`wentOn.ts`); a new view opens without taking the focus. Its redo selects it again and opens
-// a view again; its undo closes the view's tab, and the classic shell's tree then selects the folder
-// (ModelTree.tsx). The client gives the new object its Archi ID, so that a redo creates the same object
-// again (ADR-0014).
+// Archi's default name, or for an element or a view the name that the touch shell typed, and for an
+// ArchiMate view the viewpoint chosen there, in the folder of the first selected item. The new object
+// is selected and renamed in place, unless the user went on (`wentOn.ts`); a new view opens without
+// taking the focus. Its redo selects it again and opens a view again; its undo closes the view's tab,
+// and the classic shell's tree then selects the folder (ModelTree.tsx). The client gives the new object
+// its Archi ID, so that a redo creates the same object again (ADR-0014).
 
 import { createArchiId } from '@webarchi/core';
 import type { Operation } from '@webarchi/app-api-client';
@@ -89,11 +89,12 @@ export function useCreate(input: CreateInput) {
   const { profiles, onCreated, reveal, openView, closeViews } = input;
   return useCallback(
     /**
-     * `name`: the name of a new element or view, which otherwise has Archi's default name. Answers
+     * `name`: the name of a new element or view, which otherwise has Archi's default name;
+     * `viewpoint`: that of a new ArchiMate view, which otherwise has none, as in Archi. Answers
      * the ID of the new object, which `onCreated` gives once it is stored, or nothing when there
      * is none.
      */
-    (what: NewId, folder: CreateIn, name?: string): string | undefined => {
+    (what: NewId, folder: CreateIn, name?: string, viewpoint?: string): string | undefined => {
       const id = createArchiId();
       let operation: Operation;
       let label: string;
@@ -133,6 +134,7 @@ export function useCreate(input: CreateInput) {
           viewType,
           id,
           ...(name === undefined || name === '' ? {} : { name }),
+          ...(viewpoint === undefined || viewpoint === '' ? {} : { viewpoint }),
         };
         label =
           viewType === 'SketchModel'

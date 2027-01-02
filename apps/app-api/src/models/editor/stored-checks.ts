@@ -1,6 +1,7 @@
 /**
- * What an operation of the editor asks of the stored model about an object that it refers to by a
- * path or an ID: an image and a specialization. More than one part asks it.
+ * What an operation of the editor asks of what is stored about an object that it refers to by a path
+ * or an ID: an image and a specialization of the model, and an installed viewpoint. More than one
+ * part asks it.
  *
  * Archi source (Archi's own code, MIT): `SetProfileCommand` (`canExecute`: a specialization of
  * exactly the concept's class).
@@ -58,4 +59,14 @@ export async function checkProfile(
     );
   }
   return value('Nameable.name') ?? '';
+}
+
+/** Refuses a viewpoint that is not installed (ADR-0006); an empty one is none. */
+export async function checkViewpoint(
+  viewpoints: () => Promise<readonly string[]>,
+  viewpoint: string,
+): Promise<void> {
+  if (viewpoint !== '' && !(await viewpoints()).includes(viewpoint)) {
+    throw new OperationError('UnknownViewpoint', `No viewpoint ${viewpoint} is installed`);
+  }
 }

@@ -7,7 +7,11 @@
 // them again, and Archi validates only when asked.
 
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import type { ValidationCheckName, ValidationResponse } from '@webarchi/app-api-client';
+import type {
+  ModelDetails,
+  ValidationCheckName,
+  ValidationResponse,
+} from '@webarchi/app-api-client';
 import { expectData, getApiModelsByModelIdValidation } from '@webarchi/app-api-client';
 import type { Translate } from '@webarchi/texts';
 import type { TFunction } from 'i18next';
@@ -64,7 +68,21 @@ export function requestValidation(client: QueryClient, modelId: string): Promise
   return readAgain(client, { queryKey: validationKey(modelId) });
 }
 
-/** The texts of an issue, as Archi's checkers bind them. */
+/**
+ * Whether the model changed since its validation, as both shells say beside what it found (#307): the
+ * last change that the validation read is not the model's now. Nothing is known until both are read.
+ */
+export function changedSince(
+  validation: Pick<ValidationResponse, 'lastChange'> | undefined,
+  model: Pick<ModelDetails, 'lastChange'> | undefined,
+): boolean {
+  return (
+    validation !== undefined &&
+    model !== undefined &&
+    (validation.lastChange?.at !== model.lastChange?.at ||
+      validation.lastChange?.operation !== model.lastChange?.operation)
+  );
+}
 
 /**
  * The web's i18next as the translate function of the editing package: i18next types its keys as

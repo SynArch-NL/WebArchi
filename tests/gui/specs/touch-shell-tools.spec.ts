@@ -17,6 +17,7 @@ import {
   boxOf,
   deleteModel,
   detailsRead,
+  partsRead,
   exportPassesTheChecker,
   figure,
   importArchisurance,
@@ -151,7 +152,8 @@ test('reads the hint of a type, and renames a property key in the Properties Man
     .getByRole('button', { name: 'Details' })
     .tap();
   const details = page.getByRole('complementary', { name: 'Details' });
-  await detailsRead(details);
+  // It lies between the relations and the views, so it moves as they come.
+  await partsRead(details);
   await details.getByRole('button', { name: 'About this type' }).tap();
   await expect(details.getByRole('article', { name: 'Hint: Business Actor' })).toBeVisible();
   await detailsRead(details);

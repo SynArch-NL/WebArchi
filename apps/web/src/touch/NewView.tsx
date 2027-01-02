@@ -1,10 +1,11 @@
 // `New View` of the touch shell's view picker (touch-shell-plan §2.2, #174): an ArchiMate view with
 // its viewpoint, or a sketch view, as the classic shell's New ▸ creates them (`model/treeCreate.ts`)
-// in the model's folder of views, with the name typed or Archi's default name. The viewpoint is set
-// at once on the new view (`setViewpoint`), as the classic shell sets it in the view's properties
-// afterwards: Archi's New ArchiMate View has none. While the folders of the model are still being
-// read, the sheet waits for them with what was asked for (`createWhenRead.ts`, #598). While the views of
-// the picker that opened it could not be read again, no view is created (`KeptContent.tsx`, #596).
+// in the model's folder of views, with the name typed or Archi's default name. The view is created
+// with its viewpoint, as one edit that one Undo takes back (#307); the classic shell sets it in the
+// view's properties afterwards, as Archi's New ArchiMate View has none. While the folders of the model
+// are still being read, the sheet waits for them with what was asked for (`createWhenRead.ts`, #598).
+// While the views of the picker that opened it could not be read again, no view is created
+// (`KeptContent.tsx`, #596).
 
 import { defaultName, getAllViewpoints } from '@webarchi/core';
 import { nameText } from '@webarchi/editing';

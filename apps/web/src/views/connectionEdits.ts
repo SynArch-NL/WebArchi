@@ -338,15 +338,21 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       () => knownRelations(ends),
       matrix,
     );
+    // A plain connection goes by no relationship, so nothing is read for one.
+    const plain = drawing.kind === 'connection' && drawing.connectionType === PLAIN_CONNECTION;
     return {
       endsAnywhere: drawing.kind === 'magic',
       canStart: (id: string) => {
-        readRelationsOf(id);
+        if (!plain) {
+          readRelationsOf(id);
+        }
         ends = [conceptIn(scene(), id)?.id];
         return rules.canStart(id);
       },
       canConnect: (sourceId: string, targetId: string) => {
-        readRelationsOf(targetId);
+        if (!plain) {
+          readRelationsOf(targetId);
+        }
         const source = conceptIn(scene(), sourceId);
         const target = conceptIn(scene(), targetId);
         ends = [source?.id, target?.id];

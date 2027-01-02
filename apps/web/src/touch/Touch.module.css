@@ -633,6 +633,12 @@
   cursor: pointer;
 }
 
+/* The count of a validation before the model's last change (#307). */
+.validatorPast {
+  border-style: dashed;
+  color: var(--color-muted);
+}
+
 .fit {
   position: absolute;
   right: max(12px, env(safe-area-inset-right));
@@ -846,6 +852,11 @@
 
 .error {
   color: var(--color-error);
+}
+
+/* That the model changed since it was validated (#307), as in the classic shell's Validator. */
+.changed {
+  color: var(--color-warning);
 }
 
 /* Between the bar and the view: a later read of the model that failed (#580). */

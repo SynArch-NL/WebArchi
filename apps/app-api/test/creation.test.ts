@@ -216,6 +216,57 @@ describe('creating', () => {
     expect(wrong.json<OperationErrorResponse>().code).toBe('WrongFolder');
   });
 
+  it('creates an ArchiMate view with its viewpoint as one edit, which its inverse takes back (#307)', async () => {
+    const { app } = await setUp();
+    const view = {
+      type: 'createView',
+      folder: topFolder('diagrams'),
+      viewType: 'ArchimateDiagramModel',
+      id: 'id-new-view',
+    } as const;
+    const url = '/api/models/m1/views/id-new-view';
+    const { versions, inverse } = await create(app, { ...view, viewpoint: 'layered' });
+    expect((await app.inject({ url })).json<ViewContent>().view).toMatchObject({
+      name: 'New ArchiMate View',
+      viewpoint: 'layered',
+    });
+    expect(versions).toEqual([
+      {
+        target: { kind: 'view', id: 'id-new-view' },
+        version: await versionOf(app, { kind: 'view', id: 'id-new-view' }),
+      },
+    ]);
+    await create(app, inverse);
+    expect((await app.inject({ url })).statusCode).toBe(404);
+    // An empty one is none, as for the operation that sets it.
+    await create(app, { ...view, viewpoint: '' });
+    const { view: plain } = (await app.inject({ url })).json<ViewContent>();
+    expect(plain.viewpoint ?? '').toBe('');
+  });
+
+  it('refuses a viewpoint that is not installed, and one for a sketch, and creates nothing', async () => {
+    const { app } = await setUp();
+    for (const { viewType, viewpoint, code } of [
+      {
+        viewType: 'ArchimateDiagramModel',
+        viewpoint: 'no-such-viewpoint',
+        code: 'UnknownViewpoint',
+      },
+      { viewType: 'SketchModel', viewpoint: 'layered', code: 'NotApplicable' },
+    ] as const) {
+      const response = await operate(app, {
+        type: 'createView',
+        folder: topFolder('diagrams'),
+        viewType,
+        viewpoint,
+        id: 'id-refused',
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json<OperationErrorResponse>().code).toBe(code);
+      expect((await app.inject({ url: '/api/models/m1/views/id-refused' })).statusCode).toBe(404);
+    }
+  });
+
   it('answers 404 for a folder that the model does not have', async () => {
     const { app } = await setUp();
     const response = await operate(app, {

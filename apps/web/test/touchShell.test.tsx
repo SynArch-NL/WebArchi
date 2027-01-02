@@ -208,7 +208,11 @@ describe('the touch shell', () => {
         asked.push(query.toString());
         return HttpResponse.json(
           query.has('text')
-            ? { ...answer, matches: [{ ...other, label: 'Far Away View' }], total: 1 }
+            ? {
+                ...answer,
+                matches: [{ ...other, name: 'Far Away View', label: 'Far Away View' }],
+                total: 1,
+              }
             : { ...answer, matches: [first], total: 6001 },
         );
       }),
@@ -290,6 +294,7 @@ describe('the touch shell', () => {
     const matches = Array.from({ length: count }, (_, index) => ({
       ...first,
       id: `id-view-${String(index)}`,
+      name: `View ${String(index)}`,
       label: `View ${String(index)}`,
     }));
     server.use(
@@ -389,11 +394,10 @@ describe('the touch shell', () => {
       throw new Error('No recorded views');
     }
     const viewsOf = (from: number) =>
-      Array.from({ length: 5000 }, (_, index) => ({
-        ...first,
-        id: `id-view-${String(from + index)}`,
-        label: `${from + index === 9999 ? 'Last' : 'Capability'} map ${String(from + index)}`,
-      }));
+      Array.from({ length: 5000 }, (_, index) => {
+        const name = `${from + index === 9999 ? 'Last' : 'Capability'} map ${String(from + index)}`;
+        return { ...first, id: `id-view-${String(from + index)}`, name, label: name };
+      });
     server.use(
       http.get('*/api/models/:modelId/search', ({ request }) => {
         const offset = Number(new URL(request.url).searchParams.get('offset') ?? 0);
@@ -525,7 +529,7 @@ describe('the touch shell', () => {
     const views = fixtures.conceptViews['1337']?.items ?? [];
     expect(views.length).toBeGreaterThan(0);
     for (const each of views) {
-      expect(within(sheet).getByRole('button', { name: each.label })).toBeTruthy();
+      expect(await within(sheet).findByRole('button', { name: each.label })).toBeTruthy();
     }
   });
 

@@ -45,6 +45,7 @@ import { useRevealInTree } from '../properties/sections.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import { enabledRules, subscribeRules } from '../../model/validatorRules.ts';
 import {
+  changedSince,
   LEVEL_ICONS,
   requestValidation,
   translateWith,
@@ -302,12 +303,7 @@ export function ValidatorPanel() {
     setMenu({ x: event.clientX, y: event.clientY });
   };
 
-  const lastChange = model.data?.lastChange;
-  const changed =
-    validation.data !== undefined &&
-    model.data !== undefined &&
-    (validation.data.lastChange?.at !== lastChange?.at ||
-      validation.data.lastChange?.operation !== lastChange?.operation);
+  const changed = changedSince(validation.data, model.data);
   const time =
     validatedAt === undefined
       ? ''

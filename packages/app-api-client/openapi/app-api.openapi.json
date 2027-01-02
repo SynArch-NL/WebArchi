@@ -6017,7 +6017,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder below it (Archi: NewDiagramCommand); otherwise the answer is 400 WrongFolder.",
+                              "description": "Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder below it (Archi: NewDiagramCommand, whose new view has no viewpoint); otherwise the answer is 400 WrongFolder.",
                               "properties": {
                                 "folder": {
                                   "description": "An Archi ID, unique within its model.",
@@ -6041,6 +6041,11 @@
                                     { "enum": ["ArchimateDiagramModel"], "type": "string" },
                                     { "enum": ["SketchModel"], "type": "string" }
                                   ]
+                                },
+                                "viewpoint": {
+                                  "description": "The viewpoint of a new ArchiMate view, the ID of an installed one, such as layered; none without it, or when it is empty. One that is not installed answers 400 UnknownViewpoint; one for a sketch, 400 NotApplicable.",
+                                  "maxLength": 200,
+                                  "type": "string"
                                 }
                               },
                               "required": ["type", "folder", "viewType"],
@@ -8662,7 +8667,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder below it (Archi: NewDiagramCommand); otherwise the answer is 400 WrongFolder.",
+                                    "description": "Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder below it (Archi: NewDiagramCommand, whose new view has no viewpoint); otherwise the answer is 400 WrongFolder.",
                                     "properties": {
                                       "folder": {
                                         "description": "An Archi ID, unique within its model.",
@@ -8686,6 +8691,11 @@
                                           { "enum": ["ArchimateDiagramModel"], "type": "string" },
                                           { "enum": ["SketchModel"], "type": "string" }
                                         ]
+                                      },
+                                      "viewpoint": {
+                                        "description": "The viewpoint of a new ArchiMate view, the ID of an installed one, such as layered; none without it, or when it is empty. One that is not installed answers 400 UnknownViewpoint; one for a sketch, 400 NotApplicable.",
+                                        "maxLength": 200,
+                                        "type": "string"
                                       }
                                     },
                                     "required": ["type", "folder", "viewType"],
@@ -12440,7 +12450,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder below it (Archi: NewDiagramCommand); otherwise the answer is 400 WrongFolder.",
+                            "description": "Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder below it (Archi: NewDiagramCommand, whose new view has no viewpoint); otherwise the answer is 400 WrongFolder.",
                             "properties": {
                               "folder": {
                                 "description": "An Archi ID, unique within its model.",
@@ -12464,6 +12474,11 @@
                                   { "enum": ["ArchimateDiagramModel"], "type": "string" },
                                   { "enum": ["SketchModel"], "type": "string" }
                                 ]
+                              },
+                              "viewpoint": {
+                                "description": "The viewpoint of a new ArchiMate view, the ID of an installed one, such as layered; none without it, or when it is empty. One that is not installed answers 400 UnknownViewpoint; one for a sketch, 400 NotApplicable.",
+                                "maxLength": 200,
+                                "type": "string"
                               }
                             },
                             "required": ["type", "folder", "viewType"],
@@ -15079,7 +15094,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder below it (Archi: NewDiagramCommand); otherwise the answer is 400 WrongFolder.",
+                                  "description": "Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder below it (Archi: NewDiagramCommand, whose new view has no viewpoint); otherwise the answer is 400 WrongFolder.",
                                   "properties": {
                                     "folder": {
                                       "description": "An Archi ID, unique within its model.",
@@ -15103,6 +15118,11 @@
                                         { "enum": ["ArchimateDiagramModel"], "type": "string" },
                                         { "enum": ["SketchModel"], "type": "string" }
                                       ]
+                                    },
+                                    "viewpoint": {
+                                      "description": "The viewpoint of a new ArchiMate view, the ID of an installed one, such as layered; none without it, or when it is empty. One that is not installed answers 400 UnknownViewpoint; one for a sketch, 400 NotApplicable.",
+                                      "maxLength": 200,
+                                      "type": "string"
                                     }
                                   },
                                   "required": ["type", "folder", "viewType"],
@@ -17858,7 +17878,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder below it (Archi: NewDiagramCommand); otherwise the answer is 400 WrongFolder.",
+                              "description": "Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder below it (Archi: NewDiagramCommand, whose new view has no viewpoint); otherwise the answer is 400 WrongFolder.",
                               "properties": {
                                 "folder": {
                                   "description": "An Archi ID, unique within its model.",
@@ -17882,6 +17902,11 @@
                                     { "enum": ["ArchimateDiagramModel"], "type": "string" },
                                     { "enum": ["SketchModel"], "type": "string" }
                                   ]
+                                },
+                                "viewpoint": {
+                                  "description": "The viewpoint of a new ArchiMate view, the ID of an installed one, such as layered; none without it, or when it is empty. One that is not installed answers 400 UnknownViewpoint; one for a sketch, 400 NotApplicable.",
+                                  "maxLength": 200,
+                                  "type": "string"
                                 }
                               },
                               "required": ["type", "folder", "viewType"],
@@ -20503,7 +20528,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder below it (Archi: NewDiagramCommand); otherwise the answer is 400 WrongFolder.",
+                                    "description": "Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder below it (Archi: NewDiagramCommand, whose new view has no viewpoint); otherwise the answer is 400 WrongFolder.",
                                     "properties": {
                                       "folder": {
                                         "description": "An Archi ID, unique within its model.",
@@ -20527,6 +20552,11 @@
                                           { "enum": ["ArchimateDiagramModel"], "type": "string" },
                                           { "enum": ["SketchModel"], "type": "string" }
                                         ]
+                                      },
+                                      "viewpoint": {
+                                        "description": "The viewpoint of a new ArchiMate view, the ID of an installed one, such as layered; none without it, or when it is empty. One that is not installed answers 400 UnknownViewpoint; one for a sketch, 400 NotApplicable.",
+                                        "maxLength": 200,
+                                        "type": "string"
                                       }
                                     },
                                     "required": ["type", "folder", "viewType"],
