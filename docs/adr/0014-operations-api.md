@@ -291,7 +291,8 @@ For conflicts, which the user decided:
 
 **Undo by inverse operations:**
 
-- **The answer carries the inverse.** Applied after the operation, the inverse restores the state before it, and it expects the versions the operation produced. The place of a feature in its list is the one thing that it may leave different, and no version tells of it (issue #645, above).
+- **The answer carries the inverse.** Applied after the operation, the inverse restores the state before it, and it expects the versions the operation produced. It may leave a feature at another place in its list, which no version tells of (issue #645, above).
+  - **Known limitation:** two inverses leave an object with another version than it had, so the Undo of the edit before is refused ([#705](https://github.com/SynArch-NL/WebArchi/issues/705)). That of an import numbers the places in every list anew, also those after a gap. And that of a format, a label expression, an ARM setting, or an appearance default writes the value as the app-api does, and not as a file held it: a default written out, or a colour in capitals, does not come back so.
 - **Created objects take the Archi ID that the client gives** (`createArchiId` in `core`).
   - A redo therefore creates the same object again, as Archi's commands keep their instance.
   - An ID already in use is 409 `ObjectExists`.

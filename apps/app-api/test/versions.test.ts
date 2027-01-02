@@ -152,6 +152,11 @@ describe('the version of an object with lists', () => {
     expect(featuresVersion(first, B, second)).toBe(version);
   });
 
+  it('goes by the places of two features of one name, and not by the order in which the triples come', () => {
+    const triples = withFeatures(['a', '1'], ['a', '2'], B);
+    expect(versionsOf(element, triples.toReversed())).toBe(versionsOf(element, triples));
+  });
+
   it('keeps the order of more than ten features of one name', () => {
     const many = Array.from({ length: 12 }, (_, index): Pair => ['a', String(index)]);
     expect(featuresVersion(B, ...many)).toBe(featuresVersion(...many, B));
