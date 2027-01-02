@@ -44,6 +44,7 @@ import {
   open,
   openView,
   OUTSIDE,
+  point,
   PROCESSES,
   redo,
   row,
@@ -648,6 +649,45 @@ describe("the menu right after the view's own edit that adds an object (#507)", 
     });
     expect(stored.childrenOf(SERVICES)).toHaveLength(4);
   });
+
+  it.each([
+    ['a note', drawNote],
+    [
+      "the Magic Connector's new element",
+      async () => {
+        fireEvent.click(
+          within(screen.getByRole('complementary', { name: 'Palette' })).getByRole('button', {
+            name: 'Magic Connector',
+          }),
+        );
+        click(FIRST);
+        for (const type of ['pointerdown', 'pointerup']) {
+          point(type, { clientX: 620, clientY: 230 });
+        }
+        for (const name of [/^Associated to\W*$/, /^Business\W*$/, /^Business Service$/]) {
+          fireEvent.click(await screen.findByRole('menuitem', { name }));
+        }
+        await act(nextTask);
+      },
+    ],
+  ] as const)(
+    'offers it from when %s is asked for, while an edit before it is not answered',
+    async (_what, make) => {
+      const stored = await openView();
+      stored.relate('r0', 'elA', 'elB', 'AssociationRelationship');
+      const store = stored.holdStore('reorderComponents');
+      // Of an object of the view itself, so the group stays as it is.
+      await bringToFront(stored.childrenOf(LAYERED)[0] ?? '');
+      expect(await offers(THIRD)).toMatchObject(inFront);
+      await make();
+      expect(await offers(THIRD)).toMatchObject(between);
+      expect(stored.childrenOf(SERVICES)).toHaveLength(3);
+      store.open();
+      await waitFor(() => {
+        expect(stored.childrenOf(SERVICES)).toHaveLength(4);
+      });
+    },
+  );
 
   it('offers it for what a drop from the model tree puts a new object in front of', async () => {
     const stored = await openView();

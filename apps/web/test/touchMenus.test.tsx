@@ -592,19 +592,35 @@ describe("the rest of the touch shell's menus", () => {
     await waitFor(() => {
       expect(svg.querySelector(`[data-id="${third}"]`)).toBeNull();
     });
+    const isOffered = async () => {
+      rightClick(svg, pointOf(svg, front));
+      fireEvent.click(
+        itemsIn(await screen.findByRole('menu')).find((each) => each.textContent === 'Order…') ??
+          document.body,
+      );
+      const order = await screen.findByRole('menu', { name: 'Order…' });
+      const entry = within(order).getByRole('menuitem', { name: 'Bring to Front' });
+      const isEnabled = entry.getAttribute('aria-disabled') !== 'true';
+      fireEvent.keyDown(order, { key: 'Escape' });
+      await waitFor(() => {
+        expect(screen.queryByRole('menu')).toBeNull();
+      });
+      return isEnabled;
+    };
+    expect(await isOffered()).toBe(false);
+    // While the add reads the relationships, and once it is stored.
+    const relations = stored.holdRelations();
+    fireEvent.click(found[0] ?? document.body);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Add to View' })).toBeNull();
+    });
+    expect(await isOffered()).toBe(true);
+    expect(stored.childrenOf(LAYERED).at(-1)).toBe(front);
     const onScreen = await storedUnread(client, stored, () => {
-      fireEvent.click(found[0] ?? document.body);
+      relations.open();
     });
     expect(stored.childrenOf(LAYERED).at(-1)).not.toBe(front);
-    rightClick(svg, pointOf(svg, front));
-    fireEvent.click(
-      itemsIn(await screen.findByRole('menu')).find((each) => each.textContent === 'Order…') ??
-        document.body,
-    );
-    const order = await screen.findByRole('menu', { name: 'Order…' });
-    expect(
-      within(order).getByRole('menuitem', { name: 'Bring to Front' }).getAttribute('aria-disabled'),
-    ).not.toBe('true');
+    expect(await isOffered()).toBe(true);
     onScreen.open();
   });
 

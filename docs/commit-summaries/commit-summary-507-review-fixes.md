@@ -10,7 +10,7 @@ The review of this issue's change (correctness, security, tests, and documentati
   - **A drop from the model tree that only connects what the view shows** no longer has Bring to Front offered for the object in front. Once an edit is handed over, its containers come from the operation itself (`containersAddedTo`).
   - **A drop or an add to a container that has gone** counts for the view, where its objects go.
   - **A refused edit** counts no more from its refusal on, and not only after the next read.
-- `apps/web/test/addedObjects.test.tsx`: a drop into a group, which no test held, while it reads the relationships and once it is stored; a drop that only connects; and the refused paste before the next read. `touchMenus.test.tsx`: an add to an element that someone else deleted while the picker was open. Each fails without its part of the change.
+- `apps/web/test/addedObjects.test.tsx`: a drop into a group, which no test held, while it reads the relationships and once it is stored; a drop that only connects; and the refused paste before the next read. `touchMenus.test.tsx`: an add to an element that someone else deleted while the picker was open.
 - ADR-0014: when the entries stop, and the cases that they do not count.
 
 ## Not fixed
