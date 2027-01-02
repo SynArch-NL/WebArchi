@@ -13,6 +13,7 @@ import { delay, http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { READ_AGAIN_MS } from '../src/api/answeredAgain.ts';
+import { FIRST_RETRY_MS } from '../src/api/modelEvents.ts';
 import { queryKeys, readQuery, viewQuery } from '../src/api/queries.ts';
 import { App } from '../src/App.tsx';
 import { SessionGate } from '../src/session/SessionGate.tsx';
@@ -687,9 +688,19 @@ describe('the model tree while the app-api does not answer (#580)', () => {
 
   it('is read once at each refusal of the event stream', async () => {
     await classicView();
-    holdClock();
+    // As `holdClock`, and with the wait for the next stream, which the app opens by itself: a stream is
+    // refused once (`FakeEventSource.fail`).
+    vi.useFakeTimers({
+      toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+      now: Date.now() + 61_000,
+      shouldAdvanceTime: true,
+    });
     stopAnswering();
     for (let refusal = 0; refusal < 2; refusal += 1) {
+      if (refusal > 0) {
+        await act(() => vi.advanceTimersByTimeAsync(FIRST_RETRY_MS));
+      }
+      expect(FakeEventSource.opened).toHaveLength(refusal + 1);
       forget();
       await refuseStream();
       expect([...reads].sort()).toEqual([
