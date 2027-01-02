@@ -899,6 +899,15 @@ export const MUTANTS = [
     packages: APP_API_TESTS,
   },
   {
+    id: 'version-follows-feature-order',
+    rule: 'The version of an object does not depend on the order of its features',
+    file: 'apps/app-api/src/models/versions.ts',
+    find: 'withFeaturesByName(triples).map(versionKey)',
+    replace: '[...triples].map(versionKey)',
+    tests: ['apps/app-api/test/undo-versions.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
     id: 'editor-images-read-storage',
     rule: 'An edit of an image in a compound meets what the edits before it left',
     file: OPERATIONS,
