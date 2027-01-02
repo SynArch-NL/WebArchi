@@ -22,6 +22,32 @@ const markdown = new MarkdownIt({ html: true, linkify: true }).use(insert);
 markdown.renderer.rules.softbreak = () => '<br>';
 
 /**
+ * Inside SVG, MathML, a `select`, or a `textarea` of the text, a break stays a line end. A browser's
+ * parser ends the first two at a `br`, so that what they hold would show, where it goes with them
+ * (ADR-0022). It may leave a `br` out of a `select`, and shows it as text in a `textarea`.
+ */
+const HOLDS_NO_BREAK = /^<(\/?)(svg|math|select|textarea)(?=[\s/>])/i;
+markdown.core.ruler.push('breaks_in_html', (state) => {
+  for (const { children } of state.tokens) {
+    let within = '';
+    let depth = 0;
+    for (const token of children ?? []) {
+      if (token.type === 'html_inline') {
+        const [, end, name = ''] = HOLDS_NO_BREAK.exec(token.content) ?? [];
+        const tag = name.toLowerCase();
+        if (tag !== '' && (depth === 0 || tag === within) && !token.content.endsWith('/>')) {
+          within = tag;
+          depth = Math.max(0, depth + (end === '/' ? -1 : 1));
+        }
+      } else if (token.type === 'softbreak' && depth > 0) {
+        token.type = 'text';
+        token.content = '\n';
+      }
+    }
+  }
+});
+
+/**
  * Beyond the most empty cells that end the rows of a text's Markdown tables
  * (`MARKDOWN_EMPTY_END_CELLS`, ADR-0022, issue #354), a row ends with its last cell that holds
  * text. A browser took seconds to lay out the tables of ten kilobytes of text whose short rows

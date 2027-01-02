@@ -15,7 +15,7 @@ import { PREVIEW_LENGTH, previewedText } from '../src/model/markdownPreview.ts';
  * without their end (GHSA-vfgh-jcmw-g37q). With 15.0.2 each took between 6 and 20 s, in which the
  * browser's tab did nothing else; with 15.0.3 at most 0.7 s, growing with the length. The lines of
  * the unclosed title are a code span here: as plain text each would end with a line break (#355),
- * and the time would be that of sanitising 200,000 of them.
+ * and the time would be that of sanitising 200,000 of them. In the span, 15.0.2 takes 29 s for it.
  */
 const ADVISORY_INPUTS = [
   ['an unclosed title', '[a]: /u "`' + 'x\n'.repeat(200_000) + '`'],

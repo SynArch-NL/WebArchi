@@ -564,6 +564,30 @@ describe('documentation as Markdown', () => {
     expect(addresses(rendered)).toEqual([]);
   });
 
+  it('writes no `br` for a line break inside SVG, MathML, a list of options, or a text field (#355)', () => {
+    // A browser's parser ends SVG and MathML at a `br`, and what they hold would show. A break
+    // behind them is a new line again.
+    expect(
+      renderMarkdown(
+        'Logo:\n<svg viewBox="0 0 24 24"><style>\n.a { fill: #f00 }\n</style>\n<svg>\n<text>inner</text>' +
+          '</svg>\n<g/>\n<text>ACME</text>\n</svg>\nafter',
+      ),
+    ).toBe('<p>Logo:<br><br>after</p>\n');
+    expect(
+      renderMarkdown('Sum: <MATH>\n<mi>x</mi> <script>\nalert(1)\n</script></MATH>\nafter'),
+    ).toBe('<p>Sum: <br>after</p>\n');
+    // One that ends itself holds nothing, and a name that only begins so is another tag.
+    expect(renderMarkdown('a <svg/>one\ntwo')).toBe('<p>a one<br>two</p>\n');
+    expect(renderMarkdown('a <svg-icon>one\ntwo</svg-icon>')).toBe('<p>a one<br>two</p>\n');
+    // Of these two the tags go and the text stays: no `br` as text, and no two words as one.
+    expect(renderMarkdown('a <textarea>one\ntwo</textarea>\nb')).toBe('<p>a one\ntwo<br>b</p>\n');
+    expect(renderMarkdown('a <select><option>one\ntwo</option></select>\nb')).toBe(
+      '<p>a one\ntwo<br>b</p>\n',
+    );
+    // An end without its beginning changes nothing.
+    expect(renderMarkdown('a</svg>\nb')).toBe('<p>a<br>b</p>\n');
+  });
+
   describe('an image', () => {
     it('is not loaded: it shows as a link with its description, for the user to follow', () => {
       const rendered = html(
