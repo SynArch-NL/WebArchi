@@ -70,9 +70,9 @@ export interface ModalDialogOptions {
   /** The dialog's own keys, such as Enter: it gets every key but the Escape that cancels it. */
   readonly onKeyDown?: KeyboardEventHandler<HTMLDialogElement>;
   /**
-   * Whether the dialog stays open until the edit that it asked for is stored, and its Cancel does nothing
-   * until then, as in an import. That edit has its place in the line behind others, and one of those may
-   * ask the user something first.
+   * Whether the dialog is open while an edit that it asked for is under way, as that of an import, or the
+   * gallery of images after its Delete. That edit has its place in the line behind others, and one of those
+   * may ask the user something first.
    */
   readonly waits?: boolean;
 }

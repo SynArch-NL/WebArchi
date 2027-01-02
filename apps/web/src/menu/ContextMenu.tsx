@@ -110,11 +110,15 @@ export function ContextMenu({ label, at, onChoose, onClose, icon, ...props }: Co
   // entry is open when the path goes on after it, and the last entry has the focus and takes the
   // keys. So no list can be left with keys that it does not take.
   const [path, setPath] = useState<Path>(() => [firstOf(entries)]);
-  // What had the focus when the menu showed first, and not what had it in a dialog before that. When it
-  // went meanwhile, with a dialog that the menu lay over, it is what that dialog gave the focus back to.
+  // What had the focus when the menu showed first, and not what had it in a dialog before that. When that
+  // was nothing, or went meanwhile, with a dialog that the menu lay over, it is what that dialog gave the
+  // focus back to. An entry of the menu itself can stand here for nothing: it goes with the menu.
   const opener = useRef<Element | null>(null);
-  if (opener.current?.isConnected !== true && shows && typeof document !== 'undefined') {
-    opener.current = document.activeElement;
+  if (shows && typeof document !== 'undefined') {
+    const { activeElement, body } = document;
+    if (opener.current?.isConnected !== true || opener.current === body) {
+      opener.current = activeElement;
+    }
   }
   const root = useRef<HTMLDivElement>(null);
 

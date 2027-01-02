@@ -282,10 +282,15 @@ describe('the menus of the Magic Connector of two views beside one another (#644
 
 describe('the menu of the Magic Connector and an import that waits behind its edit (#644)', () => {
   /**
-   * Draws with the Magic Connector, and imports a file before the menu comes. Gives the dialog, which
-   * waits, and the types of the edits that are sent, in their order.
+   * Draws with the Magic Connector, and imports a file before the menu comes, or has the menu come while
+   * the dialog of the import still asks. Gives the dialog, which waits, and the types of the edits that are
+   * sent, in their order.
    */
-  const importBehind = async (openImport: typeof openCsvImport, name: string) => {
+  const importBehind = async (
+    openImport: typeof openCsvImport,
+    name: string,
+    menuFirst = false,
+  ) => {
     const reads = gate();
     await openView();
     const sent: string[] = [];
@@ -320,11 +325,18 @@ describe('the menu of the Magic Connector and an import that waits behind its ed
     const dialog = screen.getByRole('dialog');
     const input = dialog.querySelector('input[type="file"]') ?? dialog;
     fireEvent.change(input, { target: { files: [new File(['"ID"'], name)] } });
+    if (menuFirst) {
+      reads.open();
+      await settle();
+      expect(shown(MAGIC)).toBeNull();
+    }
     pressOn(within(dialog).getByRole('button', { name: 'Import' }));
     await within(dialog).findByText('Importing…');
-    await act(nextTask);
-    expect(shown(MAGIC)).toBeNull();
-    reads.open();
+    if (!menuFirst) {
+      await act(nextTask);
+      expect(shown(MAGIC)).toBeNull();
+      reads.open();
+    }
     return { dialog, sent };
   };
   const imports = [
@@ -332,22 +344,32 @@ describe('the menu of the Magic Connector and an import that waits behind its ed
     ['importModel', openModelImport, 'other.archimate'],
   ] as const;
 
-  it.each(imports)('%s: the menu lies over the dialog, and both are stored', async (...each) => {
-    const [type, openImport, name] = each;
-    const { dialog, sent } = await importBehind(openImport, name);
-    const menu = await opens(MAGIC);
-    // What lies outside the dialog is inert.
-    expect(dialog.contains(menu)).toBe(true);
-    expect(menu.contains(document.activeElement)).toBe(true);
-    expect(sent).toEqual([]);
-    await press(MAGIC);
-    await waitFor(() => {
-      expect(sent).toEqual([MAGIC.stores, type]);
-    });
-    await waitFor(() => {
-      expect(dialog.isConnected).toBe(false);
-    });
-  });
+  it.each(
+    imports.flatMap(
+      (each) =>
+        [
+          ['that came after Import', ...each, false],
+          ['that waited for it to be pressed', ...each, true],
+        ] as const,
+    ),
+  )(
+    'the menu %s lies over the dialog of %s, and both are stored',
+    async (_when, type, openImport, name, menuFirst) => {
+      const { dialog, sent } = await importBehind(openImport, name, menuFirst);
+      const menu = await opens(MAGIC);
+      // What lies outside the dialog is inert.
+      expect(dialog.contains(menu)).toBe(true);
+      expect(menu.contains(document.activeElement)).toBe(true);
+      expect(sent).toEqual([]);
+      await press(MAGIC);
+      await waitFor(() => {
+        expect(sent).toEqual([MAGIC.stores, type]);
+      });
+      await waitFor(() => {
+        expect(dialog.isConnected).toBe(false);
+      });
+    },
+  );
 
   it.each(imports)('%s: an Escape ends the menu alone, and the import goes on', async (...each) => {
     const [type, openImport, name] = each;
